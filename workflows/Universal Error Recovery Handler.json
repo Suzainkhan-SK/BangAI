@@ -1,0 +1,194 @@
+{
+  "updatedAt": "2026-11-29T08:51:28.345Z",
+  "createdAt": "2026-11-29T08:51:28.345Z",
+  "id": "j1cODqhIcWmZGbTT",
+  "name": "Universal Error Recovery Handler",
+  "description": null,
+  "active": true,
+  "isArchived": false,
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "error-trigger-node-01",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://bangai.netlify.app/.netlify/functions/story-approval",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "x-webhook-secret",
+              "value": "s-vshorts-sec-9a8b7c6d5e4f3a2b1c0"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "body": "{\"status\":\"FAILED\",\"executionId\":\"={{ $json.execution.id }}\",\"workflowId\":\"={{ $json.workflow.id }}\",\"workflowName\":\"={{ $json.workflow.name }}\",\"errorMessage\":\"={{ $json.execution.error.message }}\",\"failedNode\":\"={{ $json.execution.lastNodeExecuted }}\",\"executionUrl\":\"={{ $json.execution.url }}\",\"timestamp\":\"={{ new Date().toISOString() }}\"}",
+        "options": {}
+      },
+      "id": "notify-bangai-api-01",
+      "name": "Notify BangAI Error System",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Notify BangAI Error System",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  },
+  "staticData": null,
+  "meta": null,
+  "nodeGroups": [],
+  "pinData": null,
+  "versionId": "6b7d96f3-47bd-4fd6-8fe5-1721e510c6aa",
+  "activeVersionId": "6b7d96f3-47bd-4fd6-8fe5-1721e510c6aa",
+  "versionCounter": 1,
+  "triggerCount": 0,
+  "sourceWorkflowId": null,
+  "parentFolder": null,
+  "activeVersion": {
+    "updatedAt": "2026-11-29T08:51:28.351Z",
+    "createdAt": "2026-11-29T08:51:28.351Z",
+    "versionId": "6b7d96f3-47bd-4fd6-8fe5-1721e510c6aa",
+    "workflowId": "j1cODqhIcWmZGbTT",
+    "nodes": [
+      {
+        "parameters": {},
+        "id": "error-trigger-node-01",
+        "name": "Error Trigger",
+        "type": "n8n-nodes-base.errorTrigger",
+        "typeVersion": 1,
+        "position": [
+          240,
+          300
+        ]
+      },
+      {
+        "parameters": {
+          "method": "POST",
+          "url": "https://bangai.netlify.app/.netlify/functions/story-approval",
+          "sendHeaders": true,
+          "headerParameters": {
+            "parameters": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "name": "x-webhook-secret",
+                "value": "s-vshorts-sec-9a8b7c6d5e4f3a2b1c0"
+              }
+            ]
+          },
+          "sendBody": true,
+          "contentType": "json",
+          "body": "{\"status\":\"FAILED\",\"executionId\":\"={{ $json.execution.id }}\",\"workflowId\":\"={{ $json.workflow.id }}\",\"workflowName\":\"={{ $json.workflow.name }}\",\"errorMessage\":\"={{ $json.execution.error.message }}\",\"failedNode\":\"={{ $json.execution.lastNodeExecuted }}\",\"executionUrl\":\"={{ $json.execution.url }}\",\"timestamp\":\"={{ new Date().toISOString() }}\"}",
+          "options": {}
+        },
+        "id": "notify-bangai-api-01",
+        "name": "Notify BangAI Error System",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "position": [
+          480,
+          300
+        ]
+      }
+    ],
+    "connections": {
+      "Error Trigger": {
+        "main": [
+          [
+            {
+              "node": "Notify BangAI Error System",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    "nodeGroups": [],
+    "authors": "CM Punk",
+    "name": null,
+    "description": null,
+    "autosaved": false,
+    "settings": {
+      "engineType": "v1"
+    },
+    "workflowPublishHistory": [
+      {
+        "createdAt": "2026-11-29T11:37:31.578Z",
+        "id": 7,
+        "workflowId": "j1cODqhIcWmZGbTT",
+        "versionId": "6b7d96f3-47bd-4fd6-8fe5-1721e510c6aa",
+        "event": "activated",
+        "userId": "1f77ce8a-be4e-4396-883d-729c06dbfe6a"
+      }
+    ]
+  },
+  "tags": [],
+  "homeProject": {
+    "id": "Oyjj7Gu9wjhTbQ6L",
+    "type": "personal",
+    "name": "CM Punk <cmpunktg36@gmail.com>",
+    "icon": null,
+    "accountKind": "person"
+  },
+  "sharedWithProjects": [],
+  "usedCredentials": [],
+  "scopes": [
+    "execution:delete",
+    "execution:list",
+    "execution:read",
+    "execution:reveal",
+    "workflow:create",
+    "workflow:delete",
+    "workflow:disableRedaction",
+    "workflow:enableRedaction",
+    "workflow:execute",
+    "workflow:execute-chat",
+    "workflow:export",
+    "workflow:import",
+    "workflow:list",
+    "workflow:move",
+    "workflow:publish",
+    "workflow:read",
+    "workflow:share",
+    "workflow:unpublish",
+    "workflow:unshare",
+    "workflow:update"
+  ],
+  "checksum": "5ef9ce417866be6dc63d2c3c70878a111bd0fc876678b6acaa152434f5df075c"
+}
