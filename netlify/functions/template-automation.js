@@ -10,12 +10,12 @@ import { getUserTemplateQuota } from './template-quota.js';
 
 // Default n8n Cloud Webhook endpoints for autonomous templates
 const TEMPLATE_WEBHOOKS = {
-  'world-mysteries': 'https://cmpunktg35.app.n8n.cloud/webhook/template-world-mysteries',
-  'last-24-hours':   'https://cmpunktg35.app.n8n.cloud/webhook/template-last-24-hours',
-  '3am-horror':      'https://cmpunktg35.app.n8n.cloud/webhook/template-3am-horror',
-  'time-travel-influencer': 'https://cmpunktg35.app.n8n.cloud/webhook/template-time-travel-influencer',
-  'family-micro-drama': 'https://cmpunktg35.app.n8n.cloud/webhook/ghar-ki-kahani',
-  'islamic-stories-hindi': 'https://cmpunktg35.app.n8n.cloud/webhook/islamic-stories-hindi'
+  'world-mysteries': 'https://cmpunktg36.app.n8n.cloud/webhook/template-world-mysteries',
+  'last-24-hours':   'https://cmpunktg36.app.n8n.cloud/webhook/template-last-24-hours',
+  '3am-horror':      'https://cmpunktg36.app.n8n.cloud/webhook/template-3am-horror',
+  'time-travel-influencer': 'https://cmpunktg36.app.n8n.cloud/webhook/template-time-travel-influencer',
+  'family-micro-drama': 'https://cmpunktg36.app.n8n.cloud/webhook/ghar-ki-kahani',
+  'islamic-stories-hindi': 'https://cmpunktg36.app.n8n.cloud/webhook/islamic-stories-hindi'
 };
 
 const TEMPLATE_META = {

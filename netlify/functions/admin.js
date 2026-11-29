@@ -105,7 +105,7 @@ function makeHttpRequest(options, bodyData = null) {
 
 // Helper: Call n8n Cloud MCP Server via JSON-RPC 2.0 over SSE
 async function callN8nMcp(hostUrl, token, toolName, args = {}) {
-  const cleanHost = String(hostUrl || 'https://cmpunktg35.app.n8n.cloud').replace(/^https?:\/\//, '').replace(/\/$/, '');
+  const cleanHost = String(hostUrl || 'https://cmpunktg36.app.n8n.cloud').replace(/^https?:\/\//, '').replace(/\/$/, '');
   const url = `https://${cleanHost}/mcp-server/http`;
   const payload = {
     jsonrpc: '2.0',
@@ -350,7 +350,7 @@ export async function handler(event) {
         const xkiroPool = xkiroDoc?.pool || xkiroDoc?.keys || [];
         const totalKeys = j2vPool.length + elevenPool.length + thumbPool.length + xkiroPool.length;
 
-        const activeHost = n8nDoc?.activeInstance || 'https://cmpunktg35.app.n8n.cloud';
+        const activeHost = n8nDoc?.activeInstance || 'https://cmpunktg36.app.n8n.cloud';
         const cleanHost = activeHost.replace(/^https?:\/\//, '').replace(/\/$/, '');
 
         return {
@@ -410,7 +410,7 @@ export async function handler(event) {
 
         const cleanDestHost = String(newHost).replace(/^https?:\/\//, '').replace(/\/$/, '');
         const cleanDestBaseUrl = `https://${cleanDestHost}`;
-        const cleanSrcHost = String(currentDoc.activeInstance || 'cmpunktg35.app.n8n.cloud').replace(/^https?:\/\//, '').replace(/\/$/, '');
+        const cleanSrcHost = String(currentDoc.activeInstance || 'cmpunktg36.app.n8n.cloud').replace(/^https?:\/\//, '').replace(/\/$/, '');
 
         // Snapshot current instance for instant rollback
         const previousSnapshot = {
@@ -465,7 +465,7 @@ export async function handler(event) {
         }
 
         function extractFlagshipWorkflows(workflows) {
-          const map = { viralShorts: null, worldMysteries: null, last24Hours: null, horror3am: null, timeTravelInfluencer: null, familyMicroDrama: null, islamicStoriesHindi: null };
+          const map = { viralShorts: null, worldMysteries: null, last24Hours: null, horror3am: null, timeTravelInfluencer: null, familyMicroDrama: null, islamicStoriesHindi: null, errorHandler: null };
           // Tier 1: Look specifically for 'Webhook Based' (exact production flagship pipelines)
           for (const wf of workflows) {
             const name = wf.name || '';
@@ -477,6 +477,7 @@ export async function handler(event) {
             else if (/time\s*travel\s*influencer/i.test(name) && /webhook\s*based/i.test(name)) map.timeTravelInfluencer = wf.id;
             else if (/ghar\s*ki\s*kahani|family\s*micro\s*drama/i.test(name) && /webhook\s*based/i.test(name)) map.familyMicroDrama = wf.id;
             else if (/islamic\s*stories/i.test(name) && /webhook\s*based/i.test(name)) map.islamicStoriesHindi = wf.id;
+            else if (/universal\s*error\s*recovery\s*handler/i.test(name)) map.errorHandler = wf.id;
           }
           // Tier 2: Fallback if no Webhook Based match found
           for (const wf of workflows) {
@@ -489,6 +490,7 @@ export async function handler(event) {
             if (!map.timeTravelInfluencer && /time\s*travel\s*influencer/i.test(name)) map.timeTravelInfluencer = wf.id;
             if (!map.familyMicroDrama && /ghar\s*ki\s*kahani|family\s*micro\s*drama/i.test(name)) map.familyMicroDrama = wf.id;
             if (!map.islamicStoriesHindi && /islamic\s*stories/i.test(name)) map.islamicStoriesHindi = wf.id;
+            if (!map.errorHandler && /error\s*recovery\s*handler/i.test(name)) map.errorHandler = wf.id;
           }
           return map;
         }
@@ -499,11 +501,10 @@ export async function handler(event) {
         // If destination does not have the flagship workflows yet, transfer them!
         if (!flagshipMap.viralShorts || destWorkflows.length === 0) {
           let srcEmail = currentDoc?.adminCredentials?.email;
-          if (cleanSrcHost.includes('cmpunktg31')) srcEmail = 'cmpunktg31@gmail.com';
-          else if (cleanSrcHost.includes('cmpunktg30')) srcEmail = 'cmpunktg30@gmail.com';
-          else if (cleanSrcHost.includes('cmpunktg1outlook')) srcEmail = 'cmpunktg1@outlook.com';
-          else if (cleanSrcHost.includes('cmpunktg29')) srcEmail = 'cmpunktg29@gmail.com';
-          if (!srcEmail) srcEmail = currentDoc?.adminCredentials?.email || 'cmpunktg31@gmail.com';
+          const srcSubMatch = cleanSrcHost.match(/^(cmpunktg\d+)/i);
+          if (cleanSrcHost.includes('cmpunktg1outlook')) srcEmail = 'cmpunktg1@outlook.com';
+          else if (srcSubMatch) srcEmail = `${srcSubMatch[1].toLowerCase()}@gmail.com`;
+          if (!srcEmail) srcEmail = currentDoc?.adminCredentials?.email || 'cmpunktg36@gmail.com';
 
           const srcPassword = currentDoc?.adminCredentials?.password || process.env.N8N_ADMIN_PASSWORD || '@Suzainkhan6361';
 
@@ -571,12 +572,9 @@ export async function handler(event) {
                       }
 
                       let jsonStr = JSON.stringify(cleanWf);
+                      const cleanDestSub = cleanDestHost.split('.')[0];
                       jsonStr = jsonStr.replaceAll(cleanSrcHost, cleanDestHost);
-                      jsonStr = jsonStr.replaceAll('cmpunktg1outlook', cleanDestHost);
-                      jsonStr = jsonStr.replaceAll('cmpunktg29', cleanDestHost);
-                      jsonStr = jsonStr.replaceAll('cmpunktg35', cleanDestHost).replaceAll('cmpunktg35', cleanDestHost);
-                      jsonStr = jsonStr.replaceAll('cmpunktg30', cleanDestHost);
-                      jsonStr = jsonStr.replaceAll('cmpunktg31', cleanDestHost);
+                      jsonStr = jsonStr.replace(/cmpunktg(?:1outlook|29|30|31|32|33|34|35|36)(?=\.app\.n8n\.cloud)/gi, cleanDestSub);
                       const payload = JSON.parse(jsonStr);
 
                       const createRes = await fetch(`https://${cleanDestHost}/rest/workflows`, {
@@ -643,10 +641,8 @@ export async function handler(event) {
                 }
 
                 let jsonStr = JSON.stringify(cleanWf);
-                jsonStr = jsonStr.replaceAll('cmpunktg29', cleanDestHost);
-                jsonStr = jsonStr.replaceAll('cmpunktg1outlook', cleanDestHost);
-                jsonStr = jsonStr.replaceAll('cmpunktg30', cleanDestHost);
-                jsonStr = jsonStr.replaceAll('cmpunktg31', cleanDestHost);
+                const cleanDestSub = cleanDestHost.split('.')[0];
+                jsonStr = jsonStr.replace(/cmpunktg(?:1outlook|29|30|31|32|33|34|35|36)(?=\.app\.n8n\.cloud)/gi, cleanDestSub);
                 const payload = JSON.parse(jsonStr);
 
                 const createRes = await fetch(`https://${cleanDestHost}/rest/workflows`, {
@@ -663,6 +659,10 @@ export async function handler(event) {
                   else if (tmpl.role === 'worldMysteries') flagshipMap.worldMysteries = newWf.id;
                   else if (tmpl.role === 'last24Hours') flagshipMap.last24Hours = newWf.id;
                   else if (tmpl.role === 'horror3am') flagshipMap.horror3am = newWf.id;
+                  else if (tmpl.role === 'timeTravelInfluencer') flagshipMap.timeTravelInfluencer = newWf.id;
+                  else if (tmpl.role === 'familyMicroDrama') flagshipMap.familyMicroDrama = newWf.id;
+                  else if (tmpl.role === 'islamicStoriesHindi') flagshipMap.islamicStoriesHindi = newWf.id;
+                  else if (tmpl.role === 'errorHandler') flagshipMap.errorHandler = newWf.id;
                 } else {
                   const errText = await createRes.text().catch(() => '');
                   console.warn(`[migrate-n8n] Master template create ${tmpl.role} failed (${createRes.status}):`, errText.slice(0, 200));
@@ -702,6 +702,7 @@ export async function handler(event) {
             if (preciseMap.timeTravelInfluencer) flagshipMap.timeTravelInfluencer = preciseMap.timeTravelInfluencer;
             if (preciseMap.familyMicroDrama) flagshipMap.familyMicroDrama = preciseMap.familyMicroDrama;
             if (preciseMap.islamicStoriesHindi) flagshipMap.islamicStoriesHindi = preciseMap.islamicStoriesHindi;
+            if (preciseMap.errorHandler) flagshipMap.errorHandler = preciseMap.errorHandler;
           }
         } catch (rescanErr) {
           console.warn('[migrate-n8n] Error during final flagship scan:', rescanErr.message);
@@ -709,13 +710,14 @@ export async function handler(event) {
 
         // Final mapped flagship IDs
         const newProductionWorkflows = {
-          viralShorts: flagshipMap.viralShorts || currentDoc?.productionWorkflows?.viralShorts || 'UKWYwnlKuCqTazIG',
-          worldMysteries: flagshipMap.worldMysteries || currentDoc?.productionWorkflows?.worldMysteries || 'i458lFk0Pnf2cSHY',
-          last24Hours: flagshipMap.last24Hours || currentDoc?.productionWorkflows?.last24Hours || 'PQKEFVjhD3P2yfnZ',
-          horror3am: flagshipMap.horror3am || currentDoc?.productionWorkflows?.horror3am || '94IjipHAsUQWjkun',
-          timeTravelInfluencer: flagshipMap.timeTravelInfluencer || currentDoc?.productionWorkflows?.timeTravelInfluencer || '0IxJ385ACJjVJ2o9',
-          familyMicroDrama: flagshipMap.familyMicroDrama || currentDoc?.productionWorkflows?.familyMicroDrama || 'NymNAsVCHNff4DWs',
-          islamicStoriesHindi: flagshipMap.islamicStoriesHindi || currentDoc?.productionWorkflows?.islamicStoriesHindi || 'Hz1yIP2AEO9iq7Bu'
+          viralShorts: flagshipMap.viralShorts || currentDoc?.productionWorkflows?.viralShorts || '2ermdIJB2spqADin',
+          worldMysteries: flagshipMap.worldMysteries || currentDoc?.productionWorkflows?.worldMysteries || 'pZ6Kz20E9pR987QV',
+          last24Hours: flagshipMap.last24Hours || currentDoc?.productionWorkflows?.last24Hours || 'RsPaEiz5bi1Q2w8z',
+          horror3am: flagshipMap.horror3am || currentDoc?.productionWorkflows?.horror3am || 'AtjlnH3GuFelvkou',
+          timeTravelInfluencer: flagshipMap.timeTravelInfluencer || currentDoc?.productionWorkflows?.timeTravelInfluencer || 'WyTLaDtFXY1bEFsV',
+          familyMicroDrama: flagshipMap.familyMicroDrama || currentDoc?.productionWorkflows?.familyMicroDrama || '3E6YwakGmqrXAmMG',
+          islamicStoriesHindi: flagshipMap.islamicStoriesHindi || currentDoc?.productionWorkflows?.islamicStoriesHindi || 'DVNFKAyjUfUvbWTY',
+          errorHandler: flagshipMap.errorHandler || currentDoc?.productionWorkflows?.errorHandler || 'j1cODqhIcWmZGbTT'
         };
 
         // Dual format webhooks: snake_case for generators, camelCase for UI tables
@@ -749,6 +751,7 @@ export async function handler(event) {
               activeInstance: cleanDestBaseUrl,
               mcpToken: mcpToken || currentDoc.mcpToken || '',
               workflowId: newProductionWorkflows.viralShorts,
+              errorWorkflowId: newProductionWorkflows.errorHandler,
               productionWorkflows: newProductionWorkflows,
               adminCredentials: { email, password },
               webhooks: newWebhooks,
@@ -937,7 +940,7 @@ export async function handler(event) {
       case 'auto-detect-workflow-ids': {
         const sysCol = db.collection('system_config');
         const n8nDoc = await sysCol.findOne({ _id: 'n8n_configuration' });
-        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg35.app.n8n.cloud';
+        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg36.app.n8n.cloud';
         const cleanHost = activeBaseUrl.replace(/^https?:\/\//, '').replace(/\/$/, '');
         const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN || '';
 
@@ -963,6 +966,8 @@ export async function handler(event) {
               detected.familyMicroDrama = wf.id;
             } else if (/islamic\s*stories/i.test(name) && !/before|copy|draft|backup|test/i.test(name) && !detected.islamicStoriesHindi) {
               detected.islamicStoriesHindi = wf.id;
+            } else if (/universal\s*error\s*recovery\s*handler/i.test(name) && !detected.errorHandler) {
+              detected.errorHandler = wf.id;
             }
           }
         } catch (mcpErr) {
@@ -975,9 +980,10 @@ export async function handler(event) {
             worldMysteries: detected.worldMysteries || n8nDoc?.productionWorkflows?.worldMysteries,
             last24Hours: detected.last24Hours || n8nDoc?.productionWorkflows?.last24Hours,
             horror3am: detected.horror3am || n8nDoc?.productionWorkflows?.horror3am,
-            timeTravelInfluencer: detected.timeTravelInfluencer || n8nDoc?.productionWorkflows?.timeTravelInfluencer || '0IxJ385ACJjVJ2o9',
-            familyMicroDrama: detected.familyMicroDrama || n8nDoc?.productionWorkflows?.familyMicroDrama || 'NymNAsVCHNff4DWs',
-            islamicStoriesHindi: detected.islamicStoriesHindi || n8nDoc?.productionWorkflows?.islamicStoriesHindi || 'Hz1yIP2AEO9iq7Bu'
+            timeTravelInfluencer: detected.timeTravelInfluencer || n8nDoc?.productionWorkflows?.timeTravelInfluencer || 'WyTLaDtFXY1bEFsV',
+            familyMicroDrama: detected.familyMicroDrama || n8nDoc?.productionWorkflows?.familyMicroDrama || '3E6YwakGmqrXAmMG',
+            islamicStoriesHindi: detected.islamicStoriesHindi || n8nDoc?.productionWorkflows?.islamicStoriesHindi || 'DVNFKAyjUfUvbWTY',
+            errorHandler: detected.errorHandler || n8nDoc?.productionWorkflows?.errorHandler || n8nDoc?.errorWorkflowId || 'j1cODqhIcWmZGbTT'
           };
 
           await sysCol.updateOne(
@@ -985,6 +991,7 @@ export async function handler(event) {
             {
               $set: {
                 workflowId: updatedWorkflows.viralShorts || n8nDoc?.workflowId,
+                errorWorkflowId: updatedWorkflows.errorHandler,
                 productionWorkflows: updatedWorkflows,
                 updatedAt: new Date().toISOString()
               }
@@ -4313,15 +4320,15 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
         const sysCol = db.collection('system_config');
         const doc = await sysCol.findOne({ _id: 'n8n_configuration' });
         const webhooks = doc?.webhooks || {
-          viralShorts: 'https://cmpunktg35.app.n8n.cloud/webhook/viral-shorts-ai',
-          storyApproval: 'https://cmpunktg35.app.n8n.cloud/webhook/story-approval',
-          youtubeUpload: 'https://cmpunktg35.app.n8n.cloud/webhook/viral-shorts-ai-youtube-upload',
-          worldMysteries: 'https://cmpunktg35.app.n8n.cloud/webhook/template-world-mysteries',
-          last24Hours: 'https://cmpunktg35.app.n8n.cloud/webhook/template-last-24-hours',
-          horror3am: 'https://cmpunktg35.app.n8n.cloud/webhook/template-3am-horror',
-          timeTravelInfluencer: 'https://cmpunktg35.app.n8n.cloud/webhook/template-time-travel-influencer',
-          familyMicroDrama: 'https://cmpunktg35.app.n8n.cloud/webhook/ghar-ki-kahani',
-          islamicStoriesHindi: 'https://cmpunktg35.app.n8n.cloud/webhook/islamic-stories-hindi'
+          viralShorts: 'https://cmpunktg36.app.n8n.cloud/webhook/viral-shorts-ai',
+          storyApproval: 'https://cmpunktg36.app.n8n.cloud/webhook/story-approval',
+          youtubeUpload: 'https://cmpunktg36.app.n8n.cloud/webhook/viral-shorts-ai-youtube-upload',
+          worldMysteries: 'https://cmpunktg36.app.n8n.cloud/webhook/template-world-mysteries',
+          last24Hours: 'https://cmpunktg36.app.n8n.cloud/webhook/template-last-24-hours',
+          horror3am: 'https://cmpunktg36.app.n8n.cloud/webhook/template-3am-horror',
+          timeTravelInfluencer: 'https://cmpunktg36.app.n8n.cloud/webhook/template-time-travel-influencer',
+          familyMicroDrama: 'https://cmpunktg36.app.n8n.cloud/webhook/ghar-ki-kahani',
+          islamicStoriesHindi: 'https://cmpunktg36.app.n8n.cloud/webhook/islamic-stories-hindi'
         };
 
         const results = {};
@@ -4430,16 +4437,16 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
           sysCol.findOne({ _id: 'workflow_node_config' })
         ]);
 
-        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg35.app.n8n.cloud';
-        const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI5M2U4YTMzMi0wMWQ5LTRjYjQtOWU2NS01MDk4MmRlOWM2OGUiLCJpc3MiOiJuOG4iLCJhdWQiOiJtY3Atc2VydmVyLWFwaSIsImp0aSI6IjlhZTNhYTNjLWI0YzAtNGJjNS1iOGYyLTA1ODAxM2I2ODEzZCIsImlhdCI6MTc5MTEwNDI0MH0.u-Q5eNHElQvlPoz-Al7udl1e4tXgOtcmPEc_JjwOnl8';
+        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg36.app.n8n.cloud';
+        const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxZjc3Y2U4YS1iZTRlLTQzOTYtODgzZC03MjljMDZkYmZlNmEiLCJpc3MiOiJuOG4iLCJqdGkiOiJiNTYxYzZhMC03YTQ5LTQyOGUtYmY2Zi0zYjlkOGNkMjBhZTgiLCJpYXQiOjE3OTU5NDIyNDUsImF1ZCI6Im1jcC1zZXJ2ZXItYXBpIn0.yBJNIa2FsRnepW8ETeldSGpmRahWvpwTBTbmAxQ3ubU';
 
-        const studioId = n8nDoc?.productionWorkflows?.viralShorts || n8nDoc?.workflowId || 'UKWYwnlKuCqTazIG';
-        const mysteriesId = n8nDoc?.productionWorkflows?.worldMysteries || 'i458lFk0Pnf2cSHY';
-        const last24hId = n8nDoc?.productionWorkflows?.last24Hours || 'PQKEFVjhD3P2yfnZ';
-        const horrorId = n8nDoc?.productionWorkflows?.horror3am || '94IjipHAsUQWjkun';
-        const timeTravelId = n8nDoc?.productionWorkflows?.timeTravelInfluencer || '0IxJ385ACJjVJ2o9';
-        const familyDramaId = n8nDoc?.productionWorkflows?.familyMicroDrama || 'NymNAsVCHNff4DWs';
-        const islamicStoriesId = n8nDoc?.productionWorkflows?.islamicStoriesHindi || n8nDoc?.productionWorkflows?.islamicStories || 'Hz1yIP2AEO9iq7Bu';
+        const studioId = n8nDoc?.productionWorkflows?.viralShorts || n8nDoc?.workflowId || '2ermdIJB2spqADin';
+        const mysteriesId = n8nDoc?.productionWorkflows?.worldMysteries || 'pZ6Kz20E9pR987QV';
+        const last24hId = n8nDoc?.productionWorkflows?.last24Hours || 'RsPaEiz5bi1Q2w8z';
+        const horrorId = n8nDoc?.productionWorkflows?.horror3am || 'AtjlnH3GuFelvkou';
+        const timeTravelId = n8nDoc?.productionWorkflows?.timeTravelInfluencer || 'WyTLaDtFXY1bEFsV';
+        const familyDramaId = n8nDoc?.productionWorkflows?.familyMicroDrama || '3E6YwakGmqrXAmMG';
+        const islamicStoriesId = n8nDoc?.productionWorkflows?.islamicStoriesHindi || n8nDoc?.productionWorkflows?.islamicStories || 'DVNFKAyjUfUvbWTY';
 
         const defaultWorkflows = [
           {
@@ -4757,16 +4764,16 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
 
         const sysCol = db.collection('system_config');
         const n8nDoc = await sysCol.findOne({ _id: 'n8n_configuration' });
-        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg35.app.n8n.cloud';
-        const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI5M2U4YTMzMi0wMWQ5LTRjYjQtOWU2NS01MDk4MmRlOWM2OGUiLCJpc3MiOiJuOG4iLCJhdWQiOiJtY3Atc2VydmVyLWFwaSIsImp0aSI6IjlhZTNhYTNjLWI0YzAtNGJjNS1iOGYyLTA1ODAxM2I2ODEzZCIsImlhdCI6MTc5MTEwNDI0MH0.u-Q5eNHElQvlPoz-Al7udl1e4tXgOtcmPEc_JjwOnl8';
+        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg36.app.n8n.cloud';
+        const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxZjc3Y2U4YS1iZTRlLTQzOTYtODgzZC03MjljMDZkYmZlNmEiLCJpc3MiOiJuOG4iLCJqdGkiOiJiNTYxYzZhMC03YTQ5LTQyOGUtYmY2Zi0zYjlkOGNkMjBhZTgiLCJpYXQiOjE3OTU5NDIyNDUsImF1ZCI6Im1jcC1zZXJ2ZXItYXBpIn0.yBJNIa2FsRnepW8ETeldSGpmRahWvpwTBTbmAxQ3ubU';
 
-        const studioId = n8nDoc?.productionWorkflows?.viralShorts || n8nDoc?.workflowId || 'UKWYwnlKuCqTazIG';
-        const mysteriesId = n8nDoc?.productionWorkflows?.worldMysteries || 'i458lFk0Pnf2cSHY';
-        const last24hId = n8nDoc?.productionWorkflows?.last24Hours || 'PQKEFVjhD3P2yfnZ';
-        const horrorId = n8nDoc?.productionWorkflows?.horror3am || '94IjipHAsUQWjkun';
+        const studioId = n8nDoc?.productionWorkflows?.viralShorts || n8nDoc?.workflowId || '2ermdIJB2spqADin';
+        const mysteriesId = n8nDoc?.productionWorkflows?.worldMysteries || 'pZ6Kz20E9pR987QV';
+        const last24hId = n8nDoc?.productionWorkflows?.last24Hours || 'RsPaEiz5bi1Q2w8z';
+        const horrorId = n8nDoc?.productionWorkflows?.horror3am || 'AtjlnH3GuFelvkou';
 
-        const timeTravelId = n8nDoc?.productionWorkflows?.timeTravelInfluencer || '0IxJ385ACJjVJ2o9';
-        const familyDramaId = n8nDoc?.productionWorkflows?.familyMicroDrama || 'NymNAsVCHNff4DWs';
+        const timeTravelId = n8nDoc?.productionWorkflows?.timeTravelInfluencer || 'WyTLaDtFXY1bEFsV';
+        const familyDramaId = n8nDoc?.productionWorkflows?.familyMicroDrama || '3E6YwakGmqrXAmMG';
         const flagshipWorkflows = [
           { id: studioId, name: 'Viral All-In-One AI [5 Direct Video Scenes - 75s]' },
           { id: mysteriesId, name: 'WORLD MYSTERIES & PARANORMAL [5 Direct Video Scenes - 75s]' },
@@ -4774,7 +4781,7 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
           { id: horrorId, name: '3-AM Horror [5 Direct Video Scenes - 75s]' },
           { id: timeTravelId, name: 'TIME TRAVEL INFLUENCER [5 Direct Video Scenes - 75s]' },
           { id: familyDramaId, name: 'Ghar Ki Kahani - Family Drama - Webhook Based' },
-          { id: n8nDoc?.productionWorkflows?.islamicStoriesHindi || 'Hz1yIP2AEO9iq7Bu', name: 'ISLAMIC STORIES-HINDI [5 Direct Video Scenes - 75s] - Webhook Based' }
+          { id: n8nDoc?.productionWorkflows?.islamicStoriesHindi || 'DVNFKAyjUfUvbWTY', name: 'ISLAMIC STORIES-HINDI [5 Direct Video Scenes - 75s] - Webhook Based' }
         ];
 
         let targetList = [];
@@ -4963,27 +4970,27 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
 
         const sysCol = db.collection('system_config');
         const n8nDoc = await sysCol.findOne({ _id: 'n8n_configuration' });
-        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg35.app.n8n.cloud';
-        const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI5M2U4YTMzMi0wMWQ5LTRjYjQtOWU2NS01MDk4MmRlOWM2OGUiLCJpc3MiOiJuOG4iLCJhdWQiOiJtY3Atc2VydmVyLWFwaSIsImp0aSI6IjlhZTNhYTNjLWI0YzAtNGJjNS1iOGYyLTA1ODAxM2I2ODEzZCIsImlhdCI6MTc5MTEwNDI0MH0.u-Q5eNHElQvlPoz-Al7udl1e4tXgOtcmPEc_JjwOnl8';
+        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg36.app.n8n.cloud';
+        const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxZjc3Y2U4YS1iZTRlLTQzOTYtODgzZC03MjljMDZkYmZlNmEiLCJpc3MiOiJuOG4iLCJqdGkiOiJiNTYxYzZhMC03YTQ5LTQyOGUtYmY2Zi0zYjlkOGNkMjBhZTgiLCJpYXQiOjE3OTU5NDIyNDUsImF1ZCI6Im1jcC1zZXJ2ZXItYXBpIn0.yBJNIa2FsRnepW8ETeldSGpmRahWvpwTBTbmAxQ3ubU';
 
         const shouldPublish = !!publish;
         const toolName = shouldPublish ? 'publish_workflow' : 'unpublish_workflow';
 
         // UNIVERSAL TOGGLE: Publish or Unpublish ALL 4 workflows at once
         if (workflowId === 'all') {
-          const studioId = n8nDoc?.productionWorkflows?.viralShorts || n8nDoc?.workflowId || 'UKWYwnlKuCqTazIG';
-          const mysteriesId = n8nDoc?.productionWorkflows?.worldMysteries || 'i458lFk0Pnf2cSHY';
-          const last24hId = n8nDoc?.productionWorkflows?.last24Hours || 'PQKEFVjhD3P2yfnZ';
-          const horrorId = n8nDoc?.productionWorkflows?.horror3am || '94IjipHAsUQWjkun';
+          const studioId = n8nDoc?.productionWorkflows?.viralShorts || n8nDoc?.workflowId || '2ermdIJB2spqADin';
+          const mysteriesId = n8nDoc?.productionWorkflows?.worldMysteries || 'pZ6Kz20E9pR987QV';
+          const last24hId = n8nDoc?.productionWorkflows?.last24Hours || 'RsPaEiz5bi1Q2w8z';
+          const horrorId = n8nDoc?.productionWorkflows?.horror3am || 'AtjlnH3GuFelvkou';
 
           const targets = [
             { id: studioId, name: 'Viral All-In-One AI [5 Direct Video Scenes - 75s]' },
             { id: mysteriesId, name: 'WORLD MYSTERIES & PARANORMAL [5 Direct Video Scenes - 75s]' },
             { id: last24hId, name: 'Last 24 Hours [5 Direct Video Scenes - 75s]' },
             { id: horrorId, name: '3-AM Horror [5 Direct Video Scenes - 75s]' },
-            { id: n8nDoc?.productionWorkflows?.timeTravelInfluencer || '0IxJ385ACJjVJ2o9', name: 'TIME TRAVEL INFLUENCER [5 Direct Video Scenes - 75s]' },
-            { id: n8nDoc?.productionWorkflows?.familyMicroDrama || 'NymNAsVCHNff4DWs', name: 'Ghar Ki Kahani - Family Drama - Webhook Based' },
-            { id: n8nDoc?.productionWorkflows?.islamicStoriesHindi || 'Hz1yIP2AEO9iq7Bu', name: 'ISLAMIC STORIES-HINDI [5 Direct Video Scenes - 75s] - Webhook Based' }
+            { id: n8nDoc?.productionWorkflows?.timeTravelInfluencer || 'WyTLaDtFXY1bEFsV', name: 'TIME TRAVEL INFLUENCER [5 Direct Video Scenes - 75s]' },
+            { id: n8nDoc?.productionWorkflows?.familyMicroDrama || '3E6YwakGmqrXAmMG', name: 'Ghar Ki Kahani - Family Drama - Webhook Based' },
+            { id: n8nDoc?.productionWorkflows?.islamicStoriesHindi || 'DVNFKAyjUfUvbWTY', name: 'ISLAMIC STORIES-HINDI [5 Direct Video Scenes - 75s] - Webhook Based' }
           ];
 
           const results = [];
@@ -5060,8 +5067,8 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
       case 'auto-detect-workflow-ids': {
         const sysCol = db.collection('system_config');
         const n8nDoc = await sysCol.findOne({ _id: 'n8n_configuration' });
-        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg35.app.n8n.cloud';
-        const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI5M2U4YTMzMi0wMWQ5LTRjYjQtOWU2NS01MDk4MmRlOWM2OGUiLCJpc3MiOiJuOG4iLCJhdWQiOiJtY3Atc2VydmVyLWFwaSIsImp0aSI6IjlhZTNhYTNjLWI0YzAtNGJjNS1iOGYyLTA1ODAxM2I2ODEzZCIsImlhdCI6MTc5MTEwNDI0MH0.u-Q5eNHElQvlPoz-Al7udl1e4tXgOtcmPEc_JjwOnl8';
+        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg36.app.n8n.cloud';
+        const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxZjc3Y2U4YS1iZTRlLTQzOTYtODgzZC03MjljMDZkYmZlNmEiLCJpc3MiOiJuOG4iLCJqdGkiOiJiNTYxYzZhMC03YTQ5LTQyOGUtYmY2Zi0zYjlkOGNkMjBhZTgiLCJpYXQiOjE3OTU5NDIyNDUsImF1ZCI6Im1jcC1zZXJ2ZXItYXBpIn0.yBJNIa2FsRnepW8ETeldSGpmRahWvpwTBTbmAxQ3ubU';
 
         try {
           const searchResult = await callN8nMcp(activeBaseUrl, mcpToken, 'search_workflows', { query: '' });
@@ -5085,10 +5092,10 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
           const horrorMatch = list.find(w => w.name && /3-?\s*am\s*horror/i.test(w.name));
 
           const detectedWorkflows = {
-            viralShorts: viralMatch?.id || n8nDoc?.productionWorkflows?.viralShorts || 'UKWYwnlKuCqTazIG',
-            worldMysteries: mysteriesMatch?.id || n8nDoc?.productionWorkflows?.worldMysteries || 'i458lFk0Pnf2cSHY',
-            last24Hours: last24hMatch?.id || n8nDoc?.productionWorkflows?.last24Hours || 'PQKEFVjhD3P2yfnZ',
-            horror3am: horrorMatch?.id || n8nDoc?.productionWorkflows?.horror3am || '94IjipHAsUQWjkun'
+            viralShorts: viralMatch?.id || n8nDoc?.productionWorkflows?.viralShorts || '2ermdIJB2spqADin',
+            worldMysteries: mysteriesMatch?.id || n8nDoc?.productionWorkflows?.worldMysteries || 'pZ6Kz20E9pR987QV',
+            last24Hours: last24hMatch?.id || n8nDoc?.productionWorkflows?.last24Hours || 'RsPaEiz5bi1Q2w8z',
+            horror3am: horrorMatch?.id || n8nDoc?.productionWorkflows?.horror3am || 'AtjlnH3GuFelvkou'
           };
 
           await sysCol.updateOne(
@@ -5136,22 +5143,22 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
       case 'get-cloud-workflow-status': {
         const sysCol = db.collection('system_config');
         const n8nDoc = await sysCol.findOne({ _id: 'n8n_configuration' });
-        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg35.app.n8n.cloud';
-        const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI5M2U4YTMzMi0wMWQ5LTRjYjQtOWU2NS01MDk4MmRlOWM2OGUiLCJpc3MiOiJuOG4iLCJhdWQiOiJtY3Atc2VydmVyLWFwaSIsImp0aSI6IjlhZTNhYTNjLWI0YzAtNGJjNS1iOGYyLTA1ODAxM2I2ODEzZCIsImlhdCI6MTc5MTEwNDI0MH0.u-Q5eNHElQvlPoz-Al7udl1e4tXgOtcmPEc_JjwOnl8';
+        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg36.app.n8n.cloud';
+        const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxZjc3Y2U4YS1iZTRlLTQzOTYtODgzZC03MjljMDZkYmZlNmEiLCJpc3MiOiJuOG4iLCJqdGkiOiJiNTYxYzZhMC03YTQ5LTQyOGUtYmY2Zi0zYjlkOGNkMjBhZTgiLCJpYXQiOjE3OTU5NDIyNDUsImF1ZCI6Im1jcC1zZXJ2ZXItYXBpIn0.yBJNIa2FsRnepW8ETeldSGpmRahWvpwTBTbmAxQ3ubU';
 
-        const studioId = n8nDoc?.productionWorkflows?.viralShorts || n8nDoc?.workflowId || 'UKWYwnlKuCqTazIG';
-        const mysteriesId = n8nDoc?.productionWorkflows?.worldMysteries || 'i458lFk0Pnf2cSHY';
-        const last24hId = n8nDoc?.productionWorkflows?.last24Hours || 'PQKEFVjhD3P2yfnZ';
-        const horrorId = n8nDoc?.productionWorkflows?.horror3am || '94IjipHAsUQWjkun';
+        const studioId = n8nDoc?.productionWorkflows?.viralShorts || n8nDoc?.workflowId || '2ermdIJB2spqADin';
+        const mysteriesId = n8nDoc?.productionWorkflows?.worldMysteries || 'pZ6Kz20E9pR987QV';
+        const last24hId = n8nDoc?.productionWorkflows?.last24Hours || 'RsPaEiz5bi1Q2w8z';
+        const horrorId = n8nDoc?.productionWorkflows?.horror3am || 'AtjlnH3GuFelvkou';
 
         const targets = [
           { id: studioId, name: 'Viral All-In-One AI [5 Direct Video Scenes - 75s]', key: 'viralShorts' },
           { id: mysteriesId, name: 'WORLD MYSTERIES & PARANORMAL [5 Direct Video Scenes - 75s]', key: 'worldMysteries' },
           { id: last24hId, name: 'Last 24 Hours [5 Direct Video Scenes - 75s]', key: 'last24Hours' },
           { id: horrorId, name: '3-AM Horror [5 Direct Video Scenes - 75s]', key: 'horror3am' },
-          { id: n8nDoc?.productionWorkflows?.timeTravelInfluencer || '0IxJ385ACJjVJ2o9', name: 'TIME TRAVEL INFLUENCER [5 Direct Video Scenes - 75s]', key: 'timeTravelInfluencer' },
-          { id: n8nDoc?.productionWorkflows?.familyMicroDrama || 'NymNAsVCHNff4DWs', name: 'Ghar Ki Kahani - Family Drama - Webhook Based', key: 'familyMicroDrama' },
-          { id: n8nDoc?.productionWorkflows?.islamicStoriesHindi || 'Hz1yIP2AEO9iq7Bu', name: 'ISLAMIC STORIES-HINDI [5 Direct Video Scenes - 75s] - Webhook Based', key: 'islamicStoriesHindi' }
+          { id: n8nDoc?.productionWorkflows?.timeTravelInfluencer || 'WyTLaDtFXY1bEFsV', name: 'TIME TRAVEL INFLUENCER [5 Direct Video Scenes - 75s]', key: 'timeTravelInfluencer' },
+          { id: n8nDoc?.productionWorkflows?.familyMicroDrama || '3E6YwakGmqrXAmMG', name: 'Ghar Ki Kahani - Family Drama - Webhook Based', key: 'familyMicroDrama' },
+          { id: n8nDoc?.productionWorkflows?.islamicStoriesHindi || 'DVNFKAyjUfUvbWTY', name: 'ISLAMIC STORIES-HINDI [5 Direct Video Scenes - 75s] - Webhook Based', key: 'islamicStoriesHindi' }
         ];
 
         const statuses = {};
@@ -5320,16 +5327,16 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
 
         const sysCol = db.collection('system_config');
         const n8nDoc = await sysCol.findOne({ _id: 'n8n_configuration' });
-        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg35.app.n8n.cloud';
-        const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI5M2U4YTMzMi0wMWQ5LTRjYjQtOWU2NS01MDk4MmRlOWM2OGUiLCJpc3MiOiJuOG4iLCJhdWQiOiJtY3Atc2VydmVyLWFwaSIsImp0aSI6IjlhZTNhYTNjLWI0YzAtNGJjNS1iOGYyLTA1ODAxM2I2ODEzZCIsImlhdCI6MTc5MTEwNDI0MH0.u-Q5eNHElQvlPoz-Al7udl1e4tXgOtcmPEc_JjwOnl8';
+        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg36.app.n8n.cloud';
+        const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxZjc3Y2U4YS1iZTRlLTQzOTYtODgzZC03MjljMDZkYmZlNmEiLCJpc3MiOiJuOG4iLCJqdGkiOiJiNTYxYzZhMC03YTQ5LTQyOGUtYmY2Zi0zYjlkOGNkMjBhZTgiLCJpYXQiOjE3OTU5NDIyNDUsImF1ZCI6Im1jcC1zZXJ2ZXItYXBpIn0.yBJNIa2FsRnepW8ETeldSGpmRahWvpwTBTbmAxQ3ubU';
 
-        const studioId = n8nDoc?.productionWorkflows?.viralShorts || n8nDoc?.workflowId || 'UKWYwnlKuCqTazIG';
-        const mysteriesId = n8nDoc?.productionWorkflows?.worldMysteries || 'i458lFk0Pnf2cSHY';
-        const last24hId = n8nDoc?.productionWorkflows?.last24Hours || 'PQKEFVjhD3P2yfnZ';
-        const horrorId = n8nDoc?.productionWorkflows?.horror3am || '94IjipHAsUQWjkun';
+        const studioId = n8nDoc?.productionWorkflows?.viralShorts || n8nDoc?.workflowId || '2ermdIJB2spqADin';
+        const mysteriesId = n8nDoc?.productionWorkflows?.worldMysteries || 'pZ6Kz20E9pR987QV';
+        const last24hId = n8nDoc?.productionWorkflows?.last24Hours || 'RsPaEiz5bi1Q2w8z';
+        const horrorId = n8nDoc?.productionWorkflows?.horror3am || 'AtjlnH3GuFelvkou';
 
-        const timeTravelId = n8nDoc?.productionWorkflows?.timeTravelInfluencer || '0IxJ385ACJjVJ2o9';
-        const familyDramaId = n8nDoc?.productionWorkflows?.familyMicroDrama || 'NymNAsVCHNff4DWs';
+        const timeTravelId = n8nDoc?.productionWorkflows?.timeTravelInfluencer || 'WyTLaDtFXY1bEFsV';
+        const familyDramaId = n8nDoc?.productionWorkflows?.familyMicroDrama || '3E6YwakGmqrXAmMG';
         const flagshipWorkflows = [
           { id: studioId, name: 'Viral All-In-One AI [5 Direct Video Scenes - 75s]' },
           { id: mysteriesId, name: 'WORLD MYSTERIES & PARANORMAL [5 Direct Video Scenes - 75s]' },
@@ -5337,7 +5344,7 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
           { id: horrorId, name: '3-AM Horror [5 Direct Video Scenes - 75s]' },
           { id: timeTravelId, name: 'TIME TRAVEL INFLUENCER [5 Direct Video Scenes - 75s]' },
           { id: familyDramaId, name: 'Ghar Ki Kahani - Family Drama - Webhook Based' },
-          { id: n8nDoc?.productionWorkflows?.islamicStoriesHindi || 'Hz1yIP2AEO9iq7Bu', name: 'ISLAMIC STORIES-HINDI [5 Direct Video Scenes - 75s] - Webhook Based' }
+          { id: n8nDoc?.productionWorkflows?.islamicStoriesHindi || 'DVNFKAyjUfUvbWTY', name: 'ISLAMIC STORIES-HINDI [5 Direct Video Scenes - 75s] - Webhook Based' }
         ];
 
         let targetList = [];
@@ -5523,16 +5530,16 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
 
         const sysCol = db.collection('system_config');
         const n8nDoc = await sysCol.findOne({ _id: 'n8n_configuration' });
-        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg35.app.n8n.cloud';
-        const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI5M2U4YTMzMi0wMWQ5LTRjYjQtOWU2NS01MDk4MmRlOWM2OGUiLCJpc3MiOiJuOG4iLCJhdWQiOiJtY3Atc2VydmVyLWFwaSIsImp0aSI6IjlhZTNhYTNjLWI0YzAtNGJjNS1iOGYyLTA1ODAxM2I2ODEzZCIsImlhdCI6MTc5MTEwNDI0MH0.u-Q5eNHElQvlPoz-Al7udl1e4tXgOtcmPEc_JjwOnl8';
+        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg36.app.n8n.cloud';
+        const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxZjc3Y2U4YS1iZTRlLTQzOTYtODgzZC03MjljMDZkYmZlNmEiLCJpc3MiOiJuOG4iLCJqdGkiOiJiNTYxYzZhMC03YTQ5LTQyOGUtYmY2Zi0zYjlkOGNkMjBhZTgiLCJpYXQiOjE3OTU5NDIyNDUsImF1ZCI6Im1jcC1zZXJ2ZXItYXBpIn0.yBJNIa2FsRnepW8ETeldSGpmRahWvpwTBTbmAxQ3ubU';
 
-        const studioId = n8nDoc?.productionWorkflows?.viralShorts || n8nDoc?.workflowId || 'UKWYwnlKuCqTazIG';
-        const mysteriesId = n8nDoc?.productionWorkflows?.worldMysteries || 'i458lFk0Pnf2cSHY';
-        const last24hId = n8nDoc?.productionWorkflows?.last24Hours || 'PQKEFVjhD3P2yfnZ';
-        const horrorId = n8nDoc?.productionWorkflows?.horror3am || '94IjipHAsUQWjkun';
+        const studioId = n8nDoc?.productionWorkflows?.viralShorts || n8nDoc?.workflowId || '2ermdIJB2spqADin';
+        const mysteriesId = n8nDoc?.productionWorkflows?.worldMysteries || 'pZ6Kz20E9pR987QV';
+        const last24hId = n8nDoc?.productionWorkflows?.last24Hours || 'RsPaEiz5bi1Q2w8z';
+        const horrorId = n8nDoc?.productionWorkflows?.horror3am || 'AtjlnH3GuFelvkou';
 
-        const timeTravelId = n8nDoc?.productionWorkflows?.timeTravelInfluencer || '0IxJ385ACJjVJ2o9';
-        const familyDramaId = n8nDoc?.productionWorkflows?.familyMicroDrama || 'NymNAsVCHNff4DWs';
+        const timeTravelId = n8nDoc?.productionWorkflows?.timeTravelInfluencer || 'WyTLaDtFXY1bEFsV';
+        const familyDramaId = n8nDoc?.productionWorkflows?.familyMicroDrama || '3E6YwakGmqrXAmMG';
         const flagshipWorkflows = [
           { id: studioId, name: 'Viral All-In-One AI [5 Direct Video Scenes - 75s]' },
           { id: mysteriesId, name: 'WORLD MYSTERIES & PARANORMAL [5 Direct Video Scenes - 75s]' },
@@ -5540,7 +5547,7 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
           { id: horrorId, name: '3-AM Horror [5 Direct Video Scenes - 75s]' },
           { id: timeTravelId, name: 'TIME TRAVEL INFLUENCER [5 Direct Video Scenes - 75s]' },
           { id: familyDramaId, name: 'Ghar Ki Kahani - Family Drama - Webhook Based' },
-          { id: n8nDoc?.productionWorkflows?.islamicStoriesHindi || 'Hz1yIP2AEO9iq7Bu', name: 'ISLAMIC STORIES-HINDI [5 Direct Video Scenes - 75s] - Webhook Based' }
+          { id: n8nDoc?.productionWorkflows?.islamicStoriesHindi || 'DVNFKAyjUfUvbWTY', name: 'ISLAMIC STORIES-HINDI [5 Direct Video Scenes - 75s] - Webhook Based' }
         ];
 
         let targetList = [];
@@ -5746,16 +5753,16 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
 
         const sysCol = db.collection('system_config');
         const n8nDoc = await sysCol.findOne({ _id: 'n8n_configuration' });
-        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg35.app.n8n.cloud';
-        const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI5M2U4YTMzMi0wMWQ5LTRjYjQtOWU2NS01MDk4MmRlOWM2OGUiLCJpc3MiOiJuOG4iLCJhdWQiOiJtY3Atc2VydmVyLWFwaSIsImp0aSI6IjlhZTNhYTNjLWI0YzAtNGJjNS1iOGYyLTA1ODAxM2I2ODEzZCIsImlhdCI6MTc5MTEwNDI0MH0.u-Q5eNHElQvlPoz-Al7udl1e4tXgOtcmPEc_JjwOnl8';
+        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg36.app.n8n.cloud';
+        const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxZjc3Y2U4YS1iZTRlLTQzOTYtODgzZC03MjljMDZkYmZlNmEiLCJpc3MiOiJuOG4iLCJqdGkiOiJiNTYxYzZhMC03YTQ5LTQyOGUtYmY2Zi0zYjlkOGNkMjBhZTgiLCJpYXQiOjE3OTU5NDIyNDUsImF1ZCI6Im1jcC1zZXJ2ZXItYXBpIn0.yBJNIa2FsRnepW8ETeldSGpmRahWvpwTBTbmAxQ3ubU';
 
-        const studioId = n8nDoc?.productionWorkflows?.viralShorts || n8nDoc?.workflowId || 'UKWYwnlKuCqTazIG';
-        const mysteriesId = n8nDoc?.productionWorkflows?.worldMysteries || 'i458lFk0Pnf2cSHY';
-        const last24hId = n8nDoc?.productionWorkflows?.last24Hours || 'PQKEFVjhD3P2yfnZ';
-        const horrorId = n8nDoc?.productionWorkflows?.horror3am || '94IjipHAsUQWjkun';
+        const studioId = n8nDoc?.productionWorkflows?.viralShorts || n8nDoc?.workflowId || '2ermdIJB2spqADin';
+        const mysteriesId = n8nDoc?.productionWorkflows?.worldMysteries || 'pZ6Kz20E9pR987QV';
+        const last24hId = n8nDoc?.productionWorkflows?.last24Hours || 'RsPaEiz5bi1Q2w8z';
+        const horrorId = n8nDoc?.productionWorkflows?.horror3am || 'AtjlnH3GuFelvkou';
 
-        const timeTravelId = n8nDoc?.productionWorkflows?.timeTravelInfluencer || '0IxJ385ACJjVJ2o9';
-        const familyDramaId = n8nDoc?.productionWorkflows?.familyMicroDrama || 'NymNAsVCHNff4DWs';
+        const timeTravelId = n8nDoc?.productionWorkflows?.timeTravelInfluencer || 'WyTLaDtFXY1bEFsV';
+        const familyDramaId = n8nDoc?.productionWorkflows?.familyMicroDrama || '3E6YwakGmqrXAmMG';
         const flagshipWorkflows = [
           { id: studioId, name: 'Viral All-In-One AI [5 Direct Video Scenes - 75s]' },
           { id: mysteriesId, name: 'WORLD MYSTERIES & PARANORMAL [5 Direct Video Scenes - 75s]' },
@@ -5763,7 +5770,7 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
           { id: horrorId, name: '3-AM Horror [5 Direct Video Scenes - 75s]' },
           { id: timeTravelId, name: 'TIME TRAVEL INFLUENCER [5 Direct Video Scenes - 75s]' },
           { id: familyDramaId, name: 'Ghar Ki Kahani - Family Drama - Webhook Based' },
-          { id: n8nDoc?.productionWorkflows?.islamicStoriesHindi || 'Hz1yIP2AEO9iq7Bu', name: 'ISLAMIC STORIES-HINDI [5 Direct Video Scenes - 75s] - Webhook Based' }
+          { id: n8nDoc?.productionWorkflows?.islamicStoriesHindi || 'DVNFKAyjUfUvbWTY', name: 'ISLAMIC STORIES-HINDI [5 Direct Video Scenes - 75s] - Webhook Based' }
         ];
 
         let targetList = [];
@@ -6021,16 +6028,16 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
 
         const sysCol = db.collection('system_config');
         const n8nDoc = await sysCol.findOne({ _id: 'n8n_configuration' });
-        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg35.app.n8n.cloud';
+        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg36.app.n8n.cloud';
         const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN;
 
-        const studioId = n8nDoc?.productionWorkflows?.viralShorts || n8nDoc?.workflowId || 'UKWYwnlKuCqTazIG';
-        const mysteriesId = n8nDoc?.productionWorkflows?.worldMysteries || 'i458lFk0Pnf2cSHY';
-        const last24hId = n8nDoc?.productionWorkflows?.last24Hours || 'PQKEFVjhD3P2yfnZ';
-        const horrorId = n8nDoc?.productionWorkflows?.horror3am || '94IjipHAsUQWjkun';
+        const studioId = n8nDoc?.productionWorkflows?.viralShorts || n8nDoc?.workflowId || '2ermdIJB2spqADin';
+        const mysteriesId = n8nDoc?.productionWorkflows?.worldMysteries || 'pZ6Kz20E9pR987QV';
+        const last24hId = n8nDoc?.productionWorkflows?.last24Hours || 'RsPaEiz5bi1Q2w8z';
+        const horrorId = n8nDoc?.productionWorkflows?.horror3am || 'AtjlnH3GuFelvkou';
 
-        const timeTravelId = n8nDoc?.productionWorkflows?.timeTravelInfluencer || '0IxJ385ACJjVJ2o9';
-        const familyDramaId = n8nDoc?.productionWorkflows?.familyMicroDrama || 'NymNAsVCHNff4DWs';
+        const timeTravelId = n8nDoc?.productionWorkflows?.timeTravelInfluencer || 'WyTLaDtFXY1bEFsV';
+        const familyDramaId = n8nDoc?.productionWorkflows?.familyMicroDrama || '3E6YwakGmqrXAmMG';
         const flagshipWorkflows = [
           { id: studioId, name: 'Viral All-In-One AI [5 Direct Video Scenes - 75s]' },
           { id: mysteriesId, name: 'WORLD MYSTERIES & PARANORMAL [5 Direct Video Scenes - 75s]' },
@@ -6038,7 +6045,7 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
           { id: horrorId, name: '3-AM Horror [5 Direct Video Scenes - 75s]' },
           { id: timeTravelId, name: 'TIME TRAVEL INFLUENCER [5 Direct Video Scenes - 75s]' },
           { id: familyDramaId, name: 'Ghar Ki Kahani - Family Drama - Webhook Based' },
-          { id: n8nDoc?.productionWorkflows?.islamicStoriesHindi || 'Hz1yIP2AEO9iq7Bu', name: 'ISLAMIC STORIES-HINDI [5 Direct Video Scenes - 75s] - Webhook Based' }
+          { id: n8nDoc?.productionWorkflows?.islamicStoriesHindi || 'DVNFKAyjUfUvbWTY', name: 'ISLAMIC STORIES-HINDI [5 Direct Video Scenes - 75s] - Webhook Based' }
         ];
 
         let targetList = [];
@@ -6171,16 +6178,16 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
         const deleteSet = new Set(keysToDelete);
         const sysCol = db.collection('system_config');
         const n8nDoc = await sysCol.findOne({ _id: 'n8n_configuration' });
-        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg35.app.n8n.cloud';
+        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg36.app.n8n.cloud';
         const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN;
 
-        const studioId = n8nDoc?.productionWorkflows?.viralShorts || n8nDoc?.workflowId || 'UKWYwnlKuCqTazIG';
-        const mysteriesId = n8nDoc?.productionWorkflows?.worldMysteries || 'i458lFk0Pnf2cSHY';
-        const last24hId = n8nDoc?.productionWorkflows?.last24Hours || 'PQKEFVjhD3P2yfnZ';
-        const horrorId = n8nDoc?.productionWorkflows?.horror3am || '94IjipHAsUQWjkun';
+        const studioId = n8nDoc?.productionWorkflows?.viralShorts || n8nDoc?.workflowId || '2ermdIJB2spqADin';
+        const mysteriesId = n8nDoc?.productionWorkflows?.worldMysteries || 'pZ6Kz20E9pR987QV';
+        const last24hId = n8nDoc?.productionWorkflows?.last24Hours || 'RsPaEiz5bi1Q2w8z';
+        const horrorId = n8nDoc?.productionWorkflows?.horror3am || 'AtjlnH3GuFelvkou';
 
-        const timeTravelId = n8nDoc?.productionWorkflows?.timeTravelInfluencer || '0IxJ385ACJjVJ2o9';
-        const familyDramaId = n8nDoc?.productionWorkflows?.familyMicroDrama || 'NymNAsVCHNff4DWs';
+        const timeTravelId = n8nDoc?.productionWorkflows?.timeTravelInfluencer || 'WyTLaDtFXY1bEFsV';
+        const familyDramaId = n8nDoc?.productionWorkflows?.familyMicroDrama || '3E6YwakGmqrXAmMG';
         const flagshipWorkflows = [
           { id: studioId, name: 'Viral All-In-One AI [5 Direct Video Scenes - 75s]' },
           { id: mysteriesId, name: 'WORLD MYSTERIES & PARANORMAL [5 Direct Video Scenes - 75s]' },
@@ -6188,7 +6195,7 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
           { id: horrorId, name: '3-AM Horror [5 Direct Video Scenes - 75s]' },
           { id: timeTravelId, name: 'TIME TRAVEL INFLUENCER [5 Direct Video Scenes - 75s]' },
           { id: familyDramaId, name: 'Ghar Ki Kahani - Family Drama - Webhook Based' },
-          { id: n8nDoc?.productionWorkflows?.islamicStoriesHindi || 'Hz1yIP2AEO9iq7Bu', name: 'ISLAMIC STORIES-HINDI [5 Direct Video Scenes - 75s] - Webhook Based' }
+          { id: n8nDoc?.productionWorkflows?.islamicStoriesHindi || 'DVNFKAyjUfUvbWTY', name: 'ISLAMIC STORIES-HINDI [5 Direct Video Scenes - 75s] - Webhook Based' }
         ];
 
         let targetList = [];
@@ -6313,16 +6320,16 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
 
         const sysCol = db.collection('system_config');
         const n8nDoc = await sysCol.findOne({ _id: 'n8n_configuration' });
-        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg35.app.n8n.cloud';
+        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg36.app.n8n.cloud';
         const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN;
 
-        const studioId = n8nDoc?.productionWorkflows?.viralShorts || n8nDoc?.workflowId || 'UKWYwnlKuCqTazIG';
-        const mysteriesId = n8nDoc?.productionWorkflows?.worldMysteries || 'i458lFk0Pnf2cSHY';
-        const last24hId = n8nDoc?.productionWorkflows?.last24Hours || 'PQKEFVjhD3P2yfnZ';
-        const horrorId = n8nDoc?.productionWorkflows?.horror3am || '94IjipHAsUQWjkun';
+        const studioId = n8nDoc?.productionWorkflows?.viralShorts || n8nDoc?.workflowId || '2ermdIJB2spqADin';
+        const mysteriesId = n8nDoc?.productionWorkflows?.worldMysteries || 'pZ6Kz20E9pR987QV';
+        const last24hId = n8nDoc?.productionWorkflows?.last24Hours || 'RsPaEiz5bi1Q2w8z';
+        const horrorId = n8nDoc?.productionWorkflows?.horror3am || 'AtjlnH3GuFelvkou';
 
-        const timeTravelId = n8nDoc?.productionWorkflows?.timeTravelInfluencer || '0IxJ385ACJjVJ2o9';
-        const familyDramaId = n8nDoc?.productionWorkflows?.familyMicroDrama || 'NymNAsVCHNff4DWs';
+        const timeTravelId = n8nDoc?.productionWorkflows?.timeTravelInfluencer || 'WyTLaDtFXY1bEFsV';
+        const familyDramaId = n8nDoc?.productionWorkflows?.familyMicroDrama || '3E6YwakGmqrXAmMG';
         const flagshipWorkflows = [
           { id: studioId, name: 'Viral All-In-One AI [5 Direct Video Scenes - 75s]' },
           { id: mysteriesId, name: 'WORLD MYSTERIES & PARANORMAL [5 Direct Video Scenes - 75s]' },
@@ -6330,7 +6337,7 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
           { id: horrorId, name: '3-AM Horror [5 Direct Video Scenes - 75s]' },
           { id: timeTravelId, name: 'TIME TRAVEL INFLUENCER [5 Direct Video Scenes - 75s]' },
           { id: familyDramaId, name: 'Ghar Ki Kahani - Family Drama - Webhook Based' },
-          { id: n8nDoc?.productionWorkflows?.islamicStoriesHindi || 'Hz1yIP2AEO9iq7Bu', name: 'ISLAMIC STORIES-HINDI [5 Direct Video Scenes - 75s] - Webhook Based' }
+          { id: n8nDoc?.productionWorkflows?.islamicStoriesHindi || 'DVNFKAyjUfUvbWTY', name: 'ISLAMIC STORIES-HINDI [5 Direct Video Scenes - 75s] - Webhook Based' }
         ];
 
         let targetList = [];
@@ -6455,16 +6462,16 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
         const deleteSet = new Set(keysToDelete);
         const sysCol = db.collection('system_config');
         const n8nDoc = await sysCol.findOne({ _id: 'n8n_configuration' });
-        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg35.app.n8n.cloud';
+        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg36.app.n8n.cloud';
         const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN;
 
-        const studioId = n8nDoc?.productionWorkflows?.viralShorts || n8nDoc?.workflowId || 'UKWYwnlKuCqTazIG';
-        const mysteriesId = n8nDoc?.productionWorkflows?.worldMysteries || 'i458lFk0Pnf2cSHY';
-        const last24hId = n8nDoc?.productionWorkflows?.last24Hours || 'PQKEFVjhD3P2yfnZ';
-        const horrorId = n8nDoc?.productionWorkflows?.horror3am || '94IjipHAsUQWjkun';
+        const studioId = n8nDoc?.productionWorkflows?.viralShorts || n8nDoc?.workflowId || '2ermdIJB2spqADin';
+        const mysteriesId = n8nDoc?.productionWorkflows?.worldMysteries || 'pZ6Kz20E9pR987QV';
+        const last24hId = n8nDoc?.productionWorkflows?.last24Hours || 'RsPaEiz5bi1Q2w8z';
+        const horrorId = n8nDoc?.productionWorkflows?.horror3am || 'AtjlnH3GuFelvkou';
 
-        const timeTravelId = n8nDoc?.productionWorkflows?.timeTravelInfluencer || '0IxJ385ACJjVJ2o9';
-        const familyDramaId = n8nDoc?.productionWorkflows?.familyMicroDrama || 'NymNAsVCHNff4DWs';
+        const timeTravelId = n8nDoc?.productionWorkflows?.timeTravelInfluencer || 'WyTLaDtFXY1bEFsV';
+        const familyDramaId = n8nDoc?.productionWorkflows?.familyMicroDrama || '3E6YwakGmqrXAmMG';
         const flagshipWorkflows = [
           { id: studioId, name: 'Viral All-In-One AI [5 Direct Video Scenes - 75s]' },
           { id: mysteriesId, name: 'WORLD MYSTERIES & PARANORMAL [5 Direct Video Scenes - 75s]' },
@@ -6472,7 +6479,7 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
           { id: horrorId, name: '3-AM Horror [5 Direct Video Scenes - 75s]' },
           { id: timeTravelId, name: 'TIME TRAVEL INFLUENCER [5 Direct Video Scenes - 75s]' },
           { id: familyDramaId, name: 'Ghar Ki Kahani - Family Drama - Webhook Based' },
-          { id: n8nDoc?.productionWorkflows?.islamicStoriesHindi || 'Hz1yIP2AEO9iq7Bu', name: 'ISLAMIC STORIES-HINDI [5 Direct Video Scenes - 75s] - Webhook Based' }
+          { id: n8nDoc?.productionWorkflows?.islamicStoriesHindi || 'DVNFKAyjUfUvbWTY', name: 'ISLAMIC STORIES-HINDI [5 Direct Video Scenes - 75s] - Webhook Based' }
         ];
 
         let targetList = [];
@@ -6597,16 +6604,16 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
 
         const sysCol = db.collection('system_config');
         const n8nDoc = await sysCol.findOne({ _id: 'n8n_configuration' });
-        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg35.app.n8n.cloud';
+        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg36.app.n8n.cloud';
         const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN;
 
-        const studioId = n8nDoc?.productionWorkflows?.viralShorts || n8nDoc?.workflowId || 'UKWYwnlKuCqTazIG';
-        const mysteriesId = n8nDoc?.productionWorkflows?.worldMysteries || 'i458lFk0Pnf2cSHY';
-        const last24hId = n8nDoc?.productionWorkflows?.last24Hours || 'PQKEFVjhD3P2yfnZ';
-        const horrorId = n8nDoc?.productionWorkflows?.horror3am || '94IjipHAsUQWjkun';
+        const studioId = n8nDoc?.productionWorkflows?.viralShorts || n8nDoc?.workflowId || '2ermdIJB2spqADin';
+        const mysteriesId = n8nDoc?.productionWorkflows?.worldMysteries || 'pZ6Kz20E9pR987QV';
+        const last24hId = n8nDoc?.productionWorkflows?.last24Hours || 'RsPaEiz5bi1Q2w8z';
+        const horrorId = n8nDoc?.productionWorkflows?.horror3am || 'AtjlnH3GuFelvkou';
 
-        const timeTravelId = n8nDoc?.productionWorkflows?.timeTravelInfluencer || '0IxJ385ACJjVJ2o9';
-        const familyDramaId = n8nDoc?.productionWorkflows?.familyMicroDrama || 'NymNAsVCHNff4DWs';
+        const timeTravelId = n8nDoc?.productionWorkflows?.timeTravelInfluencer || 'WyTLaDtFXY1bEFsV';
+        const familyDramaId = n8nDoc?.productionWorkflows?.familyMicroDrama || '3E6YwakGmqrXAmMG';
         const flagshipWorkflows = [
           { id: studioId, name: 'Viral All-In-One AI [5 Direct Video Scenes - 75s]' },
           { id: mysteriesId, name: 'WORLD MYSTERIES & PARANORMAL [5 Direct Video Scenes - 75s]' },
@@ -6614,7 +6621,7 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
           { id: horrorId, name: '3-AM Horror [5 Direct Video Scenes - 75s]' },
           { id: timeTravelId, name: 'TIME TRAVEL INFLUENCER [5 Direct Video Scenes - 75s]' },
           { id: familyDramaId, name: 'Ghar Ki Kahani - Family Drama - Webhook Based' },
-          { id: n8nDoc?.productionWorkflows?.islamicStoriesHindi || 'Hz1yIP2AEO9iq7Bu', name: 'ISLAMIC STORIES-HINDI [5 Direct Video Scenes - 75s] - Webhook Based' }
+          { id: n8nDoc?.productionWorkflows?.islamicStoriesHindi || 'DVNFKAyjUfUvbWTY', name: 'ISLAMIC STORIES-HINDI [5 Direct Video Scenes - 75s] - Webhook Based' }
         ];
 
         let targetList = [];
@@ -6739,16 +6746,16 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
         const deleteSet = new Set(keysToDelete);
         const sysCol = db.collection('system_config');
         const n8nDoc = await sysCol.findOne({ _id: 'n8n_configuration' });
-        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg35.app.n8n.cloud';
+        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg36.app.n8n.cloud';
         const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN;
 
-        const studioId = n8nDoc?.productionWorkflows?.viralShorts || n8nDoc?.workflowId || 'UKWYwnlKuCqTazIG';
-        const mysteriesId = n8nDoc?.productionWorkflows?.worldMysteries || 'i458lFk0Pnf2cSHY';
-        const last24hId = n8nDoc?.productionWorkflows?.last24Hours || 'PQKEFVjhD3P2yfnZ';
-        const horrorId = n8nDoc?.productionWorkflows?.horror3am || '94IjipHAsUQWjkun';
+        const studioId = n8nDoc?.productionWorkflows?.viralShorts || n8nDoc?.workflowId || '2ermdIJB2spqADin';
+        const mysteriesId = n8nDoc?.productionWorkflows?.worldMysteries || 'pZ6Kz20E9pR987QV';
+        const last24hId = n8nDoc?.productionWorkflows?.last24Hours || 'RsPaEiz5bi1Q2w8z';
+        const horrorId = n8nDoc?.productionWorkflows?.horror3am || 'AtjlnH3GuFelvkou';
 
-        const timeTravelId = n8nDoc?.productionWorkflows?.timeTravelInfluencer || '0IxJ385ACJjVJ2o9';
-        const familyDramaId = n8nDoc?.productionWorkflows?.familyMicroDrama || 'NymNAsVCHNff4DWs';
+        const timeTravelId = n8nDoc?.productionWorkflows?.timeTravelInfluencer || 'WyTLaDtFXY1bEFsV';
+        const familyDramaId = n8nDoc?.productionWorkflows?.familyMicroDrama || '3E6YwakGmqrXAmMG';
         const flagshipWorkflows = [
           { id: studioId, name: 'Viral All-In-One AI [5 Direct Video Scenes - 75s]' },
           { id: mysteriesId, name: 'WORLD MYSTERIES & PARANORMAL [5 Direct Video Scenes - 75s]' },
@@ -6756,7 +6763,7 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
           { id: horrorId, name: '3-AM Horror [5 Direct Video Scenes - 75s]' },
           { id: timeTravelId, name: 'TIME TRAVEL INFLUENCER [5 Direct Video Scenes - 75s]' },
           { id: familyDramaId, name: 'Ghar Ki Kahani - Family Drama - Webhook Based' },
-          { id: n8nDoc?.productionWorkflows?.islamicStoriesHindi || 'Hz1yIP2AEO9iq7Bu', name: 'ISLAMIC STORIES-HINDI [5 Direct Video Scenes - 75s] - Webhook Based' }
+          { id: n8nDoc?.productionWorkflows?.islamicStoriesHindi || 'DVNFKAyjUfUvbWTY', name: 'ISLAMIC STORIES-HINDI [5 Direct Video Scenes - 75s] - Webhook Based' }
         ];
 
         let targetList = [];
@@ -6864,16 +6871,16 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
 
         const sysCol = db.collection('system_config');
         const n8nDoc = await sysCol.findOne({ _id: 'n8n_configuration' });
-        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg35.app.n8n.cloud';
-        const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI5ZjZiNDZmNi03OTZiLTQzMDItYTc1ZS1lZDVjNTJhODI0NWYiLCJpc3MiOiJuOG4iLCJqdGkiOiJiZjAwMTAxYS0xZGJjLTRmNTQtODdlYS1kZDQ5ZDFjMTNjNDYiLCJpYXQiOjE3OTM0NTk2MjQsImF1ZCI6Im1jcC1zZXJ2ZXItYXBpIn0.cKjDmcneQoshSuao5EX02iYxgR-t0g-qtZwKrS8BBOs';
+        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg36.app.n8n.cloud';
+        const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxZjc3Y2U4YS1iZTRlLTQzOTYtODgzZC03MjljMDZkYmZlNmEiLCJpc3MiOiJuOG4iLCJqdGkiOiJiNTYxYzZhMC03YTQ5LTQyOGUtYmY2Zi0zYjlkOGNkMjBhZTgiLCJpYXQiOjE3OTU5NDIyNDUsImF1ZCI6Im1jcC1zZXJ2ZXItYXBpIn0.yBJNIa2FsRnepW8ETeldSGpmRahWvpwTBTbmAxQ3ubU';
 
-        const studioId = n8nDoc?.productionWorkflows?.viralShorts || n8nDoc?.workflowId || 'pcf9IjqGQdh8Xc1j';
-        const mysteriesId = n8nDoc?.productionWorkflows?.worldMysteries || 'buKzlNj4nNot90a8';
-        const last24hId = n8nDoc?.productionWorkflows?.last24Hours || 'keivyIfrzdFMfGbm';
-        const horrorId = n8nDoc?.productionWorkflows?.horror3am || 'THZBHYFIw28UF1DX';
-        const timeTravelId = n8nDoc?.productionWorkflows?.timeTravelInfluencer || 'fAkSmCs2kg5MLEvM';
-        const familyDramaId = n8nDoc?.productionWorkflows?.familyMicroDrama || 'DyufUE0Sk1kgqnXb';
-        const islamicStoriesId = n8nDoc?.productionWorkflows?.islamicStoriesHindi || 'Hz1yIP2AEO9iq7Bu';
+        const studioId = n8nDoc?.productionWorkflows?.viralShorts || n8nDoc?.workflowId || '2ermdIJB2spqADin';
+        const mysteriesId = n8nDoc?.productionWorkflows?.worldMysteries || 'pZ6Kz20E9pR987QV';
+        const last24hId = n8nDoc?.productionWorkflows?.last24Hours || 'RsPaEiz5bi1Q2w8z';
+        const horrorId = n8nDoc?.productionWorkflows?.horror3am || 'AtjlnH3GuFelvkou';
+        const timeTravelId = n8nDoc?.productionWorkflows?.timeTravelInfluencer || 'WyTLaDtFXY1bEFsV';
+        const familyDramaId = n8nDoc?.productionWorkflows?.familyMicroDrama || '3E6YwakGmqrXAmMG';
+        const islamicStoriesId = n8nDoc?.productionWorkflows?.islamicStoriesHindi || 'DVNFKAyjUfUvbWTY';
 
         const flagshipWorkflows = [
           { id: studioId, name: 'Viral All-In-One AI [5 Direct Video Scenes - 75s]' },
@@ -7376,16 +7383,16 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
 
         const sysCol = db.collection('system_config');
         const n8nDoc = await sysCol.findOne({ _id: 'n8n_configuration' });
-        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg35.app.n8n.cloud';
-        const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI5ZjZiNDZmNi03OTZiLTQzMDItYTc1ZS1lZDVjNTJhODI0NWYiLCJpc3MiOiJuOG4iLCJqdGkiOiJiZjAwMTAxYS0xZGJjLTRmNTQtODdlYS1kZDQ5ZDFjMTNjNDYiLCJpYXQiOjE3OTM0NTk2MjQsImF1ZCI6Im1jcC1zZXJ2ZXItYXBpIn0.cKjDmcneQoshSuao5EX02iYxgR-t0g-qtZwKrS8BBOs';
+        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg36.app.n8n.cloud';
+        const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxZjc3Y2U4YS1iZTRlLTQzOTYtODgzZC03MjljMDZkYmZlNmEiLCJpc3MiOiJuOG4iLCJqdGkiOiJiNTYxYzZhMC03YTQ5LTQyOGUtYmY2Zi0zYjlkOGNkMjBhZTgiLCJpYXQiOjE3OTU5NDIyNDUsImF1ZCI6Im1jcC1zZXJ2ZXItYXBpIn0.yBJNIa2FsRnepW8ETeldSGpmRahWvpwTBTbmAxQ3ubU';
 
-        const studioId = n8nDoc?.productionWorkflows?.viralShorts || n8nDoc?.workflowId || 'pcf9IjqGQdh8Xc1j';
-        const mysteriesId = n8nDoc?.productionWorkflows?.worldMysteries || 'buKzlNj4nNot90a8';
-        const last24hId = n8nDoc?.productionWorkflows?.last24Hours || 'keivyIfrzdFMfGbm';
-        const horrorId = n8nDoc?.productionWorkflows?.horror3am || 'THZBHYFIw28UF1DX';
-        const timeTravelId = n8nDoc?.productionWorkflows?.timeTravelInfluencer || 'fAkSmCs2kg5MLEvM';
-        const familyDramaId = n8nDoc?.productionWorkflows?.familyMicroDrama || 'DyufUE0Sk1kgqnXb';
-        const islamicStoriesId = n8nDoc?.productionWorkflows?.islamicStoriesHindi || 'Hz1yIP2AEO9iq7Bu';
+        const studioId = n8nDoc?.productionWorkflows?.viralShorts || n8nDoc?.workflowId || '2ermdIJB2spqADin';
+        const mysteriesId = n8nDoc?.productionWorkflows?.worldMysteries || 'pZ6Kz20E9pR987QV';
+        const last24hId = n8nDoc?.productionWorkflows?.last24Hours || 'RsPaEiz5bi1Q2w8z';
+        const horrorId = n8nDoc?.productionWorkflows?.horror3am || 'AtjlnH3GuFelvkou';
+        const timeTravelId = n8nDoc?.productionWorkflows?.timeTravelInfluencer || 'WyTLaDtFXY1bEFsV';
+        const familyDramaId = n8nDoc?.productionWorkflows?.familyMicroDrama || '3E6YwakGmqrXAmMG';
+        const islamicStoriesId = n8nDoc?.productionWorkflows?.islamicStoriesHindi || 'DVNFKAyjUfUvbWTY';
 
         const flagshipWorkflows = [
           { id: studioId, name: 'Viral All-In-One AI [5 Direct Video Scenes - 75s]' },
@@ -7690,16 +7697,16 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
 
         const sysCol = db.collection('system_config');
         const n8nDoc = await sysCol.findOne({ _id: 'n8n_configuration' });
-        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg35.app.n8n.cloud';
-        const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI3NDRhMDQyNS01ZjFkLTRkOWYtOGViOS01NDkyY2U4M2FhMTEiLCJpc3MiOiJuOG4iLCJqdGkiOiI0OWZlMGNiMS1hYjFjLTQ5YjUtOWM5MS00NmQwNDFmYjcyNGMiLCJpYXQiOjE3OTQ3MjI2ODksImF1ZCI6Im1jcC1zZXJ2ZXItYXBpIn0.tIM6CZ11RuGnz-qjvqIS7vC8Zx1MY_IyZ6IP6jrF4VI';
+        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg36.app.n8n.cloud';
+        const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxZjc3Y2U4YS1iZTRlLTQzOTYtODgzZC03MjljMDZkYmZlNmEiLCJpc3MiOiJuOG4iLCJqdGkiOiJiNTYxYzZhMC03YTQ5LTQyOGUtYmY2Zi0zYjlkOGNkMjBhZTgiLCJpYXQiOjE3OTU5NDIyNDUsImF1ZCI6Im1jcC1zZXJ2ZXItYXBpIn0.yBJNIa2FsRnepW8ETeldSGpmRahWvpwTBTbmAxQ3ubU';
 
-        const studioId = n8nDoc?.productionWorkflows?.viralShorts || n8nDoc?.workflowId || 'pcf9IjqGQdh8Xc1j';
-        const mysteriesId = n8nDoc?.productionWorkflows?.worldMysteries || 'buKzlNj4nNot90a8';
-        const last24hId = n8nDoc?.productionWorkflows?.last24Hours || 'keivyIfrzdFMfGbm';
-        const horrorId = n8nDoc?.productionWorkflows?.horror3am || 'THZBHYFIw28UF1DX';
-        const timeTravelId = n8nDoc?.productionWorkflows?.timeTravelInfluencer || 'fAkSmCs2kg5MLEvM';
-        const familyDramaId = n8nDoc?.productionWorkflows?.familyMicroDrama || 'DyufUE0Sk1kgqnXb';
-        const islamicStoriesId = n8nDoc?.productionWorkflows?.islamicStoriesHindi || 'Hz1yIP2AEO9iq7Bu';
+        const studioId = n8nDoc?.productionWorkflows?.viralShorts || n8nDoc?.workflowId || '2ermdIJB2spqADin';
+        const mysteriesId = n8nDoc?.productionWorkflows?.worldMysteries || 'pZ6Kz20E9pR987QV';
+        const last24hId = n8nDoc?.productionWorkflows?.last24Hours || 'RsPaEiz5bi1Q2w8z';
+        const horrorId = n8nDoc?.productionWorkflows?.horror3am || 'AtjlnH3GuFelvkou';
+        const timeTravelId = n8nDoc?.productionWorkflows?.timeTravelInfluencer || 'WyTLaDtFXY1bEFsV';
+        const familyDramaId = n8nDoc?.productionWorkflows?.familyMicroDrama || '3E6YwakGmqrXAmMG';
+        const islamicStoriesId = n8nDoc?.productionWorkflows?.islamicStoriesHindi || 'DVNFKAyjUfUvbWTY';
 
         const flagshipWorkflows = [
           { id: studioId, name: 'Viral All-In-One AI [5 Direct Video Scenes - 75s]' },
@@ -8030,16 +8037,16 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
 
         const sysCol = db.collection('system_config');
         const n8nDoc = await sysCol.findOne({ _id: 'n8n_configuration' });
-        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg35.app.n8n.cloud';
-        const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI3NDRhMDQyNS01ZjFkLTRkOWYtOGViOS01NDkyY2U4M2FhMTEiLCJpc3MiOiJuOG4iLCJqdGkiOiI0OWZlMGNiMS1hYjFjLTQ5YjUtOWM5MS00NmQwNDFmYjcyNGMiLCJpYXQiOjE3OTQ3MjI2ODksImF1ZCI6Im1jcC1zZXJ2ZXItYXBpIn0.tIM6CZ11RuGnz-qjvqIS7vC8Zx1MY_IyZ6IP6jrF4VI';
+        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg36.app.n8n.cloud';
+        const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxZjc3Y2U4YS1iZTRlLTQzOTYtODgzZC03MjljMDZkYmZlNmEiLCJpc3MiOiJuOG4iLCJqdGkiOiJiNTYxYzZhMC03YTQ5LTQyOGUtYmY2Zi0zYjlkOGNkMjBhZTgiLCJpYXQiOjE3OTU5NDIyNDUsImF1ZCI6Im1jcC1zZXJ2ZXItYXBpIn0.yBJNIa2FsRnepW8ETeldSGpmRahWvpwTBTbmAxQ3ubU';
 
-        const studioId = n8nDoc?.productionWorkflows?.viralShorts || n8nDoc?.workflowId || 'pcf9IjqGQdh8Xc1j';
-        const mysteriesId = n8nDoc?.productionWorkflows?.worldMysteries || 'buKzlNj4nNot90a8';
-        const last24hId = n8nDoc?.productionWorkflows?.last24Hours || 'keivyIfrzdFMfGbm';
-        const horrorId = n8nDoc?.productionWorkflows?.horror3am || 'THZBHYFIw28UF1DX';
-        const timeTravelId = n8nDoc?.productionWorkflows?.timeTravelInfluencer || 'fAkSmCs2kg5MLEvM';
-        const familyDramaId = n8nDoc?.productionWorkflows?.familyMicroDrama || 'DyufUE0Sk1kgqnXb';
-        const islamicStoriesId = n8nDoc?.productionWorkflows?.islamicStoriesHindi || 'Hz1yIP2AEO9iq7Bu';
+        const studioId = n8nDoc?.productionWorkflows?.viralShorts || n8nDoc?.workflowId || '2ermdIJB2spqADin';
+        const mysteriesId = n8nDoc?.productionWorkflows?.worldMysteries || 'pZ6Kz20E9pR987QV';
+        const last24hId = n8nDoc?.productionWorkflows?.last24Hours || 'RsPaEiz5bi1Q2w8z';
+        const horrorId = n8nDoc?.productionWorkflows?.horror3am || 'AtjlnH3GuFelvkou';
+        const timeTravelId = n8nDoc?.productionWorkflows?.timeTravelInfluencer || 'WyTLaDtFXY1bEFsV';
+        const familyDramaId = n8nDoc?.productionWorkflows?.familyMicroDrama || '3E6YwakGmqrXAmMG';
+        const islamicStoriesId = n8nDoc?.productionWorkflows?.islamicStoriesHindi || 'DVNFKAyjUfUvbWTY';
 
         const flagshipWorkflows = [
           { id: studioId, name: 'Viral All-In-One AI [5 Direct Video Scenes - 75s]' },
@@ -8352,13 +8359,13 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
 
         if (!tplDoc || !Array.isArray(tplDoc.templates) || tplDoc.templates.length === 0) {
           const initialTemplates = [
-            { id: 'world-mysteries', name: 'World Mysteries & Paranormal', category: 'Documentary', icon: '🛸', webhook: 'https://cmpunktg35.app.n8n.cloud/webhook/template-world-mysteries', active: true, tier: 'Free', promptFormula: 'Unrepeated paranormal anomalies and ancient unsolved mysteries' },
-            { id: 'last-24-hours', name: 'Last 24 Hours [True Stories]', category: 'History', icon: '⏳', webhook: 'https://cmpunktg35.app.n8n.cloud/webhook/template-last-24-hours', active: true, tier: 'Pro', promptFormula: 'Countdown of the poignant and dramatic final 24 hours of legendary figures' },
-            { id: '3am-horror', name: '3-AM Horror & Paranormal', category: 'Entertainment', icon: '👻', webhook: 'https://cmpunktg35.app.n8n.cloud/webhook/template-3am-horror', active: true, tier: 'Free', promptFormula: 'Bone-chilling psychological terror and terrifying 3 AM encounters' },
-            { id: 'ancient-history', name: 'Ancient History & Lost Civilizations', category: 'History', icon: '🏛️', webhook: 'https://cmpunktg35.app.n8n.cloud/webhook/template-ancient-history', active: true, tier: 'Pro', promptFormula: 'Forgotten dynasties, ancient monoliths, and lost technological wonders' },
-            { id: 'dark-psychology', name: 'Dark Psychology & Human Behavior', category: 'Science', icon: '🧠', webhook: 'https://cmpunktg35.app.n8n.cloud/webhook/template-dark-psychology', active: true, tier: 'Pro', promptFormula: 'Subconscious micro-signals, cognitive quirks, and psychological principles' },
-            { id: 'cosmic-space', name: 'Deep Space & Cosmic Wonders', category: 'Science', icon: '🌌', webhook: 'https://cmpunktg35.app.n8n.cloud/webhook/template-cosmic-space', active: false, tier: 'Pro', promptFormula: 'Black hole anomalies, quantum paradoxes, and deep cosmos discoveries' },
-            { id: 'mythical-heists', name: 'Legendary Heists & Unsolved Enigmas', category: 'Documentary', icon: '💎', webhook: 'https://cmpunktg35.app.n8n.cloud/webhook/template-mythical-heists', active: false, tier: 'Pro', promptFormula: 'Fast-paced breakdowns of impossible vaults, art heists, and unexplained escapes' }
+            { id: 'world-mysteries', name: 'World Mysteries & Paranormal', category: 'Documentary', icon: '🛸', webhook: 'https://cmpunktg36.app.n8n.cloud/webhook/template-world-mysteries', active: true, tier: 'Free', promptFormula: 'Unrepeated paranormal anomalies and ancient unsolved mysteries' },
+            { id: 'last-24-hours', name: 'Last 24 Hours [True Stories]', category: 'History', icon: '⏳', webhook: 'https://cmpunktg36.app.n8n.cloud/webhook/template-last-24-hours', active: true, tier: 'Pro', promptFormula: 'Countdown of the poignant and dramatic final 24 hours of legendary figures' },
+            { id: '3am-horror', name: '3-AM Horror & Paranormal', category: 'Entertainment', icon: '👻', webhook: 'https://cmpunktg36.app.n8n.cloud/webhook/template-3am-horror', active: true, tier: 'Free', promptFormula: 'Bone-chilling psychological terror and terrifying 3 AM encounters' },
+            { id: 'ancient-history', name: 'Ancient History & Lost Civilizations', category: 'History', icon: '🏛️', webhook: 'https://cmpunktg36.app.n8n.cloud/webhook/template-ancient-history', active: true, tier: 'Pro', promptFormula: 'Forgotten dynasties, ancient monoliths, and lost technological wonders' },
+            { id: 'dark-psychology', name: 'Dark Psychology & Human Behavior', category: 'Science', icon: '🧠', webhook: 'https://cmpunktg36.app.n8n.cloud/webhook/template-dark-psychology', active: true, tier: 'Pro', promptFormula: 'Subconscious micro-signals, cognitive quirks, and psychological principles' },
+            { id: 'cosmic-space', name: 'Deep Space & Cosmic Wonders', category: 'Science', icon: '🌌', webhook: 'https://cmpunktg36.app.n8n.cloud/webhook/template-cosmic-space', active: false, tier: 'Pro', promptFormula: 'Black hole anomalies, quantum paradoxes, and deep cosmos discoveries' },
+            { id: 'mythical-heists', name: 'Legendary Heists & Unsolved Enigmas', category: 'Documentary', icon: '💎', webhook: 'https://cmpunktg36.app.n8n.cloud/webhook/template-mythical-heists', active: false, tier: 'Pro', promptFormula: 'Fast-paced breakdowns of impossible vaults, art heists, and unexplained escapes' }
           ];
 
           await sysCol.updateOne(
@@ -9052,12 +9059,12 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
         }
 
         const defaultWebhooks = {
-          'world-mysteries': 'https://cmpunktg35.app.n8n.cloud/webhook/template-world-mysteries',
-          'last-24-hours':   'https://cmpunktg35.app.n8n.cloud/webhook/template-last-24-hours',
-          '3am-horror':      'https://cmpunktg35.app.n8n.cloud/webhook/template-3am-horror',
-          'time-travel-influencer': 'https://cmpunktg35.app.n8n.cloud/webhook/template-time-travel-influencer',
-          'family-micro-drama': 'https://cmpunktg35.app.n8n.cloud/webhook/ghar-ki-kahani',
-          'islamic-stories-hindi': 'https://cmpunktg35.app.n8n.cloud/webhook/islamic-stories-hindi'
+          'world-mysteries': 'https://cmpunktg36.app.n8n.cloud/webhook/template-world-mysteries',
+          'last-24-hours':   'https://cmpunktg36.app.n8n.cloud/webhook/template-last-24-hours',
+          '3am-horror':      'https://cmpunktg36.app.n8n.cloud/webhook/template-3am-horror',
+          'time-travel-influencer': 'https://cmpunktg36.app.n8n.cloud/webhook/template-time-travel-influencer',
+          'family-micro-drama': 'https://cmpunktg36.app.n8n.cloud/webhook/ghar-ki-kahani',
+          'islamic-stories-hindi': 'https://cmpunktg36.app.n8n.cloud/webhook/islamic-stories-hindi'
         };
 
         const templateMeta = {
@@ -10692,10 +10699,10 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
       // [17] DYNAMIC WORKFLOW ERROR SHIELD GOVERNANCE
       // ----------------------------------------------------
       case 'get-protected-workflows': {
-        const ERROR_WORKFLOW_ID = n8nCfg?.errorWorkflowId || '7SNxh2hPzhiM9CZD';
         const n8nCfg = await getN8nConfig();
-        const activeHost = (n8nCfg.activeInstance || 'https://cmpunktg35.app.n8n.cloud').replace(/^https?:\/\//, '').replace(/\/$/, '');
-        const adminEmail = n8nCfg.adminCredentials?.email || 'cmpunktg35@gmail.com';
+        const ERROR_WORKFLOW_ID = n8nCfg?.errorWorkflowId || n8nCfg?.productionWorkflows?.errorHandler || 'j1cODqhIcWmZGbTT';
+        const activeHost = (n8nCfg.activeInstance || 'https://cmpunktg36.app.n8n.cloud').replace(/^https?:\/\//, '').replace(/\/$/, '');
+        const adminEmail = n8nCfg.adminCredentials?.email || 'cmpunktg36@gmail.com';
         const adminPassword = n8nCfg.adminCredentials?.password || '@Suzainkhan6361';
 
         const loginRes = await fetch(`https://${activeHost}/rest/login`, {
@@ -10742,15 +10749,15 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
       }
 
       case 'toggle-workflow-protection': {
-        const ERROR_WORKFLOW_ID = n8nCfg?.errorWorkflowId || '7SNxh2hPzhiM9CZD';
         const { workflowId, protect } = body;
         if (!workflowId) {
           return { statusCode: 400, headers: corsHeaders, body: JSON.stringify({ success: false, error: 'workflowId is required' }) };
         }
 
         const n8nCfg = await getN8nConfig();
-        const activeHost = (n8nCfg.activeInstance || 'https://cmpunktg35.app.n8n.cloud').replace(/^https?:\/\//, '').replace(/\/$/, '');
-        const adminEmail = n8nCfg.adminCredentials?.email || 'cmpunktg35@gmail.com';
+        const ERROR_WORKFLOW_ID = n8nCfg?.errorWorkflowId || n8nCfg?.productionWorkflows?.errorHandler || 'j1cODqhIcWmZGbTT';
+        const activeHost = (n8nCfg.activeInstance || 'https://cmpunktg36.app.n8n.cloud').replace(/^https?:\/\//, '').replace(/\/$/, '');
+        const adminEmail = n8nCfg.adminCredentials?.email || 'cmpunktg36@gmail.com';
         const adminPassword = n8nCfg.adminCredentials?.password || '@Suzainkhan6361';
         const mcpToken = n8nCfg.mcpToken;
 

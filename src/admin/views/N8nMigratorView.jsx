@@ -149,12 +149,12 @@ export default function N8nMigratorView() {
     }
   };
 
-  const activeHost = config?.activeInstance || 'https://cmpunktg35.app.n8n.cloud';
+  const activeHost = config?.activeInstance || 'https://cmpunktg36.app.n8n.cloud';
   const cleanActiveHost = activeHost.replace(/^https?:\/\//, '').replace(/\/$/, '');
-  const lastSnapshotHost = config?.previousSnapshot?.activeInstance || 'https://cmpunktg25.app.n8n.cloud';
+  const lastSnapshotHost = config?.previousSnapshot?.activeInstance || 'https://cmpunktg35.app.n8n.cloud';
   const cleanLastSnapshot = lastSnapshotHost.replace(/^https?:\/\//, '').replace(/\/$/, '');
   const productionWorkflows = config?.productionWorkflows || {};
-  const studioWorkflowId = productionWorkflows.viralShorts || config?.workflowId || '5rD3atsYgg7xTckt';
+  const studioWorkflowId = productionWorkflows.viralShorts || config?.workflowId || '2ermdIJB2spqADin';
 
   // Calculate real days remaining in trial
   const trialExpiration = config?.trialExpirationDate ? new Date(config.trialExpirationDate) : null;
@@ -371,7 +371,7 @@ export default function N8nMigratorView() {
                 type="text"
                 value={newHost}
                 onChange={(e) => setNewHost(e.target.value)}
-                placeholder="e.g. cmpunktg1outlook.app.n8n.cloud"
+                placeholder="e.g. cmpunktg37.app.n8n.cloud"
                 className="admin-input"
                 disabled={migrating}
                 required
@@ -386,7 +386,7 @@ export default function N8nMigratorView() {
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="e.g. cmpunktg1@outlook.com"
+                placeholder="e.g. cmpunktg37@gmail.com"
                 className="admin-input"
                 disabled={migrating}
                 required

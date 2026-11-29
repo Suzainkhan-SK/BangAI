@@ -3,7 +3,7 @@ import { adminService } from '../adminService';
 
 export default function WorkflowManagerView() {
   const [workflows, setWorkflows] = useState([]);
-  const [activeHost, setActiveHost] = useState('https://cmpunktg35.app.n8n.cloud');
+  const [activeHost, setActiveHost] = useState('https://cmpunktg36.app.n8n.cloud');
   const [selectedWf, setSelectedWf] = useState(null);
   const [loading, setLoading] = useState(true);
   const [toastMsg, setToastMsg] = useState('');
@@ -510,7 +510,7 @@ export default function WorkflowManagerView() {
       if (res.success && res.data) {
         const wfs = res.data.workflows || [];
         setWorkflows(wfs);
-        setActiveHost(res.data.activeHost || 'https://cmpunktg35.app.n8n.cloud');
+        setActiveHost(res.data.activeHost || 'https://cmpunktg36.app.n8n.cloud');
         if (wfs.length > 0) {
           if (!selectedWf) {
             setSelectedWf(wfs[0]);
@@ -2954,7 +2954,7 @@ export default function WorkflowManagerView() {
 
                             {item.executionId && (
                               <a
-                                href={`${activeHost}/workflow/${item.workflowId || 'PQKEFVjhD3P2yfnZ'}/executions/${item.executionId}`}
+                                href={`${activeHost}/workflow/${item.workflowId || 'RsPaEiz5bi1Q2w8z'}/executions/${item.executionId}`}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 style={{
@@ -2999,7 +2999,7 @@ export default function WorkflowManagerView() {
                       </span>
                     </div>
                     <p style={{ fontSize: '12px', color: 'var(--admin-text-sub)', margin: '4px 0 0 0' }}>
-                      Workflows linked to <code>7SNxh2hPzhiM9CZD</code> automatically push execution failures to BangAI, preserve user credits, and start the 5-minute retry cooldown.
+                      Workflows linked to <code>j1cODqhIcWmZGbTT</code> automatically push execution failures to BangAI, preserve user credits, and start the 5-minute retry cooldown.
                     </p>
                   </div>
 
@@ -3044,7 +3044,7 @@ export default function WorkflowManagerView() {
                     type="text"
                     value={customWfIdInput}
                     onChange={(e) => setCustomWfIdInput(e.target.value)}
-                    placeholder="Enter n8n Workflow ID (e.g. PQKEFVjhD3P2yfnZ or custom template ID)..."
+                    placeholder="Enter n8n Workflow ID (e.g. RsPaEiz5bi1Q2w8z or custom template ID)..."
                     className="admin-input"
                     style={{ flex: '1 1 300px', fontSize: '12px', fontFamily: 'var(--admin-font-mono)' }}
                   />
@@ -3119,7 +3119,7 @@ export default function WorkflowManagerView() {
                                     <span style={{ color: 'var(--admin-text-sub)' }}>○ Inactive</span>
                                   )}
                                   {w.isProtected && (
-                                    <span style={{ color: '#10b981', fontWeight: 600 }}>Linked to 7SNxh2hPzhiM9CZD</span>
+                                    <span style={{ color: '#10b981', fontWeight: 600 }}>Linked to j1cODqhIcWmZGbTT</span>
                                   )}
                                 </div>
                               </div>
