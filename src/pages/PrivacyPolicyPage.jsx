@@ -1,328 +1,267 @@
 import React from 'react';
-import { 
-  ShieldCheck, 
-  Lock, 
-  Eye, 
-  FileText, 
-  ArrowLeft, 
-  ExternalLink, 
-  CheckCircle2, 
-  AlertCircle, 
-  Mail, 
-  Server, 
-  RefreshCw,
-  Trash2,
+import {
+  ShieldCheck,
+  CheckCircle2,
+  AlertCircle,
+  Mail,
   Globe2
 } from 'lucide-react';
-import { audioEngine } from '../audio/audioEngine';
 import { useBreakpoint } from '../hooks/useMediaQuery';
+import LegalPageShell from '../components/Layout/LegalPageShell';
 
 export default function PrivacyPolicyPage({ onNavigateToLanding, onNavigateToDashboard }) {
   const { isMobile } = useBreakpoint();
 
-  const handleBack = () => {
-    audioEngine.playSfx('click');
-    if (onNavigateToLanding) {
-      onNavigateToLanding();
-    } else if (onNavigateToDashboard) {
-      onNavigateToDashboard();
-    } else {
-      window.location.hash = '';
-    }
+  const cardStyle = {
+    padding: isMobile ? '20px' : '28px',
+    borderRadius: '16px',
+    background: 'var(--bg-card)',
+    border: '1px solid var(--border-subtle)'
   };
 
   return (
-    <div style={{
-      width: '100%',
-      minHeight: 'calc(100vh - var(--nav-h, 58px))',
-      background: 'var(--bg-app)',
-      color: 'var(--text-primary)',
-      paddingTop: isMobile ? '28px' : '48px',
-      paddingBottom: '80px',
-      position: 'relative',
-      overflowY: 'visible'
-    }}>
-      <div className="container" style={{ maxWidth: '920px' }}>
-        
-        {/* Navigation Back Button */}
-        <button
-          onClick={handleBack}
-          className="admin-btn"
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '8px 16px',
-            borderRadius: '10px',
-            background: 'var(--bg-card)',
-            border: '1px solid var(--border-subtle)',
-            color: 'var(--text-secondary)',
-            fontSize: '13px',
-            fontWeight: 600,
-            cursor: 'pointer',
-            marginBottom: '32px'
-          }}
-        >
-          <ArrowLeft size={15} />
-          <span>Back to Home</span>
-        </button>
-
-        {/* Header Hero */}
-        <div style={{ marginBottom: '40px' }}>
-          <div className="glow-pill" style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '6px 16px',
-            borderRadius: '999px',
-            background: 'rgba(59, 130, 246, 0.08)',
-            border: '1px solid rgba(59, 130, 246, 0.25)',
-            marginBottom: '16px'
-          }}>
-            <ShieldCheck size={14} color="#3b82f6" />
-            <span style={{ fontSize: '12px', fontWeight: 700, color: '#3b82f6', letterSpacing: '0.05em', textTransform: 'uppercase' }}>
-              Legal & Compliance
-            </span>
-          </div>
-
-          <h1 className="font-display" style={{
-            fontSize: 'clamp(32px, 5vw, 44px)',
-            fontWeight: 800,
-            letterSpacing: '-0.03em',
-            marginBottom: '12px',
-            color: 'var(--text-primary)'
-          }}>
-            Privacy Policy
-          </h1>
-
-          <p style={{ fontSize: '14px', color: 'var(--text-secondary)' }}>
-            <strong>Effective Date:</strong> October 19, 2026 &nbsp;|&nbsp; <strong>Last Updated:</strong> October 19, 2026
-          </p>
+    <LegalPageShell
+      activeId="privacy"
+      badgeIcon={ShieldCheck}
+      badgeLabel="Legal & Privacy"
+      accentColor="#3b82f6"
+      title="Privacy Policy"
+      subtitle={
+        <>
+          <strong>Effective Date:</strong> December 2, 2026 &nbsp;|&nbsp; <strong>Last Updated:</strong> December 2, 2026
+        </>
+      }
+      onNavigateToLanding={onNavigateToLanding}
+      onNavigateToDashboard={onNavigateToDashboard}
+    >
+      {/* Notice Card for Google & YouTube API Services Compliance */}
+      <div style={{
+        padding: '24px',
+        borderRadius: '16px',
+        background: 'rgba(59, 130, 246, 0.07)',
+        border: '1.5px solid rgba(59, 130, 246, 0.28)',
+        marginBottom: '32px'
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '10px' }}>
+          <Globe2 size={20} color="#3b82f6" />
+          <h3 style={{ fontSize: '16px', fontWeight: 700, color: '#3b82f6', margin: 0 }}>
+            Google API Services & YouTube User Data Disclosure
+          </h3>
         </div>
+        <p style={{ fontSize: '14px', lineHeight: 1.65, color: 'var(--text-secondary)', margin: 0 }}>
+          BangAI uses <strong>Google OAuth 2.0</strong> and <strong>YouTube API Services</strong> to let creators link channels and spreadsheets,
+          log episodes, and automatically publish generated videos. By connecting Google or YouTube services on BangAI, you agree to the{' '}
+          <a
+            href="https://www.youtube.com/t/terms"
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{ color: '#60a5fa', textDecoration: 'underline', fontWeight: 600 }}
+          >
+            YouTube Terms of Service
+          </a>{' '}
+          and the{' '}
+          <a
+            href="https://policies.google.com/privacy"
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{ color: '#60a5fa', textDecoration: 'underline', fontWeight: 600 }}
+          >
+            Google Privacy Policy
+          </a>.
+        </p>
+      </div>
 
-        {/* Notice Card for Google & YouTube API Services Compliance */}
-        <div style={{
-          padding: '24px',
-          borderRadius: '16px',
-          background: 'rgba(59, 130, 246, 0.06)',
-          border: '1.5px solid rgba(59, 130, 246, 0.28)',
-          marginBottom: '36px',
-          backdropFilter: 'blur(12px)'
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px' }}>
-            <Globe2 size={20} color="#38bdf8" />
-            <h3 style={{ fontSize: '16px', fontWeight: 700, color: '#38bdf8', margin: 0 }}>
-              Google API Services & YouTube User Data Disclosure
-            </h3>
-          </div>
-          <p style={{ fontSize: '14px', lineHeight: 1.6, color: 'var(--text-secondary)', margin: 0 }}>
-            BangAI uses <strong>YouTube API Services</strong> to allow users to authenticate their YouTube accounts and automatically upload their generated videos. By using BangAI's YouTube integration, you agree to be bound by the{' '}
-            <a 
-              href="https://www.youtube.com/t/terms" 
-              target="_blank" 
-              rel="noopener noreferrer" 
-              style={{ color: '#60a5fa', textDecoration: 'underline', fontWeight: 600 }}
-            >
-              YouTube Terms of Service
-            </a>{' '}
-            and the{' '}
-            <a 
-              href="http://www.google.com/policies/privacy" 
-              target="_blank" 
-              rel="noopener noreferrer" 
-              style={{ color: '#60a5fa', textDecoration: 'underline', fontWeight: 600 }}
-            >
-              Google Privacy Policy
-            </a>.
+      {/* Content Body */}
+      <div style={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '24px',
+        fontSize: '15px',
+        lineHeight: 1.7,
+        color: 'var(--text-secondary)'
+      }}>
+
+        <section className="saas-card" style={cardStyle}>
+          <h2 style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '12px' }}>
+            1. Introduction & Platform Scope
+          </h2>
+          <p style={{ margin: 0 }}>
+            BangAI (&quot;we,&quot; &quot;our,&quot; or &quot;us&quot;) operates the BangAI web platform and Developer REST API at{' '}
+            <a href="https://bangai.netlify.app" style={{ color: '#60a5fa' }}>https://bangai.netlify.app</a>. This Privacy Policy explains how we
+            collect, use, safeguard, and delete personal information across our Autonomous AI Templates, AI Director, Bang AI 4.5 Chat,
+            Stock Studio, Design Studio, 4K Thumbnail Studio, 24h Autopilot, Credit Wallet, and Developer API v1 services.
           </p>
-        </div>
+        </section>
 
-        {/* Content Body */}
-        <div style={{
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '32px',
-          fontSize: '15px',
-          lineHeight: 1.7,
-          color: 'var(--text-secondary)'
-        }}>
+        <section className="saas-card" style={cardStyle}>
+          <h2 style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '12px' }}>
+            2. Information We Collect
+          </h2>
+          <p>We collect only the information required to run your workspace securely and process requested automation jobs:</p>
+          <ul style={{ paddingLeft: '20px', display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '10px', marginBottom: 0 }}>
+            <li>
+              <strong style={{ color: 'var(--text-primary)' }}>Account & Security Data:</strong> Display name, email address, securely hashed password,
+              HMAC-SHA256 JWT authentication tokens, and IP/rate-limit telemetry used to prevent multi-account free-trial abuse and brute-force attacks.
+            </li>
+            <li>
+              <strong style={{ color: 'var(--text-primary)' }}>Creative Prompts, Sessions & Assets:</strong> Story ideas, AI Director screenplays and revisions,
+              AI Templates run payloads (e.g., story mode, language, voice/subtitle preferences), Bang AI Chat transcripts, Stock Studio jobs,
+              Thumbnail Studio prompts, optional reference images uploaded for Image-to-Image restyling, and active 24h Autopilot schedules.
+            </li>
+            <li>
+              <strong style={{ color: 'var(--text-primary)' }}>Google OAuth 2.0, YouTube & Google Sheets Data:</strong> When explicitly authorized by you
+              using scopes <code>youtube.upload</code>, <code>youtube.readonly</code>, <code>youtube.force-ssl</code>, <code>spreadsheets</code>,{' '}
+              <code>userinfo.profile</code>, <code>userinfo.email</code>, and <code>openid</code>, we store your channel ID/title/avatar, connected
+              spreadsheet IDs/titles, and OAuth access & refresh tokens in MongoDB Atlas solely to execute requested uploads and sheet logging.
+            </li>
+            <li>
+              <strong style={{ color: 'var(--text-primary)' }}>Credits, Plan & Ledger Telemetry:</strong> Active plan tier (Free Sandbox, Starter, Creator Pro,
+              Studio Agency), selected currency (INR, USD, USDT), <code>subscriptionCredits</code> and <code>topupCredits</code> balances, and atomic
+              credit reservation/refund logs in <code>credit_transactions</code>. BangAI does not store raw credit card numbers or banking PINs.
+            </li>
+            <li>
+              <strong style={{ color: 'var(--text-primary)' }}>Developer API v1 & BYOK Credentials:</strong> REST API v1 keys generated in your account are
+              stored solely as one-way <strong>SHA-256 hashes</strong> alongside a masked prefix—never in plaintext. Any Bring-Your-Own-Key (BYOK) tokens
+              entered for Stock Studio rendering are transmitted over TLS exclusively for executing your authorized jobs.
+            </li>
+          </ul>
+        </section>
 
-          {/* Section 1 */}
-          <section className="saas-card" style={{ padding: isMobile ? '20px' : '28px', borderRadius: '16px', background: 'var(--bg-card)', border: '1px solid var(--border-subtle)' }}>
-            <h2 style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '14px' }}>
-              1. Introduction
-            </h2>
-            <p>
-              BangAI (&quot;we,&quot; &quot;our,&quot; or &quot;us&quot;) operates the <strong>BangAI</strong> platform located at{' '}
-              <a href="https://bangai.netlify.app" style={{ color: '#60a5fa' }}>https://bangai.netlify.app</a>. We are committed to protecting your personal information and your right to privacy. This Privacy Policy explains what information we collect, how we use it, how we secure it, and your rights in relation to it when you use our autonomous video generation services, Stock Studio, Thumbnail Studio, and API integrations.
-            </p>
-          </section>
-
-          {/* Section 2 */}
-          <section className="saas-card" style={{ padding: isMobile ? '20px' : '28px', borderRadius: '16px', background: 'var(--bg-card)', border: '1px solid var(--border-subtle)' }}>
-            <h2 style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '14px' }}>
-              2. Information We Collect
-            </h2>
-            <p>We collect information necessary to provide, manage, and optimize our video creation and distribution services:</p>
-            <ul style={{ paddingLeft: '20px', display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '10px' }}>
-              <li>
-                <strong style={{ color: 'var(--text-primary)' }}>Account Credentials:</strong> Email address, username, hashed password, and authentication session tokens (HMAC-SHA256 JWT).
-              </li>
-              <li>
-                <strong style={{ color: 'var(--text-primary)' }}>Creative Inputs:</strong> Story prompts, custom topics, selected Autonomous AI Video Templates, Generative AI video scene directives, character descriptions, voice configurations, subtitle styling preferences, and generated video metadata.
-              </li>
-              <li>
-                <strong style={{ color: 'var(--text-primary)' }}>Google OAuth & YouTube Data:</strong> When you connect your Google Account via official OAuth 2.0, we access and store:
-                <ul style={{ paddingLeft: '20px', marginTop: '6px', listStyleType: 'circle' }}>
-                  <li>Your YouTube channel name, channel ID, and profile thumbnail.</li>
-                  <li>OAuth access tokens and refresh tokens (encrypted at rest in MongoDB Atlas) to upload your rendered videos upon your request.</li>
-                  <li>Basic Google profile information (email address and display name).</li>
-                </ul>
-              </li>
-              <li>
-                <strong style={{ color: 'var(--text-primary)' }}>Bring-Your-Own-Key (BYOK) Data:</strong> Personal API keys entered in Settings (e.g. Gemini, OpenAI, json2video, Pexels) are stored strictly within your isolated user partition at <code>/storage/users/{'{user_id}'}/config.toml</code> and are never shared across users.
-              </li>
-            </ul>
-          </section>
-
-          {/* Section 3 */}
-          <section className="saas-card" style={{ padding: isMobile ? '20px' : '28px', borderRadius: '16px', background: 'var(--bg-card)', border: '1px solid var(--border-subtle)' }}>
-            <h2 style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '14px' }}>
-              3. How We Use Google User Data (Google API Limited Use Disclosure)
-            </h2>
-            <p>
-              BangAI’s use and transfer to any other app of information received from Google APIs adheres to the{' '}
-              <a 
-                href="https://developers.google.com/terms/api-services-user-data-policy#additional_requirements_for_specific_api_scopes"
-                target="_blank" 
-                rel="noopener noreferrer"
-                style={{ color: '#60a5fa', textDecoration: 'underline' }}
-              >
-                Google API Services User Data Policy
-              </a>, including the <strong>Limited Use</strong> requirements:
-            </p>
-            <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: '16px', marginTop: '16px' }}>
-              <div style={{ padding: '16px', borderRadius: '12px', background: 'var(--bg-app)', border: '1px solid var(--border-subtle)' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#10b981', fontWeight: 700, marginBottom: '6px' }}>
-                  <CheckCircle2 size={16} />
-                  <span>Permitted Uses</span>
-                </div>
-                <p style={{ fontSize: '13px', margin: 0 }}>
-                  Publishing generated videos to your channel upon your command, appending video links to your connected Google Sheet, and refreshing authorization tokens.
-                </p>
+        <section className="saas-card" style={cardStyle}>
+          <h2 style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '12px' }}>
+            3. Google API Services Limited Use Disclosure
+          </h2>
+          <p>
+            BangAI&apos;s use and transfer to any other app of information received from Google APIs strictly adheres to the{' '}
+            <a
+              href="https://developers.google.com/terms/api-services-user-data-policy#additional_requirements_for_specific_api_scopes"
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ color: '#60a5fa', textDecoration: 'underline' }}
+            >
+              Google API Services User Data Policy
+            </a>, including the <strong>Limited Use</strong> requirements:
+          </p>
+          <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: '16px', marginTop: '14px' }}>
+            <div style={{ padding: '16px', borderRadius: '12px', background: 'var(--bg-app)', border: '1px solid var(--border-subtle)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#10b981', fontWeight: 700, marginBottom: '6px' }}>
+                <CheckCircle2 size={16} />
+                <span>Permitted Uses</span>
               </div>
-
-              <div style={{ padding: '16px', borderRadius: '12px', background: 'var(--bg-app)', border: '1px solid var(--border-subtle)' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#ef4444', fontWeight: 700, marginBottom: '6px' }}>
-                  <AlertCircle size={16} />
-                  <span>Strict Prohibitions</span>
-                </div>
-                <p style={{ fontSize: '13px', margin: 0 }}>
-                  We <strong>NEVER</strong> sell your Google data, transfer it to third parties for advertising, or use your private data to train generalized AI models.
-                </p>
-              </div>
-            </div>
-          </section>
-
-          {/* Section 4 */}
-          <section className="saas-card" style={{ padding: isMobile ? '20px' : '28px', borderRadius: '16px', background: 'var(--bg-card)', border: '1px solid var(--border-subtle)' }}>
-            <h2 style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '14px' }}>
-              4. How to Revoke Access to Google User Data
-            </h2>
-            <p>
-              You maintain total control over your connected Google Accounts. You may revoke BangAI’s access to your YouTube and Google data at any time through either of the following methods:
-            </p>
-            <ol style={{ paddingLeft: '20px', display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '12px' }}>
-              <li>
-                <strong>Directly via Google Security Settings:</strong> Visit{' '}
-                <a 
-                  href="https://security.google.com/settings/security/permissions" 
-                  target="_blank" 
-                  rel="noopener noreferrer" 
-                  style={{ color: '#60a5fa', textDecoration: 'underline', fontWeight: 600 }}
-                >
-                  https://security.google.com/settings/security/permissions
-                </a>, locate <strong>Bang AI</strong> under third-party apps, and click <strong>&quot;Remove Access&quot;</strong>.
-              </li>
-              <li>
-                <strong>Inside the BangAI Dashboard:</strong> Navigate to <strong>Settings &rarr; Connected YouTube Channels</strong> and click <strong>&quot;Disconnect Channel&quot;</strong>. This instantly deletes the stored OAuth refresh tokens from our database.
-              </li>
-            </ol>
-          </section>
-
-          {/* Section 5 */}
-          <section className="saas-card" style={{ padding: isMobile ? '20px' : '28px', borderRadius: '16px', background: 'var(--bg-card)', border: '1px solid var(--border-subtle)' }}>
-            <h2 style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '14px' }}>
-              5. Data Storage, Security & Retention
-            </h2>
-            <p>
-              We enforce industry-standard security safeguards to protect your data:
-            </p>
-            <ul style={{ paddingLeft: '20px', display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '10px' }}>
-              <li>
-                <strong>Encryption:</strong> All network traffic is encrypted via HTTPS / TLS 1.3. OAuth tokens and sensitive credentials are encrypted at rest in MongoDB Atlas.
-              </li>
-              <li>
-                <strong>Multi-Tenant Isolation:</strong> User files, video projects, and personal configs are partitioned into dedicated isolated directories on cloud volumes (<code>/storage/users/{'{user_id}'}/</code>).
-              </li>
-              <li>
-                <strong>Zero Client-Side Key Exposure:</strong> All third-party vision, voice, and LLM requests route through serverless proxies. Browser DevTools cannot inspect vendor API keys.
-              </li>
-              <li>
-                <strong>Retention & Deletion:</strong> We retain account data as long as your account remains active. Upon account deletion, all stored user tokens, generated media, and configuration profiles are permanently expunged within 30 days.
-              </li>
-            </ul>
-          </section>
-
-          {/* Section 6 */}
-          <section className="saas-card" style={{ padding: isMobile ? '20px' : '28px', borderRadius: '16px', background: 'var(--bg-card)', border: '1px solid var(--border-subtle)' }}>
-            <h2 style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '14px' }}>
-              6. Third-Party Service Providers
-            </h2>
-            <p>
-              To deliver high-speed automated rendering, BangAI interfaces with verified cloud partners:
-            </p>
-            <ul style={{ paddingLeft: '20px', display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '10px' }}>
-              <li><strong>Hosting & Compute:</strong> Netlify Cloud (Serverless), Modal.com (GPU Rendering Clusters).</li>
-              <li><strong>Database:</strong> MongoDB Atlas (Cloud Database).</li>
-              <li><strong>Media & AI Engines:</strong> Google Gemini & Multimodal LLMs (Scriptwriting and scene video generation directives), ElevenLabs / json2video (Voice synthesis), Pexels / Pixabay (Royalty-free commercial footage).</li>
-            </ul>
-            <p style={{ marginTop: '12px' }}>
-              All partners are bound by strict data processing agreements and only process inputs required to render your specific tasks. Your proprietary story prompts and generated video scripts are never used to train generalized foundation models.
-            </p>
-          </section>
-
-          {/* Section 7 */}
-          <section className="saas-card" style={{ padding: isMobile ? '20px' : '28px', borderRadius: '16px', background: 'var(--bg-card)', border: '1px solid var(--border-subtle)' }}>
-            <h2 style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '14px' }}>
-              7. Your Legal Rights (GDPR & CCPA)
-            </h2>
-            <p>
-              Depending on your location, you hold legal rights regarding your personal data, including the right to request access, rectification, portability, or complete deletion of your data. To exercise any of these rights, contact us at <a href="mailto:support@bangai.netlify.app" style={{ color: '#60a5fa' }}>support@bangai.netlify.app</a>.
-            </p>
-          </section>
-
-          {/* Section 8 */}
-          <section className="saas-card" style={{ padding: isMobile ? '20px' : '28px', borderRadius: '16px', background: 'var(--bg-card)', border: '1px solid var(--border-subtle)' }}>
-            <h2 style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '14px' }}>
-              8. Contact & Legal Inquiries
-            </h2>
-            <p>
-              If you have any questions or concerns regarding this Privacy Policy or our data practices, please reach out to our privacy compliance team:
-            </p>
-            <div style={{ marginTop: '14px', padding: '16px', borderRadius: '12px', background: 'var(--bg-app)', display: 'inline-block' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-primary)', fontWeight: 600 }}>
-                <Mail size={16} color="#3b82f6" />
-                <span>support@bangai.netlify.app</span>
-              </div>
-              <p style={{ fontSize: '13px', margin: '4px 0 0 0', color: 'var(--text-secondary)' }}>
-                BangAI Privacy & Compliance Team
+              <p style={{ fontSize: '13.5px', margin: 0 }}>
+                Uploading rendered videos to your selected YouTube channel (including privacy &amp; synthetic-content status), logging generated episode
+                status/links into your connected Google Sheets, reading channel identity for studio selection, and refreshing OAuth tokens.
               </p>
             </div>
-          </section>
 
-        </div>
+            <div style={{ padding: '16px', borderRadius: '12px', background: 'var(--bg-app)', border: '1px solid var(--border-subtle)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#ef4444', fontWeight: 700, marginBottom: '6px' }}>
+                <AlertCircle size={16} />
+                <span>Strict Prohibitions</span>
+              </div>
+              <p style={{ fontSize: '13.5px', margin: 0 }}>
+                We <strong>NEVER</strong> sell Google user data, allow human review except for explicit user support or security obligations, serve ads
+                from Google data, or use Google Workspace/YouTube user data to train generalized AI or foundation models.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <section className="saas-card" style={cardStyle}>
+          <h2 style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '12px' }}>
+            4. Access, Export, Revocation & Account Deletion
+          </h2>
+          <p>You control your connected accounts and personal records directly from BangAI:</p>
+          <ol style={{ paddingLeft: '20px', display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '10px', marginBottom: 0 }}>
+            <li>
+              <strong>Disconnect Google Channels or Sheets in BangAI:</strong> Open <strong>Profile &rarr; Connected YouTube Channels</strong> or{' '}
+              <strong>Connected Google Sheets</strong> and click <strong>Disconnect</strong>. Stored OAuth credentials for that link are removed and paused automations stop immediately.
+            </li>
+            <li>
+              <strong>Revoke via Google Account Permissions:</strong> Visit{' '}
+              <a
+                href="https://myaccount.google.com/permissions"
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ color: '#60a5fa', textDecoration: 'underline', fontWeight: 600 }}
+              >
+                https://myaccount.google.com/permissions
+              </a>, locate <strong>Bang AI</strong> under third-party apps with access to your account, and select <strong>Remove Access</strong>.
+            </li>
+            <li>
+              <strong>Self-Service Data Export &amp; Account Deletion:</strong> In <strong>Profile</strong>, click <strong>Export Full Data</strong> to download your JSON account export,
+              or click <strong>Delete Account</strong> (confirming <code>DELETE</code>) to permanently delete your user account, pause active Autopilot schedules, and revoke all active Developer API v1 keys.
+            </li>
+          </ol>
+        </section>
+
+        <section className="saas-card" style={cardStyle}>
+          <h2 style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '12px' }}>
+            5. Data Storage, Security & Retention
+          </h2>
+          <ul style={{ paddingLeft: '20px', display: 'flex', flexDirection: 'column', gap: '8px', margin: 0 }}>
+            <li>
+              <strong style={{ color: 'var(--text-primary)' }}>Transport & Storage Encryption:</strong> All client and webhook traffic is encrypted via HTTPS / TLS 1.3. Credentials,
+              session states, and OAuth tokens are encrypted at rest inside MongoDB Atlas.
+            </li>
+            <li>
+              <strong style={{ color: 'var(--text-primary)' }}>Zero Browser Secret Exposure:</strong> Upstream LLM, vision, voice, and stock provider keys live solely inside server-side
+              Netlify Functions and MongoDB vaults—never exposed in client JavaScript bundles. Administrative cluster calls support HMAC verification signatures.
+            </li>
+            <li>
+              <strong style={{ color: 'var(--text-primary)' }}>Multi-Tenant Data Isolation:</strong> Every job, chat session, video thread, thumbnail render, and developer key is bound
+              strictly to its authenticated <code>userId</code> and <code>userEmail</code>.
+            </li>
+            <li>
+              <strong style={{ color: 'var(--text-primary)' }}>Retention:</strong> Account data stays active while you maintain an account. Following account deletion, primary account
+              records, tokens, and API key access are removed immediately, with immutable billing/tax audit records retained only as required by applicable law.
+            </li>
+          </ul>
+        </section>
+
+        <section className="saas-card" style={cardStyle}>
+          <h2 style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '12px' }}>
+            6. Subprocessors & Third-Party Service Providers
+          </h2>
+          <p>To execute cloud orchestration and rendering requests you initiate, BangAI integrates with:</p>
+          <ul style={{ paddingLeft: '20px', display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '10px', marginBottom: 0 }}>
+            <li><strong>Edge, Hosting & Cloud Compute:</strong> Netlify (Web Hosting &amp; Serverless Functions), Modal.com (GPU/CPU Video Rendering Clusters), n8n Cloud (Autonomous Template Workflows).</li>
+            <li><strong>Database & Ledger:</strong> MongoDB Atlas.</li>
+            <li><strong>AI Text, Prompting & Chat Partners:</strong> xKiro LLM Gateway, Google Gemini, OpenAI-compatible inference providers.</li>
+            <li><strong>Image, Voice & Stock Media Partners:</strong> Kie.ai, Wizzx AI, Topview AI, Fal.ai, Replicate (Thumbnail Vision), ElevenLabs / json2video / Edge TTS / Zvid (Audio &amp; Video Assembly), Pexels &amp; Pixabay (Commercial Stock Media).</li>
+            <li><strong>Account & Distribution Integration:</strong> Google Identity, YouTube Data API v3, and Google Sheets API.</li>
+          </ul>
+        </section>
+
+        <section className="saas-card" style={cardStyle}>
+          <h2 style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '12px' }}>
+            7. Your Privacy Rights (GDPR, CCPA/CPRA & India DPDPA)
+          </h2>
+          <p style={{ margin: 0 }}>
+            Depending on your jurisdiction—including under the EU/UK GDPR, California CCPA/CPRA, and India&apos;s Digital Personal Data Protection Act (DPDPA)—you may
+            request access, correction, data portability, restriction, or permanent erasure of your personal data. Most controls are available instantly under{' '}
+            <strong>Profile</strong>, or you may email{' '}
+            <a href="mailto:support@bangai.netlify.app" style={{ color: '#60a5fa', textDecoration: 'underline' }}>support@bangai.netlify.app</a>.
+          </p>
+        </section>
+
+        <section className="saas-card" style={cardStyle}>
+          <h2 style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '12px' }}>
+            8. Privacy Contact
+          </h2>
+          <p>For privacy requests, Google API data inquiries, or compliance notices:</p>
+          <div style={{ padding: '14px 16px', borderRadius: '12px', background: 'var(--bg-app)', border: '1px solid var(--border-subtle)', display: 'inline-block' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-primary)', fontWeight: 600 }}>
+              <Mail size={16} color="#3b82f6" />
+              <a href="mailto:support@bangai.netlify.app" style={{ color: 'var(--text-primary)', textDecoration: 'none' }}>support@bangai.netlify.app</a>
+            </div>
+            <p style={{ fontSize: '13px', margin: '4px 0 0 0', color: 'var(--text-secondary)' }}>
+              BangAI Privacy &amp; Compliance Desk
+            </p>
+          </div>
+        </section>
+
       </div>
-    </div>
+    </LegalPageShell>
   );
 }
