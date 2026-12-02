@@ -21,7 +21,7 @@ import {
   uploadImageToCDN,
   createThumbnailTask,
   pollThumbnailTask,
-  enhanceThumbnailPrompt,
+  enhanceThumbnailPromptWithAI,
   buildModelInput,
   fetchLiveThumbnailConfig,
   getStoredThumbnailConfig,
@@ -186,6 +186,9 @@ export default function ThumbnailStudioPage({
         setActiveProviderName(cp?.name || cfg.activeProviderName || (cfg.activeProvider === 'topview.ai' ? 'Topview AI' : (cfg.activeProvider === 'wizzx.ai' ? 'Wizzx AI' : (cfg.activeProvider === 'kie.ai' ? 'Kie.ai Vision Engine' : cfg.activeProvider))));
         setActiveProviderIcon(cp?.icon || cfg.activeProviderIcon || (cfg.activeProvider === 'topview.ai' ? '😍' : (cfg.activeProvider === 'wizzx.ai' ? '✨' : (cfg.activeProvider === 'kie.ai' ? '⚡' : '🌐'))));
       }
+      if (cfg.pricingConfig?.promptEnhancerCredits !== undefined) {
+        setPromptEnhancerCredits(Math.max(0, Number(cfg.pricingConfig.promptEnhancerCredits || 0)));
+      }
       saveStoredThumbnailConfig(cfg);
     }).catch(err => {
       console.warn('Could not fetch live thumbnail config, fallback to local defaults:', err);
@@ -239,6 +242,8 @@ export default function ThumbnailStudioPage({
 
   // Generation execution states
   const [isGenerating, setIsGenerating] = useState(false);
+  const [isEnhancingPrompt, setIsEnhancingPrompt] = useState(false);
+  const [promptEnhancerCredits, setPromptEnhancerCredits] = useState(() => Number(cachedConfig?.pricingConfig?.promptEnhancerCredits || 0));
   const [generationStep, setGenerationStep] = useState('');
   const [elapsedSec, setElapsedSec] = useState(0);
   const [errorMessage, setErrorMessage] = useState(null);
@@ -340,11 +345,37 @@ export default function ThumbnailStudioPage({
     }
   };
 
-  // Enhance prompt with viral high-retention cues
-  const handleEnhancePrompt = () => {
+  // Enhance prompt with real Bang AI (xKiro + Admin KeyVault rotation)
+  const handleEnhancePrompt = async () => {
+    if (isEnhancingPrompt || isGenerating) return;
     audioEngine.playSfx('click');
-    const enhanced = enhanceThumbnailPrompt(prompt);
-    setPrompt(enhanced);
+    setErrorMessage(null);
+    setIsEnhancingPrompt(true);
+    try {
+      const res = await enhanceThumbnailPromptWithAI({
+        prompt,
+        styleId: 'viral-high-ctr',
+        aspectRatio,
+        generationMode,
+        modelId: activeModel?.id || selectedModelId,
+        modelName: activeModel?.name || '',
+        hasReferenceImage: Boolean(refImagePreview || refImageUrl || activeModel?.type === 'image-to-image')
+      });
+      if (res?.enhancedPrompt) {
+        setPrompt(res.enhancedPrompt);
+        audioEngine.playSfx('success');
+      }
+      if (res?.billing) {
+        updateStoredUserBilling(res.billing);
+        setLiveUser(prev => ({ ...(prev || {}), ...res.billing }));
+      }
+    } catch (err) {
+      console.error('AI Prompt Enhance error:', err);
+      setErrorMessage(err.message || 'AI Enhance failed. Please sign in or try again.');
+      audioEngine.playSfx('error');
+    } finally {
+      setIsEnhancingPrompt(false);
+    }
   };
 
   // Quick prompt tag adder
@@ -1160,24 +1191,37 @@ export default function ThumbnailStudioPage({
                         <button
                           type="button"
                           onClick={handleEnhancePrompt}
+                          disabled={isEnhancingPrompt || isGenerating}
                           style={{
-                            background: 'rgba(255, 79, 0, 0.15)',
+                            background: isEnhancingPrompt ? 'rgba(255, 79, 0, 0.28)' : 'rgba(255, 79, 0, 0.15)',
                             border: '1px solid rgba(255, 79, 0, 0.4)',
                             padding: '3px 9px',
                             borderRadius: '6px',
                             color: '#ff4f00',
                             fontSize: '11px',
                             fontWeight: 700,
-                            cursor: 'pointer',
+                            cursor: isEnhancingPrompt ? 'wait' : (isGenerating ? 'not-allowed' : 'pointer'),
+                            opacity: (isEnhancingPrompt || isGenerating) ? 0.8 : 1,
                             display: 'inline-flex',
                             alignItems: 'center',
                             gap: '4px',
                             transition: 'all 0.15s ease'
                           }}
-                          title="Add cinematic lighting, 8k octane render, and high retention keywords"
+                          title="Enhance prompt with real Bang AI vision prompt architect"
                         >
-                          <Wand2 size={12} />
-                          <span>AI Enhance</span>
+                          {isEnhancingPrompt ? (
+                            <>
+                              <Loader2 size={12} style={{ animation: 'spin 1s linear infinite' }} />
+                              <span>Enhancing...</span>
+                            </>
+                          ) : (
+                            <>
+                              <Wand2 size={12} />
+                              <span>
+                                AI Enhance{promptEnhancerCredits > 0 ? ` (${promptEnhancerCredits} cr)` : ''}
+                              </span>
+                            </>
+                          )}
                         </button>
                       </div>
                     </div>
@@ -1185,6 +1229,7 @@ export default function ThumbnailStudioPage({
                     <textarea
                       rows={4}
                       value={prompt}
+                      readOnly={isEnhancingPrompt}
                       onChange={e => setPrompt(e.target.value)}
                       placeholder="Describe your YouTube thumbnail composition, subjects, expressions, lighting, and bold text..."
                       style={{
@@ -1192,8 +1237,9 @@ export default function ThumbnailStudioPage({
                         padding: '12px 14px',
                         borderRadius: '10px',
                         background: 'var(--bg-card)',
-                        border: '1px solid var(--border-subtle)',
+                        border: isEnhancingPrompt ? '1px solid rgba(255, 79, 0, 0.5)' : '1px solid var(--border-subtle)',
                         color: 'var(--text-primary)',
+                        opacity: isEnhancingPrompt ? 0.75 : 1,
                         fontSize: '13px',
                         fontFamily: 'inherit',
                         lineHeight: '1.45',
@@ -1478,7 +1524,7 @@ export default function ThumbnailStudioPage({
                   <button
                     type="button"
                     onClick={handleGenerate}
-                    disabled={isGenerating || isUploadingRef}
+                    disabled={isGenerating || isUploadingRef || isEnhancingPrompt}
                     style={{
                       width: '100%',
                       padding: '13px',

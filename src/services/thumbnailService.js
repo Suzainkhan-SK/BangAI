@@ -767,20 +767,69 @@ export async function pollThumbnailTask(taskId, keyUsed, { onProgress, maxSecond
   throw new Error(`Generation timed out after ${maxSeconds} seconds. If the task is still processing in the cluster, please check Telemetry Logs.`);
 }
 
-// Prompt enhancer helper: naturally adapts any prompt or topic into proper thumbnail aesthetics with bold topic text
+// AI-powered thumbnail prompt enhancer backed by xKiro LLM + Admin Panel KeyVault rotation
+export async function enhanceThumbnailPromptWithAI({
+  prompt = '',
+  styleId = 'viral-high-ctr',
+  aspectRatio = '16:9',
+  generationMode = 'all',
+  modelId = '',
+  modelName = '',
+  hasReferenceImage = false
+} = {}) {
+  const token = getAuthToken();
+  const res = await fetch(`${THUMBNAIL_PROXY_URL}?action=enhancePrompt`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {})
+    },
+    body: JSON.stringify({
+      prompt,
+      styleId,
+      aspectRatio,
+      generationMode,
+      modelId,
+      modelName,
+      hasReferenceImage
+    })
+  });
+
+  const json = await res.json().catch(() => ({}));
+  if (json.billing) {
+    updateStoredUserBilling(json.billing);
+  }
+
+  if (!res.ok || !json.success || !json.enhancedPrompt) {
+    const err = new Error(json.message || json.error || `AI Enhance failed with status ${res.status}`);
+    err.statusCode = res.status;
+    err.code = json.error;
+    err.billing = json.billing || null;
+    throw err;
+  }
+
+  return {
+    enhancedPrompt: json.enhancedPrompt,
+    provider: json.provider || 'xkiro',
+    modelUsed: json.modelUsed || null,
+    durationMs: json.durationMs || null,
+    creditCost: json.creditCost || 0,
+    billing: json.billing || null
+  };
+}
+
+// Legacy local helper retained only for backwards-compatible imports
 export function enhanceThumbnailPrompt(rawPrompt, styleId = 'viral-high-ctr') {
   const p = (rawPrompt || '').trim();
   const activeStyle = THUMBNAIL_STYLES.find(s => s.id === styleId) || THUMBNAIL_STYLES[0];
 
   if (!p) {
-    return `YouTube thumbnail composition: Bold focal subject, dynamic rim lighting, high contrast, crisp edge definition, 8K cinematic render --no watermark, no blur`;
+    return `YouTube thumbnail composition (${activeStyle.name}): Bold focal subject, dynamic rim lighting, high contrast, crisp edge definition, 8K cinematic render --no watermark, no blur`;
   }
 
-  // If already detailed with negative prompt, just ensure thumbnail framing
   if (p.toLowerCase().includes('--no')) {
     return p.toLowerCase().includes('thumbnail') ? p : `YouTube thumbnail: ${p}`;
   }
 
-  // Enhance user topic with thumbnail visual impact and prominent title typography
   return `Real YouTube thumbnail for video topic "${p}": Featuring prominent bold title typography across the upper frame reading "${p}" with high-contrast outline. High dynamic contrast, sharp focal subject, vibrant cinematic lighting, crisp depth of field, 8K visual clarity --no watermark, no blur, no low resolution`;
 }

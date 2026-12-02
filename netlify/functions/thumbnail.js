@@ -12,12 +12,14 @@ import {
   findUserByIdentity,
   assertUserActive,
   authorizeThumbnailGeneration,
+  atomicReserveCredits,
   atomicRefundCredits,
   settleThumbnailJob,
   getPlanMeta,
   resolveUserPlanId,
   getUserCreditBuckets
 } from './lib/billing-engine.js';
+import { callXkiroChat, XKIRO_FAST_MODEL } from './lib/xkiro-client.js';
 
 function hashApiKey(key) {
   return crypto.createHash('sha256').update(String(key || '')).digest('hex').slice(0, 12);
@@ -738,7 +740,8 @@ export const handler = async (event, context) => {
         pricingConfig: {
           resolutionMultipliers: billingCfg?.features?.thumbnails?.resolutionMultipliers || { '1K': 1.0, '2K': 1.5, '4K': 2.25 },
           globalMultiplier: Number(billingCfg?.features?.thumbnails?.globalMultiplier ?? 1.0),
-          globalPromoMultiplier: Number(billingCfg?.globalPromoMultiplier ?? 1.0)
+          globalPromoMultiplier: Number(billingCfg?.globalPromoMultiplier ?? 1.0),
+          promptEnhancerCredits: Math.max(0, Number(billingCfg?.features?.thumbnails?.promptEnhancerCredits ?? 0))
         }
       })
     };
@@ -1426,6 +1429,162 @@ export const handler = async (event, context) => {
         statusCode: 500,
         headers: corsHeaders,
         body: JSON.stringify({ error: err.message })
+      };
+    }
+  }
+
+  // ── ACTION 4: AI PROMPT ENHANCE (xKiro API + Admin KeyVault Rotation) ──
+  if (action === 'enhancePrompt') {
+    const db = await getDb().catch(() => null);
+    const auth = await authenticateThumbnailRequest(event, db, corsHeaders, body);
+    if (!auth.ok) return auth.response;
+
+    const rawPrompt = String(body.prompt || '').trim();
+    const aspectRatio = String(body.aspectRatio || '16:9').trim();
+    const generationMode = String(body.generationMode || 'all').trim();
+    const styleId = String(body.styleId || 'viral-high-ctr').trim();
+    const modelName = String(body.modelName || body.modelId || '').trim();
+    const hasReferenceImage = Boolean(body.hasReferenceImage || generationMode === 'image-to-image');
+
+    const thumbConfig = await getThumbnailConfig(false).catch(() => null);
+    const billingCfg = db ? await getBillingConfig(db).catch(() => null) : null;
+    const configuredCredits = Math.max(0, Number(billingCfg?.features?.thumbnails?.promptEnhancerCredits ?? 0));
+    const unlimited = Boolean(auth.userDoc?.unlimitedCredits);
+    const enhancerRefId = `thumb_enhance_${crypto.randomBytes(8).toString('hex')}`;
+    let creditReservation = null;
+
+    if (db && configuredCredits > 0 && !unlimited) {
+      creditReservation = await atomicReserveCredits(db, {
+        userId: auth.userId,
+        email: auth.userEmail,
+        amount: configuredCredits,
+        feature: 'thumbnail_prompt_enhance',
+        referenceId: enhancerRefId,
+        source: 'thumbnail_studio',
+        metadata: { styleId, aspectRatio, hasReferenceImage }
+      });
+
+      if (!creditReservation.ok) {
+        return {
+          statusCode: creditReservation.statusCode || 402,
+          headers: corsHeaders,
+          body: JSON.stringify({
+            success: false,
+            error: creditReservation.error || 'INSUFFICIENT_CREDITS',
+            message: creditReservation.message || 'Not enough credits to run AI Enhance.',
+            required: creditReservation.required,
+            available: creditReservation.available
+          })
+        };
+      }
+    }
+
+    const formatHint = aspectRatio === '9:16'
+      ? 'vertical 9:16 mobile YouTube Shorts thumbnail framing'
+      : (aspectRatio === '1:1' ? '1:1 square high-impact cover framing' : `${aspectRatio} widescreen YouTube thumbnail framing`);
+
+    const systemPrompt = [
+      'You are Bang AI Thumbnail Architect, an elite YouTube High-CTR visual prompt engineer.',
+      'Transform the user topic or rough draft into one cohesive, studio-grade image generation prompt optimized for high click-through rate.',
+      'Rules:',
+      '1. Match the input language strictly: write English prompts for English input; keep Hindi/Devanagari title text ONLY when the input itself is in Hindi or Hinglish (never invent Hindi words for English topics).',
+      '2. Include shot framing, primary foreground subject expression/action, bold 2-4 word high-contrast hook typography, storytelling background depth, dramatic rim lighting, color separation, and crisp edge focus.',
+      hasReferenceImage
+        ? '3. Mode is Image-to-Image restyling: explicitly instruct the renderer to preserve the exact face, identity, and likeness of the person from the uploaded reference photo while transforming pose, lighting, background environment, and bold hook text.'
+        : '3. Mode is Text-to-Image generation: describe expressive facial emotion, prop details, and sharp foreground-to-background separation.',
+      '4. Plain text ONLY (single paragraph, 45 to 90 words, optionally ending with --no watermark, no blur). Never use markdown (** or *), bullet lists, quotation marks wrapping the whole response, or "Prompt:" labels.'
+    ].join('\n');
+
+    const adminDirection = (thumbConfig?.systemPromptEnabled && thumbConfig?.systemPrompt?.trim())
+      ? `\nAdmin Visual Direction: ${thumbConfig.systemPrompt.trim()}`
+      : '';
+
+    const userInstruction = rawPrompt
+      ? `Enhance this thumbnail prompt/topic for ${formatHint}${adminDirection}:\n\n${rawPrompt}`
+      : (hasReferenceImage
+          ? `Create an original ultra-high-CTR viral YouTube thumbnail prompt for ${formatHint} that transforms the uploaded reference person photo into a dramatic shock/mystery reveal scene${adminDirection}.`
+          : `Create an original ultra-high-CTR viral YouTube thumbnail prompt for ${formatHint} featuring a dramatic mystery, tech, or challenge hook${adminDirection}.`);
+
+    const t0 = Date.now();
+    try {
+      const aiRes = await callXkiroChat({
+        db,
+        systemPrompt,
+        messages: [{ role: 'user', content: userInstruction }],
+        model: XKIRO_FAST_MODEL,
+        maxTokens: 280,
+        temperature: 0.72,
+        timeoutMs: 4800
+      });
+
+      // Clean any accidental markdown wrapper, inline asterisks, label prefixes, or quotes
+      let enhancedPrompt = String(aiRes.content || '')
+        .replace(/^```(?:text|markdown|prompt)?\s*/i, '')
+        .replace(/```$/i, '')
+        .replace(/\*\*/g, '')
+        .replace(/^(?:enhanced\s+)?(?:thumbnail\s+)?prompt\s*:?\s*/i, '')
+        .trim();
+
+      if (
+        (enhancedPrompt.startsWith('"') && enhancedPrompt.endsWith('"')) ||
+        (enhancedPrompt.startsWith("'") && enhancedPrompt.endsWith("'"))
+      ) {
+        enhancedPrompt = enhancedPrompt.slice(1, -1).trim();
+      }
+
+      if (!enhancedPrompt) {
+        throw new Error('AI returned an empty enhanced prompt.');
+      }
+
+      const durationMs = Date.now() - t0;
+      await logThumbnailActivity({
+        type: 'PROMPT_ENHANCED',
+        provider: 'xkiro',
+        model: aiRes.modelUsed,
+        keyMasked: aiRes.keyMasked,
+        durationMs,
+        promptSnippet: enhancedPrompt.slice(0, 120)
+      });
+
+      const billing = db ? await buildFreshUserBilling(db, billingCfg, auth.userId, auth.userEmail) : null;
+
+      return {
+        statusCode: 200,
+        headers: corsHeaders,
+        body: JSON.stringify({
+          success: true,
+          enhancedPrompt,
+          provider: 'xkiro',
+          modelUsed: aiRes.modelUsed,
+          keySlot: aiRes.keySlot,
+          keySource: aiRes.keySource,
+          durationMs,
+          creditCost: creditReservation?.charged || 0,
+          billing
+        })
+      };
+    } catch (err) {
+      if (db && creditReservation?.charged > 0) {
+        await atomicRefundCredits(db, {
+          userId: auth.userId,
+          email: auth.userEmail,
+          amount: creditReservation.charged,
+          feature: 'thumbnail_prompt_enhance_refund',
+          referenceId: `${enhancerRefId}_refund`,
+          source: 'thumbnail_studio',
+          reason: err.message
+        }).catch(() => {});
+      }
+
+      console.error('[thumbnail.js] enhancePrompt failed:', err.message);
+      return {
+        statusCode: 502,
+        headers: corsHeaders,
+        body: JSON.stringify({
+          success: false,
+          error: 'ENHANCE_FAILED',
+          message: err.message || 'AI prompt enhancement failed. Please try again.'
+        })
       };
     }
   }

@@ -1644,6 +1644,37 @@ export async function handler(event) {
                 resObj.status = 'invalid';
                 resObj.details = `HTTP ${resp.statusCode}: Invalid Azure Speech key`;
               }
+            } else if (provider === 'xkiro') {
+              const resp = await makeHttpRequest({
+                hostname: 'api.xkiro.com',
+                port: 443,
+                path: '/v1/usage',
+                method: 'GET',
+                headers: { 'Authorization': `Bearer ${targetKey}` }
+              });
+              if (resp.statusCode === 200) {
+                const parsed = JSON.parse(resp.data || '{}');
+                const freeTokens = Number(parsed.free_tokens?.remaining ?? 0) + Number(parsed.free_tokens?.bonus_remaining ?? 0);
+                const dailyLimit = Math.max(1000000, Number(parsed.free_tokens?.limit_per_day || 1000000));
+                const walletUsd = parseFloat(parsed.wallet?.available_usd ?? parsed.wallet?.balance_usd ?? 0) || 0;
+                const userName = parsed.user?.name || 'xKiro Active';
+                if (walletUsd > 0) {
+                  resObj.balance = walletUsd;
+                  resObj.max = Math.max(20, walletUsd);
+                  resObj.unit = 'USD';
+                  resObj.status = 'active';
+                  resObj.details = `${userName} • $${walletUsd.toFixed(2)} USD + ${freeTokens.toLocaleString()} free tokens`;
+                } else {
+                  resObj.balance = freeTokens;
+                  resObj.max = dailyLimit;
+                  resObj.unit = 'tokens';
+                  resObj.status = freeTokens > 50000 ? 'active' : (freeTokens > 0 ? 'low' : 'exhausted');
+                  resObj.details = `${userName} • ${freeTokens.toLocaleString()} / ${dailyLimit.toLocaleString()} free tokens left`;
+                }
+              } else {
+                resObj.status = resp.statusCode === 429 ? 'rate_limited' : 'invalid';
+                resObj.details = `HTTP ${resp.statusCode}: Invalid or revoked xKiro key`;
+              }
             } else {
               resObj.status = 'active';
               resObj.balance = 1000;

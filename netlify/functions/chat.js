@@ -16,36 +16,35 @@ import {
   findUserByIdentity,
   assertUserActive
 } from './lib/billing-engine.js';
+import { callXkiroChat, XKIRO_DEFAULT_MODEL } from './lib/xkiro-client.js';
 
 const N8N_WEBHOOK_URL = process.env.N8N_WEBHOOK_URL || 'https://cmpunktg36.app.n8n.cloud/webhook/viral-shorts-ai';
-const XKIRO_BASE_URL = process.env.XKIRO_BASE_URL || 'https://api.xkiro.com/v1';
-const XKIRO_DEFAULT_MODEL = 'mistralai/mistral-large-2512';
 
 // Curated Top Free Models on xKiro for Bang AI Dropdown (Bang AI 4.5 Series)
 export const BANG_AI_MODELS = {
   'bang-ai-auto': {
-    id: 'mistralai/mistral-large-2512',
+    id: XKIRO_DEFAULT_MODEL,
     name: 'Bang AI 4.5 Auto',
     tag: 'Auto • Best Model',
     desc: 'Smart router automatically picks the best model for your task.',
     maxTokens: 3000
   },
   'bang-ai-ultra': {
-    id: 'mistralai/mistral-large-2512',
+    id: XKIRO_DEFAULT_MODEL,
     name: 'Bang AI 4.5 Ultra',
     tag: '128K Context • Flagship',
     desc: 'High-speed flagship powerhouse with 128K context, deep logic, and full coding mastery.',
     maxTokens: 3000
   },
   'bang-ai-thinking': {
-    id: 'mistralai/mistral-large-2512',
+    id: XKIRO_DEFAULT_MODEL,
     name: 'Bang AI 4.5 Thinking',
     tag: 'Deep Reasoning • Logic',
     desc: 'Solves complex logic, multi-step math, deep architectures, and deep thinking.',
     maxTokens: 3000
   },
   'bang-ai-reasoning': {
-    id: 'mistralai/mistral-large-2512',
+    id: XKIRO_DEFAULT_MODEL,
     name: 'Bang AI 4.5 Thinking',
     tag: 'Deep Reasoning • Logic',
     desc: 'Solves complex logic, multi-step math, deep architectures, and deep thinking.',
@@ -66,28 +65,28 @@ export const BANG_AI_MODELS = {
     maxTokens: 3000
   },
   'bang-ai-flash': {
-    id: 'mistralai/mistral-large-2512',
+    id: 'qwen/qwen3.8-omni-flash:free',
     name: 'Bang AI 4.5 Flash',
     tag: 'Fastest • Low Latency',
     desc: 'Instant generation for quick answers, drafting, and rapid brainstorming.',
     maxTokens: 1500
   },
   'bang-ai-omni': {
-    id: 'mistralai/mistral-large-2512',
+    id: 'qwen/qwen3.8-omni-flash:free',
     name: 'Bang AI 4.5 Flash',
     tag: 'Fastest • Low Latency',
     desc: 'Instant generation for quick answers, drafting, and rapid brainstorming.',
     maxTokens: 1500
   },
   'bang-ai-vision': {
-    id: 'minimax/minimax-m3:free',
+    id: 'qwen/qwen3-vl-plus:free',
     name: 'Bang AI 4.5 Vision',
     tag: 'Vision • Image Analysis',
     desc: 'Multimodal visual analysis for images, diagrams, and thumbnails.',
     maxTokens: 1200
   },
   'bang-ai-coder': {
-    id: 'mistralai/mistral-large-2512',
+    id: XKIRO_DEFAULT_MODEL,
     name: 'Bang AI 4.5 Coder',
     tag: 'Full Apps • Code & Scripts',
     desc: 'Specialized for complete software apps, websites, automation, and scripts.',
@@ -163,136 +162,12 @@ export function autoRouteModel({ message, images = [], webSearch = false, reason
   };
 }
 
-// xKiro API Key Rotation Pool
-const XKIRO_KEYS = [
-  process.env.XKIRO_API_KEY_1 || 'sk-xt-e2786f0d32f17f1a0211ec5f1333c45379691ec0d6f9c954',
-  process.env.XKIRO_API_KEY_2 || 'sk-xt-450bf12af511af1eceb44dd398886c93a08b8bc52341e623'
-];
-
-let currentKeyIndex = 0;
-
 async function callBangAI(systemPrompt, conversationHistory, options = {}) {
-  // Ultra-High Ceiling: 1M token context window and up to 65,536 max output tokens
-  const {
-    model = XKIRO_DEFAULT_MODEL,
-    maxTokens = 32768,
-    timeoutMs = 8500,
-    jsonMode = false,
-    webSearch = false,
-    reasoning = false
-  } = options;
-
-  const rawList = Array.isArray(conversationHistory) ? conversationHistory : [];
-  const messages = rawList
-    .filter(m => m && (m.content || m.text))
-    .map(m => {
-      const role = m.role === 'user' ? 'user' : 'assistant';
-      // Support multi-modal vision content (array of text + image_url)
-      if (Array.isArray(m.content)) {
-        return { role, content: m.content };
-      }
-      return {
-        role,
-        content: typeof m.content === 'string' ? m.content : (typeof m.text === 'string' ? m.text : JSON.stringify(m.content || m.text || ''))
-      };
-    })
-    .filter(m => Array.isArray(m.content) ? m.content.length > 0 : (typeof m.content === 'string' && m.content.trim().length > 0));
-
-  if (messages.length === 0) {
-    messages.push({ role: 'user', content: 'Generate response' });
-  }
-
-  const payload = {
-    model,
-    messages: [
-      { role: 'system', content: systemPrompt },
-      ...messages
-    ],
-    max_tokens: maxTokens,
-    temperature: reasoning ? 0.3 : 0.7
-  };
-
-  // Authentic thinking mode with effort high or off (matching xKiro playground)
-  if (reasoning) {
-    payload.reasoning_effort = 'high';
-    payload.thinking = { type: 'enabled', budget_tokens: 4096 };
-  } else {
-    payload.reasoning_effort = 'off';
-  }
-
-  if (webSearch) {
-    payload.web_search = { enable: true, count: 5 };
-  }
-
-  if (jsonMode) {
-    payload.response_format = { type: 'json_object' };
-  }
-
-  let lastError = null;
-  const pool = XKIRO_KEYS;
-  const startIndex = currentKeyIndex;
-
-  for (let attempt = 0; attempt < pool.length; attempt++) {
-    const keyIdx = (startIndex + attempt) % pool.length;
-    const apiKey = pool[keyIdx];
-
-    try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), timeoutMs);
-
-      const res = await fetch(`${XKIRO_BASE_URL}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${apiKey}`
-        },
-        body: JSON.stringify(payload),
-        signal: controller.signal
-      });
-      clearTimeout(timer);
-
-      if (res.ok) {
-        const json = await res.json();
-        const msg = json.choices?.[0]?.message;
-        const content = msg?.content;
-        const reasoningContent = msg?.reasoning_content || null;
-        if (content && content.trim()) {
-          currentKeyIndex = (keyIdx + 1) % pool.length;
-          return {
-            content: content.trim(),
-            reasoningContent: reasoningContent ? reasoningContent.trim() : null,
-            webSearch: json.web_search || null,
-            usage: json.usage || null
-          };
-        }
-      } else {
-        const errText = await res.text().catch(() => '');
-        console.warn(`[chat.js:xkiro] Key ${keyIdx} HTTP ${res.status}: ${errText.substring(0, 100)}`);
-        lastError = new Error(`HTTP ${res.status}: ${errText.substring(0, 100)}`);
-      }
-    } catch (err) {
-      console.warn(`[chat.js:xkiro] Key ${keyIdx} error: ${err.message}`);
-      lastError = err;
-    }
-  }
-
-  // Resilient Fallback: If the selected model is unreachable or fails, auto-fallback to high-availability engine
-  if (!options.isFallback) {
-    const fallbackModel = (model === 'mistralai/mistral-large-2512') ? 'qwen/qwen3.8-omni-flash:free' : 'mistralai/mistral-large-2512';
-    console.warn(`[chat.js] Primary model ${model} failed (${lastError?.message}), attempting auto-fallback to ${fallbackModel}...`);
-    try {
-      return await callBangAI(systemPrompt, conversationHistory, {
-        ...options,
-        model: fallbackModel,
-        isFallback: true,
-        timeoutMs: 4500
-      });
-    } catch (fbErr) {
-      console.error(`[chat.js] Auto-fallback model ${fallbackModel} also failed:`, fbErr.message);
-    }
-  }
-
-  throw new Error(`All Bang AI keys failed: ${lastError ? lastError.message : 'Unknown error'}`);
+  return callXkiroChat({
+    systemPrompt,
+    messages: conversationHistory,
+    ...options
+  });
 }
 
 
