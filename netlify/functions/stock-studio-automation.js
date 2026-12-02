@@ -20,7 +20,8 @@ import {
   findUserByIdentity,
   resolveUserPlanId,
   getPlanMeta,
-  getBillingConfig
+  getBillingConfig,
+  deliverDeveloperWebhook
 } from './lib/billing-engine.js';
 
 const MODAL_SERVE_URL = 'https://cmpunktg--bangai-stock-studio-serve.modal.run';
@@ -32,17 +33,30 @@ const N8N_YOUTUBE_WEBHOOK_URL = process.env.N8N_YOUTUBE_WEBHOOK_URL || 'https://
 export async function reconcileAutomationTaskStatus(db, autoDoc, modalBaseUrl = MODAL_SERVE_URL) {
   if (!autoDoc || !autoDoc.lastTaskId) return autoDoc;
 
-  try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 4000);
-    const res = await fetch(`${modalBaseUrl}/api/bangai/task/${autoDoc.lastTaskId}`, {
-      headers: signModalHeaders(''),
-      signal: controller.signal
-    });
-    clearTimeout(timeoutId);
+  const secondaryUrl = modalBaseUrl.includes('cmpunktg1')
+    ? 'https://cmpunktg--bangai-stock-studio-serve.modal.run'
+    : 'https://cmpunktg1--bangai-stock-studio-serve.modal.run';
+  const candidateUrls = [modalBaseUrl, secondaryUrl];
 
-    if (res.ok) {
-      const payload = await res.json();
+  try {
+    let payload = null;
+    for (const epBase of candidateUrls) {
+      try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 3500);
+        const res = await fetch(`${epBase}/api/bangai/task/${autoDoc.lastTaskId}`, {
+          headers: signModalHeaders(''),
+          signal: controller.signal
+        });
+        clearTimeout(timeoutId);
+        if (res.ok) {
+          payload = await res.json();
+          break;
+        }
+      } catch (_) {}
+    }
+
+    if (payload) {
       const taskData = payload?.data || payload || {};
       const rawStatus = taskData.status || (taskData.state === 1 || taskData.state === 'complete' ? 'complete' : taskData.state);
       const isComplete = rawStatus === 'complete' || taskData.state === 1 || !!taskData.video_url;
@@ -51,9 +65,16 @@ export async function reconcileAutomationTaskStatus(db, autoDoc, modalBaseUrl = 
       const videoUrl = taskData.video_url || taskData.videoUrl || '';
       const taskDuration = Number(taskData.duration || 0) || null;
 
-      autoDoc.lastTaskStatus = isComplete ? 'completed' : (rawStatus === 'processing' || rawStatus === 'rendering' ? 'rendering' : (isFailed ? 'failed' : rawStatus));
-      autoDoc.lastTaskProgress = taskData.progress ?? (isComplete ? 100 : (isFailed ? 0 : 20));
-      autoDoc.lastTaskStep = taskData.step || (isComplete ? 'Complete & Published' : (isFailed ? (taskData.error || 'Render failed') : ''));
+      const prevStatus = autoDoc.lastTaskStatus || '';
+      const prevVideoUrl = autoDoc.lastVideoUrl || '';
+      const prevYoutubeUrl = autoDoc.lastYoutubeUrl || '';
+      const nextStatus = isComplete ? 'completed' : (rawStatus === 'processing' || rawStatus === 'rendering' ? 'rendering' : (isFailed ? 'failed' : rawStatus));
+      const nextProgress = taskData.progress ?? (isComplete ? 100 : (isFailed ? 0 : 20));
+      const nextStep = taskData.step || (isComplete ? 'Complete & Published' : (isFailed ? (taskData.error || 'Render failed') : ''));
+
+      autoDoc.lastTaskStatus = nextStatus;
+      autoDoc.lastTaskProgress = nextProgress;
+      autoDoc.lastTaskStep = nextStep;
       if (videoUrl) autoDoc.lastVideoUrl = videoUrl;
       if (ytUrl) autoDoc.lastYoutubeUrl = ytUrl;
 
@@ -64,12 +85,46 @@ export async function reconcileAutomationTaskStatus(db, autoDoc, modalBaseUrl = 
           durationSeconds: taskDuration,
           errorReason: taskData.error || taskData.failed_stage || 'Modal worker task failed'
         }).catch(() => {});
+
+        // Sync matching api_jobs document and fire webhook once upon terminal state
+        const finalJobStatus = isComplete ? 'COMPLETED' : 'FAILED';
+        const apiTransition = await db.collection('api_jobs').findOneAndUpdate(
+          { taskId: autoDoc.lastTaskId, type: 'stock_studio', status: { $nin: ['COMPLETED', 'FAILED'] } },
+          {
+            $set: {
+              status: finalJobStatus,
+              videoUrl: videoUrl || null,
+              youtubeUrl: ytUrl || null,
+              updatedAt: new Date().toISOString()
+            }
+          },
+          { returnDocument: 'before' }
+        ).catch(() => null);
+        if (apiTransition) {
+          await deliverDeveloperWebhook(db, {
+            userId: apiTransition.userId,
+            email: apiTransition.userEmail,
+            eventName: isComplete ? 'job.completed' : 'job.failed',
+            payload: {
+              jobId: apiTransition.jobId,
+              taskId: autoDoc.lastTaskId,
+              type: 'stock_studio',
+              status: finalJobStatus,
+              videoUrl: videoUrl || null,
+              youtubeUrl: ytUrl || null
+            },
+            explicitWebhookUrl: apiTransition.webhookUrl || null
+          }).catch(() => {});
+        }
       }
 
-      // Persist to MongoDB if newly resolved
+      // Persist changes comparing against PRIOR values before autoDoc was mutated
       const updates = {};
-      if (ytUrl && !autoDoc.lastYoutubeUrl) updates.lastYoutubeUrl = ytUrl;
-      if (videoUrl && !autoDoc.lastVideoUrl) updates.lastVideoUrl = videoUrl;
+      if (nextStatus && nextStatus !== prevStatus) updates.lastTaskStatus = nextStatus;
+      if (nextProgress !== undefined && nextProgress !== autoDoc.lastTaskProgress) updates.lastTaskProgress = nextProgress;
+      if (nextStep) updates.lastTaskStep = nextStep;
+      if (ytUrl && ytUrl !== prevYoutubeUrl) updates.lastYoutubeUrl = ytUrl;
+      if (videoUrl && videoUrl !== prevVideoUrl) updates.lastVideoUrl = videoUrl;
 
       const autoCol = db.collection('stock_studio_automations');
       if (Object.keys(updates).length > 0) {
@@ -82,10 +137,17 @@ export async function reconcileAutomationTaskStatus(db, autoDoc, modalBaseUrl = 
         let topicUpdated = false;
         const updatedCompleted = autoDoc.completedTopics.map(ct => {
           if (ct.taskId === autoDoc.lastTaskId) {
-            topicUpdated = true;
+            const resolvedTopicStatus = isComplete ? 'completed' : (isFailed ? 'failed' : (ct.status || 'rendering'));
+            if (
+              ct.status !== resolvedTopicStatus ||
+              (ytUrl && ct.youtubeUrl !== ytUrl) ||
+              (videoUrl && ct.videoUrl !== videoUrl)
+            ) {
+              topicUpdated = true;
+            }
             return {
               ...ct,
-              status: isComplete ? 'completed' : (ct.status || 'rendering'),
+              status: resolvedTopicStatus,
               youtubeUrl: ytUrl || ct.youtubeUrl || null,
               videoUrl: videoUrl || ct.videoUrl || null
             };
@@ -295,26 +357,45 @@ export async function executeStockStudioAutonomousRun(db, automation, isManualTr
     }
   }
 
-  // 7. Dispatch to Modal GPU Cluster (with signed HMAC headers)
-  const serializedPayload = JSON.stringify(taskPayload);
-  let modalRes;
-  try {
-    modalRes = await fetch(`${modalUrl}/api/bangai/generate`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...signModalHeaders(serializedPayload)
-      },
-      body: serializedPayload
-    });
-  } catch (dispatchErr) {
+  // 7. Dispatch to Modal GPU Cluster with secondary cluster failover & signed HMAC headers
+  const backupModalUrl = activeCluster === 'cmpunktg1'
+    ? 'https://cmpunktg--bangai-stock-studio-serve.modal.run'
+    : 'https://cmpunktg1--bangai-stock-studio-serve.modal.run';
+  const dispatchClusters = [modalUrl, backupModalUrl];
+
+  let modalRes = null;
+  let lastDispatchErr = null;
+  for (const targetBase of dispatchClusters) {
+    taskPayload.serve_base_url = targetBase;
+    const serializedPayload = JSON.stringify(taskPayload);
+    try {
+      const candidateRes = await fetch(`${targetBase}/api/bangai/generate`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...signModalHeaders(serializedPayload)
+        },
+        body: serializedPayload
+      });
+      if (candidateRes.ok || candidateRes.status < 500) {
+        modalRes = candidateRes;
+        break;
+      }
+      lastDispatchErr = new Error(`Modal GPU HTTP ${candidateRes.status} on ${targetBase}`);
+      modalRes = candidateRes;
+    } catch (err) {
+      lastDispatchErr = err;
+    }
+  }
+
+  if (!modalRes) {
     await atomicRefundCredits(db, {
       referenceId: jobRefId,
       userId: resolvedUid,
       email: resolvedEmail,
-      reason: `Modal GPU network dispatch error: ${dispatchErr.message}`
+      reason: `Modal GPU network dispatch error: ${lastDispatchErr?.message || 'All clusters unreachable'}`
     }).catch(() => {});
-    throw dispatchErr;
+    throw (lastDispatchErr || new Error('Modal GPU clusters unreachable'));
   }
 
   if (!modalRes.ok) {
@@ -590,6 +671,35 @@ export async function handler(event, context) {
         );
       }
 
+      const apiTransition = await db.collection('api_jobs').findOneAndUpdate(
+        { taskId, type: 'stock_studio', status: { $nin: ['COMPLETED', 'FAILED'] } },
+        {
+          $set: {
+            status: cbStatus === 'failed' ? 'FAILED' : 'COMPLETED',
+            videoUrl: videoUrl || null,
+            youtubeUrl: youtubeUrl || null,
+            updatedAt: now.toISOString()
+          }
+        },
+        { returnDocument: 'before' }
+      ).catch(() => null);
+      if (apiTransition) {
+        await deliverDeveloperWebhook(db, {
+          userId: apiTransition.userId,
+          email: apiTransition.userEmail,
+          eventName: cbStatus === 'failed' ? 'job.failed' : 'job.completed',
+          payload: {
+            jobId: apiTransition.jobId,
+            taskId,
+            type: 'stock_studio',
+            status: cbStatus === 'failed' ? 'FAILED' : 'COMPLETED',
+            videoUrl: videoUrl || null,
+            youtubeUrl: youtubeUrl || null
+          },
+          explicitWebhookUrl: apiTransition.webhookUrl || null
+        }).catch(() => {});
+      }
+
       return {
         statusCode: 200,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -597,6 +707,85 @@ export async function handler(event, context) {
           success: true,
           settlement,
           message: `Task ${taskId} completion recorded successfully.`
+        })
+      };
+    }
+
+    // Interactive Stock Studio UI Billing Pre-Flight Authorization (JWT or signed Modal HMAC)
+    if (event.httpMethod === 'POST' && reqBody.action === 'authorize-interactive') {
+      const cfg = await getBillingConfig(db);
+      const isSignedModal = verifyModalHmac(event.headers, event.body || '').ok;
+      const authHeader = verifiedUser || (reqBody.token ? verifyToken(reqBody.token) : null);
+      const reqUid = String(authHeader?.userId || authHeader?.id || (isSignedModal ? reqBody.userId : '') || '');
+      const reqEmail = String(authHeader?.email || (isSignedModal ? reqBody.email : '') || '').toLowerCase();
+
+      if (!authHeader && !(isSignedModal && (reqUid || reqEmail))) {
+        return {
+          statusCode: 401,
+          headers: corsHeaders,
+          body: JSON.stringify({ success: false, error: 'UNAUTHORIZED', message: 'Sign in required for interactive generation.' })
+        };
+      }
+      if (cfg.security?.enforceModalHmac && !authHeader && !isSignedModal) {
+        return { statusCode: 401, headers: corsHeaders, body: JSON.stringify({ success: false, error: 'UNAUTHORIZED' }) };
+      }
+
+      const taskId = String(reqBody.taskId || `stk_ui_${Date.now()}`);
+      const jobRefId = `stk_ui_${taskId}`;
+      const creditMode = reqBody.creditMode === 'byok' ? 'byok' : 'bang_credits';
+      const settings = reqBody.settings || {};
+
+      const authz = await authorizeStockStudioGeneration(db, {
+        userId: reqUid,
+        email: reqEmail,
+        creditMode,
+        settings,
+        isAutopilot: false,
+        referenceId: jobRefId,
+        source: 'stock_interactive',
+        metadata: { taskId, paragraphCount: Number(settings.paragraph_number) || 2 }
+      });
+
+      if (!authz.ok) {
+        return {
+          statusCode: authz.statusCode || 402,
+          headers: corsHeaders,
+          body: JSON.stringify({ success: false, ...authz })
+        };
+      }
+
+      const now = new Date();
+      await db.collection('stock_studio_jobs').updateOne(
+        { _id: taskId },
+        {
+          $set: {
+            _id: taskId,
+            taskId,
+            userId: reqUid,
+            userEmail: reqEmail,
+            creditTxRef: jobRefId,
+            creditMode: authz.creditMode || creditMode,
+            creditCost: authz.creditCost,
+            paragraphCount: Number(settings.paragraph_number) || 2,
+            topic: String(reqBody.topic || 'Interactive Stock Video'),
+            status: 'dispatched',
+            settled: false,
+            createdAt: now,
+            updatedAt: now
+          }
+        },
+        { upsert: true }
+      ).catch(() => {});
+
+      return {
+        statusCode: 200,
+        headers: corsHeaders,
+        body: JSON.stringify({
+          success: true,
+          creditMode: authz.creditMode,
+          creditCost: authz.creditCost,
+          shadowMode: Boolean(authz.shadowMode),
+          billing: authz.billing || null
         })
       };
     }
@@ -886,39 +1075,43 @@ export async function handler(event, context) {
 
       // ── ACTION: RUN NOW (Instant Test / Dispatch) ─────────────────────────
       if (action === 'run-now') {
-        const updates = {};
+        const isTransient = Boolean(reqBody.transient);
+        const runtimeAutoDoc = {
+          ...autoDoc,
+          settings: { ...(autoDoc.settings || {}), ...(reqBody.settings && typeof reqBody.settings === 'object' ? reqBody.settings : {}) },
+          upcomingTopics: Array.isArray(autoDoc.upcomingTopics) ? [...autoDoc.upcomingTopics] : []
+        };
+        const persistentUpdates = {};
+
         if (Array.isArray(reqBody.upcomingTopics) && reqBody.upcomingTopics.length > 0) {
-          updates.upcomingTopics = reqBody.upcomingTopics.map(t => String(t).trim()).filter(Boolean);
-          autoDoc.upcomingTopics = updates.upcomingTopics;
+          const cleanTopics = reqBody.upcomingTopics.map(t => String(t).trim()).filter(Boolean);
+          runtimeAutoDoc.upcomingTopics = cleanTopics;
+          if (!isTransient) persistentUpdates.upcomingTopics = cleanTopics;
         }
-        if (reqBody.settings && typeof reqBody.settings === 'object') {
-          updates.settings = { ...(autoDoc.settings || {}), ...reqBody.settings };
-          autoDoc.settings = updates.settings;
+        if (!isTransient && reqBody.settings && typeof reqBody.settings === 'object') {
+          persistentUpdates.settings = runtimeAutoDoc.settings;
         }
         if (reqBody.creditMode) {
-          updates.creditMode = reqBody.creditMode;
-          autoDoc.creditMode = reqBody.creditMode;
+          runtimeAutoDoc.creditMode = reqBody.creditMode;
+          if (!isTransient) persistentUpdates.creditMode = reqBody.creditMode;
         }
         if (reqBody.autoUploadToYouTube !== undefined) {
-          updates.autoUploadToYouTube = !!reqBody.autoUploadToYouTube;
-          autoDoc.autoUploadToYouTube = !!reqBody.autoUploadToYouTube;
+          runtimeAutoDoc.autoUploadToYouTube = !!reqBody.autoUploadToYouTube;
+          if (!isTransient) persistentUpdates.autoUploadToYouTube = !!reqBody.autoUploadToYouTube;
         }
         if (reqBody.selectedChannelId !== undefined) {
-          updates.selectedChannelId = reqBody.selectedChannelId;
-          autoDoc.selectedChannelId = reqBody.selectedChannelId;
-        }
-        if (Object.keys(updates).length > 0) {
-          updates.updatedAt = new Date();
-          await autoCol.updateOne({ _id: autoDoc._id }, { $set: updates });
+          runtimeAutoDoc.selectedChannelId = reqBody.selectedChannelId;
+          if (!isTransient) persistentUpdates.selectedChannelId = reqBody.selectedChannelId;
         }
 
-        // If user passed a specific topic in run-now, push it to front of queue
+        // Push specific topic to front for runtime dispatch without clobbering saved queue if transient
         if (reqBody.topic && String(reqBody.topic).trim()) {
           const customTopic = String(reqBody.topic).trim();
-          autoDoc.upcomingTopics = [customTopic, ...(autoDoc.upcomingTopics || [])];
+          runtimeAutoDoc.upcomingTopics = [customTopic, ...(runtimeAutoDoc.upcomingTopics || [])];
         }
 
-        const runResult = await executeStockStudioAutonomousRun(db, autoDoc, true);
+        // Dispatch & enforce billing BEFORE mutating persistent user automation config
+        const runResult = await executeStockStudioAutonomousRun(db, runtimeAutoDoc, true);
         if (runResult?.skipped) {
           return {
             statusCode: 409,
@@ -929,6 +1122,11 @@ export async function handler(event, context) {
               message: 'A Stock Studio dispatch is already in progress. Please wait a moment.'
             })
           };
+        }
+
+        if (!isTransient && Object.keys(persistentUpdates).length > 0) {
+          persistentUpdates.updatedAt = new Date();
+          await autoCol.updateOne({ _id: autoDoc._id }, { $set: persistentUpdates });
         }
         const refreshed = await autoCol.findOne({ _id: autoDoc._id });
 

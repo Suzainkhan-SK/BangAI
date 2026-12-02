@@ -10,6 +10,7 @@ import { getDb } from './db.js';
 import { getFreshGoogleToken } from './google-oauth.js';
 import { getN8nConfig } from './n8n-config.js';
 import { executeStockStudioAutonomousRun } from './stock-studio-automation.js';
+import { executeAutonomousRun } from './template-automation.js';
 import {
   DEFAULT_BILLING_CONFIG,
   PLAN_ORDER,
@@ -4108,8 +4109,15 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
       case 'get-users': {
         const usersCol = db.collection('users');
         const billingCfg = await getBillingConfig(db);
-        const limit = Number(query.limit) || 100;
-        const rawUsers = await usersCol.find({}).sort({ createdAt: -1 }).limit(limit).toArray();
+        const limit = Math.min(500, Math.max(1, Number(query.limit) || 100));
+        const searchRaw = String(query.search || body.search || '').trim();
+        const findFilter = {};
+        if (searchRaw) {
+          const escaped = searchRaw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const rx = new RegExp(escaped, 'i');
+          findFilter.$or = [{ email: rx }, { name: rx }, { plan: rx }, { planId: rx }, { channel: rx }];
+        }
+        const rawUsers = await usersCol.find(findFilter).sort({ createdAt: -1 }).limit(limit).toArray();
         const users = rawUsers.map(u => {
           const channels = Array.isArray(u.youtubeChannels) ? u.youtubeChannels : [];
           const planId = resolveUserPlanId(u);
@@ -9096,330 +9104,48 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
           return {
             statusCode: 404,
             headers: corsHeaders,
-            body: JSON.stringify({ error: 'Automation document not found.' })
+            body: JSON.stringify({ success: false, error: 'Automation document not found.' })
           };
         }
 
-        const defaultWebhooks = {
-          'world-mysteries': 'https://cmpunktg36.app.n8n.cloud/webhook/template-world-mysteries',
-          'last-24-hours':   'https://cmpunktg36.app.n8n.cloud/webhook/template-last-24-hours',
-          '3am-horror':      'https://cmpunktg36.app.n8n.cloud/webhook/template-3am-horror',
-          'time-travel-influencer': 'https://cmpunktg36.app.n8n.cloud/webhook/template-time-travel-influencer',
-          'family-micro-drama': 'https://cmpunktg36.app.n8n.cloud/webhook/ghar-ki-kahani',
-          'islamic-stories-hindi': 'https://cmpunktg36.app.n8n.cloud/webhook/islamic-stories-hindi'
-        };
-
-        const templateMeta = {
-          'world-mysteries': { name: 'World Mysteries & Paranormal [5 Direct Video Scenes - 75s]', title: 'World Mysteries & Paranormal', visualStyle: 'Dark Cinematic Mystery', language: 'English' },
-          'last-24-hours':   { name: 'Last 24 Hours [5 Direct Video Scenes - 75s]', title: 'Last 24 Hours', visualStyle: 'Cinematic Realistic', language: 'Hinglish' },
-          '3am-horror':      { name: '3-AM Horror [5 Direct Video Scenes - 75s]', title: '3-AM Horror', visualStyle: 'Dark Horror Cinematic', language: 'Hinglish' },
-          'time-travel-influencer': { name: 'Time Travel Influencer [5 Direct Video Scenes - 75s]', title: 'Time Travel Influencer', visualStyle: 'Cinematic Realistic', language: 'Hindi' },
-          'family-micro-drama': { name: 'Ghar Ki Kahani - Family Drama - Webhook Based', title: 'Ghar Ki Kahani [Family Drama]', visualStyle: 'Realistic Live-Action Micro-Drama', language: 'Hindi' },
-          'islamic-stories-hindi': { name: 'ISLAMIC STORIES-HINDI [5 Direct Video Scenes - 75s] - Webhook Based', title: 'Islamic Stories [Hindi]', visualStyle: 'Cinematic Realistic Historical', language: 'Hindi' }
-        };
-
-        const templateId = current.templateId || 'world-mysteries';
-        const n8nCfg = await getN8nConfig();
-        const dynamicWebhooks = {
-          'world-mysteries': n8nCfg.webhooks?.template_world_mysteries || defaultWebhooks['world-mysteries'],
-          'last-24-hours':   n8nCfg.webhooks?.template_last_24_hours   || defaultWebhooks['last-24-hours'],
-          '3am-horror':      n8nCfg.webhooks?.template_3am_horror      || defaultWebhooks['3am-horror'],
-          'time-travel-influencer': n8nCfg.webhooks?.template_time_travel_influencer || n8nCfg.webhooks?.timeTravelInfluencer || defaultWebhooks['time-travel-influencer'],
-          'family-micro-drama': n8nCfg.webhooks?.template_family_micro_drama || n8nCfg.webhooks?.familyMicroDrama || defaultWebhooks['family-micro-drama'],
-          'islamic-stories-hindi': n8nCfg.webhooks?.template_islamic_stories || n8nCfg.webhooks?.islamicStoriesHindi || n8nCfg.webhooks?.islamicStories || defaultWebhooks['islamic-stories-hindi']
-        };
-        const webhookUrl = dynamicWebhooks[templateId];
-
-        // Resolve user channel
-        const userDoc = await db.collection('users').findOne({
-          $or: [
-            { id: current.userId },
-            { _id: current.userId },
-            { userId: current.userId },
-            { email: String(current.userEmail || '').toLowerCase() },
-            { email: current.userEmail }
-          ]
-        });
-        const channels = userDoc?.youtubeChannels || [];
-        const targetChannel = (current.selectedChannelId && channels.find(c => c.channelId === current.selectedChannelId)) || channels.find(c => c.isDefault) || channels[0] || null;
-
-        let userYouTubeAccessToken = '';
-        let userYouTubeChannelTitle = '';
-        let userYouTubeChannelId = '';
-        if (targetChannel && targetChannel.tokens) {
-          try {
-            userYouTubeAccessToken = await getFreshGoogleToken(targetChannel, 'youtubeChannels') || '';
-            userYouTubeChannelTitle = targetChannel.channelTitle || targetChannel.title || '';
-            userYouTubeChannelId = targetChannel.channelId || '';
-          } catch (_) {}
-        }
-
-        // Google Sheets resolution (same as generate-template.js)
-        let userSheetAccessToken = '';
-        let userSpreadsheetId = '';
-        let userSheetName = 'Production Log';
-        let targetSheet = null;
-        if (userDoc?.googleSheets && userDoc.googleSheets.length > 0) {
-          targetSheet = userDoc.googleSheets.find(s => s.isDefault) || userDoc.googleSheets[0];
-        } else if (userDoc?.sheets && userDoc.sheets.length > 0) {
-          targetSheet = userDoc.sheets.find(s => s.isDefault) || userDoc.sheets[0];
-        }
-        if (targetSheet) {
-          const sheetTokenContainer = targetSheet.tokens ? targetSheet : targetChannel;
-          if (sheetTokenContainer) {
-            try {
-              userSheetAccessToken = await getFreshGoogleToken(sheetTokenContainer, 'youtubeChannels') || '';
-            } catch (_) {}
+        try {
+          const host = event.headers?.host || 'bangai.netlify.app';
+          const runResult = await executeAutonomousRun(db, current, true, host);
+          if (runResult?.skipped || runResult?.deferred) {
+            return {
+              statusCode: 409,
+              headers: corsHeaders,
+              body: JSON.stringify({
+                success: false,
+                error: runResult.reason || 'AUTOMATION_SKIPPED',
+                message: `Admin run did not dispatch: ${runResult.reason || 'Already running or deferred'}`
+              })
+            };
           }
-          userSpreadsheetId = targetSheet.spreadsheetId || '';
-          userSheetName = targetSheet.sheetName || 'Production Log';
-        }
-        const autoLogToSheet = !!userSpreadsheetId;
 
-        // Native ElevenLabs voice mapping
-        const NATIVE_ELEVENLABS_VOICE_MAP = {
-          adam: 'pNInz6obpgDQGcFmaJgB',
-          marcus: 'AZnzlk1XvdvUeBnXmlld',
-          sarah: 'EXAVITQu4vr4xnSDxMaL',
-          liam: 'TX3LPaxmHKxFdv7VOQHJ',
-          george: 'JBFqnCBsd6RMkjVDRZzb',
-          charlie: 'IKne3meq5aSn9XLyUdCD',
-          callum: 'N2lVS1w4EtoT3dr4eOWO',
-          river: 'SAz9YHcvj6GT2YYXdXww',
-          harry: 'SOYHLrjzK2X1ezoPC6cr',
-          will: 'bIHbv24MWmeRgasZH58o',
-          eric: 'cjVigY5qzO86Huf0OWal',
-          chris: 'iP95p4xoKVk53GoZ742B',
-          brian: 'nPczCjzI2devNBz1zQrb',
-          daniel: 'onwK4e9ZLuTAKqWW03F9',
-          bill: 'pqHfZKP75CvOlQylNhV4',
-          alice: 'Xb7hH8MSUJpSbSDYk0k2',
-          jessica: 'cgSgspJ2msm6clMCkdW9',
-          matilda: 'XrExE9yKIg1WjnnlVkGX',
-          lily: 'pFZP5JQG7iQjIWhC4Od5',
-          charlotte: 'XB0fDUnXU5powFXDhCwa',
-          rachel: '21m00Tcm4TlvDq8ikWAM'
-        };
+          await logAdminAction(db, 'ADMIN_TRIGGERED_AUTOMATION_RUN', {
+            automationId,
+            userEmail: current.userEmail,
+            dayNumber: runResult.dayNumber,
+            threadId: runResult.threadId
+          }, clientIp);
 
-        const chosenVoiceId = current.voiceId || 'adam';
-        const chosenElevenLabsVoiceId = current.elevenLabsVoiceId || NATIVE_ELEVENLABS_VOICE_MAP[chosenVoiceId] || chosenVoiceId;
-
-        // Pick next topic
-        let nextTopic = '';
-        let updatedUpcomingTopics = [...(current.upcomingTopics || [])];
-        if (updatedUpcomingTopics.length > 0) {
-          nextTopic = updatedUpcomingTopics.shift().trim();
-        }
-
-        const completedDays = Number(current.completedDays || 0) + 1;
-        const totalDays = Number(current.totalDays || 0);
-        const threadId = `thread-auto-admin-${templateId}-${Date.now()}`;
-        const sessionId = `session-auto-admin-${Date.now()}`;
-        const webhookSecret = process.env.SHORTSAI_WEBHOOK_SECRET || 's-vshorts-sec-9a8b7c6d5e4f3a2b1c0';
-        const host = event.headers.host || 'bangai.netlify.app';
-        const callbackUrl = `https://${host}/.netlify/functions/story-approval`;
-        const meta = templateMeta[templateId] || templateMeta['world-mysteries'];
-
-        const isIslamic = templateId === 'islamic-stories-hindi';
-        const islamicStoryMode = ['random', 'season', 'series', 'custom'].includes(current.islamicStoryMode)
-          ? current.islamicStoryMode
-          : 'random';
-        const islamicSeasonTag = current.islamicSeasonTag ? String(current.islamicSeasonTag).trim().toLowerCase() : 'ramadan';
-        const islamicSeriesId = current.islamicSeriesId ? String(current.islamicSeriesId).trim() : 'ISL-SER-001';
-        const islamicCustomTopic = typeof current.islamicCustomTopic === 'string' && current.islamicCustomTopic.trim()
-          ? current.islamicCustomTopic.trim()
-          : (nextTopic || '');
-
-        let displayPrompt = nextTopic;
-        if (isIslamic) {
-          if (islamicStoryMode === 'custom' && islamicCustomTopic) {
-            displayPrompt = islamicCustomTopic;
-          } else if (islamicStoryMode === 'season' && islamicSeasonTag) {
-            displayPrompt = `Season: ${islamicSeasonTag}`;
-          } else if (islamicStoryMode === 'series' && islamicSeriesId) {
-            displayPrompt = `Series: ${islamicSeriesId}`;
-          } else {
-            displayPrompt = nextTopic || 'Random Islamic Story (Curated Library)';
-          }
-        }
-
-        let adminPostPayload = {
-          templateId,
-          templateName: meta.name,
-          prompt: displayPrompt,
-          callbackUrl,
-          threadId,
-          sessionId,
-          userId: current.userId || 'admin-triggered',
-          userEmail: current.userEmail,
-          webhookSecret,
-          // YouTube settings
-          autoUploadToYouTube: !!userYouTubeAccessToken,
-          userYouTubeAccessToken,
-          userYouTubeChannelTitle,
-          userYouTubeChannelId,
-          // Google Sheets settings
-          autoLogToSheet,
-          userSheetAccessToken,
-          userSpreadsheetId,
-          userSheetName,
-          // Voice & visual settings
-          voiceId: chosenVoiceId,
-          elevenLabsVoiceId: chosenElevenLabsVoiceId,
-          voiceSpeed: current.voiceSpeed !== undefined ? Number(current.voiceSpeed) : 1.20,
-          voiceVolume: 1.0,
-          visualStyle: meta.visualStyle,
-          language: meta.language,
-          aspectRatio: '9:16',
-          subtitleSettings: null,
-          subtitleStyle: 'hormozi',
-          musicId: current.musicId || 'cinematic',
-          musicTrackUrl: '',
-          musicVolume: current.musicVolume !== undefined ? Number(current.musicVolume) : 0.08,
-          // Automation metadata
-          isAutomatedDailyRun: true,
-          dayNumber: completedDays,
-          timestamp: new Date().toISOString()
-        };
-
-        if (isIslamic) {
-          const characterImages = current.islamicCharImageUrl && String(current.islamicCharImageUrl).trim()
-            ? { custom: String(current.islamicCharImageUrl).trim() }
-            : {};
-          adminPostPayload = {
-            ...adminPostPayload,
-            showId: 'ISL-001',
-            storyMode: islamicStoryMode,
-            seasonTag: islamicSeasonTag,
-            seriesId: islamicSeriesId,
-            customEpisodeTopic: islamicCustomTopic,
-            rawUserInput: displayPrompt,
-            characterImages,
-            characterImageUrl: current.islamicCharImageUrl ? String(current.islamicCharImageUrl).trim() : '',
-            privacyStatus: 'public'
+          return {
+            statusCode: 200,
+            headers: corsHeaders,
+            body: JSON.stringify({
+              success: true,
+              ...runResult,
+              message: `Instant video generation triggered successfully for ${current.userEmail} (Day ${runResult.dayNumber || 1}).`
+            })
           };
-        } else if (templateId === 'time-travel-influencer') {
-          const isCustomStory = current.timeTravelStoryMode === 'custom' && (current.timeTravelTopic || nextTopic);
-          const storyPrompt = isCustomStory ? (current.timeTravelTopic || nextTopic) : '';
-          adminPostPayload = {
-            ...adminPostPayload,
-            storyMode: isCustomStory ? 'custom' : 'library',
-            prompt: storyPrompt,
-            rawUserInput: storyPrompt || 'Random Time Travel Adventure',
-            seriesMode: current.timeTravelSeriesMode || 'new',
-            seriesId: current.timeTravelSeriesId || null,
-            characterMode: current.timeTravelCharacterMode || (current.timeTravelCharImageUrl ? 'upload' : 'random'),
-            characterImageUrl: current.timeTravelCharImageUrl ? String(current.timeTravelCharImageUrl).trim() : '',
-            influencerGender: current.timeTravelGender || 'auto'
-          };
-        } else if (templateId === 'family-micro-drama') {
-          const isCustomEpisode = current.familyEpisodeMode === 'custom' && (current.familyCustomTopic || nextTopic);
-          const episodePrompt = isCustomEpisode ? (current.familyCustomTopic || nextTopic) : (nextTopic || 'Ghar Ki Kahani - Family Drama Episode');
-          adminPostPayload = {
-            ...adminPostPayload,
-            showId: 'GKK-001',
-            episodeMode: current.familyEpisodeMode || 'next',
-            customEpisodeTopic: isCustomEpisode ? episodePrompt : '',
-            prompt: episodePrompt,
-            rawUserInput: episodePrompt,
-            characterImages: current.familyCastPhotos || (current.familyCastPhotoUrl ? { custom: String(current.familyCastPhotoUrl).trim() } : {})
+        } catch (runErr) {
+          return {
+            statusCode: runErr.statusCode && [400, 402, 403, 409, 429].includes(runErr.statusCode) ? runErr.statusCode : 500,
+            headers: corsHeaders,
+            body: JSON.stringify({ success: false, error: runErr.code || runErr.message, message: runErr.message })
           };
         }
-
-        const postData = JSON.stringify(adminPostPayload);
-
-        // Record thread
-        await db.collection('threads').updateOne(
-          { threadId },
-          {
-            $set: {
-              threadId,
-              userId: current.userId || '',
-              userEmail: current.userEmail,
-              title: `${meta.title} (Day ${completedDays} · Admin Test Run)`,
-              templateId,
-              status: 'started',
-              isAutonomousDaily: true,
-              updatedAt: new Date()
-            },
-            $setOnInsert: { createdAt: new Date() }
-          },
-          { upsert: true }
-        );
-
-        await db.collection('template_generations').insertOne({
-          userId: current.userId || '',
-          userEmail: current.userEmail,
-          templateId,
-          templateTitle: `${meta.title} · Day ${completedDays} (Admin Run)`,
-          threadId,
-          prompt: nextTopic,
-          channelTitle: userYouTubeChannelTitle || null,
-          channelId: userYouTubeChannelId || null,
-          isAutomatedDaily: true,
-          dayNumber: completedDays,
-          createdAt: new Date(),
-          status: 'dispatched',
-          resetByAdmin: false
-        });
-
-        await fetch(webhookUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-webhook-secret': webhookSecret },
-          body: postData
-        });
-
-        const now = new Date();
-        const nextRunAt = new Date(now.getTime() + 24 * 60 * 60 * 1000);
-        const isFinished = totalDays > 0 && completedDays >= totalDays;
-        const newStatus = isFinished ? 'COMPLETED' : current.status;
-
-        const historyItem = {
-          day: completedDays,
-          topic: nextTopic || '(AI Auto-Brainstorm)',
-          threadId,
-          channelTitle: userYouTubeChannelTitle || 'Auto-Upload',
-          executedAt: now,
-          status: 'dispatched',
-          isAdminTrigger: true
-        };
-
-        await autoCol.updateOne(query, {
-          $set: {
-            completedDays,
-            upcomingTopics: updatedUpcomingTopics,
-            lastRunAt: now,
-            nextRunAt: isFinished ? null : nextRunAt,
-            status: newStatus,
-            updatedAt: now
-          },
-          $push: {
-            topicsHistory: { $each: [historyItem], $slice: -50 },
-            executionLogs: {
-              $each: [{
-                timestamp: now,
-                status: 'admin_action',
-                day: completedDays,
-                threadId,
-                message: `Master Admin triggered instant run for Day ${completedDays}.`
-              }],
-              $slice: -30
-            }
-          }
-        });
-
-        await logAdminAction(db, 'ADMIN_TRIGGERED_AUTOMATION_RUN', { automationId, userEmail: current.userEmail, dayNumber: completedDays }, clientIp);
-
-        return {
-          statusCode: 200,
-          headers: corsHeaders,
-          body: JSON.stringify({
-            success: true,
-            dayNumber: completedDays,
-            threadId,
-            message: `Instant video generation triggered successfully for ${current.userEmail} (Day ${completedDays}).`
-          })
-        };
       }
 
       case 'admin-update-automation': {
@@ -9482,33 +9208,48 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
 
       case 'admin-trigger-cron': {
         const autoCol = db.collection('template_automations');
+        const stockAutoCol = db.collection('stock_studio_automations');
         const now = new Date();
-        const dueAutomations = await autoCol.find({
-          status: 'ACTIVE',
-          nextRunAt: { $lte: now }
-        }).toArray();
+        const [dueAutomations, dueStockAutomations] = await Promise.all([
+          autoCol.find({ status: 'ACTIVE', nextRunAt: { $lte: now } }).toArray(),
+          stockAutoCol.find({ status: 'ACTIVE', nextRunAt: { $lte: now } }).toArray()
+        ]);
 
         const host = event.headers.host || 'bangai.netlify.app';
         const results = [];
-        const { executeAutonomousRun } = await import('./template-automation.js');
 
         for (const item of dueAutomations) {
           try {
             const res = await executeAutonomousRun(db, item, false, host);
-            results.push({ id: item._id, email: item.userEmail, success: true, res });
+            results.push({ kind: 'template', id: item._id, email: item.userEmail, success: true, res });
           } catch (itemErr) {
-            results.push({ id: item._id, email: item.userEmail, success: false, error: itemErr.message });
+            results.push({ kind: 'template', id: item._id, email: item.userEmail, success: false, error: itemErr.message });
           }
         }
 
-        await logAdminAction(db, 'ADMIN_TRIGGER_CRON', { count: dueAutomations.length, results }, clientIp);
+        for (const stockItem of dueStockAutomations) {
+          try {
+            const res = await executeStockStudioAutonomousRun(db, stockItem, false);
+            results.push({ kind: 'stock_studio', id: stockItem._id, email: stockItem.userEmail, success: true, res });
+          } catch (itemErr) {
+            results.push({ kind: 'stock_studio', id: stockItem._id, email: stockItem.userEmail, success: false, error: itemErr.message });
+          }
+        }
+
+        await logAdminAction(db, 'ADMIN_TRIGGER_CRON', {
+          templateCount: dueAutomations.length,
+          stockStudioCount: dueStockAutomations.length,
+          results
+        }, clientIp);
 
         return {
           statusCode: 200,
           headers: corsHeaders,
           body: JSON.stringify({
             success: true,
-            processedCount: dueAutomations.length,
+            processedCount: dueAutomations.length + dueStockAutomations.length,
+            templateProcessed: dueAutomations.length,
+            stockStudioProcessed: dueStockAutomations.length,
             results
           })
         };
@@ -9572,7 +9313,24 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
       }
 
       case 'export-database-json': {
-        const collections = ['system_config', 'api_keys', 'users', 'previews', 'threads', 'messages', 'admin_audit_logs'];
+        const collections = [
+          'system_config',
+          'api_keys',
+          'users',
+          'previews',
+          'threads',
+          'messages',
+          'template_automations',
+          'template_generations',
+          'stock_studio_automations',
+          'stock_studio_jobs',
+          'thumbnail_jobs',
+          'credit_transactions',
+          'developer_api_keys',
+          'api_jobs',
+          'webhook_deliveries',
+          'admin_audit_logs'
+        ];
         const snapshot = {
           exportedAt: new Date().toISOString(),
           cluster: 'viral-shorts-ai-studio.shfhvsw.mongodb.net',
@@ -10410,7 +10168,8 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
         const now = new Date();
         const hasDue = automations.some(a => a.status === 'ACTIVE' && a.nextRunAt && new Date(a.nextRunAt) <= now);
         if (hasDue) {
-          fetch('https://bangai.netlify.app/.netlify/functions/stock-studio-automation', {
+          const host = event.headers?.host || 'bangai.netlify.app';
+          fetch(`https://${host}/.netlify/functions/stock-studio-automation`, {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
@@ -10597,7 +10356,7 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
           return {
             statusCode: 404,
             headers: corsHeaders,
-            body: JSON.stringify({ error: 'Stock Studio Automation document not found.' })
+            body: JSON.stringify({ success: false, error: 'Stock Studio Automation document not found.' })
           };
         }
 
@@ -10652,7 +10411,7 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
           return {
             statusCode: 404,
             headers: corsHeaders,
-            body: JSON.stringify({ error: 'Stock Studio Automation document not found.' })
+            body: JSON.stringify({ success: false, error: 'Stock Studio Automation document not found.' })
           };
         }
 

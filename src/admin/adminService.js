@@ -223,7 +223,7 @@ export const adminService = {
     adminFetch('admin-trigger-cron', 'POST'),
 
   // 9. Users & Quotas
-  getUsers: async (limit = 100) => adminFetch('get-users', 'GET', null, { limit }),
+  getUsers: async (limit = 100, search = '') => adminFetch('get-users', 'GET', null, search ? { limit, search } : { limit }),
   updateUserQuota: async (email, tier, credits, isBanned) =>
     adminFetch('update-user-quota', 'POST', { email, tier, credits, isBanned }),
   updateUser: async (userData) =>

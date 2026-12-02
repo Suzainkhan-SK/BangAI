@@ -1,370 +1,198 @@
 import React, { useState } from 'react';
-import { 
-  Play, 
-  Pause, 
-  Sparkles, 
-  ArrowRight, 
-  Volume2, 
-  VolumeX, 
-  Star, 
-  Eye, 
-  Layers, 
-  Flame, 
-  Monitor, 
-  Smartphone,
-  CheckCircle2,
-  Zap,
-  ExternalLink
-} from 'lucide-react';
+import { ArrowRight, ExternalLink, Volume2, VolumeX } from 'lucide-react';
 import { PRESETS } from '../../data/presets';
 import { audioEngine } from '../../audio/audioEngine';
 import { useBreakpoint } from '../../hooks/useMediaQuery';
+import { ScrollReveal } from './ScrollReveal';
+
+const SHOWCASE_CARDS = [
+  {
+    id: 'bermuda',
+    category: 'mysteries',
+    icon: '🛸',
+    title: 'World Mysteries & Paranormal',
+    desc: 'Paranormal & mysterious anomalies with photorealistic 5-scene storytelling and cliffhanger pacing.',
+    specs: '75s+ · 5 Scenes · 1080p',
+    voiceId: 'adam',
+    youtubeUrl: 'https://youtube.com/shorts/r3LTM0G7BTc?si=a5xHNd5fSDyfAny9'
+  },
+  {
+    id: 'tatasteve',
+    category: 'stories',
+    icon: '⏳',
+    title: 'Last 24 Hours [True Stories]',
+    desc: 'Dramatic final-24-hour historical breakdowns with empathetic narration and cohesive archival visuals.',
+    specs: '75s+ · 5 Scenes · 1080p',
+    voiceId: 'marcus',
+    youtubeUrl: 'https://youtube.com/shorts/1ySvtrgDTnE?si=pMbTnIisLg7ftrg-'
+  },
+  {
+    id: 'horror',
+    presetKey: 'bermuda',
+    icon: '👻',
+    category: 'horror',
+    title: '3-AM Horror & Paranormal',
+    desc: 'Bone-chilling psychological stories, suspense sound design, and dark moody vertical cinematography.',
+    specs: '75s+ · 5 Scenes · 1080p',
+    voiceId: 'adam',
+    youtubeUrl: 'https://youtube.com/shorts/vOb4jIQkAOY?si=bPQqp7MGmRkW00uF'
+  },
+  {
+    id: 'timetravel',
+    presetKey: 'dragons',
+    icon: '🧭',
+    category: 'stories',
+    title: 'Time Travel Influencer',
+    desc: 'Native Hindi dialogue POV vlogger traveling across eras with character & face lock support.',
+    specs: '75s · 5 Scenes · 480p Native Voice',
+    voiceId: 'adam',
+    youtubeUrl: 'https://www.youtube.com/shorts/Xt0hPq-z7Dk'
+  },
+  {
+    id: 'family',
+    presetKey: 'tatasteve',
+    icon: '🎭',
+    category: 'stories',
+    title: 'Ghar Ki Kahani [Family Drama]',
+    desc: 'Multi-character serial Indian family micro-drama with consistent saved cast photos.',
+    specs: '75s · 5 Scenes · Serial Drama',
+    voiceId: 'marcus',
+    youtubeUrl: 'https://www.youtube.com/shorts/Xt0hPq-z7Dk'
+  },
+  {
+    id: 'islamic',
+    presetKey: 'bermuda',
+    icon: '🕌',
+    category: 'mysteries',
+    title: 'Islamic Stories [Hindi]',
+    desc: 'Verified sources, full honorifics, Devanagari voice synthesis, and luminous sacred figure rules.',
+    specs: '75s · 5 Scenes · 1080p',
+    voiceId: 'adam',
+    youtubeUrl: 'https://youtube.com/shorts/r3LTM0G7BTc'
+  }
+];
 
 export default function Showcase({ onSelectPreset }) {
   const { isMobile } = useBreakpoint();
   const [filter, setFilter] = useState('all');
   const [playingId, setPlayingId] = useState(null);
 
-  const cards = [
-    {
-      id: 'bermuda',
-      category: 'mystery',
-      title: 'Bermuda Triangle: Flight 19',
-      subtitle: 'World Mysteries & Paranormal • 5 Acts • 1080p',
-      duration: '75s+ • 5 Scenes',
-      aspectRatio: '9:16 Vertical',
-      voiceModel: 'Adam (Deep Cinematic)',
-      soundtrack: 'Deep Ocean Score (-18dB)',
-      gradient: 'radial-gradient(circle at 50% 30%, #1e1b4b 0%, #0f172a 70%, #020617 100%)',
-      badge: 'World Mysteries',
-      color: '#6366f1',
-      voice: 'Adam (Deep Cinematic)',
-      icon: '🛸',
-      youtubeUrl: 'https://youtube.com/shorts/r3LTM0G7BTc?si=a5xHNd5fSDyfAny9'
-    },
-    {
-      id: 'tatasteve',
-      category: 'bio',
-      title: 'Last 24 Hours [True Stories]',
-      subtitle: 'Emotional True Stories • Archival Atmosphere • 5 Acts',
-      duration: '75s+ • 5 Scenes',
-      aspectRatio: '9:16 & 16:9',
-      voiceModel: 'Marcus (Warm Storyteller)',
-      soundtrack: 'Emotional Piano & Strings',
-      gradient: 'radial-gradient(circle at 50% 30%, #1c1917 0%, #0f172a 70%, #000000 100%)',
-      badge: 'True Stories & Bio',
-      color: '#f59e0b',
-      voice: 'Marcus (Warm Storyteller)',
-      icon: '⏳',
-      youtubeUrl: 'https://youtube.com/shorts/1ySvtrgDTnE?si=pMbTnIisLg7ftrg-'
-    },
-    {
-      id: 'dragons',
-      category: 'cgi',
-      title: 'Dragons: Eastern vs Western War',
-      subtitle: 'Epic Mythological CGI • Unreal Engine 5 VFX',
-      duration: '75s+ • 5 Scenes',
-      aspectRatio: '9:16 & 16:9',
-      voiceModel: 'George (Epic British)',
-      soundtrack: 'Orchestral Hybrid Score',
-      gradient: 'radial-gradient(circle at 50% 30%, #311042 0%, #1e102f 70%, #05020a 100%)',
-      badge: 'Mythological VFX',
-      color: '#8b5cf6',
-      voice: 'George (Epic British)',
-      icon: '🐉'
-    },
-    {
-      id: 'fruits',
-      category: 'comedy',
-      title: 'Talking Pineapple Supermarket Escape',
-      subtitle: 'Pixar 3D Animation • Viral Cartoon Comedy',
-      duration: '60s+ • 60 FPS',
-      aspectRatio: '9:16 Vertical',
-      voiceModel: 'Charlie (Playful Cartoon)',
-      soundtrack: 'Playful Pizzicato Score',
-      gradient: 'radial-gradient(circle at 50% 30%, #451a03 0%, #1c0a00 70%, #0c0a09 100%)',
-      badge: '3D Pixar Animation',
-      color: '#ec4899',
-      voice: 'Charlie (Playful Cartoon)',
-      icon: '🍍'
-    }
-  ];
+  const visibleCards = filter === 'all'
+    ? SHOWCASE_CARDS
+    : SHOWCASE_CARDS.filter(c => c.category === filter);
 
-  const filterTabs = [
-    { id: 'all', label: 'All Pipelines' },
-    { id: 'mystery', label: 'World Mysteries' },
-    { id: 'bio', label: 'True Stories' },
-    { id: 'cgi', label: 'Mythological VFX' },
-    { id: 'comedy', label: '3D Animation' }
-  ];
-
-  const filteredCards = filter === 'all' ? cards : cards.filter(c => c.category === filter);
-
-  const handlePlayVoice = (e, card) => {
-    e.stopPropagation();
-    audioEngine.playSfx('click');
+  const handleToggleVoice = (card) => {
     if (playingId === card.id) {
       audioEngine.stopVoice();
       setPlayingId(null);
-    } else {
-      const preset = PRESETS[card.id];
-      if (preset && preset.scenes && preset.scenes[0]) {
-        audioEngine.playVoice(preset.voiceId, preset.scenes[0].voiceoverText);
-        setPlayingId(card.id);
-        setTimeout(() => setPlayingId(null), 5500);
-      }
+      return;
     }
-  };
-
-  const handleClonePreset = (presetId) => {
-    audioEngine.playSfx('boom');
-    onSelectPreset(presetId);
+    const preset = PRESETS[card.presetKey || card.id] || PRESETS.bermuda;
+    const sampleText = preset?.scenes?.[0]?.voiceover_text || card.desc;
+    setPlayingId(card.id);
+    audioEngine.speakVoiceover(sampleText, card.voiceId || 'adam', () => setPlayingId(null));
   };
 
   return (
-    <section id="showcase" style={{
-      paddingTop: isMobile ? '48px' : '80px',
-      paddingBottom: isMobile ? '48px' : '80px',
-      borderTop: '1px solid var(--border-subtle)',
-      position: 'relative'
-    }}>
-      <div className="container">
-        {/* Section Header */}
-        <div style={{ textAlign: 'center', maxWidth: '780px', margin: '0 auto 36px auto' }}>
-          <span className="badge badge-brand" style={{ marginBottom: '12px' }}>
-            <Sparkles size={13} />
-            <span>Autonomous AI Video Templates</span>
-          </span>
-          <h2 className="font-display" style={{
-            fontSize: 'clamp(26px, 5vw, 38px)',
-            fontWeight: 800,
-            letterSpacing: '-0.02em',
-            marginBottom: '14px',
-            color: 'var(--text-primary)'
-          }}>
-            Explore Pre-Trained Generative AI Video Blueprints
-          </h2>
-          <p style={{ fontSize: isMobile ? '14.5px' : '16px', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
-            Each template is a complete autonomous pipeline: original 5-act screenplay writing, photorealistic 
-            generative video prompts, emotional neural voice synthesis, and direct-to-YouTube auto-publishing.
-          </p>
-        </div>
+    <section id="showcase" style={{ paddingTop: isMobile ? '52px' : '88px', paddingBottom: isMobile ? '52px' : '88px', borderBottom: '1px solid var(--border-subtle)' }}>
+      <div className="container" style={{ maxWidth: '1180px' }}>
+        <ScrollReveal>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '16px', marginBottom: '32px' }}>
+            <div>
+              <div style={{ fontSize: '12px', fontWeight: 700, color: '#ff6d2b', letterSpacing: '0.06em', textTransform: 'uppercase', marginBottom: '8px' }}>
+                PRODUCTION FORMATS
+              </div>
+              <h2 className="font-display" style={{ fontSize: 'clamp(26px, 4.5vw, 38px)', fontWeight: 800, letterSpacing: '-0.025em', margin: 0, color: 'var(--text-primary)' }}>
+                Built-In Viral Formats Ready to Run
+              </h2>
+            </div>
 
-        {/* Filter Chips */}
-        <div style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: '8px',
-          flexWrap: 'wrap',
-          marginBottom: '36px'
-        }}>
-          {filterTabs.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => {
-                audioEngine.playSfx('click');
-                setFilter(t.id);
-              }}
-              style={{
-                background: filter === t.id ? 'var(--grad-primary)' : 'var(--bg-input)',
-                color: filter === t.id ? '#ffffff' : 'var(--text-secondary)',
-                border: `1px solid ${filter === t.id ? 'transparent' : 'var(--border-subtle)'}`,
-                borderRadius: '10px',
-                padding: isMobile ? '6px 14px' : '8px 18px',
-                fontSize: isMobile ? '12px' : '13px',
-                fontWeight: filter === t.id ? 700 : 500,
-                cursor: 'pointer',
-                transition: 'all 0.15s ease'
-              }}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
+            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+              {[
+                { id: 'all', label: 'All Formats' },
+                { id: 'mysteries', label: 'Mysteries & Sacred' },
+                { id: 'stories', label: 'True Stories & Drama' },
+                { id: 'horror', label: 'Horror' }
+              ].map(tab => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => { audioEngine.playSfx('click'); setFilter(tab.id); }}
+                  style={{
+                    padding: '6px 13px', borderRadius: '99px', fontSize: '12px', fontWeight: 700, cursor: 'pointer',
+                    background: filter === tab.id ? 'var(--text-primary)' : 'var(--bg-card)',
+                    color: filter === tab.id ? 'var(--bg-app)' : 'var(--text-secondary)',
+                    border: `1px solid ${filter === tab.id ? 'var(--text-primary)' : 'var(--border-subtle)'}`
+                  }}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </ScrollReveal>
 
-        {/* Grid of Showcase Cards */}
-        <div style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))',
-          gap: isMobile ? '18px' : '28px'
-        }}>
-          {filteredCards.map((card) => {
-            const isPlaying = playingId === card.id;
-            return (
-              <div
-                key={card.id}
-                className="saas-card saas-card-interactive"
-                style={{
-                  borderRadius: '20px',
-                  overflow: 'hidden',
-                  border: '1.5px solid var(--border-subtle)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  transition: 'all 0.25s ease'
-                }}
-              >
-                {/* Visual Preview Banner */}
-                <div style={{
-                  height: '180px',
-                  background: card.gradient,
-                  position: 'relative',
-                  padding: '16px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'space-between',
-                  overflow: 'hidden'
-                }}>
-                  {/* Top Bar inside Card Banner */}
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <span style={{
-                      background: 'rgba(0, 0, 0, 0.65)',
-                      backdropFilter: 'blur(8px)',
-                      color: card.color,
-                      fontSize: '11px',
-                      fontWeight: 800,
-                      padding: '3px 8px',
-                      borderRadius: '8px',
-                      border: `1px solid ${card.color}40`
-                    }}>
-                      AI TEMPLATE • {card.badge}
-                    </span>
-
-                    <span style={{
-                      background: 'rgba(0, 0, 0, 0.65)',
-                      color: '#ffffff',
-                      fontSize: '11px',
-                      padding: '3px 8px',
-                      borderRadius: '8px',
-                      fontWeight: 600
-                    }}>
-                      {card.aspectRatio}
+        <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fit, minmax(320px, 1fr))', gap: '16px' }}>
+          {visibleCards.map((card, idx) => (
+            <ScrollReveal key={card.id} delay={idx * 65}>
+              <div style={{
+                background: 'var(--bg-card)', border: '1px solid var(--border-subtle)', borderRadius: '18px',
+                padding: '22px', height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '16px'
+              }}>
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
+                    <span style={{ fontSize: '24px' }}>{card.icon}</span>
+                    <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', padding: '3px 9px', borderRadius: '99px', background: 'var(--bg-input)' }}>
+                      {card.specs}
                     </span>
                   </div>
-
-                  {/* Icon & Audition Trigger */}
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <div style={{ fontSize: '42px', filter: 'drop-shadow(0 4px 12px rgba(0,0,0,0.8))' }}>
-                      {card.icon}
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={(e) => handlePlayVoice(e, card)}
-                      style={{
-                        background: isPlaying ? '#ef4444' : 'rgba(0, 0, 0, 0.75)',
-                        backdropFilter: 'blur(8px)',
-                        border: '1px solid rgba(255, 255, 255, 0.25)',
-                        color: '#ffffff',
-                        borderRadius: '20px',
-                        padding: '6px 12px',
-                        fontSize: '11px',
-                        fontWeight: 700,
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                        transition: 'all 0.15s ease'
-                      }}
-                    >
-                      {isPlaying ? <VolumeX size={13} /> : <Volume2 size={13} />}
-                      <span>{isPlaying ? 'Playing...' : 'Voice Sample'}</span>
-                    </button>
-                  </div>
+                  <h3 className="font-display" style={{ fontSize: '18px', fontWeight: 800, margin: '0 0 8px', color: 'var(--text-primary)' }}>
+                    {card.title}
+                  </h3>
+                  <p style={{ fontSize: '13px', color: 'var(--text-secondary)', lineHeight: 1.55, margin: 0 }}>
+                    {card.desc}
+                  </p>
                 </div>
 
-                {/* Card Content Body */}
-                <div style={{ padding: '20px', flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
-                  <div>
-                    <h3 style={{
-                      fontSize: '17px',
-                      fontWeight: 800,
-                      color: 'var(--text-primary)',
-                      marginBottom: '6px',
-                      letterSpacing: '-0.01em'
-                    }}>
-                      {card.title}
-                    </h3>
-
-                    <p style={{
-                      fontSize: '12.5px',
-                      color: 'var(--text-secondary)',
-                      lineHeight: 1.45,
-                      marginBottom: '16px'
-                    }}>
-                      {card.subtitle}
-                    </p>
-
-                    {/* Meta Indicators */}
-                    <div style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      paddingTop: '10px',
-                      borderTop: '1px solid var(--border-subtle)',
-                      marginBottom: '16px',
-                      fontSize: '11.5px',
-                      color: 'var(--text-muted)'
-                    }}>
-                      <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                        🎙️ {card.voiceModel}
-                      </span>
-                      <span style={{ color: 'var(--accent-primary)', fontWeight: 700 }}>
-                        {card.duration}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Clone & Open CTA Row */}
-                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', paddingTop: '12px', borderTop: '1px solid var(--border-subtle)' }}>
+                  <div style={{ display: 'flex', gap: '6px' }}>
                     <button
                       type="button"
-                      onClick={() => handleClonePreset(card.id)}
-                      className="btn-glow"
-                      style={{
-                        flex: 1,
-                        justifyContent: 'center',
-                        padding: '10px 14px',
-                        fontSize: '13px',
-                        fontWeight: 700,
-                        borderRadius: '10px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '6px'
-                      }}
+                      onClick={() => handleToggleVoice(card)}
+                      className="btn-outline"
+                      style={{ padding: '6px 10px', fontSize: '11.5px', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
                     >
-                      <span>Create with Blueprint</span>
-                      <ArrowRight size={15} />
+                      {playingId === card.id ? <VolumeX size={13} color="#ff6d2b" /> : <Volume2 size={13} />}
+                      <span>{playingId === card.id ? 'Stop' : 'Sample'}</span>
                     </button>
-
                     {card.youtubeUrl && (
                       <a
                         href={card.youtubeUrl}
                         target="_blank"
-                        rel="noopener noreferrer"
+                        rel="noreferrer"
                         className="btn-outline"
-                        title="Watch real generated sample on YouTube Shorts"
-                        style={{
-                          padding: '10px 12px',
-                          borderRadius: '10px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          color: '#ef4444',
-                          border: '1px solid rgba(239, 68, 68, 0.35)',
-                          textDecoration: 'none',
-                          transition: 'all 0.15s ease'
-                        }}
+                        style={{ padding: '6px 10px', fontSize: '11.5px', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
                       >
-                        <ExternalLink size={16} />
+                        <span>Watch Short</span>
+                        <ExternalLink size={11} />
                       </a>
                     )}
                   </div>
+
+                  {typeof onSelectPreset === 'function' && (
+                    <button
+                      type="button"
+                      onClick={() => onSelectPreset(card.presetKey || card.id)}
+                      style={{ background: 'none', border: 'none', color: '#ff6d2b', fontSize: '12.5px', fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                    >
+                      <span>Open Studio</span>
+                      <ArrowRight size={13} />
+                    </button>
+                  )}
                 </div>
               </div>
-            );
-          })}
+            </ScrollReveal>
+          ))}
         </div>
       </div>
     </section>

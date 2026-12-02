@@ -1,87 +1,106 @@
-import React, { useState } from 'react';
-import { 
-  Settings, 
-  Save, 
-  Sparkles, 
-  CheckCircle2, 
-  Mic2, 
-  Palette, 
-  Globe, 
-  ShieldCheck, 
-  Bell, 
-  Layers, 
-  Sliders,
-  Volume2,
-  Share2,
-  Film,
-  Smartphone,
-  Monitor,
-  Square,
-  Key,
-  Webhook,
-  Send,
-  RefreshCw,
-  Trash2,
-  Download,
-  AlertCircle,
-  Copy,
-  Check
+import React, { useState, useEffect } from 'react';
+import {
+  Settings, Save, CheckCircle2, AlertCircle, Sliders, Share2,
+  Film, Smartphone, Monitor, Square, Webhook, Send, RefreshCw,
+  ShieldCheck, Download, Copy, Check, Key, X, RotateCcw
 } from 'lucide-react';
 import { VOICES } from '../data/voices';
 import { VISUAL_STYLES } from '../data/visualStyles';
 import { audioEngine } from '../audio/audioEngine';
 import { useBreakpoint } from '../hooks/useMediaQuery';
-import { getAuthToken, updateUserSettings } from '../utils/authClient';
+import { useVideoSettings } from '../state/videoSettings';
+import { getAuthToken, updateUserSettings, exportUserData } from '../utils/authClient';
 
-export default function SettingsPage({ user, onNavigateToDashboard }) {
-  const { isMobile, isTablet } = useBreakpoint();
+const DEFAULT_PREFS = {
+  voiceId: 'adam',
+  visualStyle: 'cinematic',
+  language: 'Hinglish',
+  aspectRatio: '9:16',
+  pacingMode: 'viral',
+  auto4K: false,
+  frameRate: '60',
+  autoSubtitles: true,
+  subtitlePreset: 'hormozi',
+  audioDuckingDepth: '-18',
+  enableSfx: true,
+  defaultPrivacy: 'public',
+  autoPinComment: true,
+  autoSeoTags: true
+};
+
+export default function SettingsPage({ user }) {
+  const { isMobile } = useBreakpoint();
+  const { updateSettings: updateVideoSettings } = useVideoSettings();
   const [activeTab, setActiveTab] = useState('ai');
-  
-  const userSettings = user?.settings || {};
 
-  // AI Defaults
-  const [defaultVoice, setDefaultVoice] = useState(userSettings.voiceId || 'adam');
-  const [defaultStyle, setDefaultStyle] = useState(userSettings.visualStyle || 'cinematic');
-  const [defaultLang, setDefaultLang] = useState(userSettings.language || 'English');
-  const [defaultAspect, setDefaultAspect] = useState(userSettings.aspectRatio || '9:16');
-  const [pacingMode, setPacingMode] = useState(userSettings.pacingMode || 'viral');
+  const us = user?.settings || {};
 
-  // Video & Audio Settings
-  const [auto4K, setAuto4K] = useState(userSettings.auto4K !== false);
-  const [frameRate, setFrameRate] = useState(userSettings.frameRate || '60');
-  const [autoSubtitles, setAutoSubtitles] = useState(userSettings.autoSubtitles !== false);
-  const [subtitlePreset, setSubtitlePreset] = useState(userSettings.subtitlePreset || 'punchy');
-  const [audioDuckingDepth, setAudioDuckingDepth] = useState(userSettings.audioDuckingDepth || '-18');
-  const [enableSfx, setEnableSfx] = useState(userSettings.enableSfx !== false);
+  // Studio & AI Defaults
+  const [defaultVoice, setDefaultVoice] = useState(us.voiceId || DEFAULT_PREFS.voiceId);
+  const [defaultStyle, setDefaultStyle] = useState(us.visualStyle || DEFAULT_PREFS.visualStyle);
+  const [defaultLang, setDefaultLang] = useState(us.language || DEFAULT_PREFS.language);
+  const [defaultAspect, setDefaultAspect] = useState(us.aspectRatio || DEFAULT_PREFS.aspectRatio);
+  const [pacingMode, setPacingMode] = useState(us.pacingMode || DEFAULT_PREFS.pacingMode);
 
-  // Social & Syndication
-  const [defaultPrivacy, setDefaultPrivacy] = useState(userSettings.defaultPrivacy || 'public');
-  const [autoPinComment, setAutoPinComment] = useState(userSettings.autoPinComment !== false);
-  const [autoSeoTags, setAutoSeoTags] = useState(userSettings.autoSeoTags !== false);
+  // Render, Subtitles & Audio
+  const [auto4K, setAuto4K] = useState(Boolean(us.auto4K));
+  const [frameRate, setFrameRate] = useState(String(us.frameRate || DEFAULT_PREFS.frameRate));
+  const [autoSubtitles, setAutoSubtitles] = useState(us.autoSubtitles !== false);
+  const [subtitlePreset, setSubtitlePreset] = useState(us.subtitlePreset || DEFAULT_PREFS.subtitlePreset);
+  const [audioDuckingDepth, setAudioDuckingDepth] = useState(String(us.audioDuckingDepth || DEFAULT_PREFS.audioDuckingDepth));
+  const [enableSfx, setEnableSfx] = useState(us.enableSfx !== false);
 
-  // Cloud Event Webhook
-  const [webhookUrl, setWebhookUrl] = useState(userSettings.webhookUrl || 'https://api.yourdomain.com/webhooks/bangai-events');
-  const [webhookSecret, setWebhookSecret] = useState(userSettings.webhookSecret || 'whsec_8923bc41029e71ab48f');
-  const [subscribedEvents, setSubscribedEvents] = useState(userSettings.subscribedEvents || {
-    renderComplete: true,
-    renderFailed: true,
-    socialPublished: true
-  });
+  // Publishing & SEO
+  const [defaultPrivacy, setDefaultPrivacy] = useState(us.defaultPrivacy || DEFAULT_PREFS.defaultPrivacy);
+  const [autoPinComment, setAutoPinComment] = useState(us.autoPinComment !== false);
+  const [autoSeoTags, setAutoSeoTags] = useState(us.autoSeoTags !== false);
+
+  // Webhooks (zero fake URLs or hardcoded secrets)
+  const [webhookUrl, setWebhookUrl] = useState(us.webhookUrl || '');
+  const [webhookSecret, setWebhookSecret] = useState(us.webhookSecret || '');
+  const [webhookEvents, setWebhookEvents] = useState(
+    Array.isArray(us.webhookEvents) && us.webhookEvents.length > 0
+      ? us.webhookEvents
+      : ['job.completed', 'job.failed']
+  );
+
+  // UI Status
+  const [isSaving, setIsSaving] = useState(false);
+  const [rotatingSecret, setRotatingSecret] = useState(false);
   const [isPingingWebhook, setIsPingingWebhook] = useState(false);
   const [webhookPingResult, setWebhookPingResult] = useState(null);
   const [copiedSecret, setCopiedSecret] = useState(false);
+  const [notice, setNotice] = useState(null);
+  const [exporting, setExporting] = useState(false);
 
-  // Save State
-  const [saved, setSaved] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
+  const showNotice = (type, message) => {
+    setNotice({ type, message });
+    setTimeout(() => setNotice(prev => (prev?.message === message ? null : prev)), 5000);
+  };
 
-  const handleSave = async (e) => {
-    if (e) e.preventDefault();
-    audioEngine.playSfx('boom');
-    setIsSaving(true);
-    setSaved(true);
+  useEffect(() => {
+    const s = user?.settings || {};
+    if (s.voiceId) setDefaultVoice(s.voiceId);
+    if (s.visualStyle) setDefaultStyle(s.visualStyle);
+    if (s.language) setDefaultLang(s.language);
+    if (s.aspectRatio) setDefaultAspect(s.aspectRatio);
+    if (s.pacingMode) setPacingMode(s.pacingMode);
+    if (s.auto4K !== undefined) setAuto4K(Boolean(s.auto4K));
+    if (s.frameRate) setFrameRate(String(s.frameRate));
+    if (s.autoSubtitles !== undefined) setAutoSubtitles(Boolean(s.autoSubtitles));
+    if (s.subtitlePreset) setSubtitlePreset(s.subtitlePreset);
+    if (s.audioDuckingDepth) setAudioDuckingDepth(String(s.audioDuckingDepth));
+    if (s.enableSfx !== undefined) setEnableSfx(Boolean(s.enableSfx));
+    if (s.defaultPrivacy) setDefaultPrivacy(s.defaultPrivacy);
+    if (s.autoPinComment !== undefined) setAutoPinComment(Boolean(s.autoPinComment));
+    if (s.autoSeoTags !== undefined) setAutoSeoTags(Boolean(s.autoSeoTags));
+    if (s.webhookUrl !== undefined) setWebhookUrl(s.webhookUrl || '');
+    if (s.webhookSecret !== undefined) setWebhookSecret(s.webhookSecret || '');
+    if (Array.isArray(s.webhookEvents)) setWebhookEvents(s.webhookEvents);
+  }, [user?.updatedAt]);
 
-    const newSettings = {
+  const persistAllSettings = async (overridePrefs = null) => {
+    const payload = overridePrefs || {
       voiceId: defaultVoice,
       visualStyle: defaultStyle,
       language: defaultLang,
@@ -96,34 +115,92 @@ export default function SettingsPage({ user, onNavigateToDashboard }) {
       defaultPrivacy,
       autoPinComment,
       autoSeoTags,
-      webhookUrl,
-      webhookSecret,
-      subscribedEvents
+      webhookUrl: webhookUrl.trim(),
+      webhookSecret: webhookSecret.trim(),
+      webhookEvents
     };
 
+    setIsSaving(true);
     try {
-      await updateUserSettings(newSettings);
-    } catch (saveErr) {
-      console.warn('[SettingsPage] Save settings error:', saveErr.message);
+      await updateUserSettings(payload);
+      // Sync live defaults into VideoSettingsProvider so studios & templates reflect them immediately
+      const matchedStyle = VISUAL_STYLES.find(v => v.id === payload.visualStyle);
+      updateVideoSettings({
+        voiceId: payload.voiceId,
+        visualStyle: matchedStyle?.name || payload.visualStyle,
+        language: payload.language,
+        aspectRatio: payload.aspectRatio,
+        subtitleStyle: payload.subtitlePreset
+      });
+      if (typeof audioEngine?.setMuted === 'function') {
+        audioEngine.setMuted(!payload.enableSfx);
+      }
+      audioEngine.playSfx('boom');
+      showNotice('success', 'Settings saved to your BangAI account and applied across Studio workspaces.');
+    } catch (err) {
+      audioEngine.playSfx('error');
+      showNotice('error', err.message || 'Could not save settings.');
     } finally {
       setIsSaving(false);
     }
-
-    setTimeout(() => setSaved(false), 3000);
   };
 
-  const handleCopySecret = () => {
-    audioEngine.playSfx('click');
-    navigator.clipboard.writeText(webhookSecret);
-    setCopiedSecret(true);
-    setTimeout(() => setCopiedSecret(false), 2000);
+  const handleSave = (e) => {
+    if (e) e.preventDefault();
+    persistAllSettings(null);
+  };
+
+  const handleResetDefaults = async () => {
+    if (!window.confirm('Restore studio voice, style, subtitles, and format preferences to factory defaults?')) return;
+    setDefaultVoice(DEFAULT_PREFS.voiceId);
+    setDefaultStyle(DEFAULT_PREFS.visualStyle);
+    setDefaultLang(DEFAULT_PREFS.language);
+    setDefaultAspect(DEFAULT_PREFS.aspectRatio);
+    setPacingMode(DEFAULT_PREFS.pacingMode);
+    setAuto4K(DEFAULT_PREFS.auto4K);
+    setFrameRate(DEFAULT_PREFS.frameRate);
+    setAutoSubtitles(DEFAULT_PREFS.autoSubtitles);
+    setSubtitlePreset(DEFAULT_PREFS.subtitlePreset);
+    setAudioDuckingDepth(DEFAULT_PREFS.audioDuckingDepth);
+    setEnableSfx(DEFAULT_PREFS.enableSfx);
+    setDefaultPrivacy(DEFAULT_PREFS.defaultPrivacy);
+    setAutoPinComment(DEFAULT_PREFS.autoPinComment);
+    setAutoSeoTags(DEFAULT_PREFS.autoSeoTags);
+    await persistAllSettings({
+      ...DEFAULT_PREFS,
+      webhookUrl: webhookUrl.trim(),
+      webhookSecret: webhookSecret.trim(),
+      webhookEvents
+    });
+  };
+
+  const handleRotateWebhookSecret = async () => {
+    setRotatingSecret(true);
+    try {
+      const token = getAuthToken();
+      const res = await fetch('/.netlify/functions/billing?action=rotate-webhook-secret', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: '{}'
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) throw new Error(data.error || 'Could not rotate signing secret.');
+      setWebhookSecret(data.webhookSecret || '');
+      showNotice('success', 'Generated new HMAC-SHA256 webhook signing secret.');
+      audioEngine.playSfx('success');
+    } catch (err) {
+      showNotice('error', err.message);
+    } finally {
+      setRotatingSecret(false);
+    }
   };
 
   const handleSendWebhookTest = async () => {
-    audioEngine.playSfx('click');
     setIsPingingWebhook(true);
     setWebhookPingResult(null);
-
     try {
       const token = getAuthToken();
       const res = await fetch('/.netlify/functions/billing?action=test-webhook', {
@@ -132,737 +209,462 @@ export default function SettingsPage({ user, onNavigateToDashboard }) {
           'Content-Type': 'application/json',
           ...(token ? { Authorization: `Bearer ${token}` } : {})
         },
-        body: JSON.stringify({
-          webhookUrl,
-          webhookSecret
-        })
+        body: JSON.stringify({ webhookUrl: webhookUrl.trim(), webhookSecret: webhookSecret.trim() })
       });
       const data = await res.json().catch(() => ({}));
       setWebhookPingResult({
         success: Boolean(data.success),
-        statusCode: data.statusCode || res.status,
-        latencyMs: data.latencyMs || 0,
-        message: data.message || data.error || 'Webhook verification finished.'
+        message: data.message || data.error || `HTTP ${res.status}`,
+        latencyMs: data.latencyMs || 0
       });
       audioEngine.playSfx(data.success ? 'success' : 'error');
     } catch (err) {
-      setWebhookPingResult({
-        success: false,
-        statusCode: 0,
-        latencyMs: 0,
-        message: `Webhook test failed: ${err.message}`
-      });
-      audioEngine.playSfx('error');
+      setWebhookPingResult({ success: false, message: err.message, latencyMs: 0 });
     } finally {
       setIsPingingWebhook(false);
     }
   };
 
-  const handleResetDefaults = () => {
-    if (!window.confirm('Reset all studio preferences to recommended factory defaults?')) return;
+  const handleClearCaches = () => {
+    localStorage.removeItem('bangai_pending_prompt');
+    localStorage.removeItem('bangai_voice_cache');
     audioEngine.playSfx('click');
-    setDefaultVoice('adam');
-    setDefaultStyle('cinematic');
-    setDefaultLang('English');
-    setDefaultAspect('9:16');
-    setPacingMode('viral');
-    setAuto4K(true);
-    setFrameRate('60');
-    setAutoSubtitles(true);
-    setSubtitlePreset('punchy');
-    setAudioDuckingDepth('-18');
-    setEnableSfx(true);
-    setDefaultPrivacy('public');
-    setAutoPinComment(true);
-    setAutoSeoTags(true);
-    handleSave();
+    showNotice('success', 'Cleared local prompt drafts and cached audio preview buffers.');
+  };
+
+  const handleExportAccountBundle = async () => {
+    setExporting(true);
+    try {
+      const bundle = await exportUserData();
+      const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `bangai-settings-export-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showNotice('success', 'Downloaded your complete studio & account JSON export.');
+    } catch (err) {
+      showNotice('error', err.message);
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const toggleWebhookEvent = (evtName) => {
+    setWebhookEvents(prev =>
+      prev.includes(evtName) ? prev.filter(x => x !== evtName) : [...prev, evtName]
+    );
+  };
+
+  const cardSurface = {
+    background: 'var(--bg-card)',
+    border: '1px solid var(--border-subtle)',
+    borderRadius: '18px',
+    padding: isMobile ? '18px 14px' : '26px'
+  };
+
+  const inputStyle = {
+    width: '100%',
+    background: 'var(--bg-input)',
+    border: '1px solid var(--border-medium)',
+    borderRadius: '10px',
+    padding: '10px 12px',
+    fontSize: '13px',
+    color: 'var(--text-primary)',
+    outline: 'none'
   };
 
   return (
-    <div style={{ maxWidth: '1000px', margin: '0 auto', padding: isMobile ? '20px 12px 60px 12px' : '40px 24px 80px 24px' }}>
-      {/* ── HEADER ────────────────────────────────────────────────── */}
-      <div style={{
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        flexWrap: 'wrap',
-        gap: '16px',
-        marginBottom: isMobile ? '24px' : '32px'
-      }}>
+    <form onSubmit={handleSave} style={{ maxWidth: '1080px', margin: '0 auto', padding: isMobile ? '20px 14px 72px' : '36px 24px 96px', width: '100%' }}>
+      {/* Header */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '16px', marginBottom: '22px' }}>
         <div>
-          <div className="glow-pill" style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '6px 14px',
-            borderRadius: '999px',
-            background: 'rgba(255, 79, 0, 0.08)',
-            border: '1px solid rgba(255, 79, 0, 0.25)',
-            marginBottom: '10px'
+          <div style={{
+            display: 'inline-flex', alignItems: 'center', gap: '7px', padding: '5px 12px',
+            borderRadius: '99px', background: 'rgba(255,79,0,0.1)', border: '1px solid rgba(255,79,0,0.28)',
+            color: '#ff6d2b', fontSize: '11.5px', fontWeight: 700, marginBottom: '10px'
           }}>
-            <Settings size={13} color="var(--accent-primary)" />
-            <span style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--text-primary)' }}>
-              Studio Configuration
-            </span>
+            <Settings size={13} />
+            <span>STUDIO CONFIGURATION</span>
           </div>
-
-          <h1 className="font-display" style={{ fontSize: 'clamp(22px, 4.5vw, 32px)', fontWeight: 800, color: 'var(--text-primary)', marginBottom: '6px' }}>
-            Studio Settings & Preferences
+          <h1 className="font-display" style={{ fontSize: 'clamp(24px, 4vw, 32px)', fontWeight: 800, margin: 0, letterSpacing: '-0.02em', color: 'var(--text-primary)' }}>
+            Studio Settings & Webhooks
           </h1>
-          <p style={{ fontSize: isMobile ? '13.5px' : '14.5px', color: 'var(--text-secondary)' }}>
-            Configure default AI generation models, video render options, audio ducking, and cloud event webhooks.
+          <p style={{ fontSize: '13.5px', color: 'var(--text-secondary)', margin: '5px 0 0' }}>
+            Preferences saved here sync to MongoDB Atlas and apply across Dashboard Director & Templates.
           </p>
         </div>
 
         <button
-          onClick={handleSave}
+          type="submit"
+          disabled={isSaving}
           className="btn-glow"
-          style={{
-            padding: '10px 22px',
-            fontSize: '13.5px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '8px',
-            width: isMobile ? '100%' : 'auto'
-          }}
+          style={{ padding: '10px 20px', fontSize: '13px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '7px', width: isMobile ? '100%' : 'auto', justifyContent: 'center' }}
         >
-          {saved ? <CheckCircle2 size={16} /> : <Save size={16} />}
-          <span>{saved ? 'Settings Saved!' : 'Save Changes'}</span>
+          {isSaving ? <RefreshCw size={14} className="spin-animation" /> : <Save size={14} />}
+          <span>{isSaving ? 'Saving...' : 'Save Changes'}</span>
         </button>
       </div>
 
-      {/* ── SEGMENTED NAVIGATION TABS ─────────────────────────────── */}
-      <div style={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: '8px',
-        overflowX: 'auto',
-        WebkitOverflowScrolling: 'touch',
-        paddingBottom: '8px',
-        marginBottom: isMobile ? '20px' : '28px',
-        borderBottom: '1px solid var(--border-subtle)'
-      }}>
+      {/* Inline Status Notice */}
+      {notice && (
+        <div style={{
+          marginBottom: '18px', padding: '12px 16px', borderRadius: '12px',
+          background: notice.type === 'success' ? 'rgba(16,185,129,0.12)' : 'rgba(239,68,68,0.12)',
+          border: `1px solid ${notice.type === 'success' ? 'rgba(16,185,129,0.4)' : 'rgba(239,68,68,0.4)'}`,
+          color: notice.type === 'success' ? '#10b981' : '#f87171',
+          display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '13px', fontWeight: 600
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            {notice.type === 'success' ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
+            <span>{notice.message}</span>
+          </div>
+          <button type="button" onClick={() => setNotice(null)} style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer' }}><X size={15} /></button>
+        </div>
+      )}
+
+      {/* Navigation Tabs */}
+      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '22px' }}>
         {[
-          { id: 'ai', label: 'AI & Generation', icon: <Mic2 size={15} /> },
-          { id: 'video', label: 'Video & Audio Engine', icon: <Sliders size={15} /> },
-          { id: 'syndication', label: 'Social & Syndication', icon: <Share2 size={15} /> },
-          { id: 'webhooks', label: 'Cloud Event Webhooks', icon: <Webhook size={15} /> },
-          { id: 'data', label: 'System & Defaults', icon: <ShieldCheck size={15} /> }
+          { id: 'ai', label: 'AI & Format Defaults', icon: Sliders },
+          { id: 'video', label: 'Render, Subtitles & Audio', icon: Film },
+          { id: 'social', label: 'YouTube Defaults', icon: Share2 },
+          { id: 'webhooks', label: 'Event Webhooks', icon: Webhook },
+          { id: 'data', label: 'Workspace & Reset', icon: ShieldCheck }
         ].map((tab) => {
+          const Icon = tab.icon;
           const isActive = activeTab === tab.id;
           return (
             <button
               key={tab.id}
               type="button"
-              onClick={() => {
-                audioEngine.playSfx('click');
-                setActiveTab(tab.id);
-              }}
+              onClick={() => { audioEngine.playSfx('click'); setActiveTab(tab.id); }}
               style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: isMobile ? '8px 12px' : '9px 16px',
-                borderRadius: '10px',
-                background: isActive ? 'var(--accent-primary)' : 'transparent',
-                color: isActive ? '#ffffff' : 'var(--text-secondary)',
-                border: 'none',
-                fontSize: isMobile ? '12px' : '13px',
-                fontWeight: isActive ? 700 : 500,
-                cursor: 'pointer',
-                whiteSpace: 'nowrap',
-                transition: 'all 0.15s ease'
+                padding: '9px 14px', borderRadius: '10px', cursor: 'pointer',
+                background: isActive ? 'var(--text-primary)' : 'var(--bg-card)',
+                color: isActive ? 'var(--bg-app)' : 'var(--text-secondary)',
+                border: `1px solid ${isActive ? 'var(--text-primary)' : 'var(--border-subtle)'}`,
+                fontSize: '12.5px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '7px'
               }}
             >
-              {tab.icon}
+              <Icon size={14} />
               <span>{tab.label}</span>
             </button>
           );
         })}
       </div>
 
-      {/* ── TAB 1: AI & GENERATION DEFAULTS ───────────────────────── */}
+      {/* TAB 1: AI & FORMAT DEFAULTS */}
       {activeTab === 'ai' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: isMobile ? '18px' : '24px' }}>
-          <div className="saas-card" style={{ padding: isMobile ? '20px 14px' : '28px', borderRadius: isMobile ? '18px' : '20px' }}>
-            <h3 className="font-display" style={{ fontSize: isMobile ? '16px' : '17px', fontWeight: 800, color: 'var(--text-primary)', marginBottom: '18px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <Mic2 size={18} color="var(--accent-primary)" />
-              <span>Default AI Engine Preferences</span>
-            </h3>
-
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(260px, 100%), 1fr))', gap: '18px', marginBottom: '24px' }}>
-              <div>
-                <label style={{ fontSize: '12.5px', color: 'var(--text-muted)', display: 'block', marginBottom: '8px', fontWeight: 600 }}>
-                  Default Narrator Voice
-                </label>
-                <select
-                  value={defaultVoice}
-                  onChange={(e) => setDefaultVoice(e.target.value)}
-                  style={{
-                    width: '100%',
-                    background: 'var(--bg-input)',
-                    border: '1px solid var(--border-medium)',
-                    borderRadius: '10px',
-                    padding: '11px 12px',
-                    fontSize: '13px',
-                    color: 'var(--text-primary)',
-                    outline: 'none',
-                    cursor: 'pointer'
-                  }}
-                >
-                  {VOICES.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.name} ({v.tag} - {v.flag})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label style={{ fontSize: '12.5px', color: 'var(--text-muted)', display: 'block', marginBottom: '8px', fontWeight: 600 }}>
-                  Default Visual Style
-                </label>
-                <select
-                  value={defaultStyle}
-                  onChange={(e) => setDefaultStyle(e.target.value)}
-                  style={{
-                    width: '100%',
-                    background: 'var(--bg-input)',
-                    border: '1px solid var(--border-medium)',
-                    borderRadius: '10px',
-                    padding: '11px 12px',
-                    fontSize: '13px',
-                    color: 'var(--text-primary)',
-                    outline: 'none',
-                    cursor: 'pointer'
-                  }}
-                >
-                  {VISUAL_STYLES.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label style={{ fontSize: '12.5px', color: 'var(--text-muted)', display: 'block', marginBottom: '8px', fontWeight: 600 }}>
-                  Default Script Language
-                </label>
-                <select
-                  value={defaultLang}
-                  onChange={(e) => setDefaultLang(e.target.value)}
-                  style={{
-                    width: '100%',
-                    background: 'var(--bg-input)',
-                    border: '1px solid var(--border-medium)',
-                    borderRadius: '10px',
-                    padding: '11px 12px',
-                    fontSize: '13px',
-                    color: 'var(--text-primary)',
-                    outline: 'none',
-                    cursor: 'pointer'
-                  }}
-                >
-                  <option value="English">🇺🇸 English (Global)</option>
-                  <option value="Hinglish">🇮🇳 Hinglish (Devanagari + English)</option>
-                  <option value="Hindi">🇮🇳 Pure Hindi</option>
-                  <option value="Spanish">🇪🇸 Spanish</option>
-                  <option value="French">🇫🇷 French</option>
-                  <option value="German">🇩🇪 German</option>
-                  <option value="Japanese">🇯🇵 Japanese</option>
-                  <option value="Portuguese">🇧🇷 Portuguese</option>
-                  <option value="Arabic">🇸🇦 Arabic</option>
-                </select>
-              </div>
+        <div style={{ ...cardSurface, display: 'flex', flexDirection: 'column', gap: '20px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(2, 1fr)', gap: '16px' }}>
+            <div>
+              <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-secondary)', display: 'block', marginBottom: '6px' }}>Default AI Voice Narrator</label>
+              <select value={defaultVoice} onChange={(e) => setDefaultVoice(e.target.value)} style={inputStyle}>
+                {VOICES.map(v => (
+                  <option key={v.id} value={v.id}>{v.name} — {v.tone}</option>
+                ))}
+              </select>
             </div>
-
-            {/* Target Aspect Ratio Preset */}
-            <div style={{ paddingTop: '20px', borderTop: '1px solid var(--border-subtle)' }}>
-              <label style={{ fontSize: '13px', color: 'var(--text-primary)', fontWeight: 700, display: 'block', marginBottom: '12px' }}>
-                Default Target Aspect Ratio:
-              </label>
-
-              <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px' }}>
-                {[
-                  { id: '9:16', title: '9:16 Vertical', desc: 'Shorts, Reels & TikTok', icon: <Smartphone size={16} /> },
-                  { id: '16:9', title: '16:9 Cinema', desc: 'YouTube & Widescreen', icon: <Monitor size={16} /> },
-                  { id: '1:1', title: '1:1 Square', desc: 'Instagram Feed & Paid Ads', icon: <Square size={16} /> }
-                ].map((fmt) => {
-                  const isSelected = defaultAspect === fmt.id;
-                  return (
-                    <div
-                      key={fmt.id}
-                      onClick={() => {
-                        audioEngine.playSfx('click');
-                        setDefaultAspect(fmt.id);
-                      }}
-                      style={{
-                        padding: '14px 16px',
-                        borderRadius: '14px',
-                        background: isSelected ? 'rgba(255, 79, 0, 0.08)' : 'var(--bg-input)',
-                        border: `1.5px solid ${isSelected ? 'var(--accent-primary)' : 'var(--border-subtle)'}`,
-                        cursor: 'pointer',
-                        transition: 'all 0.15s ease'
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: isSelected ? 'var(--accent-primary)' : 'var(--text-primary)', fontWeight: 700, fontSize: '13px', marginBottom: '4px' }}>
-                        {fmt.icon}
-                        <span>{fmt.title}</span>
-                      </div>
-                      <div style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>
-                        {fmt.desc}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+            <div>
+              <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-secondary)', display: 'block', marginBottom: '6px' }}>Default Visual Direction Style</label>
+              <select value={defaultStyle} onChange={(e) => setDefaultStyle(e.target.value)} style={inputStyle}>
+                {VISUAL_STYLES.map(s => (
+                  <option key={s.id} value={s.id}>{s.name} ({s.tagline})</option>
+                ))}
+              </select>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* ── TAB 2: VIDEO & AUDIO ENGINE QUALITY ───────────────────── */}
-      {activeTab === 'video' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: isMobile ? '18px' : '24px' }}>
-          <div className="saas-card" style={{ padding: isMobile ? '20px 14px' : '28px', borderRadius: isMobile ? '18px' : '20px' }}>
-            <h3 className="font-display" style={{ fontSize: isMobile ? '16px' : '17px', fontWeight: 800, color: 'var(--text-primary)', marginBottom: '18px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <Sliders size={18} color="#06b6d4" />
-              <span>Video Rendering & Visual Precision</span>
-            </h3>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 0', borderBottom: '1px solid var(--border-subtle)', gap: '12px' }}>
-                <div>
-                  <div style={{ fontWeight: 700, color: 'var(--text-primary)', fontSize: '14px' }}>
-                    Enable Full HD 1080p Master Output
-                  </div>
-                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                    Outputs high-bitrate broadcast-ready video file for flawless mobile display.
-                  </div>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={auto4K}
-                  onChange={(e) => setAuto4K(e.target.checked)}
-                  style={{ width: '20px', height: '20px', accentColor: 'var(--accent-primary)', cursor: 'pointer', flexShrink: 0 }}
-                />
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 0', borderBottom: '1px solid var(--border-subtle)', gap: '12px' }}>
-                <div>
-                  <div style={{ fontWeight: 700, color: 'var(--text-primary)', fontSize: '14px' }}>
-                    Dynamic Word-by-Word Kinetic Subtitle Burn
-                  </div>
-                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                    Automatically synchronizes animated subtitle typography for high-retention sound-off viewing.
-                  </div>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={autoSubtitles}
-                  onChange={(e) => setAutoSubtitles(e.target.checked)}
-                  style={{ width: '20px', height: '20px', accentColor: 'var(--accent-primary)', cursor: 'pointer', flexShrink: 0 }}
-                />
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 0', gap: '12px' }}>
-                <div>
-                  <div style={{ fontWeight: 700, color: 'var(--text-primary)', fontSize: '14px' }}>
-                    Cinematic Sound FX & Audio Accents
-                  </div>
-                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                    Subtle whooshes, atmospheric risers, and impact cues placed automatically at scene transitions.
-                  </div>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={enableSfx}
-                  onChange={(e) => setEnableSfx(e.target.checked)}
-                  style={{ width: '20px', height: '20px', accentColor: 'var(--accent-primary)', cursor: 'pointer', flexShrink: 0 }}
-                />
-              </div>
+            <div>
+              <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-secondary)', display: 'block', marginBottom: '6px' }}>Default Script & Narration Language</label>
+              <select value={defaultLang} onChange={(e) => setDefaultLang(e.target.value)} style={inputStyle}>
+                <option value="English">English (Global)</option>
+                <option value="Hinglish">Hinglish (Devanagari + English)</option>
+                <option value="Hindi">Pure Hindi</option>
+                <option value="Spanish">Spanish</option>
+                <option value="French">French</option>
+                <option value="German">German</option>
+                <option value="Japanese">Japanese</option>
+                <option value="Portuguese">Portuguese</option>
+                <option value="Arabic">Arabic</option>
+              </select>
+            </div>
+            <div>
+              <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-secondary)', display: 'block', marginBottom: '6px' }}>Editing Pacing Preset</label>
+              <select value={pacingMode} onChange={(e) => setPacingMode(e.target.value)} style={inputStyle}>
+                <option value="viral">Viral Retention (Fast 2–3s Cuts)</option>
+                <option value="balanced">Balanced Storytelling</option>
+                <option value="cinematic">Slow Atmospheric Documentary</option>
+              </select>
             </div>
           </div>
 
-          {/* Audio Ducking Calibrator */}
-          <div className="saas-card" style={{ padding: isMobile ? '20px 14px' : '28px', borderRadius: isMobile ? '18px' : '20px' }}>
-            <h3 className="font-display" style={{ fontSize: isMobile ? '16px' : '17px', fontWeight: 800, color: 'var(--text-primary)', marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <Volume2 size={18} color="#f59e0b" />
-              <span>Smart Acoustic Speech Ducking</span>
-            </h3>
-
-            <p style={{ fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '18px' }}>
-              Controls how deeply background music automatically lowers when the narrator speaks.
-            </p>
-
-            <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px' }}>
+          <div style={{ paddingTop: '16px', borderTop: '1px solid var(--border-subtle)' }}>
+            <div style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '10px' }}>Default Aspect Ratio</div>
+            <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(3, 1fr)', gap: '12px' }}>
               {[
-                { id: '-12', label: '-12 dB Mild', desc: 'Music stays punchy and energetic' },
-                { id: '-18', label: '-18 dB Standard (Recommended)', desc: 'Optimal studio balance between voice & score' },
-                { id: '-24', label: '-24 dB Deep', desc: 'Voice is isolated with faint atmospheric music' }
-              ].map((duck) => (
-                <div
-                  key={duck.id}
-                  onClick={() => {
-                    audioEngine.playSfx('click');
-                    setAudioDuckingDepth(duck.id);
-                  }}
-                  style={{
-                    padding: '14px',
-                    borderRadius: '12px',
-                    background: audioDuckingDepth === duck.id ? 'rgba(245, 158, 11, 0.1)' : 'var(--bg-input)',
-                    border: `1.5px solid ${audioDuckingDepth === duck.id ? '#f59e0b' : 'var(--border-subtle)'}`,
-                    cursor: 'pointer',
-                    transition: 'all 0.15s ease'
-                  }}
-                >
-                  <div style={{ fontSize: '13px', fontWeight: 700, color: audioDuckingDepth === duck.id ? '#f59e0b' : 'var(--text-primary)', marginBottom: '4px' }}>
-                    {duck.label}
-                  </div>
-                  <div style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>
-                    {duck.desc}
-                  </div>
-                </div>
-              ))}
+                { id: '9:16', title: '9:16 Vertical', desc: 'Shorts, Reels & TikTok', icon: Smartphone },
+                { id: '16:9', title: '16:9 Widescreen', desc: 'YouTube Standard', icon: Monitor },
+                { id: '1:1', title: '1:1 Square', desc: 'Social Feed & Ads', icon: Square }
+              ].map((fmt) => {
+                const Icon = fmt.icon;
+                const active = defaultAspect === fmt.id;
+                return (
+                  <button
+                    key={fmt.id}
+                    type="button"
+                    onClick={() => setDefaultAspect(fmt.id)}
+                    style={{
+                      textAlign: 'left', padding: '14px', borderRadius: '12px', cursor: 'pointer',
+                      background: active ? 'rgba(255,79,0,0.09)' : 'var(--bg-input)',
+                      border: `1.5px solid ${active ? '#ff4f00' : 'var(--border-subtle)'}`,
+                      color: 'var(--text-primary)'
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, fontSize: '13px', color: active ? '#ff6d2b' : 'var(--text-primary)' }}>
+                      <Icon size={15} />
+                      <span>{fmt.title}</span>
+                    </div>
+                    <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', marginTop: '4px' }}>{fmt.desc}</div>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>
       )}
 
-      {/* ── TAB 3: SOCIAL & SYNDICATION DEFAULTS ───────────────────── */}
-      {activeTab === 'syndication' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: isMobile ? '18px' : '24px' }}>
-          <div className="saas-card" style={{ padding: isMobile ? '20px 14px' : '28px', borderRadius: isMobile ? '18px' : '20px' }}>
-            <h3 className="font-display" style={{ fontSize: isMobile ? '16px' : '17px', fontWeight: 800, color: 'var(--text-primary)', marginBottom: '18px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <Share2 size={18} color="#ec4899" />
-              <span>Automated Social Syndication & Metadata</span>
-            </h3>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 0', borderBottom: '1px solid var(--border-subtle)', gap: '12px' }}>
-                <div>
-                  <div style={{ fontWeight: 700, color: 'var(--text-primary)', fontSize: '14px' }}>
-                    Auto-Generate High-CTR SEO Discovery Tags
-                  </div>
-                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                    Generates 10 algorithm-optimized tags for YouTube, TikTok & Instagram.
-                  </div>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={autoSeoTags}
-                  onChange={(e) => setAutoSeoTags(e.target.checked)}
-                  style={{ width: '20px', height: '20px', accentColor: 'var(--accent-primary)', cursor: 'pointer', flexShrink: 0 }}
-                />
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 0', borderBottom: '1px solid var(--border-subtle)', gap: '12px' }}>
-                <div>
-                  <div style={{ fontWeight: 700, color: 'var(--text-primary)', fontSize: '14px' }}>
-                    Auto-Pin Curiosity Question Comment
-                  </div>
-                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                    Automatically drafts and pins an engagement-boosting question upon YouTube upload.
-                  </div>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={autoPinComment}
-                  onChange={(e) => setAutoPinComment(e.target.checked)}
-                  style={{ width: '20px', height: '20px', accentColor: 'var(--accent-primary)', cursor: 'pointer', flexShrink: 0 }}
-                />
-              </div>
-
-              <div style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: isMobile ? 'flex-start' : 'center',
-                flexDirection: isMobile ? 'column' : 'row',
-                gap: isMobile ? '8px' : '0',
-                padding: '12px 0'
-              }}>
-                <div>
-                  <div style={{ fontWeight: 700, color: 'var(--text-primary)', fontSize: '14px' }}>
-                    Default YouTube Privacy
-                  </div>
-                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                    Privacy status applied when automatically publishing to your linked channel.
-                  </div>
-                </div>
-                <select
-                  value={defaultPrivacy}
-                  onChange={(e) => setDefaultPrivacy(e.target.value)}
-                  style={{
-                    background: 'var(--bg-input)',
-                    border: '1px solid var(--border-medium)',
-                    borderRadius: '8px',
-                    padding: '8px 12px',
-                    fontSize: '12.5px',
-                    color: 'var(--text-primary)',
-                    outline: 'none',
-                    cursor: 'pointer',
-                    width: isMobile ? '100%' : 'auto'
-                  }}
-                >
-                  <option value="public">Public (Immediate Live)</option>
-                  <option value="unlisted">Unlisted (Review Before Share)</option>
-                  <option value="private">Private (Only You)</option>
-                </select>
+      {/* TAB 2: RENDER, SUBTITLES & AUDIO */}
+      {activeTab === 'video' && (
+        <div style={{ ...cardSurface, display: 'flex', flexDirection: 'column', gap: '18px' }}>
+          <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '14px', borderBottom: '1px solid var(--border-subtle)', cursor: 'pointer', gap: '12px' }}>
+            <div>
+              <div style={{ fontWeight: 700, fontSize: '14px' }}>Default AI Director 4K Output</div>
+              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                Requests 4K upscale on new AI Director generations (95 Cr vs 75 Cr 1080p standard).
               </div>
             </div>
+            <input type="checkbox" checked={auto4K} onChange={(e) => setAuto4K(e.target.checked)} style={{ width: '18px', height: '18px', accentColor: '#ff4f00' }} />
+          </label>
+
+          <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '14px', borderBottom: '1px solid var(--border-subtle)', cursor: 'pointer', gap: '12px' }}>
+            <div>
+              <div style={{ fontWeight: 700, fontSize: '14px' }}>Burn-In Dynamic Captions Automatically</div>
+              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                Applies styled word-synced captions inside Template & Studio renders.
+              </div>
+            </div>
+            <input type="checkbox" checked={autoSubtitles} onChange={(e) => setAutoSubtitles(e.target.checked)} style={{ width: '18px', height: '18px', accentColor: '#ff4f00' }} />
+          </label>
+
+          <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(3, 1fr)', gap: '14px' }}>
+            <div>
+              <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-secondary)', display: 'block', marginBottom: '6px' }}>Default Subtitle Preset</label>
+              <select value={subtitlePreset} onChange={(e) => setSubtitlePreset(e.target.value)} style={inputStyle}>
+                <option value="hormozi">Hormozi Bold Pop</option>
+                <option value="mrbeast-viral">MrBeast Viral Gold</option>
+                <option value="punchy">Punchy High-Contrast</option>
+                <option value="clean">Minimal Clean Sans</option>
+                <option value="cinematic">Cinema Serif</option>
+              </select>
+            </div>
+            <div>
+              <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-secondary)', display: 'block', marginBottom: '6px' }}>Target Frame Rate</label>
+              <select value={frameRate} onChange={(e) => setFrameRate(e.target.value)} style={inputStyle}>
+                <option value="30">30 FPS (Standard)</option>
+                <option value="60">60 FPS (Smooth Motion)</option>
+              </select>
+            </div>
+            <div>
+              <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-secondary)', display: 'block', marginBottom: '6px' }}>BGM Auto-Ducking Depth</label>
+              <select value={audioDuckingDepth} onChange={(e) => setAudioDuckingDepth(e.target.value)} style={inputStyle}>
+                <option value="-12">-12 dB (Subtle)</option>
+                <option value="-18">-18 dB (Recommended)</option>
+                <option value="-24">-24 dB (Crisp Speech Priority)</option>
+              </select>
+            </div>
           </div>
+
+          <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '14px', borderTop: '1px solid var(--border-subtle)', cursor: 'pointer', gap: '12px' }}>
+            <div>
+              <div style={{ fontWeight: 700, fontSize: '14px' }}>Interactive Studio UI Sound Effects</div>
+              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>Subtle audio feedback on button clicks and completion events.</div>
+            </div>
+            <input type="checkbox" checked={enableSfx} onChange={(e) => setEnableSfx(e.target.checked)} style={{ width: '18px', height: '18px', accentColor: '#ff4f00' }} />
+          </label>
         </div>
       )}
 
-      {/* ── TAB 4: CLOUD EVENT WEBHOOKS ───────────────────────────── */}
+      {/* TAB 3: YOUTUBE DEFAULTS */}
+      {activeTab === 'social' && (
+        <div style={{ ...cardSurface, display: 'flex', flexDirection: 'column', gap: '18px' }}>
+          <div>
+            <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-secondary)', display: 'block', marginBottom: '6px' }}>Default YouTube Upload Visibility</label>
+            <select value={defaultPrivacy} onChange={(e) => setDefaultPrivacy(e.target.value)} style={{ ...inputStyle, maxWidth: '320px' }}>
+              <option value="public">Public (Go Live Immediately)</option>
+              <option value="unlisted">Unlisted (Review First)</option>
+              <option value="private">Private (Creator Only)</option>
+            </select>
+          </div>
+          <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '12px', borderTop: '1px solid var(--border-subtle)', cursor: 'pointer' }}>
+            <div>
+              <div style={{ fontWeight: 700, fontSize: '14px' }}>Auto-Generate SEO Titles, Descriptions & Hashtags</div>
+              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>Appends structured metadata tags during automated publishing.</div>
+            </div>
+            <input type="checkbox" checked={autoSeoTags} onChange={(e) => setAutoSeoTags(e.target.checked)} style={{ width: '18px', height: '18px', accentColor: '#ff4f00' }} />
+          </label>
+          <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '12px', borderTop: '1px solid var(--border-subtle)', cursor: 'pointer' }}>
+            <div>
+              <div style={{ fontWeight: 700, fontSize: '14px' }}>Auto-Pin Engagement Hook Comment</div>
+              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>Posts a question hook on supported upload workflows.</div>
+            </div>
+            <input type="checkbox" checked={autoPinComment} onChange={(e) => setAutoPinComment(e.target.checked)} style={{ width: '18px', height: '18px', accentColor: '#ff4f00' }} />
+          </label>
+        </div>
+      )}
+
+      {/* TAB 4: REAL EVENT WEBHOOKS */}
       {activeTab === 'webhooks' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: isMobile ? '18px' : '24px' }}>
-          <div className="saas-card" style={{ padding: isMobile ? '20px 14px' : '28px', borderRadius: isMobile ? '18px' : '20px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px', flexWrap: 'wrap', gap: '10px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <div style={{
-                  width: '36px',
-                  height: '36px',
-                  borderRadius: '10px',
-                  background: 'rgba(56, 189, 248, 0.12)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexShrink: 0
-                }}>
-                  <Webhook size={18} color="#38bdf8" />
-                </div>
-                <div>
-                  <h3 className="font-display" style={{ fontSize: isMobile ? '16px' : '17px', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
-                    Asynchronous Event Webhooks
-                  </h3>
-                  <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                    Receive real-time HTTP POST notifications when videos complete rendering.
-                  </div>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={handleSendWebhookTest}
-                disabled={isPingingWebhook}
-                className="btn-outline"
-                style={{
-                  padding: '8px 14px',
-                  fontSize: '12px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '6px',
-                  width: isMobile ? '100%' : 'auto'
-                }}
-              >
-                {isPingingWebhook ? <RefreshCw size={13} className="spin-animation" /> : <Send size={13} />}
-                <span>{isPingingWebhook ? 'Pinging...' : 'Send Test Ping'}</span>
-              </button>
+        <div style={{ ...cardSurface, display: 'flex', flexDirection: 'column', gap: '18px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+            <div>
+              <h2 className="font-display" style={{ fontSize: '18px', fontWeight: 800, margin: 0 }}>Developer Event Webhooks</h2>
+              <p style={{ fontSize: '12.5px', color: 'var(--text-secondary)', margin: '4px 0 0' }}>
+                Signed HMAC-SHA256 POST notifications delivered when jobs complete or fail (Studio Agency tier).
+              </p>
             </div>
+            <button
+              type="button"
+              onClick={handleSendWebhookTest}
+              disabled={isPingingWebhook}
+              className="btn-outline"
+              style={{ padding: '8px 14px', fontSize: '12px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+            >
+              {isPingingWebhook ? <RefreshCw size={13} className="spin-animation" /> : <Send size={13} />}
+              <span>{isPingingWebhook ? 'Testing...' : 'Send Live Test Ping'}</span>
+            </button>
+          </div>
 
-            {/* Test Result Banner */}
-            {webhookPingResult && (
-              <div style={{
-                background: webhookPingResult.success ? 'rgba(16, 185, 129, 0.12)' : 'rgba(239, 68, 68, 0.12)',
-                border: `1px solid ${webhookPingResult.success ? '#10b981' : '#ef4444'}`,
-                padding: '12px 16px',
-                borderRadius: '12px',
-                marginBottom: '20px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                fontSize: '13px',
-                color: webhookPingResult.success ? '#10b981' : '#ef4444'
-              }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <CheckCircle2 size={16} />
-                  <span>{webhookPingResult.message}{webhookPingResult.latencyMs ? ` (${webhookPingResult.latencyMs}ms)` : ''}</span>
-                </div>
-                <button
-                  onClick={() => setWebhookPingResult(null)}
-                  style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer' }}
-                >
-                  ✕
-                </button>
-              </div>
-            )}
+          {webhookPingResult && (
+            <div style={{
+              padding: '12px 14px', borderRadius: '10px', fontSize: '12.5px', fontWeight: 600,
+              background: webhookPingResult.success ? 'rgba(16,185,129,0.12)' : 'rgba(239,68,68,0.12)',
+              border: `1px solid ${webhookPingResult.success ? '#10b981' : '#ef4444'}`,
+              color: webhookPingResult.success ? '#10b981' : '#f87171'
+            }}>
+              {webhookPingResult.message}{webhookPingResult.latencyMs ? ` (${webhookPingResult.latencyMs}ms)` : ''}
+            </div>
+          )}
 
-            <div style={{ marginBottom: '20px' }}>
-              <label style={{ fontSize: '12.5px', color: 'var(--text-muted)', display: 'block', marginBottom: '8px', fontWeight: 600 }}>
-                Webhook Callback Endpoint URL
-              </label>
+          <div>
+            <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-secondary)', display: 'block', marginBottom: '6px' }}>HTTPS Endpoint URL</label>
+            <input
+              type="url"
+              placeholder="https://your-server.example.com/webhooks/bangai"
+              value={webhookUrl}
+              onChange={(e) => setWebhookUrl(e.target.value)}
+              style={{ ...inputStyle, fontFamily: 'JetBrains Mono, monospace' }}
+            />
+          </div>
+
+          <div>
+            <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-secondary)', display: 'block', marginBottom: '6px' }}>HMAC Signing Secret</label>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
               <input
                 type="text"
-                value={webhookUrl}
-                onChange={(e) => setWebhookUrl(e.target.value)}
-                placeholder="https://api.yourdomain.com/webhooks/bangai"
-                style={{
-                  width: '100%',
-                  background: 'var(--bg-input)',
-                  border: '1px solid var(--border-medium)',
-                  borderRadius: '10px',
-                  padding: '11px 14px',
-                  fontSize: '13px',
-                  fontFamily: 'JetBrains Mono, monospace',
-                  color: 'var(--text-primary)',
-                  outline: 'none'
-                }}
+                readOnly
+                placeholder="No signing secret generated yet — click Generate"
+                value={webhookSecret}
+                style={{ ...inputStyle, flex: 1, minWidth: '220px', fontFamily: 'JetBrains Mono, monospace', color: 'var(--text-secondary)' }}
               />
+              <button
+                type="button"
+                disabled={!webhookSecret}
+                onClick={() => { navigator.clipboard.writeText(webhookSecret); setCopiedSecret(true); setTimeout(() => setCopiedSecret(false), 2000); }}
+                className="btn-outline"
+                style={{ padding: '8px 12px', fontSize: '12px', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+              >
+                {copiedSecret ? <Check size={13} color="#10b981" /> : <Copy size={13} />}
+                <span>{copiedSecret ? 'Copied' : 'Copy'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={rotatingSecret}
+                onClick={handleRotateWebhookSecret}
+                className="btn-outline"
+                style={{ padding: '8px 12px', fontSize: '12px', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+              >
+                <Key size={13} />
+                <span>{rotatingSecret ? 'Rotating...' : (webhookSecret ? 'Rotate Secret' : 'Generate Secret')}</span>
+              </button>
             </div>
+          </div>
 
-            {/* Signing Secret */}
-            <div style={{ marginBottom: '24px' }}>
-              <label style={{ fontSize: '12.5px', color: 'var(--text-muted)', display: 'block', marginBottom: '8px', fontWeight: 600 }}>
-                Webhook HMAC Signing Secret
-              </label>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <div style={{ paddingTop: '12px', borderTop: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            <div style={{ fontSize: '12.5px', fontWeight: 700 }}>Subscribed Events</div>
+            {[
+              { id: 'job.completed', desc: 'Delivered when a Template, Thumbnail, AI Director, or Stock Studio job finishes.' },
+              { id: 'job.failed', desc: 'Delivered when a background render fails and triggers credit refund.' }
+            ].map(ev => (
+              <label key={ev.id} style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', cursor: 'pointer' }}>
                 <input
-                  type="text"
-                  readOnly
-                  value={webhookSecret}
-                  style={{
-                    flex: 1,
-                    background: 'var(--bg-input)',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: '10px',
-                    padding: '10px 14px',
-                    fontSize: '12.5px',
-                    fontFamily: 'JetBrains Mono, monospace',
-                    color: 'var(--text-secondary)'
-                  }}
+                  type="checkbox"
+                  checked={webhookEvents.includes(ev.id)}
+                  onChange={() => toggleWebhookEvent(ev.id)}
+                  style={{ width: '17px', height: '17px', accentColor: '#ff4f00', marginTop: '2px' }}
                 />
-                <button
-                  type="button"
-                  onClick={handleCopySecret}
-                  className="btn-outline"
-                  style={{ padding: '9px 14px', fontSize: '12px', display: 'flex', alignItems: 'center', gap: '6px' }}
-                >
-                  {copiedSecret ? <Check size={13} color="#10b981" /> : <Copy size={13} />}
-                  <span>{copiedSecret ? 'Copied' : 'Copy'}</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Subscribed Event Triggers */}
-            <div style={{ paddingTop: '16px', borderTop: '1px solid var(--border-subtle)' }}>
-              <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '12px' }}>
-                Subscribed Event Triggers:
-              </div>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                {[
-                  { key: 'renderComplete', title: 'video.render_completed', desc: 'Fires when video rendering finishes and 1080p MP4 is ready for download.' },
-                  { key: 'socialPublished', title: 'video.social_published', desc: 'Fires when video is automatically published to connected channels.' },
-                  { key: 'renderFailed', title: 'video.render_failed', desc: 'Fires if video generation encounters a content policy block or render error.' }
-                ].map((ev) => (
-                  <label key={ev.key} style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', cursor: 'pointer' }}>
-                    <input
-                      type="checkbox"
-                      checked={subscribedEvents[ev.key]}
-                      onChange={(e) => setSubscribedEvents({ ...subscribedEvents, [ev.key]: e.target.checked })}
-                      style={{ width: '18px', height: '18px', accentColor: 'var(--accent-primary)', marginTop: '2px' }}
-                    />
-                    <div>
-                      <div style={{ fontFamily: 'JetBrains Mono', fontSize: '12.5px', fontWeight: 700, color: 'var(--text-primary)' }}>
-                        {ev.title}
-                      </div>
-                      <div style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>
-                        {ev.desc}
-                      </div>
-                    </div>
-                  </label>
-                ))}
-              </div>
-            </div>
+                <div>
+                  <div style={{ fontFamily: 'JetBrains Mono, monospace', fontSize: '12.5px', fontWeight: 700 }}>{ev.id}</div>
+                  <div style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>{ev.desc}</div>
+                </div>
+              </label>
+            ))}
           </div>
         </div>
       )}
 
-      {/* ── TAB 5: SYSTEM & DATA MANAGEMENT ───────────────────────── */}
+      {/* TAB 5: WORKSPACE & RESET */}
       {activeTab === 'data' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: isMobile ? '18px' : '24px' }}>
-          <div className="saas-card" style={{ padding: isMobile ? '20px 14px' : '28px', borderRadius: isMobile ? '18px' : '20px' }}>
-            <h3 className="font-display" style={{ fontSize: isMobile ? '16px' : '17px', fontWeight: 800, color: 'var(--text-primary)', marginBottom: '18px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <ShieldCheck size={18} color="var(--accent-primary)" />
-              <span>Studio Maintenance & Diagnostics</span>
-            </h3>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              <div style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: isMobile ? 'flex-start' : 'center',
-                flexDirection: isMobile ? 'column' : 'row',
-                padding: '14px 0',
-                borderBottom: '1px solid var(--border-subtle)',
-                gap: isMobile ? '10px' : '12px'
-              }}>
-                <div>
-                  <div style={{ fontWeight: 700, color: 'var(--text-primary)', fontSize: '14px' }}>
-                    Reset Studio Preferences
-                  </div>
-                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                    Restore voice, style, and aspect ratio defaults to initial recommended values.
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleResetDefaults}
-                  className="btn-outline"
-                  style={{
-                    padding: '8px 16px',
-                    fontSize: '12.5px',
-                    color: '#ef4444',
-                    width: isMobile ? '100%' : 'auto',
-                    justifyContent: 'center'
-                  }}
-                >
-                  Reset Defaults
-                </button>
-              </div>
-
-              <div style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: isMobile ? 'flex-start' : 'center',
-                flexDirection: isMobile ? 'column' : 'row',
-                padding: '14px 0',
-                gap: isMobile ? '10px' : '12px'
-              }}>
-                <div>
-                  <div style={{ fontWeight: 700, color: 'var(--text-primary)', fontSize: '14px' }}>
-                    Clear Local Session Drafts
-                  </div>
-                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                    Clears cached prompt history and audio buffer stored in this browser session.
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    localStorage.removeItem('bangai_pending_prompt');
-                    audioEngine.playSfx('click');
-                    alert('Local session cache cleared.');
-                  }}
-                  className="btn-outline"
-                  style={{
-                    padding: '8px 16px',
-                    fontSize: '12.5px',
-                    width: isMobile ? '100%' : 'auto',
-                    justifyContent: 'center'
-                  }}
-                >
-                  Clear Session Cache
-                </button>
+        <div style={{ ...cardSurface, display: 'flex', flexDirection: 'column', gap: '18px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', paddingBottom: '16px', borderBottom: '1px solid var(--border-subtle)' }}>
+            <div>
+              <div style={{ fontWeight: 700, fontSize: '14.5px' }}>Restore Default Studio Preferences</div>
+              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                Resets voice, style, aspect ratio, and subtitle settings immediately in MongoDB.
               </div>
             </div>
+            <button type="button" onClick={handleResetDefaults} className="btn-outline" style={{ padding: '8px 14px', fontSize: '12.5px', color: '#f87171', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+              <RotateCcw size={13} />
+              <span>Reset Defaults</span>
+            </button>
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', paddingBottom: '16px', borderBottom: '1px solid var(--border-subtle)' }}>
+            <div>
+              <div style={{ fontWeight: 700, fontSize: '14.5px' }}>Clear Local Prompt Drafts & Voice Buffer</div>
+              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                Frees temporary browser caches without affecting saved account data.
+              </div>
+            </div>
+            <button type="button" onClick={handleClearCaches} className="btn-outline" style={{ padding: '8px 14px', fontSize: '12.5px' }}>
+              Clear Session Cache
+            </button>
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+            <div>
+              <div style={{ fontWeight: 700, fontSize: '14.5px' }}>Export Account & Preferences Bundle (JSON)</div>
+              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                Download your complete MongoDB preferences, ledger, and workspace data.
+              </div>
+            </div>
+            <button type="button" disabled={exporting} onClick={handleExportAccountBundle} className="btn-outline" style={{ padding: '8px 14px', fontSize: '12.5px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+              <Download size={13} />
+              <span>{exporting ? 'Exporting...' : 'Export JSON'}</span>
+            </button>
           </div>
         </div>
       )}
-    </div>
+    </form>
   );
 }

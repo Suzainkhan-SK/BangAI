@@ -148,30 +148,105 @@ export function logoutUser() {
 
 export async function updateUserSettings(settings) {
   const token = getAuthToken();
-  if (!token) return null;
+  if (!token) throw new Error('Please sign in to save settings.');
 
-  try {
-    const res = await fetch(`${AUTH_ENDPOINT}?action=update-profile`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token}`
-      },
-      body: JSON.stringify({ settings })
-    });
+  const res = await fetch(`${AUTH_ENDPOINT}?action=update-profile`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${token}`
+    },
+    body: JSON.stringify({ settings })
+  });
 
-    if (res.ok) {
-      const data = await res.json();
-      if (data.user) {
-        localStorage.setItem('bangai_user', JSON.stringify(data.user));
-        localStorage.setItem('shortsai_user', JSON.stringify(data.user));
-        return data.user;
-      }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `Failed to save settings (HTTP ${res.status})`);
+  }
+  if (data.user) {
+    localStorage.setItem('bangai_user', JSON.stringify(data.user));
+    localStorage.setItem('shortsai_user', JSON.stringify(data.user));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('bangai:user-updated', { detail: data.user }));
     }
-  } catch (e) {
-    console.warn('[authClient] updateUserSettings error:', e.message);
+    return data.user;
   }
   return null;
+}
+
+export async function updateUserProfile(fields) {
+  const token = getAuthToken();
+  if (!token) throw new Error('Please sign in to update your profile.');
+
+  const res = await fetch(`${AUTH_ENDPOINT}?action=update-profile`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${token}`
+    },
+    body: JSON.stringify(fields || {})
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Failed to update profile.');
+  if (data.user) {
+    localStorage.setItem('bangai_user', JSON.stringify(data.user));
+    localStorage.setItem('shortsai_user', JSON.stringify(data.user));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('bangai:user-updated', { detail: data.user }));
+    }
+  }
+  return data.user;
+}
+
+export async function changeUserPassword({ currentPassword, newPassword }) {
+  const token = getAuthToken();
+  if (!token) throw new Error('Please sign in again.');
+  const res = await fetch(`${AUTH_ENDPOINT}?action=change-password`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${token}`
+    },
+    body: JSON.stringify({ currentPassword, newPassword })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Failed to change password.');
+  if (data.user) {
+    localStorage.setItem('bangai_user', JSON.stringify(data.user));
+    localStorage.setItem('shortsai_user', JSON.stringify(data.user));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('bangai:user-updated', { detail: data.user }));
+    }
+  }
+  return data;
+}
+
+export async function exportUserData() {
+  const token = getAuthToken();
+  if (!token) throw new Error('Please sign in to export your data.');
+  const res = await fetch(`${AUTH_ENDPOINT}?action=export-data`, {
+    headers: { 'Authorization': `Bearer ${token}` }
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Failed to export account data.');
+  return data;
+}
+
+export async function deleteUserAccount(confirmText = 'DELETE') {
+  const token = getAuthToken();
+  if (!token) throw new Error('Please sign in first.');
+  const res = await fetch(`${AUTH_ENDPOINT}?action=delete-account`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${token}`
+    },
+    body: JSON.stringify({ confirm: confirmText })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Failed to delete account.');
+  logoutUser();
+  return data;
 }
 
 export const GOOGLE_CLIENT_ID = '332704127629-qeh7u7cvkjdpieluefmpcef85q64khin.apps.googleusercontent.com';

@@ -12,6 +12,7 @@ import ProfilePage from './pages/ProfilePage';
 import SettingsPage from './pages/SettingsPage';
 import ApiDocsPage from './pages/ApiDocsPage';
 import PricingPage from './pages/PricingPage';
+import WalletPage from './pages/WalletPage';
 import ChatPage from './pages/ChatPage';
 import AdminApp from './admin/AdminApp';
 import PrivacyPolicyPage from './pages/PrivacyPolicyPage';
@@ -187,8 +188,8 @@ function AppContent() {
     // Ensure document body scroll lock is always cleared on route change
     if (typeof document !== 'undefined') {
       document.body.classList.remove('no-scroll');
-      const isPublic = ['landing', 'login', 'register', 'pricing', 'api', 'admin', 'privacy', 'terms', 'compliance', 'about'].includes(currentRoute?.view);
-      if (isPublic) {
+      const isScrollable = ['landing', 'login', 'register', 'pricing', 'api', 'admin', 'privacy', 'terms', 'compliance', 'about', 'profile', 'settings', 'wallet'].includes(currentRoute?.view);
+      if (isScrollable) {
         document.body.style.overflow = '';
         document.documentElement.style.overflow = '';
       }
@@ -285,8 +286,8 @@ function AppContent() {
   const { isMobile } = useBreakpoint();
   const currentView = currentRoute?.view || 'landing';
   const currentRoutePath = currentRoute?.path || '';
-  const isPublicPage = ['landing', 'login', 'register', 'pricing', 'api', 'admin', 'privacy', 'terms', 'compliance', 'about'].includes(currentView);
-  const lockViewport = !isPublicPage && !isMobile;
+  const isScrollPage = ['landing', 'login', 'register', 'pricing', 'api', 'admin', 'privacy', 'terms', 'compliance', 'about', 'profile', 'settings', 'wallet'].includes(currentView);
+  const lockViewport = !isScrollPage && !isMobile;
 
   return (
     <div style={{
@@ -522,6 +523,21 @@ function AppContent() {
             onNavigateToDashboard={() => handleNavigate('dashboard')}
             onNavigate={handleNavigate}
           />
+        )}
+
+        {currentView === 'wallet' && (
+          user ? (
+            <WalletPage
+              user={user}
+              onNavigate={handleNavigate}
+            />
+          ) : (
+            <LoginPage
+              onLoginSuccess={handleLoginSuccess}
+              onNavigateToRegister={() => handleNavigate('register')}
+              onNavigateToLanding={() => handleNavigate('')}
+            />
+          )
         )}
 
         {currentView === 'admin' && (

@@ -1346,3 +1346,52 @@ body {
   -webkit-text-fill-color: transparent;
 }
 
+@keyframes pulse {
+  0%, 100% {
+    opacity: 0.65;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+}
+
+/* Scroll Reveal Animations (Landing & Showcase) */
+.scroll-reveal {
+  opacity: 0;
+  transform: translateY(28px);
+  filter: blur(4px);
+  transition: opacity 0.72s cubic-bezier(0.16, 1, 0.3, 1),
+              transform 0.72s cubic-bezier(0.16, 1, 0.3, 1),
+              filter 0.72s cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: opacity, transform;
+}
+
+.scroll-reveal[data-reveal="left"] {
+  transform: translateX(-28px);
+}
+
+.scroll-reveal[data-reveal="right"] {
+  transform: translateX(28px);
+}
+
+.scroll-reveal[data-reveal="scale"] {
+  transform: scale(0.95) translateY(16px);
+}
+
+.scroll-reveal.is-visible {
+  opacity: 1;
+  transform: none;
+  filter: blur(0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scroll-reveal {
+    opacity: 1 !important;
+    transform: none !important;
+    filter: none !important;
+    transition: none !important;
+  }
+}
+

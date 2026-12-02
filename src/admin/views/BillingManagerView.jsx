@@ -42,7 +42,9 @@ export default function BillingManagerView() {
 
   // User override state
   const [userSearch, setUserSearch] = useState('');
+  const [searchingUsers, setSearchingUsers] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
+  const [overrideError, setOverrideError] = useState('');
   const [userOverrideForm, setUserOverrideForm] = useState({
     planId: 'free',
     setSubscriptionCredits: 0,
@@ -100,18 +102,67 @@ export default function BillingManagerView() {
 
   const loadLedger = async () => {
     setLoadingLedger(true);
+    setErrorMsg('');
     try {
       const res = await adminService.getCreditLedger({
-        limit: 120,
+        limit: 150,
         email: ledgerEmail,
         type: ledgerType,
         feature: ledgerFeature
       });
       if (res.success) {
         setLedgerRows(res.rows || []);
+      } else {
+        setErrorMsg(res.error || 'Failed to query ledger');
       }
+    } catch (e) {
+      setErrorMsg(e.message || 'Failed to query ledger');
     } finally {
       setLoadingLedger(false);
+    }
+  };
+
+  const handleExportLedgerCsv = () => {
+    if (!ledgerRows.length) return;
+    const headers = ['Timestamp', 'UserEmail', 'Type', 'ShadowMode', 'Feature', 'Delta', 'BalanceBefore', 'BalanceAfter', 'Reason', 'ReferenceId'];
+    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const csv = [
+      headers.join(','),
+      ...ledgerRows.map(tx => [
+        tx.createdAt || '',
+        tx.userEmail || tx.userId || '',
+        tx.type || '',
+        tx.shadowMode ? 'true' : 'false',
+        tx.feature || '',
+        tx.amount ?? 0,
+        tx.balanceBefore ?? '',
+        tx.balanceAfter ?? '',
+        tx.metadata?.reason || '',
+        tx.referenceId || tx._id || ''
+      ].map(esc).join(','))
+    ].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `bangai-credit-ledger-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleSearchUsers = async (e) => {
+    if (e?.preventDefault) e.preventDefault();
+    setSearchingUsers(true);
+    setErrorMsg('');
+    try {
+      const res = await adminService.getUsers(200, userSearch.trim());
+      if (res.success && Array.isArray(res.data)) {
+        setUsers(res.data);
+      }
+    } catch (err) {
+      setErrorMsg(err.message || 'Failed to search users');
+    } finally {
+      setSearchingUsers(false);
     }
   };
 
@@ -159,6 +210,7 @@ export default function BillingManagerView() {
   const handleResetDefaults = async () => {
     if (!window.confirm('Reset ALL Billing Plans, Credit Costs & Packs back to factory defaults?')) return;
     setSaving(true);
+    setErrorMsg('');
     try {
       const res = await adminService.resetBillingDefaults();
       if (res.success && res.config) {
@@ -168,6 +220,8 @@ export default function BillingManagerView() {
       } else {
         setErrorMsg(res.error || 'Reset failed');
       }
+    } catch (e) {
+      setErrorMsg(e.message || 'Reset failed');
     } finally {
       setSaving(false);
     }
@@ -226,6 +280,7 @@ export default function BillingManagerView() {
   }, [config]);
 
   const handleOpenUserOverride = (u) => {
+    setOverrideError('');
     setEditingUser(u);
     setUserOverrideForm({
       planId: u.planId || 'free',
@@ -242,6 +297,7 @@ export default function BillingManagerView() {
     e.preventDefault();
     if (!editingUser) return;
     setSaving(true);
+    setOverrideError('');
     try {
       const res = await adminService.adminAdjustUserBilling({
         email: editingUser.email,
@@ -253,8 +309,10 @@ export default function BillingManagerView() {
         setEditingUser(null);
         loadBillingData();
       } else {
-        setErrorMsg(res.error || 'Failed updating user billing');
+        setOverrideError(res.error || 'Failed updating user billing');
       }
+    } catch (err) {
+      setOverrideError(err.message || 'Failed updating user billing');
     } finally {
       setSaving(false);
     }
@@ -263,6 +321,7 @@ export default function BillingManagerView() {
   const handleBulkMigrateToFree = async () => {
     if (!window.confirm(`Convert all existing users to Free Sandbox with ${config?.freeSignupCredits ?? 90} credits?`)) return;
     setMigratingUsers(true);
+    setErrorMsg('');
     try {
       const res = await adminService.adminBulkMigrateUsersFree({
         preserveUnlimited: preserveUnlimitedOnMigrate,
@@ -274,6 +333,8 @@ export default function BillingManagerView() {
       } else {
         setErrorMsg(res.error || 'Bulk migration failed');
       }
+    } catch (e) {
+      setErrorMsg(e.message || 'Bulk migration failed');
     } finally {
       setMigratingUsers(false);
     }
@@ -844,17 +905,42 @@ export default function BillingManagerView() {
                     Worst-case full-stack 75s video est cost: <strong>${marginAnalysis.fullStackCostUsd.toFixed(2)} (₹{(marginAnalysis.fullStackCostUsd * marginAnalysis.usdToInr).toFixed(0)})</strong> · Native 480p: <strong>${marginAnalysis.nativeStackCostUsd.toFixed(2)}</strong> · Stock Short: <strong>${marginAnalysis.stockEdgeCostUsd.toFixed(2)}</strong>
                   </div>
                 </div>
-                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                  <label style={{ fontSize: '11.5px', color: 'var(--admin-text-sub)' }}>USD→INR Rate:</label>
-                  <input
-                    type="number"
-                    className="admin-input"
-                    style={{ width: '76px', padding: '5px 8px' }}
-                    value={config.costAssumptions?.usdToInr ?? 86}
-                    onChange={(e) => mutateConfig(c => { c.costAssumptions.usdToInr = Number(e.target.value); })}
-                  />
-                </div>
-              </div>
+                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                      <label style={{ fontSize: '11.5px', color: 'var(--admin-text-sub)' }}>USD→INR Rate:</label>
+                      <input
+                        type="number"
+                        className="admin-input"
+                        style={{ width: '76px', padding: '5px 8px' }}
+                        value={config.costAssumptions?.usdToInr ?? 86}
+                        onChange={(e) => mutateConfig(c => { c.costAssumptions.usdToInr = Number(e.target.value); })}
+                      />
+                    </div>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: '8px', marginBottom: '12px' }}>
+                    {[
+                      ['kieVideoClipUsd', 'Kie Video Clip ($)'],
+                      ['kieImageUsd', 'Kie Image ($)'],
+                      ['elevenLabsPerVideoUsd', 'ElevenLabs/Vid ($)'],
+                      ['json2VideoPerMinUsd', 'J2V / Min ($)'],
+                      ['zvidPerVideoUsd', 'Zvid/Merge ($)'],
+                      ['modalPerMinUsd', 'Modal GPU/Min ($)']
+                    ].map(([k, lbl]) => (
+                      <div key={k}>
+                        <label style={{ fontSize: '10.5px', color: 'var(--admin-text-sub)' }}>{lbl}</label>
+                        <input
+                          type="number"
+                          step="0.005"
+                          className="admin-input"
+                          style={{ padding: '5px 8px' }}
+                          value={config.costAssumptions?.[k] ?? 0}
+                          onChange={(e) => mutateConfig(c => {
+                            if (!c.costAssumptions) c.costAssumptions = {};
+                            c.costAssumptions[k] = Number(e.target.value);
+                          })}
+                        />
+                      </div>
+                    ))}
+                  </div>
               <div className="admin-grid-3">
                 {marginAnalysis.planMargins.map(pm => (
                   <div key={pm.id} style={{ padding: '12px 14px', borderRadius: '12px', background: 'var(--admin-bg-elevated)', border: '1px solid var(--admin-border-glass)' }}>
@@ -939,6 +1025,15 @@ export default function BillingManagerView() {
                   />
                 </div>
                 <div>
+                  <label style={{ fontSize: '11px', color: 'var(--admin-text-sub)' }}>4K Director Credits</label>
+                  <input
+                    type="number"
+                    className="admin-input"
+                    value={config.features.director.fourKCredits ?? 95}
+                    onChange={(e) => mutateConfig(c => { c.features.director.fourKCredits = Number(e.target.value); })}
+                  />
+                </div>
+                <div>
                   <label style={{ fontSize: '11px', color: 'var(--admin-text-sub)' }}>Extra Revision Fee (Cr)</label>
                   <input
                     type="number"
@@ -987,6 +1082,16 @@ export default function BillingManagerView() {
                     className="admin-input"
                     value={config.features.stockStudio.paidVoiceCredits ?? 22}
                     onChange={(e) => mutateConfig(c => { c.features.stockStudio.paidVoiceCredits = Number(e.target.value); })}
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: '11px', color: 'var(--admin-text-sub)' }}>Long-Video Threshold (Sec)</label>
+                  <input
+                    type="number"
+                    min="30"
+                    className="admin-input"
+                    value={config.features.stockStudio.longVideoThresholdSec ?? 90}
+                    onChange={(e) => mutateConfig(c => { c.features.stockStudio.longVideoThresholdSec = Number(e.target.value); })}
                   />
                 </div>
                 <div>
@@ -1054,6 +1159,17 @@ export default function BillingManagerView() {
                   Count Fiesta Arena Per Model Queried
                 </label>
               </div>
+              <div style={{ marginTop: '6px' }}>
+                <label style={{ fontSize: '11px', color: 'var(--admin-text-sub)' }}>Free Tier Included Models (comma-separated)</label>
+                <input
+                  type="text"
+                  className="admin-input"
+                  value={(config.features.chat.freeModelsOnly || ['bang-ai-auto', 'bang-ai-flash', 'bang-ai-search']).join(', ')}
+                  onChange={(e) => mutateConfig(c => {
+                    c.features.chat.freeModelsOnly = e.target.value.split(',').map(s => s.trim()).filter(Boolean);
+                  })}
+                />
+              </div>
             </div>
 
             {/* Thumbnails & Design Studio */}
@@ -1091,8 +1207,59 @@ export default function BillingManagerView() {
                   />
                 </div>
               </div>
+              <div className="admin-grid-2">
+                <div>
+                  <label style={{ fontSize: '11px', color: 'var(--admin-text-sub)' }}>Prompt Enhancer Fee (Cr)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    className="admin-input"
+                    value={config.features.thumbnails.promptEnhancerCredits ?? 0}
+                    onChange={(e) => mutateConfig(c => { c.features.thumbnails.promptEnhancerCredits = Number(e.target.value); })}
+                  />
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', paddingTop: '14px' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={config.features.thumbnails.autoRefundOnFail !== false}
+                      onChange={(e) => mutateConfig(c => { c.features.thumbnails.autoRefundOnFail = e.target.checked; })}
+                    />
+                    Auto-Refund Failed Thumbnails
+                  </label>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={config.features.designStudio?.freeCacheReplay !== false}
+                      onChange={(e) => mutateConfig(c => {
+                        if (!c.features.designStudio) c.features.designStudio = {};
+                        c.features.designStudio.freeCacheReplay = e.target.checked;
+                      })}
+                    />
+                    Free Cache Replay (Design Studio)
+                  </label>
+                </div>
+              </div>
+              <div className="admin-grid-3">
+                {['basic', 'standard', 'pro'].map(tierKey => (
+                  <div key={tierKey}>
+                    <label style={{ fontSize: '10.5px', color: 'var(--admin-text-sub)' }}>{tierKey.toUpperCase()} Voices Cap</label>
+                    <input
+                      type="number"
+                      min="1"
+                      className="admin-input"
+                      value={config.features.designStudio?.voiceTierCounts?.[tierKey] ?? (tierKey === 'basic' ? 10 : tierKey === 'standard' ? 23 : 9999)}
+                      onChange={(e) => mutateConfig(c => {
+                        if (!c.features.designStudio) c.features.designStudio = {};
+                        if (!c.features.designStudio.voiceTierCounts) c.features.designStudio.voiceTierCounts = {};
+                        c.features.designStudio.voiceTierCounts[tierKey] = Number(e.target.value);
+                      })}
+                    />
+                  </div>
+                ))}
+              </div>
               <div style={{ fontSize: '12px', color: 'var(--admin-text-sub)' }}>
-                Synced with <strong>{thumbModels.length} live Thumbnail Studio models</strong> in MongoDB Atlas. Cached MD5 Voice/Subtitle previews are {config.features.designStudio.freeCacheReplay ? 'FREE (0 quota cost)' : 'counted'}.
+                Synced with <strong>{thumbModels.length} live Thumbnail Studio models</strong> in MongoDB Atlas. Cached MD5 Voice/Subtitle previews are {config.features.designStudio?.freeCacheReplay !== false ? 'FREE (0 quota cost)' : 'counted'}.
               </div>
             </div>
           </div>
@@ -1186,7 +1353,11 @@ export default function BillingManagerView() {
                     type="number"
                     className="admin-input"
                     value={config.freeSignupCredits ?? 90}
-                    onChange={(e) => mutateConfig(c => { c.freeSignupCredits = Number(e.target.value); })}
+                    onChange={(e) => mutateConfig(c => {
+                      const v = Math.max(0, Number(e.target.value));
+                      c.freeSignupCredits = v;
+                      if (c.plans?.free) c.plans.free.signupBonusCredits = v;
+                    })}
                   />
                 </div>
                 <div>
@@ -1221,7 +1392,7 @@ export default function BillingManagerView() {
             {/* Promo Coupons */}
             <div className="admin-card" style={{ gap: '12px' }}>
               <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 800 }}>🏷️ Promo & Discount Coupons</h3>
-              <form onSubmit={handleAddPromo} style={{ display: 'grid', gridTemplateColumns: '1.5fr 1fr 1fr auto', gap: '8px', alignItems: 'end' }}>
+              <form onSubmit={handleAddPromo} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: '8px', alignItems: 'end' }}>
                 <div>
                   <label style={{ fontSize: '11px', color: 'var(--admin-text-sub)' }}>Code</label>
                   <input
@@ -1253,6 +1424,38 @@ export default function BillingManagerView() {
                     onChange={(e) => setNewPromo({ ...newPromo, bonusCredits: Number(e.target.value) })}
                   />
                 </div>
+                <div>
+                  <label style={{ fontSize: '11px', color: 'var(--admin-text-sub)' }}>Currency Scope</label>
+                  <select
+                    className="admin-select"
+                    value={newPromo.currencyScope}
+                    onChange={(e) => setNewPromo({ ...newPromo, currencyScope: e.target.value })}
+                  >
+                    <option value="ALL">ALL</option>
+                    <option value="INR">INR Only</option>
+                    <option value="USD">USD Only</option>
+                    <option value="USDT">USDT Only</option>
+                  </select>
+                </div>
+                <div>
+                  <label style={{ fontSize: '11px', color: 'var(--admin-text-sub)' }}>Max Uses</label>
+                  <input
+                    type="number"
+                    min="1"
+                    className="admin-input"
+                    value={newPromo.maxUses}
+                    onChange={(e) => setNewPromo({ ...newPromo, maxUses: Number(e.target.value) })}
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: '11px', color: 'var(--admin-text-sub)' }}>Expires On</label>
+                  <input
+                    type="date"
+                    className="admin-input"
+                    value={newPromo.expiresAt}
+                    onChange={(e) => setNewPromo({ ...newPromo, expiresAt: e.target.value })}
+                  />
+                </div>
                 <button type="submit" className="admin-btn admin-btn-success">+ Add</button>
               </form>
 
@@ -1263,7 +1466,7 @@ export default function BillingManagerView() {
                   (config.promoCodes || []).map((pr, i) => (
                     <div key={pr.code} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 10px', borderRadius: '8px', background: 'var(--admin-bg-elevated)' }}>
                       <div>
-                        <strong>{pr.code}</strong> · {pr.discountPercent}% off · +{pr.bonusCredits} bonus Cr · Used {pr.usedCount || 0}/{pr.maxUses}
+                        <strong>{pr.code}</strong> · {pr.discountPercent}% off · +{pr.bonusCredits} bonus Cr · Scope {pr.currencyScope || 'ALL'} · Used {pr.usedCount || 0}/{pr.maxUses}{pr.expiresAt ? ` · Exp ${String(pr.expiresAt).slice(0, 10)}` : ''}
                       </div>
                       <button
                         type="button"
@@ -1305,8 +1508,29 @@ export default function BillingManagerView() {
                 <option value="admin_adjust">admin_adjust</option>
                 <option value="subscription_grant">subscription_grant</option>
               </select>
+              <select className="admin-select" style={{ width: 'auto', padding: '7px 10px' }} value={ledgerFeature} onChange={(e) => setLedgerFeature(e.target.value)}>
+                <option value="ALL">All Features</option>
+                <option value="signup_bonus">signup_bonus</option>
+                <option value="template_world-mysteries">template_world-mysteries</option>
+                <option value="template_3am-horror">template_3am-horror</option>
+                <option value="template_islamic-stories-hindi">template_islamic-stories-hindi</option>
+                <option value="template_last-24-hours">template_last-24-hours</option>
+                <option value="template_time-travel-influencer">template_time-travel-influencer</option>
+                <option value="template_family-micro-drama">template_family-micro-drama</option>
+                <option value="ai_director">ai_director</option>
+                <option value="ai_director_4k">ai_director_4k</option>
+                <option value="thumbnail_gen">thumbnail_gen</option>
+                <option value="stock_studio_bang">stock_studio_bang</option>
+                <option value="stock_byok_fee">stock_byok_fee</option>
+                <option value="chat_message">chat_message</option>
+                <option value="migration_free_sandbox">migration_free_sandbox</option>
+                <option value="admin_adjust">admin_adjust</option>
+              </select>
               <button type="button" onClick={loadLedger} className="admin-btn admin-btn-primary">
                 {loadingLedger ? 'Loading...' : '🔍 Query Ledger'}
+              </button>
+              <button type="button" onClick={handleExportLedgerCsv} disabled={ledgerRows.length === 0} className="admin-btn admin-btn-secondary">
+                ⬇ Export CSV
               </button>
             </div>
           </div>
@@ -1389,14 +1613,19 @@ export default function BillingManagerView() {
           <div className="admin-card" style={{ gap: '12px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
               <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 800 }}>👥 User Plan & Two-Bucket Credit Controls</h3>
-              <input
-                type="text"
-                placeholder="Search user email, name, plan..."
-                className="admin-input"
-                style={{ width: '260px', padding: '8px 12px' }}
-                value={userSearch}
-                onChange={(e) => setUserSearch(e.target.value)}
-              />
+              <form onSubmit={handleSearchUsers} style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                <input
+                  type="text"
+                  placeholder="Search user email, name, plan..."
+                  className="admin-input"
+                  style={{ width: '240px', padding: '8px 12px' }}
+                  value={userSearch}
+                  onChange={(e) => setUserSearch(e.target.value)}
+                />
+                <button type="submit" disabled={searchingUsers} className="admin-btn admin-btn-secondary">
+                  {searchingUsers ? 'Searching...' : 'Search Server'}
+                </button>
+              </form>
             </div>
 
             <div style={{ overflowX: 'auto' }}>
@@ -1459,6 +1688,15 @@ export default function BillingManagerView() {
               <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 800 }}>Edit User Billing: {editingUser.email}</h3>
               <button type="button" onClick={() => setEditingUser(null)} className="admin-btn admin-btn-secondary" style={{ padding: '4px 10px' }}>✕</button>
             </div>
+            {overrideError && (
+              <div style={{
+                padding: '9px 12px', borderRadius: '8px',
+                background: 'rgba(239, 68, 68, 0.14)', border: '1px solid rgba(239, 68, 68, 0.4)',
+                color: '#fca5a5', fontSize: '12.5px', fontWeight: 600
+              }}>
+                {overrideError}
+              </div>
+            )}
             <form onSubmit={handleSaveUserOverride} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               <div>
                 <label style={{ fontSize: '12px', color: 'var(--admin-text-sub)' }}>Assign Plan Tier</label>

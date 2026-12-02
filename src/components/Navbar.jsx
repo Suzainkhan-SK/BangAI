@@ -4,7 +4,7 @@ import {
   ChevronDown, Menu, LogOut, Settings as SettingsIcon,
   Video, LayoutDashboard, X, PanelLeft, Film, Bot,
   Mic2, Type, Music, Code2, CreditCard, Image as ImageIcon,
-  Palette
+  Palette, Wallet
 } from 'lucide-react';
 import { audioEngine } from '../audio/audioEngine';
 import { useBreakpoint, useBodyScrollLock } from '../hooks/useMediaQuery';
@@ -251,13 +251,14 @@ export default function Navbar({
 
           {/* ── RIGHT: Credits + Theme + Profile ──────────────────── */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-            {/* Credits badge (Zapier 8px pill — clicks to Plans & Credits) */}
+            {/* Credits badge (clicks to Dedicated Credit Wallet) */}
             {user && !isTablet && (
               <div
-                onClick={() => go('pricing')}
+                onClick={() => go('wallet')}
                 role="button"
                 tabIndex={0}
-                title="View Plans, Credits & Top-Up Packs"
+                onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') go('wallet'); }}
+                title="Open Credit Wallet, Usage & Top-Ups"
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -484,6 +485,7 @@ export default function Navbar({
 
                     {/* Account Links */}
                     {[
+                      { icon: Wallet, label: 'Credit Wallet', view: 'wallet' },
                       { icon: User, label: 'Profile', view: 'profile' },
                       { icon: SettingsIcon, label: 'Settings', view: 'settings' },
                       { icon: Code2, label: 'API Keys & Docs', view: 'api' },
@@ -637,21 +639,27 @@ export default function Navbar({
                     </div>
                   </div>
                 </div>
-                <span style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                  background: 'rgba(99,102,241,0.12)',
-                  border: '1px solid rgba(99,102,241,0.28)',
-                  padding: '3px 8px',
-                  borderRadius: '99px',
-                  fontSize: '11px',
-                  fontWeight: 700,
-                  color: '#818cf8'
-                }}>
-                  <Zap size={11} fill="#6366f1" color="#6366f1" />
-                  {user.credits ?? 90}
-                </span>
+                <button
+                  type="button"
+                  onClick={() => go('wallet')}
+                  title="Open Credit Wallet"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    background: 'rgba(255,79,0,0.12)',
+                    border: '1px solid rgba(255,79,0,0.32)',
+                    padding: '4px 9px',
+                    borderRadius: '99px',
+                    fontSize: '11px',
+                    fontWeight: 700,
+                    color: '#ff6d2b',
+                    cursor: 'pointer'
+                  }}
+                >
+                  <Zap size={11} fill="#ff4f00" color="#ff4f00" />
+                  {user.unlimitedCredits ? '∞' : (user.credits ?? 90)}
+                </button>
               </div>
             )}
 
@@ -687,6 +695,7 @@ export default function Navbar({
               <>
                 <div style={{ height: '1px', background: 'var(--border-subtle)', margin: '4px 2px' }} />
                 {[
+                  { label: 'Credit Wallet', view: 'wallet' },
                   { label: 'Thumbnail Studio', view: 'thumbnails' },
                   { label: 'Voice Matrix', view: 'studio/voices' },
                   { label: 'Subtitle Studio', view: 'studio/subtitles' },
@@ -694,6 +703,7 @@ export default function Navbar({
                   { label: 'Profile', view: 'profile' },
                   { label: 'Settings', view: 'settings' },
                   { label: 'API Keys', view: 'api' },
+                  { label: 'Plans & Pricing', view: 'pricing' },
                 ].map(item => (
                   <button
                     key={`m-sub-${item.view}`}

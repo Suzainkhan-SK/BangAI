@@ -1,53 +1,44 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  Sparkles, 
-  ArrowRight, 
-  Play, 
-  Pause,
-  Star, 
-  Volume2, 
-  VolumeX,
-  Flame, 
-  Zap, 
-  CheckCircle2, 
-  TrendingUp, 
-  ShieldCheck,
-  Radio,
-  Layers,
-  Cpu,
-  Monitor,
-  Smartphone,
-  Square,
-  Globe2,
-  Share2,
-  Eye,
-  Sliders,
-  Check,
-  Video,
-  Clapperboard
+import {
+  ArrowRight, Play, Sparkles, Monitor, Smartphone, Square,
+  Volume2, VolumeX, Layers, Zap, Radio, ShieldCheck, Check
 } from 'lucide-react';
 import { PRESETS } from '../../data/presets';
 import { audioEngine } from '../../audio/audioEngine';
 import { useBreakpoint } from '../../hooks/useMediaQuery';
 
 export default function Hero({ onStartCreation, onOpenDemoPreset }) {
-  const { isMobile, isTablet } = useBreakpoint();
+  const { isMobile } = useBreakpoint();
   const [activePreset, setActivePreset] = useState('bermuda');
-  const [aspectRatio, setAspectRatio] = useState('9:16'); // '9:16' | '16:9' | '1:1'
-  const [heroPrompt, setHeroPrompt] = useState(PRESETS.bermuda.rawUserInput);
+  const [aspectRatio, setAspectRatio] = useState('9:16');
+  const [heroPrompt, setHeroPrompt] = useState(PRESETS.bermuda?.rawUserInput || '');
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   const [activeSceneIdx, setActiveSceneIdx] = useState(0);
 
   const currentPreset = PRESETS[activePreset] || PRESETS.bermuda;
-  const scenes = currentPreset.scenes || [];
+  const scenes = currentPreset?.scenes || [];
   const currentScene = scenes[activeSceneIdx] || scenes[0];
 
   const presetsList = [
-    { id: 'bermuda', icon: '🛸', label: 'World Mysteries', category: 'Mystery & Thriller' },
-    { id: 'dragons', icon: '🐉', label: 'Mythological VFX', category: 'Epic CGI Legends' },
-    { id: 'fruits', icon: '🍍', label: 'Talking Fruit 3D', category: 'Pixar Animation' },
-    { id: 'tatasteve', icon: '⏳', label: 'Last 24 Hours', category: 'True Stories & Bio' }
+    { id: 'bermuda', icon: '🛸', label: 'World Mysteries' },
+    { id: 'tatasteve', icon: '⏳', label: 'Last 24 Hours' },
+    { id: 'dragons', icon: '🐉', label: 'Mythological CGI' },
+    { id: 'fruits', icon: '🍍', label: 'Stylized 3D' }
   ];
+
+  useEffect(() => {
+    if (!scenes.length) return;
+    const timer = setInterval(() => {
+      setActiveSceneIdx(prev => (prev + 1) % scenes.length);
+    }, 4500);
+    return () => clearInterval(timer);
+  }, [activePreset, scenes.length]);
+
+  useEffect(() => {
+    return () => {
+      audioEngine.stopVoice?.();
+    };
+  }, []);
 
   const handlePresetSelect = (id) => {
     audioEngine.playSfx('click');
@@ -60,765 +51,329 @@ export default function Hero({ onStartCreation, onOpenDemoPreset }) {
     }
   };
 
-  const handleToggleVoicePreview = () => {
-    audioEngine.playSfx('click');
+  const handleToggleVoice = () => {
     if (isPlayingAudio) {
       audioEngine.stopVoice();
       setIsPlayingAudio(false);
-    } else {
+    } else if (currentScene?.voiceover_text) {
       setIsPlayingAudio(true);
-      const textToPlay = currentScene?.voiceoverText || currentPreset.scenes[0].voiceoverText;
-      audioEngine.playVoice(currentPreset.voiceId, textToPlay);
-      setTimeout(() => setIsPlayingAudio(false), 5500);
+      audioEngine.speakVoiceover(currentScene.voiceover_text, currentPreset.voice?.id || 'adam', () => {
+        setIsPlayingAudio(false);
+      });
     }
   };
 
-  const handleHeroSubmit = (e) => {
+  const handleSubmit = (e) => {
     e.preventDefault();
     audioEngine.playSfx('boom');
-    onStartCreation(heroPrompt);
+    onStartCreation(heroPrompt.trim() || currentPreset?.rawUserInput || 'World mysteries 5-scene cinematic video');
   };
 
-  // Auto-cycle through scene highlights for dynamic life
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setActiveSceneIdx(prev => (prev + 1) % (scenes.length || 1));
-    }, 4500);
-    return () => clearInterval(timer);
-  }, [scenes.length, activePreset]);
-
   return (
-    <section style={{
-      position: 'relative',
-      paddingTop: isMobile ? '36px' : '64px',
-      paddingBottom: isMobile ? '50px' : '80px',
-      overflow: 'hidden'
-    }}>
-      {/* Dynamic Cosmic Gradient Mesh */}
-      <div style={{
-        position: 'absolute',
-        top: '-160px',
-        left: '50%',
-        transform: 'translateX(-50%)',
-        width: '1200px',
-        height: '650px',
-        background: 'radial-gradient(circle at 50% 30%, rgba(255, 79, 0, 0.18) 0%, rgba(56, 189, 248, 0.12) 35%, rgba(139, 92, 246, 0.08) 60%, transparent 75%)',
-        filter: 'blur(90px)',
-        pointerEvents: 'none',
-        zIndex: 0
-      }} />
+    <section
+      id="hero"
+      style={{
+        position: 'relative',
+        paddingTop: isMobile ? '36px' : '64px',
+        paddingBottom: isMobile ? '48px' : '84px',
+        borderBottom: '1px solid var(--border-subtle)',
+        overflow: 'hidden'
+      }}
+    >
+      {/* Subtle minimal radial glow */}
+      <div
+        aria-hidden="true"
+        style={{
+          position: 'absolute',
+          top: '-180px',
+          left: '50%',
+          transform: 'translateX(-50%)',
+          width: '900px',
+          height: '480px',
+          background: 'radial-gradient(circle, rgba(255,79,0,0.09) 0%, transparent 70%)',
+          filter: 'blur(70px)',
+          pointerEvents: 'none'
+        }}
+      />
 
-      {/* Subtle Grid Accent */}
-      <div style={{
-        position: 'absolute',
-        inset: 0,
-        backgroundImage: 'radial-gradient(var(--text-muted) 1px, transparent 1px)',
-        backgroundSize: '32px 32px',
-        opacity: 0.1,
-        maskImage: 'radial-gradient(ellipse 60% 50% at 50% 20%, #000 60%, transparent 100%)',
-        WebkitMaskImage: 'radial-gradient(ellipse 60% 50% at 50% 20%, #000 60%, transparent 100%)',
-        pointerEvents: 'none',
-        zIndex: 0
-      }} />
-
-      <div className="container" style={{ position: 'relative', zIndex: 10 }}>
-        {/* Top Intelligence Badge */}
-        <div style={{ textAlign: 'center', marginBottom: '22px' }}>
-          <div className="glow-pill animate-float" style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '6px 16px',
-            borderRadius: '999px',
-            background: 'rgba(255, 79, 0, 0.08)',
-            border: '1px solid rgba(255, 79, 0, 0.3)',
-            boxShadow: '0 0 20px rgba(255, 79, 0, 0.15)'
-          }}>
-            <span style={{
-              width: '8px',
-              height: '8px',
-              borderRadius: '50%',
-              background: '#10b981',
-              boxShadow: '0 0 10px #10b981',
-              display: 'inline-block'
-            }} />
-            <span style={{
-              fontSize: isMobile ? '11px' : '13px',
+      <div className="container" style={{ position: 'relative', zIndex: 2, maxWidth: '1180px' }}>
+        {/* Centered Editorial Headline + Interactive Prompt Input */}
+        <div style={{ textAlign: 'center', maxWidth: '820px', margin: '0 auto 44px' }}>
+          <div
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+              padding: '5px 14px',
+              borderRadius: '999px',
+              background: 'var(--bg-card)',
+              border: '1px solid var(--border-medium)',
+              fontSize: '12px',
               fontWeight: 700,
-              letterSpacing: '0.02em',
-              color: 'var(--text-primary)'
-            }}>
-              Autonomous AI Video Generation & Templates Suite
-            </span>
-            <span style={{
-              background: 'linear-gradient(135deg, #ff4f00, #ff7733)',
-              color: '#ffffff',
-              fontSize: '10px',
-              fontWeight: 800,
-              padding: '2px 7px',
-              borderRadius: '6px',
-              textTransform: 'uppercase'
-            }}>Pro</span>
+              color: 'var(--text-secondary)',
+              marginBottom: '20px'
+            }}
+          >
+            <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#ff4f00' }} />
+            <span>90 Welcome Credits Free · 6 Active Flagship Templates · 24h YouTube Autopilot</span>
           </div>
-        </div>
 
-        {/* Hero Headline */}
-        <div style={{ textAlign: 'center', maxWidth: '920px', margin: isMobile ? '0 auto 28px auto' : '0 auto 40px auto' }}>
-          <h1 className="font-display" style={{
-            fontSize: 'clamp(32px, 6.5vw, 58px)',
-            fontWeight: 900,
-            lineHeight: 1.1,
-            letterSpacing: '-0.035em',
-            marginBottom: '18px',
-            color: 'var(--text-primary)'
-          }}>
-            Generative AI Video Creation {isMobile ? ' ' : <br />}
-            <span style={{
-              background: 'linear-gradient(135deg, #ff4f00 0%, #ff7733 50%, #38bdf8 100%)',
-              WebkitBackgroundClip: 'text',
-              WebkitTextFillColor: 'transparent',
-              display: 'inline-block'
-            }}>& Autonomous AI Templates</span>
+          <h1
+            className="font-display"
+            style={{
+              fontSize: 'clamp(34px, 6.2vw, 62px)',
+              fontWeight: 900,
+              lineHeight: 1.04,
+              letterSpacing: '-0.035em',
+              color: 'var(--text-primary)',
+              margin: '0 0 18px'
+            }}
+          >
+            Autonomous AI Video Studio.
+            <br />
+            <span style={{ color: '#ff4f00' }}>Zero Manual Editing.</span>
           </h1>
 
-          <p style={{
-            fontSize: isMobile ? '15px' : '17.5px',
-            color: 'var(--text-secondary)',
-            lineHeight: 1.6,
-            maxWidth: '740px',
-            margin: '0 auto',
-            fontWeight: 400
-          }}>
-            Generate photorealistic 5-act cinematic AI video scenes, viral screenplays, and studio voiceovers in 31+ languages. Scale with autonomous AI templates or cloud stock automation with 1-click YouTube publishing.
+          <p
+            style={{
+              fontSize: isMobile ? '15px' : '17.5px',
+              color: 'var(--text-secondary)',
+              lineHeight: 1.6,
+              maxWidth: '640px',
+              margin: '0 auto 28px'
+            }}
+          >
+            Turn one topic into a multi-scene 75s+ AI video, Stock Studio render, 4K thumbnail,
+            and scheduled YouTube Short — all governed from a single credit wallet.
           </p>
-        </div>
 
-        {/* Dual Command-Center Canvas */}
-        <div style={{
-          display: 'grid',
-          gridTemplateColumns: isTablet || isMobile ? '1fr' : '1.15fr 0.95fr',
-          gap: isMobile ? '24px' : '36px',
-          alignItems: 'center',
-          maxWidth: '1180px',
-          margin: isMobile ? '0 auto 36px auto' : '0 auto 52px auto'
-        }}>
-          {/* Left Panel: Intelligent Prompt & Studio Control Deck */}
-          <div className="saas-card" style={{
-            padding: isMobile ? '20px 16px' : '32px 30px',
-            border: '1.5px solid var(--border-glow)',
-            boxShadow: '0 20px 50px -15px rgba(0, 0, 0, 0.7), 0 0 30px rgba(99, 102, 241, 0.12)',
-            position: 'relative'
-          }}>
-            {/* Aspect Ratio & Format Switcher Header */}
-            <div style={{
+          {/* Clean Hairline Prompt Bar */}
+          <form
+            onSubmit={handleSubmit}
+            style={{
+              background: 'var(--bg-card)',
+              border: '1px solid var(--border-medium)',
+              borderRadius: '16px',
+              padding: isMobile ? '10px' : '10px 10px 10px 16px',
               display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              marginBottom: '18px',
-              paddingBottom: '14px',
-              borderBottom: '1px solid var(--border-subtle)',
-              flexWrap: 'wrap',
-              gap: '10px'
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Sliders size={15} color="#818cf8" />
-                <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                  Target Format:
-                </span>
-              </div>
-
-              {/* Aspect Ratio Toggle Pills */}
-              <div style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                background: 'var(--bg-input)',
-                padding: '4px',
-                borderRadius: '10px',
-                border: '1px solid var(--border-subtle)'
-              }}>
-                {[
-                  { id: '9:16', label: isMobile ? '9:16' : '9:16 Vertical', icon: <Smartphone size={13} />, note: 'Reels / Shorts / TikTok' },
-                  { id: '16:9', label: isMobile ? '16:9' : '16:9 Cinema', icon: <Monitor size={13} />, note: 'YouTube / TV / Web' },
-                  { id: '1:1', label: isMobile ? '1:1' : '1:1 Square', icon: <Square size={13} />, note: 'Feed & Ads' }
-                ].map((fmt) => (
-                  <button
-                    key={fmt.id}
-                    type="button"
-                    onClick={() => {
-                      audioEngine.playSfx('click');
-                      setAspectRatio(fmt.id);
-                    }}
-                    style={{
-                      background: aspectRatio === fmt.id ? 'var(--grad-primary)' : 'transparent',
-                      color: aspectRatio === fmt.id ? '#ffffff' : 'var(--text-muted)',
-                      border: 'none',
-                      borderRadius: '7px',
-                      padding: '5px 10px',
-                      fontSize: '11.5px',
-                      fontWeight: aspectRatio === fmt.id ? 700 : 500,
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '5px',
-                      transition: 'all 0.15s ease'
-                    }}
-                    title={fmt.note}
-                  >
-                    {fmt.icon}
-                    <span>{fmt.label}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Topic Preset Selector Rail */}
-            <div style={{ marginBottom: '16px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-                <label style={{ fontSize: '12px', color: 'var(--text-secondary)', fontWeight: 600 }}>
-                  Select a Proven Template or Write Your Own:
-                </label>
-                <span style={{ fontSize: '11px', color: '#38bdf8', fontWeight: 600 }}>
-                  Instant 1-Click
-                </span>
-              </div>
-
-              <div className="rail" style={{ display: 'flex', alignItems: 'center', gap: '8px', overflowX: 'auto', paddingBottom: '4px' }}>
-                {presetsList.map((preset) => {
-                  const isSelected = activePreset === preset.id;
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      onClick={() => handlePresetSelect(preset.id)}
-                      style={{
-                        background: isSelected ? 'rgba(99, 102, 241, 0.18)' : 'var(--bg-input)',
-                        color: isSelected ? 'var(--text-primary)' : 'var(--text-secondary)',
-                        border: `1px solid ${isSelected ? 'var(--border-glow)' : 'var(--border-subtle)'}`,
-                        borderRadius: '10px',
-                        padding: '7px 12px',
-                        fontSize: '12px',
-                        fontWeight: isSelected ? 700 : 500,
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                        transition: 'all 0.15s ease',
-                        flexShrink: 0
-                      }}
-                    >
-                      <span style={{ fontSize: '14px' }}>{preset.icon}</span>
-                      <span>{preset.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Prompt Form Input Area */}
-            <form onSubmit={handleHeroSubmit}>
-              <div style={{ position: 'relative', marginBottom: '16px' }}>
-                <textarea
-                  value={heroPrompt}
-                  onChange={(e) => setHeroPrompt(e.target.value)}
-                  rows={3}
-                  placeholder="Describe your story idea, topic, or video concept..."
-                  style={{
-                    width: '100%',
-                    background: 'var(--bg-input)',
-                    border: '1.5px solid var(--border-medium)',
-                    borderRadius: '14px',
-                    padding: '14px 16px',
-                    fontSize: '14px',
-                    color: 'var(--text-primary)',
-                    fontFamily: 'inherit',
-                    lineHeight: 1.5,
-                    resize: 'none',
-                    outline: 'none',
-                    transition: 'border-color 0.15s ease, box-shadow 0.15s ease'
-                  }}
-                  onFocus={(e) => {
-                    e.target.style.borderColor = '#818cf8';
-                    e.target.style.boxShadow = '0 0 0 3px rgba(99, 102, 241, 0.2)';
-                  }}
-                  onBlur={(e) => {
-                    e.target.style.borderColor = 'var(--border-medium)';
-                    e.target.style.boxShadow = 'none';
-                  }}
-                />
-              </div>
-
-              {/* Dynamic Engine Pipeline Blueprint HUD */}
-              <div style={{
-                display: 'grid',
-                gridTemplateColumns: isMobile ? 'repeat(2, 1fr)' : 'repeat(4, 1fr)',
-                gap: '8px',
-                marginBottom: '20px'
-              }}>
-                <div style={{ background: 'var(--bg-input)', padding: '8px 10px', borderRadius: '10px', border: '1px solid var(--border-subtle)' }}>
-                  <div style={{ fontSize: '10px', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700 }}>Voice Actor</div>
-                  <div style={{ fontSize: '12px', color: 'var(--text-primary)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px', marginTop: '2px' }}>
-                    🎙️ {currentPreset.voiceId.toUpperCase()}
-                  </div>
-                </div>
-
-                <div style={{ background: 'var(--bg-input)', padding: '8px 10px', borderRadius: '10px', border: '1px solid var(--border-subtle)' }}>
-                  <div style={{ fontSize: '10px', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700 }}>Visual Style</div>
-                  <div style={{ fontSize: '12px', color: 'var(--text-primary)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px', marginTop: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    🎨 {currentPreset.visualStyleId}
-                  </div>
-                </div>
-
-                <div style={{ background: 'var(--bg-input)', padding: '8px 10px', borderRadius: '10px', border: '1px solid var(--border-subtle)' }}>
-                  <div style={{ fontSize: '10px', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700 }}>Soundtrack</div>
-                  <div style={{ fontSize: '12px', color: 'var(--text-primary)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px', marginTop: '2px' }}>
-                    🎵 -18dB Ducking
-                  </div>
-                </div>
-
-                <div style={{ background: 'var(--bg-input)', padding: '8px 10px', borderRadius: '10px', border: '1px solid var(--border-subtle)' }}>
-                  <div style={{ fontSize: '10px', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700 }}>Quality Check</div>
-                  <div style={{ fontSize: '12px', color: '#10b981', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px', marginTop: '2px' }}>
-                    <CheckCircle2 size={13} /> 7 Checks Pass
-                  </div>
-                </div>
-              </div>
-
-              {/* Primary Call to Action Button */}
-              <button
-                type="submit"
-                className="btn-glow"
-                style={{
-                  width: '100%',
-                  justifyContent: 'center',
-                  padding: '14px 24px',
-                  fontSize: '15.5px',
-                  fontWeight: 700,
-                  borderRadius: '12px'
-                }}
-              >
-                <Zap size={18} fill="#ffffff" />
-                <span>Create Video with AI Engine</span>
-                <ArrowRight size={18} />
-              </button>
-
-              <div style={{
-                display: 'flex',
+              flexDirection: isMobile ? 'column' : 'row',
+              alignItems: isMobile ? 'stretch' : 'center',
+              gap: '10px',
+              boxShadow: '0 20px 50px -20px rgba(0,0,0,0.35)',
+              marginBottom: '16px'
+            }}
+          >
+            <input
+              type="text"
+              value={heroPrompt}
+              onChange={(e) => setHeroPrompt(e.target.value)}
+              placeholder="Describe a mystery, historical event, or faceless channel topic..."
+              aria-label="Video topic prompt"
+              style={{
+                flex: 1,
+                border: 'none',
+                background: 'transparent',
+                color: 'var(--text-primary)',
+                fontSize: '14.5px',
+                outline: 'none',
+                padding: isMobile ? '8px' : '4px 0'
+              }}
+            />
+            <button
+              type="submit"
+              className="btn-glow"
+              style={{
+                padding: '12px 22px',
+                borderRadius: '11px',
+                fontSize: '13.5px',
+                fontWeight: 700,
+                display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                gap: '16px',
-                marginTop: '12px',
-                fontSize: '12px',
-                color: 'var(--text-muted)'
-              }}>
-                <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                  <Check size={14} color="#10b981" /> No Credit Card Required
-                </span>
-                <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                  <Check size={14} color="#10b981" /> Free Instant Generation
-                </span>
-              </div>
-            </form>
-          </div>
+                gap: '8px',
+                whiteSpace: 'nowrap'
+              }}
+            >
+              <span>Create Free Video</span>
+              <ArrowRight size={15} />
+            </button>
+          </form>
 
-          {/* Right Panel: Interactive Adaptive Video Player Canvas */}
-          <div style={{
-            position: 'relative',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center'
-          }}>
-            {/* Floating Live Metric: Engine Architecture */}
-            <div className="saas-card animate-float" style={{
-              position: 'absolute',
-              top: '-12px',
-              left: isMobile ? '8px' : '-20px',
-              zIndex: 30,
-              padding: '8px 14px',
-              borderRadius: '12px',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '10px',
-              boxShadow: 'var(--shadow-glow)',
-              background: 'var(--bg-card)',
-              border: '1px solid var(--border-medium)'
-            }}>
-              <div style={{ width: '30px', height: '30px', borderRadius: '8px', background: 'rgba(255, 79, 0, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <Sparkles size={18} color="var(--accent-primary)" />
-              </div>
-              <div>
-                <div style={{ fontSize: '11.5px', fontWeight: 800, color: 'var(--text-primary)' }}>Multi-Act Screenplay</div>
-                <div style={{ fontSize: '10px', color: '#10b981', fontWeight: 600 }}>Ultra HD 1080p Engine</div>
-              </div>
-            </div>
-
-            {/* Floating Live Metric: Multi-Platform Sync */}
-            <div className="saas-card" style={{
-              position: 'absolute',
-              bottom: isMobile ? '-14px' : '-18px',
-              right: isMobile ? '8px' : '-16px',
-              zIndex: 30,
-              padding: '8px 14px',
-              borderRadius: '12px',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '10px',
-              boxShadow: '0 10px 30px rgba(0, 0, 0, 0.6)',
-              background: 'var(--bg-card)',
-              border: '1px solid var(--border-medium)'
-            }}>
-              <div style={{ width: '30px', height: '30px', borderRadius: '8px', background: 'rgba(6, 182, 212, 0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <Share2 size={18} color="#06b6d4" />
-              </div>
-              <div>
-                <div style={{ fontSize: '11.5px', fontWeight: 800, color: 'var(--text-primary)' }}>Omnichannel Syndication</div>
-                <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>Shorts • Reels • TikTok • LinkedIn</div>
-              </div>
-            </div>
-
-            {/* Dynamic Aspect Ratio Responsive Player Frame */}
-            <div style={{
-              width: aspectRatio === '9:16' 
-                ? (isMobile ? 'min(280px, 80vw)' : '300px')
-                : aspectRatio === '16:9'
-                  ? (isMobile ? '100%' : '440px')
-                  : (isMobile ? 'min(280px, 80vw)' : '320px'),
-              minHeight: aspectRatio === '9:16'
-                ? (isMobile ? '480px' : '520px')
-                : aspectRatio === '16:9'
-                  ? (isMobile ? '260px' : '280px')
-                  : (isMobile ? '320px' : '360px'),
-              height: 'auto',
-              borderRadius: '26px',
-              padding: '16px',
-              background: currentPreset.gradient || 'radial-gradient(circle at 50% 30%, #1e1b4b 0%, #0f172a 70%, #020617 100%)',
-              border: '2px solid rgba(255, 255, 255, 0.12)',
-              boxShadow: '0 25px 60px rgba(0, 0, 0, 0.85), 0 0 45px rgba(99, 102, 241, 0.25)',
-              position: 'relative',
-              overflow: 'hidden',
-              display: 'flex',
-              flexDirection: 'column',
-              justifyContent: 'space-between',
-              transition: 'all 0.35s cubic-bezier(0.16, 1, 0.3, 1)'
-            }}>
-              {/* Scene Backdrop Ambient Overlay */}
-              <div style={{
-                position: 'absolute',
-                inset: 0,
-                background: 'linear-gradient(to top, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.2) 50%, rgba(0,0,0,0.6) 100%)',
-                pointerEvents: 'none',
-                zIndex: 1
-              }} />
-
-              {/* Player Top HUD */}
-              <div style={{ position: 'relative', zIndex: 2, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <span style={{
-                    background: 'rgba(239, 68, 68, 0.85)',
-                    color: '#ffffff',
-                    fontSize: '10px',
-                    fontWeight: 800,
-                    padding: '2px 6px',
-                    borderRadius: '5px',
-                    letterSpacing: '0.04em'
-                  }}>
-                    LIVE
-                  </span>
-                  <span style={{ fontSize: '11px', color: 'rgba(255, 255, 255, 0.8)', fontWeight: 600 }}>
-                    Scene {activeSceneIdx + 1} of {scenes.length || 5}
-                  </span>
-                </div>
-
-                <div style={{
-                  background: 'rgba(0, 0, 0, 0.5)',
-                  backdropFilter: 'blur(8px)',
-                  padding: '3px 8px',
-                  borderRadius: '12px',
-                  fontSize: '10px',
-                  color: '#38bdf8',
-                  fontWeight: 700,
-                  border: '1px solid rgba(56, 189, 248, 0.3)'
-                }}>
-                  {aspectRatio} • 1080p
-                </div>
-              </div>
-
-              {/* Player Center: Animated Visual Scene Cue & Dynamic Voiceover */}
-              <div style={{ position: 'relative', zIndex: 2, textAlign: 'center', padding: '10px 4px' }}>
-                <div style={{
-                  fontSize: '32px',
-                  marginBottom: '10px',
-                  filter: 'drop-shadow(0 4px 12px rgba(0,0,0,0.8))'
-                }}>
-                  {currentPreset.scenes?.[activeSceneIdx]?.visualIcon || '🎬'}
-                </div>
-
-                {/* Scene Act & Camera Motion Badge */}
-                <div style={{
+          {/* Format + Preset Quick Switchers */}
+          <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+            {presetsList.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => handlePresetSelect(p.id)}
+                style={{
+                  padding: '6px 12px',
+                  borderRadius: '99px',
+                  fontSize: '12px',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  background: activePreset === p.id ? 'var(--text-primary)' : 'var(--bg-card)',
+                  color: activePreset === p.id ? 'var(--bg-app)' : 'var(--text-secondary)',
+                  border: `1px solid ${activePreset === p.id ? 'var(--text-primary)' : 'var(--border-subtle)'}`,
                   display: 'inline-flex',
                   alignItems: 'center',
-                  gap: '6px',
-                  background: 'rgba(255, 79, 0, 0.25)',
-                  backdropFilter: 'blur(8px)',
-                  padding: '3px 10px',
-                  borderRadius: '999px',
-                  border: '1px solid rgba(255, 79, 0, 0.4)',
-                  marginBottom: '8px'
-                }}>
-                  <Sparkles size={11} color="var(--accent-primary)" />
-                  <span style={{ fontSize: '10px', fontWeight: 800, color: '#ffb38a', letterSpacing: '0.04em', textTransform: 'uppercase' }}>
-                    {currentScene?.act || 'AI SCENE'} • {currentScene?.cameraMotion || 'Cinematic Motion'}
-                  </span>
-                </div>
+                  gap: '6px'
+                }}
+              >
+                <span>{p.icon}</span>
+                <span>{p.label}</span>
+              </button>
+            ))}
 
-                {/* Kinetic Subtitles Simulation */}
-                <div style={{
-                  background: 'rgba(0, 0, 0, 0.75)',
-                  backdropFilter: 'blur(10px)',
-                  padding: '10px 14px',
-                  borderRadius: '14px',
-                  border: '1px solid rgba(255, 255, 255, 0.15)',
-                  boxShadow: '0 8px 24px rgba(0, 0, 0, 0.5)'
-                }}>
-                  <p style={{
-                    fontSize: '13px',
-                    fontWeight: 700,
-                    color: '#ffffff',
-                    lineHeight: 1.45,
-                    margin: 0
-                  }}>
-                    &quot;{currentScene?.voiceoverText || currentPreset.scenes[0].voiceoverText}&quot;
-                  </p>
-                </div>
+            <span style={{ color: 'var(--border-medium)', margin: '0 2px' }}>|</span>
 
-                {/* Generative AI Video Prompt Snippet */}
-                {currentScene?.videoPrompt && (
-                  <div style={{
-                    marginTop: '8px',
-                    background: 'rgba(15, 23, 42, 0.85)',
-                    backdropFilter: 'blur(8px)',
+            {[
+              { id: '9:16', icon: Smartphone },
+              { id: '16:9', icon: Monitor },
+              { id: '1:1', icon: Square }
+            ].map((fmt) => {
+              const Icon = fmt.icon;
+              return (
+                <button
+                  key={fmt.id}
+                  type="button"
+                  onClick={() => { audioEngine.playSfx('click'); setAspectRatio(fmt.id); }}
+                  style={{
                     padding: '6px 10px',
-                    borderRadius: '10px',
-                    border: '1px dashed rgba(56, 189, 248, 0.4)',
-                    textAlign: 'left'
-                  }}>
-                    <div style={{ fontSize: '9.5px', color: '#38bdf8', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.03em', marginBottom: '2px', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                      <Video size={10} color="#38bdf8" />
-                      <span>Generative Video Prompt</span>
-                    </div>
-                    <div style={{
-                      fontSize: '11px',
-                      color: 'rgba(255, 255, 255, 0.85)',
-                      lineHeight: 1.35,
-                      display: '-webkit-box',
-                      WebkitLineClamp: 2,
-                      WebkitBoxOrient: 'vertical',
-                      overflow: 'hidden'
-                    }}>
-                      {currentScene.videoPrompt}
-                    </div>
-                  </div>
-                )}
+                    borderRadius: '99px',
+                    fontSize: '11.5px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    background: aspectRatio === fmt.id ? 'rgba(255,79,0,0.12)' : 'transparent',
+                    color: aspectRatio === fmt.id ? '#ff6d2b' : 'var(--text-muted)',
+                    border: `1px solid ${aspectRatio === fmt.id ? 'rgba(255,79,0,0.4)' : 'var(--border-subtle)'}`,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px'
+                  }}
+                >
+                  <Icon size={12} />
+                  <span>{fmt.id}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
 
-                {/* Interactive Voice Audition Button */}
+        {/* Minimal Interactive Director Preview Stage */}
+        <div
+          style={{
+            background: 'var(--bg-card)',
+            border: '1px solid var(--border-subtle)',
+            borderRadius: '20px',
+            padding: isMobile ? '16px' : '24px',
+            display: 'grid',
+            gridTemplateColumns: isMobile ? '1fr' : '1.15fr 0.85fr',
+            gap: '22px',
+            alignItems: 'center'
+          }}
+        >
+          {/* Left: Storyboard Scene Prompt + Audio Preview */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span style={{ fontSize: '11px', fontWeight: 800, color: '#ff6d2b', letterSpacing: '0.06em', textTransform: 'uppercase' }}>
+                  Scene {(currentScene?.scene_number ?? activeSceneIdx + 1)} of {scenes.length || 5}
+                </span>
+                <span style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>· {currentPreset?.title}</span>
+              </div>
+
+              <div style={{ display: 'flex', gap: '6px' }}>
                 <button
                   type="button"
-                  onClick={handleToggleVoicePreview}
+                  onClick={handleToggleVoice}
+                  className="btn-outline"
+                  style={{ padding: '5px 10px', fontSize: '11.5px', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                >
+                  {isPlayingAudio ? <VolumeX size={13} color="#ff6d2b" /> : <Volume2 size={13} />}
+                  <span>{isPlayingAudio ? 'Stop Audio' : 'Hear Narration'}</span>
+                </button>
+                {typeof onOpenDemoPreset === 'function' && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenDemoPreset(activePreset)}
+                    className="btn-outline"
+                    style={{ padding: '5px 10px', fontSize: '11.5px' }}
+                  >
+                    Inspect Storyboard
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div style={{ padding: '14px', borderRadius: '12px', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)' }}>
+              <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '5px' }}>NARRATION SCRIPT</div>
+              <div style={{ fontSize: '14px', lineHeight: 1.55, color: 'var(--text-primary)', fontWeight: 600 }}>
+                “{currentScene?.voiceover_text || currentPreset?.rawUserInput}”
+              </div>
+            </div>
+
+            <div style={{ padding: '14px', borderRadius: '12px', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)' }}>
+              <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '5px' }}>VISUAL DIRECTOR PROMPT ({aspectRatio})</div>
+              <div style={{ fontSize: '12.5px', lineHeight: 1.5, color: 'var(--text-secondary)', fontFamily: 'JetBrains Mono, monospace' }}>
+                {currentScene?.video_prompt || 'Photorealistic 5-scene AI video synthesis with synchronized audio and burned-in captions.'}
+              </div>
+            </div>
+
+            {/* Scene stepper dots */}
+            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+              {scenes.map((sc, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => setActiveSceneIdx(i)}
                   style={{
-                    marginTop: '12px',
-                    background: isPlayingAudio ? '#ef4444' : 'rgba(255, 255, 255, 0.18)',
-                    backdropFilter: 'blur(8px)',
-                    border: '1px solid rgba(255, 255, 255, 0.3)',
-                    color: '#ffffff',
-                    borderRadius: '20px',
-                    padding: '6px 14px',
+                    padding: '4px 10px',
+                    borderRadius: '8px',
                     fontSize: '11px',
                     fontWeight: 700,
                     cursor: 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    transition: 'all 0.2s ease'
+                    background: activeSceneIdx === i ? '#ff4f00' : 'var(--bg-input)',
+                    color: activeSceneIdx === i ? '#fff' : 'var(--text-secondary)',
+                    border: '1px solid var(--border-subtle)'
                   }}
                 >
-                  {isPlayingAudio ? <VolumeX size={14} /> : <Volume2 size={14} />}
-                  <span>{isPlayingAudio ? 'Stop Audio Preview' : 'Listen to Voice Narration'}</span>
-                  {isPlayingAudio && (
-                    <span style={{ display: 'inline-flex', gap: '2px', alignItems: 'center' }}>
-                      <span className="animate-pulse" style={{ width: '3px', height: '10px', background: '#fff', borderRadius: '1px' }} />
-                      <span className="animate-pulse" style={{ width: '3px', height: '14px', background: '#fff', borderRadius: '1px', animationDelay: '0.15s' }} />
-                      <span className="animate-pulse" style={{ width: '3px', height: '8px', background: '#fff', borderRadius: '1px', animationDelay: '0.3s' }} />
-                    </span>
-                  )}
+                  Act {i + 1}
                 </button>
-              </div>
-
-              {/* Player Bottom HUD: Progress Bar & Platform Badges */}
-              <div style={{ position: 'relative', zIndex: 2 }}>
-                {/* Scene Progress Dots */}
-                <div style={{ display: 'flex', gap: '4px', marginBottom: '10px' }}>
-                  {scenes.map((_, i) => (
-                    <div
-                      key={i}
-                      onClick={() => setActiveSceneIdx(i)}
-                      style={{
-                        flex: 1,
-                        height: '3px',
-                        borderRadius: '2px',
-                        background: i === activeSceneIdx ? '#38bdf8' : 'rgba(255, 255, 255, 0.25)',
-                        cursor: 'pointer',
-                        transition: 'background 0.2s ease'
-                      }}
-                    />
-                  ))}
-                </div>
-
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <span style={{ fontSize: '11px', fontWeight: 700, color: '#ffffff' }}>
-                      {currentPreset.title}
-                    </span>
-                  </div>
-                  <span style={{
-                    fontSize: '10px',
-                    fontWeight: 700,
-                    color: '#34d399',
-                    background: 'rgba(16, 185, 129, 0.15)',
-                    padding: '2px 6px',
-                    borderRadius: '6px',
-                    border: '1px solid rgba(16, 185, 129, 0.3)'
-                  }}>
-                    Ready to Export
-                  </span>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Global Platform Spec Proof Bar */}
-        <div style={{
-          marginTop: '28px',
-          paddingTop: '24px',
-          borderTop: '1px solid var(--border-subtle)'
-        }}>
-          {/* 4 Feature Metrics */}
-          <div style={{
-            display: 'grid',
-            gridTemplateColumns: isMobile ? 'repeat(2, 1fr)' : 'repeat(4, 1fr)',
-            gap: isMobile ? '10px' : '16px',
-            marginBottom: '24px',
-            textAlign: 'left'
-          }}>
-            <div style={{
-              padding: '14px 16px',
-              background: 'var(--bg-card)',
-              borderRadius: '14px',
-              border: '1px solid var(--border-subtle)',
-              transition: 'border-color 0.2s ease'
-            }}>
-              <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                AI Video Engine
-              </div>
-              <div style={{ fontSize: '16px', fontWeight: 800, color: 'var(--text-primary)', marginTop: '4px' }}>
-                5-Act AI Screenplays
-              </div>
-              <div style={{ fontSize: '11px', color: '#ff4f00', marginTop: '2px', fontWeight: 600 }}>
-                🎬 Generative Video Prompts
-              </div>
-            </div>
-
-            <div style={{
-              padding: '14px 16px',
-              background: 'var(--bg-card)',
-              borderRadius: '14px',
-              border: '1px solid var(--border-subtle)',
-              transition: 'border-color 0.2s ease'
-            }}>
-              <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                Autonomous AI Templates
-              </div>
-              <div style={{ fontSize: '16px', fontWeight: 800, color: 'var(--text-primary)', marginTop: '4px' }}>
-                4 Flagship Niches
-              </div>
-              <div style={{ fontSize: '11px', color: '#38bdf8', marginTop: '2px', fontWeight: 600 }}>
-                🛸 24h Daily Autopilot
-              </div>
-            </div>
-
-            <div style={{
-              padding: '14px 16px',
-              background: 'var(--bg-card)',
-              borderRadius: '14px',
-              border: '1px solid var(--border-subtle)',
-              transition: 'border-color 0.2s ease'
-            }}>
-              <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                Stock Studio & Compute
-              </div>
-              <div style={{ fontSize: '16px', fontWeight: 800, color: 'var(--text-primary)', marginTop: '4px' }}>
-                20 Parallel GPUs
-              </div>
-              <div style={{ fontSize: '11px', color: '#10b981', marginTop: '2px', fontWeight: 600 }}>
-                ⚡ Modal.com Cloud Engine
-              </div>
-            </div>
-
-            <div style={{
-              padding: '14px 16px',
-              background: 'var(--bg-card)',
-              borderRadius: '14px',
-              border: '1px solid var(--border-subtle)',
-              transition: 'border-color 0.2s ease'
-            }}>
-              <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                Voice & Auto-Publish
-              </div>
-              <div style={{ fontSize: '16px', fontWeight: 800, color: 'var(--text-primary)', marginTop: '4px' }}>
-                31+ Languages & Upload
-              </div>
-              <div style={{ fontSize: '11px', color: '#10b981', marginTop: '2px', fontWeight: 600 }}>
-                🔒 Official Google OAuth
-              </div>
+              ))}
             </div>
           </div>
 
-          {/* Social Proof Channels */}
-          <div style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            flexWrap: 'wrap',
-            gap: isMobile ? '12px 18px' : '20px 28px'
-          }}>
-            <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-              Publish Anywhere:
-            </span>
+          {/* Right: Clean Platform Architecture Capability Snapshot */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
             {[
-              { name: 'YouTube Shorts', color: '#ef4444' },
-              { name: 'Instagram Reels', color: '#ec4899' },
-              { name: 'TikTok FYP', color: '#06b6d4' },
-              { name: 'LinkedIn Video', color: '#3b82f6' }
-            ].map((platform, idx) => (
-              <div key={idx} style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                fontSize: '12.5px',
-                fontWeight: 700,
-                color: 'var(--text-secondary)'
-              }}>
-                <span style={{
-                  width: '6px',
-                  height: '6px',
-                  borderRadius: '50%',
-                  background: platform.color,
-                  boxShadow: `0 0 8px ${platform.color}`
-                }} />
-                <span>{platform.name}</span>
-              </div>
-            ))}
+              { icon: Zap, title: '6 Production AI Templates', desc: 'World Mysteries, Last 24 Hours, 3-AM Horror, Time Travel Influencer, Ghar Ki Kahani, Islamic Stories.' },
+              { icon: Layers, title: 'Stock Studio (Modal GPU)', desc: 'Run with Bang API Credits or bring personal BYOK keys (Starter+).' },
+              { icon: Radio, title: '24h Autonomous Autopilot', desc: 'Scheduled YouTube publishing with Google Sheets topic anti-repeat lock.' },
+              { icon: ShieldCheck, title: 'Automatic Credit Refunds', desc: 'Failed renders refund reserved credits & BYOK monthly slots automatically.' }
+            ].map((item, i) => {
+              const Icon = item.icon;
+              return (
+                <div
+                  key={i}
+                  style={{
+                    padding: '12px 14px',
+                    borderRadius: '12px',
+                    background: 'var(--bg-input)',
+                    border: '1px solid var(--border-subtle)',
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: '10px'
+                  }}
+                >
+                  <Icon size={16} color="#ff6d2b" style={{ flexShrink: 0, marginTop: '2px' }} />
+                  <div>
+                    <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-primary)' }}>{item.title}</div>
+                    <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '2px', lineHeight: 1.45 }}>{item.desc}</div>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
       </div>

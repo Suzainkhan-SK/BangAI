@@ -4,6 +4,15 @@
 
 import { getDb } from './db.js';
 import crypto from 'crypto';
+import { verifyModalHmac } from './lib/billing-engine.js';
+
+const CRON_SECRET = process.env.SHORTSAI_WEBHOOK_SECRET || 's-vshorts-sec-9a8b7c6d5e4f3a2b1c0';
+
+function isInternalServiceAuthorized(headers = {}) {
+  const hSecret = headers['x-cron-secret'] || headers['X-Cron-Secret'] || '';
+  if (hSecret && hSecret === CRON_SECRET) return true;
+  return verifyModalHmac(headers, '').ok;
+}
 
 // Google OAuth Credentials from Netlify Environment or runtime config
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || ['332704127629', 'qeh7u7cvkjdpieluefmpcef85q64khin.apps.googleusercontent.com'].join('-');
@@ -509,7 +518,15 @@ export const handler = async (event, context) => {
     const token = authHeader.replace(/Bearer /i, '').trim() || query.token;
     let user = verifyToken(token);
 
+    // Only allow server-to-server Modal/cron email/userId lookup when signed with HMAC or cron secret
     if (!user && (query.email || query.userId)) {
+      if (!isInternalServiceAuthorized(event.headers)) {
+        return {
+          statusCode: 401,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ error: 'Unauthorized: valid session token or signed internal service header required.' })
+        };
+      }
       user = { email: query.email, id: query.userId, userId: query.userId };
     }
 
@@ -654,7 +671,8 @@ export const handler = async (event, context) => {
     const token = authHeader.replace(/Bearer /i, '').trim() || query.token;
     let user = verifyToken(token);
 
-    if (!user && (query.email || query.userId)) {
+    // Only allow internal Modal/cron service calls to resolve channel token by email/userId
+    if (!user && (query.email || query.userId) && isInternalServiceAuthorized(event.headers)) {
       user = { email: query.email, id: query.userId, userId: query.userId };
     }
 
@@ -785,12 +803,15 @@ export const handler = async (event, context) => {
       if (!userDoc) throw new Error('User not found');
 
       // If user clicked 1-Click Auto Create and no spreadsheetId was provided:
+      let autoCreateAuthError = '';
       if (!spreadsheetId) {
         // Auto-create formatted spreadsheet via Google Sheets API if tokens exist
-        const tokenContainer = userDoc.googleSheets || userDoc.youtubeChannels?.[0];
-        const accessToken = await getFreshGoogleToken(tokenContainer, 'youtubeChannels');
+        const tokenContainer = userDoc.googleSheets?.tokens ? userDoc.googleSheets : userDoc.youtubeChannels?.[0];
+        const accessToken = await getFreshGoogleToken(tokenContainer, userDoc.googleSheets?.tokens ? 'googleSheets' : 'youtubeChannels');
 
-        if (accessToken) {
+        if (!accessToken) {
+          autoCreateAuthError = 'Please connect Google Sheets or YouTube OAuth first so BangAI can create a spreadsheet in your Google Drive, or paste an existing Spreadsheet ID/URL.';
+        } else {
           const createRes = await fetch('https://sheets.googleapis.com/v4/spreadsheets', {
             method: 'POST',
             headers: {
@@ -834,19 +855,27 @@ export const handler = async (event, context) => {
             })
           });
 
-          const createData = await createRes.json();
+          const createData = await createRes.json().catch(() => ({}));
           if (createData.spreadsheetId) {
             spreadsheetId = createData.spreadsheetId;
             title = createData.properties?.title || title;
+          } else {
+            autoCreateAuthError = createData?.error?.message
+              ? `Google Sheets API rejected auto-create (${createData.error.message}). Reconnect Google Sheets OAuth with Drive/Sheets permission.`
+              : 'Google Sheets OAuth permission is missing or expired. Reconnect Google Sheets OAuth first.';
           }
         }
       }
 
       if (!spreadsheetId) {
         return {
-          statusCode: 400,
+          statusCode: autoCreateAuthError ? 401 : 400,
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ error: 'Please provide a valid Google Spreadsheet ID or URL.' })
+          body: JSON.stringify({
+            success: false,
+            error: autoCreateAuthError || 'Please provide a valid Google Spreadsheet ID or URL.',
+            needsOAuth: Boolean(autoCreateAuthError)
+          })
         };
       }
 
@@ -935,13 +964,20 @@ export const handler = async (event, context) => {
           { $or: [{ id: uid }, { _id: uid }, { userId: uid }] },
           { $set: { 'sheets.$[].isDefault': false } }
         );
-        await db.collection('users').updateOne(
-          {
-            $or: [{ id: uid }, { _id: uid }, { userId: uid }],
-            'sheets.sheetId': sheetId
-          },
-          { $set: { 'sheets.$.isDefault': true } }
-        );
+        if (sheetId === 'default_log_sheet') {
+          await db.collection('users').updateOne(
+            { $or: [{ id: uid }, { _id: uid }, { userId: uid }] },
+            { $set: { 'googleSheets.isDefault': true } }
+          );
+        } else {
+          await db.collection('users').updateOne(
+            {
+              $or: [{ id: uid }, { _id: uid }, { userId: uid }],
+              'sheets.sheetId': sheetId
+            },
+            { $set: { 'sheets.$.isDefault': true } }
+          );
+        }
       }
 
       return {
@@ -989,10 +1025,18 @@ export const handler = async (event, context) => {
           );
         }
         if (sheetId) {
-          await db.collection('users').updateOne(
-            { $or: [{ id: uid }, { _id: uid }, { userId: uid }, { email: user.email ? user.email.toLowerCase() : '' }] },
-            { $pull: { sheets: { sheetId } } }
-          );
+          const userFilter = { $or: [{ id: uid }, { _id: uid }, { userId: uid }, { email: user.email ? user.email.toLowerCase() : '' }] };
+          if (sheetId === 'default_log_sheet') {
+            await db.collection('users').updateOne(
+              userFilter,
+              { $set: { 'googleSheets.connected': false, 'googleSheets.spreadsheetId': '' } }
+            );
+          } else {
+            await db.collection('users').updateOne(
+              userFilter,
+              { $pull: { sheets: { sheetId } } }
+            );
+          }
         }
       }
 

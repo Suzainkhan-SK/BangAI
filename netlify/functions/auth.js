@@ -88,6 +88,7 @@ function sanitizeUser(userDoc, billingCfg) {
     ...billing,
     avatar: userDoc.avatar || null,
     authProvider: userDoc.authProvider || (userDoc.hash ? 'email' : 'google'),
+    hasPassword: Boolean(userDoc.hash && userDoc.salt),
     createdAt: userDoc.createdAt || new Date().toISOString(),
     settings: userDoc.settings || null
   };
@@ -642,22 +643,34 @@ export const handler = async (event, context) => {
         };
       }
 
+      const emailLower = payload.email.toLowerCase();
+      const existingUser = await usersCol.findOne({ email: emailLower });
+      if (!existingUser) {
+        return {
+          statusCode: 404,
+          headers: corsHeaders,
+          body: JSON.stringify({ error: 'User account not found.' })
+        };
+      }
+
       const updateFields = {};
-      if (body.name) updateFields.name = String(body.name).trim();
-      if (body.channel) updateFields.channel = String(body.channel).trim();
-      if (body.niche) updateFields.niche = String(body.niche).trim();
-      if (body.avatar) updateFields.avatar = String(body.avatar).trim();
+      if (body.name !== undefined && String(body.name).trim()) updateFields.name = String(body.name).trim();
+      if (body.channel !== undefined) updateFields.channel = String(body.channel).trim();
+      if (body.niche !== undefined) updateFields.niche = String(body.niche).trim();
+      if (body.avatar !== undefined) updateFields.avatar = body.avatar ? String(body.avatar).trim() : null;
       if (body.settings && typeof body.settings === 'object') {
-        updateFields.settings = body.settings;
+        updateFields.settings = body.replaceSettings
+          ? body.settings
+          : { ...(existingUser.settings || {}), ...body.settings };
       }
       updateFields.updatedAt = new Date().toISOString();
 
       await usersCol.updateOne(
-        { email: payload.email.toLowerCase() },
+        { _id: existingUser._id },
         { $set: updateFields }
       );
 
-      const updatedUser = await usersCol.findOne({ email: payload.email.toLowerCase() });
+      const updatedUser = await usersCol.findOne({ _id: existingUser._id });
       return {
         statusCode: 200,
         headers: corsHeaders,
@@ -666,6 +679,162 @@ export const handler = async (event, context) => {
           message: 'Profile updated successfully!',
           user: sanitizeUser(updatedUser, billingCfg)
         })
+      };
+    }
+
+    // ────────────────────────────────────────────────────────────────
+    // 5. CHANGE OR SET PASSWORD (AUTHENTICATED)
+    // ────────────────────────────────────────────────────────────────
+    if (action === 'change-password' && event.httpMethod === 'POST') {
+      const authHeader = event.headers.authorization || event.headers.Authorization || '';
+      const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+      const payload = verifyToken(token);
+      if (!payload || !payload.email) {
+        return { statusCode: 401, headers: corsHeaders, body: JSON.stringify({ success: false, error: 'Unauthorized. Please sign in again.' }) };
+      }
+
+      const existingUser = await usersCol.findOne({ email: payload.email.toLowerCase() });
+      if (!existingUser) {
+        return { statusCode: 404, headers: corsHeaders, body: JSON.stringify({ success: false, error: 'Account not found.' }) };
+      }
+
+      const newPassword = String(body.newPassword || '');
+      const currentPassword = String(body.currentPassword || '');
+      if (newPassword.length < 6) {
+        return { statusCode: 400, headers: corsHeaders, body: JSON.stringify({ success: false, error: 'New password must be at least 6 characters.' }) };
+      }
+
+      if (existingUser.hash && existingUser.salt) {
+        if (!currentPassword || !verifyPassword(currentPassword, existingUser.salt, existingUser.hash)) {
+          return { statusCode: 401, headers: corsHeaders, body: JSON.stringify({ success: false, error: 'Current password is incorrect.' }) };
+        }
+      }
+
+      const { salt, hash } = hashPassword(newPassword);
+      await usersCol.updateOne(
+        { _id: existingUser._id },
+        {
+          $set: {
+            salt,
+            hash,
+            updatedAt: new Date().toISOString()
+          }
+        }
+      );
+
+      const refreshed = await usersCol.findOne({ _id: existingUser._id });
+      return {
+        statusCode: 200,
+        headers: corsHeaders,
+        body: JSON.stringify({
+          success: true,
+          message: existingUser.hash ? 'Password updated successfully.' : 'Password set successfully! You can now sign in with email & password.',
+          user: sanitizeUser(refreshed, billingCfg)
+        })
+      };
+    }
+
+    // ────────────────────────────────────────────────────────────────
+    // 6. FULL ACCOUNT DATA EXPORT (JSON — ZERO SECRETS)
+    // ────────────────────────────────────────────────────────────────
+    if (action === 'export-data' && (event.httpMethod === 'GET' || event.httpMethod === 'POST')) {
+      const authHeader = event.headers.authorization || event.headers.Authorization || '';
+      const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+      const payload = verifyToken(token);
+      if (!payload || !payload.email) {
+        return { statusCode: 401, headers: corsHeaders, body: JSON.stringify({ success: false, error: 'Unauthorized.' }) };
+      }
+
+      const emailLower = payload.email.toLowerCase();
+      const existingUser = await usersCol.findOne({ email: emailLower });
+      if (!existingUser) {
+        return { statusCode: 404, headers: corsHeaders, body: JSON.stringify({ success: false, error: 'User not found.' }) };
+      }
+      const uid = existingUser.id || String(existingUser._id);
+
+      const [ledger, threads, templateRuns, stockAuto, apiKeys] = await Promise.all([
+        db.collection('credit_transactions').find({ $or: [{ userId: uid }, { userEmail: emailLower }] }).sort({ createdAt: -1 }).limit(500).toArray().catch(() => []),
+        db.collection('threads').find({ $or: [{ userId: uid }, { userEmail: emailLower }] }).sort({ createdAt: -1 }).limit(200).toArray().catch(() => []),
+        db.collection('template_generations').find({ $or: [{ userId: uid }, { userEmail: emailLower }] }).sort({ createdAt: -1 }).limit(200).toArray().catch(() => []),
+        db.collection('stock_studio_automations').findOne({ $or: [{ userId: uid }, { userEmail: emailLower }] }).catch(() => null),
+        db.collection('developer_api_keys').find({ userId: uid }).project({ keyHash: 0 }).toArray().catch(() => [])
+      ]);
+
+      return {
+        statusCode: 200,
+        headers: corsHeaders,
+        body: JSON.stringify({
+          success: true,
+          exportedAt: new Date().toISOString(),
+          account: sanitizeUser(existingUser, billingCfg),
+          connectedChannels: (existingUser.youtubeChannels || []).map(c => ({
+            channelId: c.channelId,
+            channelTitle: c.channelTitle,
+            isDefault: Boolean(c.isDefault),
+            connectedAt: c.connectedAt
+          })),
+          connectedSheets: (existingUser.sheets || []).map(s => ({
+            sheetId: s.sheetId,
+            title: s.title,
+            spreadsheetId: s.spreadsheetId,
+            isDefault: Boolean(s.isDefault)
+          })),
+          creditLedger: ledger,
+          recentThreads: threads.map(t => ({
+            threadId: t.threadId,
+            title: t.title,
+            templateId: t.templateId,
+            status: t.status,
+            videoUrl: t.videoUrl,
+            youtubeUrl: t.youtubeUrl,
+            createdAt: t.createdAt
+          })),
+          templateGenerations: templateRuns,
+          stockStudioAutomation: stockAuto ? {
+            status: stockAuto.status,
+            creditMode: stockAuto.creditMode,
+            upcomingTopics: stockAuto.upcomingTopics,
+            completedTopics: stockAuto.completedTopics,
+            totalRuns: stockAuto.totalRuns
+          } : null,
+          developerApiKeys: apiKeys
+        })
+      };
+    }
+
+    // ────────────────────────────────────────────────────────────────
+    // 7. DELETE ACCOUNT & REVOKE CREDENTIALS
+    // ────────────────────────────────────────────────────────────────
+    if (action === 'delete-account' && event.httpMethod === 'POST') {
+      const authHeader = event.headers.authorization || event.headers.Authorization || '';
+      const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+      const payload = verifyToken(token);
+      if (!payload || !payload.email) {
+        return { statusCode: 401, headers: corsHeaders, body: JSON.stringify({ success: false, error: 'Unauthorized.' }) };
+      }
+
+      if (String(body.confirm || '').trim().toUpperCase() !== 'DELETE') {
+        return { statusCode: 400, headers: corsHeaders, body: JSON.stringify({ success: false, error: 'Confirmation word "DELETE" is required.' }) };
+      }
+
+      const emailLower = payload.email.toLowerCase();
+      const existingUser = await usersCol.findOne({ email: emailLower });
+      if (!existingUser) {
+        return { statusCode: 404, headers: corsHeaders, body: JSON.stringify({ success: false, error: 'Account not found.' }) };
+      }
+      const uid = existingUser.id || String(existingUser._id);
+
+      await Promise.all([
+        db.collection('developer_api_keys').updateMany({ userId: uid }, { $set: { active: false, revokedAt: new Date().toISOString() } }).catch(() => {}),
+        db.collection('template_automations').updateMany({ $or: [{ userId: uid }, { userEmail: emailLower }] }, { $set: { status: 'PAUSED', updatedAt: new Date() } }).catch(() => {}),
+        db.collection('stock_studio_automations').updateMany({ $or: [{ userId: uid }, { userEmail: emailLower }] }, { $set: { status: 'PAUSED', updatedAt: new Date() } }).catch(() => {}),
+        usersCol.deleteOne({ _id: existingUser._id })
+      ]);
+
+      return {
+        statusCode: 200,
+        headers: corsHeaders,
+        body: JSON.stringify({ success: true, deleted: true, message: 'Account and active API keys deleted cleanly.' })
       };
     }
 

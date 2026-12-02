@@ -3,11 +3,14 @@
 // Public pricing catalog + authenticated user billing summary, promo estimator,
 // Developer API key CRUD (bg_live_...), and live HMAC-signed webhook test pings.
 
+import crypto from 'crypto';
 import { getDb } from './db.js';
 import { verifyToken } from './google-oauth.js';
 import {
   PLAN_ORDER,
   getBillingConfig,
+  getPlanMeta,
+  resolveUserPlanId,
   getUserUsageSummary,
   createUserApiKey,
   revokeUserApiKey,
@@ -82,20 +85,38 @@ export const handler = async (event) => {
 
       let baseAmount = 0;
       let baseCredits = 0;
+      let tierBonusCredits = 0;
+      let topupBonusPercent = 0;
       let itemName = '';
+
+      // Optional authenticated user context so topupBonusPercent reflects their real tier
+      const optAuthHeader = event.headers?.authorization || event.headers?.Authorization || '';
+      const optBearer = optAuthHeader.startsWith('Bearer ') ? optAuthHeader.slice(7).trim() : '';
+      const optVerified = optBearer ? verifyToken(optBearer) : null;
+      if (optVerified) {
+        const optUser = await findUserByIdentity(db, {
+          userId: String(optVerified.userId || optVerified.id || ''),
+          email: String(optVerified.email || '').toLowerCase()
+        });
+        if (optUser) {
+          const userPlan = getPlanMeta(cfg, resolveUserPlanId(optUser));
+          topupBonusPercent = Math.max(0, Number(userPlan?.topupBonusPercent || 0));
+        }
+      }
 
       if (itemType === 'topup') {
         const pack = (cfg.topupPacks || []).find(p => p.id === itemId && p.active !== false);
         if (!pack) {
-          return { statusCode: 404, headers: corsHeaders, body: JSON.stringify({ success: false, error: 'Top-up pack not found' }) };
+          return { statusCode: 404, headers: corsHeaders, body: JSON.stringify({ success: false, error: 'Top-up pack not found or inactive' }) };
         }
         baseAmount = Number(pack.pricing?.[currency] ?? pack.pricing?.USD ?? 0);
         baseCredits = Number(pack.credits || 0);
+        tierBonusCredits = Math.round(baseCredits * (topupBonusPercent / 100));
         itemName = pack.name;
       } else {
         const plan = cfg.plans?.[itemId];
-        if (!plan) {
-          return { statusCode: 404, headers: corsHeaders, body: JSON.stringify({ success: false, error: 'Plan not found' }) };
+        if (!plan || plan.active === false) {
+          return { statusCode: 404, headers: corsHeaders, body: JSON.stringify({ success: false, error: 'Plan not found or inactive' }) };
         }
         const priceObj = plan.pricing?.[currency] || plan.pricing?.USD || { monthly: 0, annualMonthly: 0 };
         baseAmount = cycle === 'annual' ? Number(priceObj.annualMonthly || 0) * 12 : Number(priceObj.monthly || 0);
@@ -109,7 +130,19 @@ export const handler = async (event) => {
       if (codeInput) {
         const foundPromo = (cfg.promoCodes || []).find(p => String(p.code || '').toUpperCase() === codeInput && p.active !== false);
         if (!foundPromo) {
-          return { statusCode: 400, headers: corsHeaders, body: JSON.stringify({ success: false, error: 'INVALID_PROMO', message: `Promo code "${codeInput}" is invalid or expired.` }) };
+          return { statusCode: 400, headers: corsHeaders, body: JSON.stringify({ success: false, error: 'INVALID_PROMO', message: `Promo code "${codeInput}" is invalid or inactive.` }) };
+        }
+        if (foundPromo.expiresAt) {
+          const expMs = new Date(foundPromo.expiresAt).getTime();
+          if (isFinite(expMs) && Date.now() > expMs) {
+            return { statusCode: 400, headers: corsHeaders, body: JSON.stringify({ success: false, error: 'PROMO_EXPIRED', message: `Promo code "${codeInput}" has expired.` }) };
+          }
+        }
+        if (foundPromo.currencyScope && String(foundPromo.currencyScope).toUpperCase() !== 'ALL' && String(foundPromo.currencyScope).toUpperCase() !== currency) {
+          return { statusCode: 400, headers: corsHeaders, body: JSON.stringify({ success: false, error: 'PROMO_CURRENCY_MISMATCH', message: `Promo "${codeInput}" is valid only for ${String(foundPromo.currencyScope).toUpperCase()} checkouts.` }) };
+        }
+        if (Array.isArray(foundPromo.applicablePlans) && foundPromo.applicablePlans.length > 0 && !foundPromo.applicablePlans.includes(itemId)) {
+          return { statusCode: 400, headers: corsHeaders, body: JSON.stringify({ success: false, error: 'PROMO_NOT_APPLICABLE', message: `Promo "${codeInput}" does not apply to ${itemName}.` }) };
         }
         if (foundPromo.maxUses && Number(foundPromo.usedCount || 0) >= Number(foundPromo.maxUses)) {
           return { statusCode: 400, headers: corsHeaders, body: JSON.stringify({ success: false, error: 'PROMO_EXHAUSTED', message: `Promo code "${codeInput}" has reached its redemption limit.` }) };
@@ -133,8 +166,10 @@ export const handler = async (event) => {
           baseAmount,
           finalAmount,
           baseCredits,
+          tierBonusCredits,
+          topupBonusPercent,
           bonusCredits,
-          totalCredits: baseCredits + bonusCredits,
+          totalCredits: baseCredits + tierBonusCredits + bonusCredits,
           appliedPromo,
           paymentGatewayReady: false,
           message: 'Preview calculated. Automated payment gateway checkout is coming next — Admin can apply this tier or credit pack directly from Billing Control.'
@@ -222,7 +257,29 @@ export const handler = async (event) => {
       };
     }
 
-    // 5) REAL WEBHOOK PING TEST (replaces frontend mock setTimeout ping)
+    // 5) REAL WEBHOOK SECRET ROTATION & PING TEST
+    if (action === 'rotate-webhook-secret' && event.httpMethod === 'POST') {
+      const nextSecret = `whsec_${crypto.randomBytes(24).toString('hex')}`;
+      await db.collection('users').updateOne(
+        { _id: userDoc._id },
+        {
+          $set: {
+            'settings.webhookSecret': nextSecret,
+            updatedAt: new Date().toISOString()
+          }
+        }
+      );
+      return {
+        statusCode: 200,
+        headers: corsHeaders,
+        body: JSON.stringify({
+          success: true,
+          webhookSecret: nextSecret,
+          message: 'Generated fresh HMAC-SHA256 webhook signing secret.'
+        })
+      };
+    }
+
     if (action === 'test-webhook' && event.httpMethod === 'POST') {
       const delivery = await deliverDeveloperWebhook(db, {
         userId: resolvedUid,
@@ -238,7 +295,7 @@ export const handler = async (event) => {
         testMode: true
       });
       return {
-        statusCode: delivery.ok ? 200 : (delivery.statusCode && delivery.statusCode >= 400 ? 400 : 200),
+        statusCode: delivery.ok ? 200 : (delivery.statusCode && delivery.statusCode >= 400 ? delivery.statusCode : 400),
         headers: corsHeaders,
         body: JSON.stringify({
           success: Boolean(delivery.ok),

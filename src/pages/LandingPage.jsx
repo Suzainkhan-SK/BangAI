@@ -10,6 +10,7 @@ import Pricing from '../components/Landing/Pricing';
 import FAQ from '../components/Landing/FAQ';
 import CallToAction from '../components/Landing/CallToAction';
 import Footer from '../components/Landing/Footer';
+import { ScrollProgressBar } from '../components/Landing/ScrollReveal';
 
 export default function LandingPage({
   onStartCreation,
@@ -53,6 +54,7 @@ export default function LandingPage({
 
   return (
     <div style={{ flex: 1, width: '100%', minHeight: '100%' }}>
+      <ScrollProgressBar />
       {/* 1. Hero Command Center with Live Preset & Adaptive Player */}
       <Hero
         onStartCreation={onStartCreation}

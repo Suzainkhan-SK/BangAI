@@ -11,6 +11,7 @@ import AppShell from '../components/Layout/AppShell';
 import GenerationThinkingAnimation from '../components/Dashboard/GenerationThinkingAnimation';
 import { audioEngine } from '../audio/audioEngine';
 import { getAuthToken, openGoogleOAuthPopup, updateStoredUserBilling, verifySession } from '../utils/authClient';
+import { fetchPublicBillingCatalog } from '../utils/billingCatalog';
 import { VOICES, getVoiceById } from '../data/voices';
 import { getMusicTrackById } from '../data/musicTracks';
 import { useVideoSettings } from '../state/videoSettings';
@@ -330,8 +331,27 @@ export default function TemplatesPage({
     }
   };
 
+  const [templateCreditCosts, setTemplateCreditCosts] = useState({});
+  const [promoMultiplier, setPromoMultiplier] = useState(1);
+
+  const getTemplateCreditCost = (tpl) => {
+    if (!tpl) return 65;
+    const tplId = tpl.id;
+    const isNative = tplId === 'time-travel-influencer' || tplId === 'family-micro-drama' || !!tpl.isNativeVoice;
+    const fallback = tplId === 'islamic-stories-hindi' ? 70 : (isNative ? 45 : 65);
+    const raw = templateCreditCosts?.[tplId]?.credits ?? fallback;
+    return Math.max(1, Math.round(Number(raw) * (promoMultiplier || 1)));
+  };
+
   useEffect(() => {
     fetchQuotaStatus();
+    let cancelled = false;
+    fetchPublicBillingCatalog().then((cat) => {
+      if (cancelled || !cat) return;
+      if (cat.features?.templates) setTemplateCreditCosts(cat.features.templates);
+      if (typeof cat.globalPromoMultiplier === 'number') setPromoMultiplier(cat.globalPromoMultiplier);
+    }).catch(() => {});
+    return () => { cancelled = true; };
   }, [user]);
 
   // Connect to shared video settings so selected voice/speed applies smoothly across Bang AI
@@ -2339,22 +2359,13 @@ export default function TemplatesPage({
                             <span>{tpl.label}</span>
                           </span>
 
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <span style={{
-                              background: 'rgba(16,185,129,0.22)', backdropFilter: 'blur(8px)',
-                              border: '1px solid rgba(16,185,129,0.45)', color: '#6ee7b7',
-                              padding: '3px 8px', borderRadius: '99px', fontSize: '10.5px', fontWeight: 800
-                            }}>
-                              {tpl.id === 'islamic-stories-hindi' ? '70 Cr' : (isNativeAudio ? '45 Cr' : '65 Cr')}
-                            </span>
-                            <span style={{
-                              background: 'rgba(0,0,0,0.72)', backdropFilter: 'blur(8px)',
-                              border: '1px solid rgba(255,255,255,0.15)', color: '#ffffff',
-                              padding: '3px 9px', borderRadius: '99px', fontSize: '11px', fontWeight: 600
-                            }}>
-                              {tpl.tagline}
-                            </span>
-                          </div>
+                          <span style={{
+                            background: 'rgba(0,0,0,0.72)', backdropFilter: 'blur(8px)',
+                            border: '1px solid rgba(255,255,255,0.15)', color: '#ffffff',
+                            padding: '3px 9px', borderRadius: '99px', fontSize: '11px', fontWeight: 600
+                          }}>
+                            {tpl.tagline}
+                          </span>
                         </div>
 
                         {/* Centered Play overlay */}
@@ -3588,7 +3599,7 @@ export default function TemplatesPage({
                                 {launchingId === tpl.id ? (
                                   <><Loader2 size={14} className="animate-spin" /><span>Dispatching...</span></>
                                 ) : (
-                                  <><Zap size={14} fill="#ffffff" /><span>1-Click Generate (75s+)</span></>
+                                  <><Zap size={14} fill="#ffffff" /><span>1-Click Generate · {getTemplateCreditCost(tpl)} Cr</span></>
                                 )}
                               </button>
                             )}
@@ -3937,7 +3948,7 @@ export default function TemplatesPage({
                       }}
                     >
                       <Zap size={14} fill="#ffffff" />
-                      <span>Launch This Template Now</span>
+                      <span>Launch Template · {getTemplateCreditCost(previewTemplate)} Cr</span>
                     </button>
                   )}
                 </div>

@@ -353,11 +353,11 @@ export default function BasicTemplatesPage({
               setMptStatus('online');
             } else {
               setActiveClusterId(primary.id);
-              setMptStatus('online');
+              setMptStatus('offline');
             }
           } catch {
             setActiveClusterId(primary.id);
-            setMptStatus('online');
+            setMptStatus('offline');
           }
         }
       } else {
@@ -471,7 +471,7 @@ export default function BasicTemplatesPage({
                   background: mptStatus === 'online' ? '#10b981' : '#f59e0b',
                   boxShadow: mptStatus === 'online' ? '0 0 6px #10b981' : 'none'
                 }} />
-                {mptStatus === 'online' ? 'Ready' : 'Connecting'}
+                {mptStatus === 'online' ? 'Ready' : 'Offline / Waking'}
               </span>
             </div>
 
@@ -548,7 +548,7 @@ export default function BasicTemplatesPage({
                   touchAction: 'manipulation'
                 }}
               >
-                <RefreshCw size={13} className={isCheckingConnection ? 'spin-anim' : ''} />
+                <RefreshCw size={13} className={isCheckingConnection ? 'spin-animation' : ''} />
                 {!isMobile && <span>Reload</span>}
               </button>
 
@@ -779,14 +779,20 @@ export default function BasicTemplatesPage({
                   </div>
 
                   <div
-                    onClick={() => setAutomationConfig(prev => ({ ...prev, creditMode: 'byok' }))}
+                    onClick={() => {
+                      if (!allowByok) {
+                        setAutoStatusMsg('🔒 BYOK Mode requires Starter plan or above. Upgrade your plan to unlock low-fee BYOK rendering.');
+                        return;
+                      }
+                      setAutomationConfig(prev => ({ ...prev, creditMode: 'byok' }));
+                    }}
                     style={{
                       padding: '10px',
                       borderRadius: '8px',
-                      cursor: 'pointer',
+                      cursor: allowByok ? 'pointer' : 'not-allowed',
                       border: automationConfig.creditMode === 'byok' ? '1px solid #f59e0b' : '1px solid var(--border-subtle)',
                       background: automationConfig.creditMode === 'byok' ? 'rgba(245, 158, 11, 0.12)' : 'transparent',
-                      opacity: allowByok ? 1 : 0.78
+                      opacity: allowByok ? 1 : 0.72
                     }}
                   >
                     <div style={{ fontSize: '13px', fontWeight: 800, color: '#f59e0b', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -880,7 +886,7 @@ export default function BasicTemplatesPage({
 
                 {channels && channels.length > 0 ? (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 12px', borderRadius: '8px', background: 'var(--bg-card)', border: '1px solid var(--border-subtle)' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 12px', borderRadius: '8px', background: 'var(--bg-card)', border: '1px solid var(--border-subtle)', flexWrap: 'wrap', gap: '8px' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                         {targetChannel?.avatarUrl ? (
                           <img src={targetChannel.avatarUrl} alt="" style={{ width: '28px', height: '28px', borderRadius: '50%' }} />
@@ -893,9 +899,27 @@ export default function BasicTemplatesPage({
                         </div>
                       </div>
 
-                      <span style={{ fontSize: '11px', fontWeight: 700, color: '#10b981', background: 'rgba(16, 185, 129, 0.1)', padding: '2px 8px', borderRadius: '6px' }}>
-                        Connected
-                      </span>
+                      {channels.length > 1 ? (
+                        <select
+                          value={automationConfig.selectedChannelId || targetChannel?.channelId || ''}
+                          onChange={(e) => setAutomationConfig(prev => ({ ...prev, selectedChannelId: e.target.value }))}
+                          style={{
+                            padding: '5px 10px', borderRadius: '6px',
+                            border: '1px solid var(--border-subtle)', background: 'var(--bg-input)',
+                            color: 'var(--text-primary)', fontSize: '12px', fontWeight: 700
+                          }}
+                        >
+                          {channels.map(ch => (
+                            <option key={ch.channelId} value={ch.channelId}>
+                              {ch.channelTitle}{ch.isDefault ? ' (Default)' : ''}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <span style={{ fontSize: '11px', fontWeight: 700, color: '#10b981', background: 'rgba(16, 185, 129, 0.1)', padding: '2px 8px', borderRadius: '6px' }}>
+                          Connected
+                        </span>
+                      )}
                     </div>
 
                     <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12.5px', cursor: 'pointer', fontWeight: 600 }}>
@@ -1020,7 +1044,7 @@ export default function BasicTemplatesPage({
                       }}
                     >
                       {[1, 2, 3, 4, 6, 8, 10].map((num) => (
-                        <option key={num} value={num}>
+                        <option key={num} value={num} disabled={num > maxParagraphs}>
                           {num} {num === 1 ? 'scene' : 'scenes'}{num > maxParagraphs ? ' (Upgrade)' : ''}
                         </option>
                       ))}
@@ -1031,7 +1055,12 @@ export default function BasicTemplatesPage({
                   <div>Aspect: <strong style={{ color: 'var(--text-primary)' }}>{automationConfig.settings?.video_aspect || '9:16 (Shorts)'}</strong></div>
                   <div>Footage: <strong style={{ color: 'var(--text-primary)' }}>{automationConfig.settings?.video_source || 'pexels'} (Failover Active)</strong></div>
                   <div>LLM: <strong style={{ color: 'var(--text-primary)' }}>{automationConfig.settings?.script_engine || 'gemini'} ({automationConfig.settings?.script_model || 'gemini-2.5-flash'})</strong></div>
-                  <div>Voice: <strong style={{ color: 'var(--text-primary)' }}>Aravinda (ElevenLabs · {paidVoiceCr} Cr)</strong></div>
+                  <div>Voice: <strong style={{ color: 'var(--text-primary)' }}>{(() => {
+                    const vn = String(automationConfig.settings?.voice_name || '');
+                    const label = vn.includes(':') ? vn.split(':').pop().trim() : (vn || 'Default Voice');
+                    const isPaid = vn.startsWith('json2video:') || vn.startsWith('elevenlabs:');
+                    return `${label} (${isPaid ? `${paidVoiceCr} Cr` : `${edgeTtsCr} Cr`})`;
+                  })()}</strong></div>
                   <div>Subtitles: <strong style={{ color: 'var(--text-primary)' }}>{automationConfig.settings?.subtitle_preset || 'mrbeast-viral'}</strong></div>
                   <div>Scenes Cap: <strong style={{ color: 'var(--text-primary)' }}>{automationConfig.settings?.paragraph_number || 2} / {maxParagraphs} max</strong></div>
                 </div>

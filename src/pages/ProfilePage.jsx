@@ -1,59 +1,51 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  User, 
-  Sparkles, 
-  CheckCircle2, 
-  Zap, 
-  Key, 
-  Copy, 
-  Check, 
-  ExternalLink, 
-  TrendingUp, 
-  Eye, 
-  EyeOff,
-  Flame, 
-  Crown, 
-  ShieldCheck,
-  Film,
-  Plus,
-  Trash2,
-  Table,
-  Radio,
-  RefreshCw,
-  AlertCircle,
-  Star,
-  Layers,
-  FileSpreadsheet,
-  AlertTriangle,
-  Share2,
-  Calendar,
-  Lock,
-  Cpu,
-  Download,
-  Code2,
-  CreditCard,
-  Coins
+import {
+  User, CheckCircle2, Zap, Key, Copy, Check, ExternalLink,
+  ShieldCheck, Film, Plus, Trash2, RefreshCw, AlertCircle, Star,
+  Layers, FileSpreadsheet, AlertTriangle, Download, Code2, Wallet,
+  Lock, Edit3, Save, X, ArrowUpRight
 } from 'lucide-react';
 import { audioEngine } from '../audio/audioEngine';
-import { getAuthToken, updateStoredUserBilling } from '../utils/authClient';
+import {
+  getAuthToken,
+  updateStoredUserBilling,
+  updateUserProfile,
+  changeUserPassword,
+  exportUserData,
+  deleteUserAccount
+} from '../utils/authClient';
 import { useBreakpoint } from '../hooks/useMediaQuery';
 
 export default function ProfilePage({ user, onNavigateToDashboard, onNavigateToSettings, onNavigate }) {
-  const { isMobile, isTablet } = useBreakpoint();
+  const { isMobile } = useBreakpoint();
   const [activeTab, setActiveTab] = useState('overview');
-  const [copiedKey, setCopiedKey] = useState(false);
+  const [imgError, setImgError] = useState(false);
+  const [notice, setNotice] = useState(null); // { type: 'success' | 'error', message: string }
+
+  // Profile Edit State
+  const [editingProfile, setEditingProfile] = useState(false);
+  const [profileForm, setProfileForm] = useState({
+    name: user?.name || '',
+    channel: user?.channel || '',
+    niche: user?.niche || ''
+  });
+  const [savingProfile, setSavingProfile] = useState(false);
+
+  // Publishing & Billing Data State
   const [billingSummary, setBillingSummary] = useState(null);
-  const [newKeyName, setNewKeyName] = useState('Production Pipeline Key');
-  const [creatingKey, setCreatingKey] = useState(false);
-  const [revealedSecretKey, setRevealedSecretKey] = useState('');
-  const [keyActionError, setKeyActionError] = useState('');
   const [channels, setChannels] = useState([]);
   const [sheetsList, setSheetsList] = useState([]);
   const [sheetsStatus, setSheetsStatus] = useState({ connected: false });
   const [loadingChannels, setLoadingChannels] = useState(true);
-  const [oauthNotice, setOauthNotice] = useState(null);
 
-  // Modal State for Linking Custom Google Sheet
+  // API Key State
+  const [newKeyName, setNewKeyName] = useState('Production Pipeline Key');
+  const [creatingKey, setCreatingKey] = useState(false);
+  const [revealedSecretKey, setRevealedSecretKey] = useState('');
+  const [copiedKey, setCopiedKey] = useState(false);
+  const [keyActionError, setKeyActionError] = useState('');
+
+  // Custom Google Sheet Modal State
   const [showAddSheetModal, setShowAddSheetModal] = useState(false);
   const [sheetInputUrl, setSheetInputUrl] = useState('');
   const [sheetInputTitle, setSheetInputTitle] = useState('');
@@ -63,52 +55,74 @@ export default function ProfilePage({ user, onNavigateToDashboard, onNavigateToS
   const [editingFaceChannelId, setEditingFaceChannelId] = useState(null);
   const [faceForm, setFaceForm] = useState({ characterImageUrl: '', characterName: '', characterGender: 'auto' });
   const [savingFace, setSavingFace] = useState(false);
-  const [faceError, setFaceError] = useState(null);
+  const [faceError, setFaceError] = useState('');
 
-  // Fetch connected channels, sheets & live MongoDB billing telemetry
+  // Security Tab State
+  const [pwForm, setPwForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
+  const [savingPw, setSavingPw] = useState(false);
+  const [exportingData, setExportingData] = useState(false);
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [deletingAccount, setDeletingAccount] = useState(false);
+
+  useEffect(() => {
+    setProfileForm({
+      name: user?.name || '',
+      channel: user?.channel || '',
+      niche: user?.niche || ''
+    });
+    setImgError(false);
+  }, [user?.name, user?.channel, user?.niche, user?.avatar]);
+
+  const notify = (type, message) => {
+    setNotice({ type, message });
+    setTimeout(() => {
+      setNotice(prev => (prev?.message === message ? null : prev));
+    }, 6000);
+  };
+
   const fetchPublishingData = async () => {
     setLoadingChannels(true);
     try {
       const token = getAuthToken();
       const [oauthRes, sumRes] = await Promise.all([
         fetch('/.netlify/functions/google-oauth?action=channels', {
-          headers: { Authorization: `Bearer ${token}` }
+          headers: token ? { Authorization: `Bearer ${token}` } : {}
         }),
         fetch('/.netlify/functions/billing?action=summary', {
-          headers: { Authorization: `Bearer ${token}` }
+          headers: token ? { Authorization: `Bearer ${token}` } : {}
         }).catch(() => null)
       ]);
-      const data = await oauthRes.json();
+      const data = await oauthRes.json().catch(() => ({}));
       if (data) {
         if (Array.isArray(data.channels)) setChannels(data.channels);
         if (Array.isArray(data.sheets)) setSheetsList(data.sheets);
         if (data.sheetsStatus) setSheetsStatus(data.sheetsStatus);
       }
       if (sumRes && sumRes.ok) {
-        const sumData = await sumRes.json();
+        const sumData = await sumRes.json().catch(() => ({}));
         if (sumData?.success) {
           setBillingSummary(sumData);
           if (sumData.billing) updateStoredUserBilling(sumData.billing);
         }
       }
     } catch (err) {
-      console.error('Error loading publishing data:', err);
+      console.error('[ProfilePage] Failed loading account telemetry:', err);
     } finally {
       setLoadingChannels(false);
     }
   };
 
-  // Check URL params for OAuth callback return & Listen for Popup postMessage
   useEffect(() => {
     const handleOAuthMessage = (event) => {
       if (event.data?.type === 'BANG_OAUTH_SUCCESS') {
         const chName = event.data.channel || 'Account';
-        setOauthNotice({ type: 'success', message: `🎉 Successfully connected: ${chName}!` });
+        notify('success', `Successfully connected Google account: ${chName}`);
         audioEngine.playSfx('boom');
         fetchPublishingData();
         setTimeout(fetchPublishingData, 700);
       } else if (event.data?.type === 'BANG_OAUTH_ERROR') {
-        setOauthNotice({ type: 'error', message: `⚠️ Google authorization failed: ${event.data.error || 'Access denied'}` });
+        notify('error', `Google authorization failed: ${event.data.error || 'Access denied'}`);
       }
     };
 
@@ -118,90 +132,47 @@ export default function ProfilePage({ user, onNavigateToDashboard, onNavigateToS
     const hash = window.location.hash || '';
     const search = window.location.search || (hash.includes('?') ? hash.substring(hash.indexOf('?')) : '');
     const params = new URLSearchParams(search);
-
     if (params.get('oauth') === 'success') {
       const chName = params.get('channel') || 'Account';
-      setOauthNotice({ type: 'success', message: `🎉 Successfully connected: ${chName}!` });
+      notify('success', `Successfully connected: ${chName}`);
       audioEngine.playSfx('boom');
       fetchPublishingData();
-      setTimeout(fetchPublishingData, 700);
       window.history.replaceState({}, document.title, window.location.pathname + '#/profile');
     } else if (params.get('error')) {
-      setOauthNotice({ type: 'error', message: `⚠️ Google authorization failed: ${params.get('error')}` });
+      notify('error', `Google authorization failed: ${params.get('error')}`);
     }
 
+    fetchPublishingData();
     return () => {
       window.removeEventListener('message', handleOAuthMessage);
       window.removeEventListener('focus', fetchPublishingData);
     };
   }, []);
 
-  useEffect(() => {
-    fetchPublishingData();
-  }, []);
-
-  const handleCopyKey = (keyStr) => {
-    audioEngine.playSfx('click');
-    navigator.clipboard.writeText(keyStr || revealedSecretKey || '');
-    setCopiedKey(true);
-    setTimeout(() => setCopiedKey(false), 2000);
-  };
-
-  const handleCreateRealApiKey = async () => {
-    setCreatingKey(true);
-    setKeyActionError('');
-    setRevealedSecretKey('');
+  const handleSaveProfileDetails = async (e) => {
+    e.preventDefault();
+    if (!profileForm.name.trim()) {
+      notify('error', 'Display name cannot be empty.');
+      return;
+    }
+    setSavingProfile(true);
     try {
-      const token = getAuthToken();
-      const res = await fetch('/.netlify/functions/billing?action=create-api-key', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
-        body: JSON.stringify({ name: newKeyName || 'Production Key' })
+      await updateUserProfile({
+        name: profileForm.name.trim(),
+        channel: profileForm.channel.trim(),
+        niche: profileForm.niche.trim()
       });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        setKeyActionError(data.message || data.error || 'Could not create API key');
-        audioEngine.playSfx('error');
-        return;
-      }
-      setRevealedSecretKey(data.apiKey || '');
-      setBillingSummary(prev => ({ ...(prev || {}), apiKeys: data.keys || [] }));
-      setOauthNotice({ type: 'success', message: 'New hashed bg_live_ API key generated. Copy it now!' });
+      setEditingProfile(false);
+      notify('success', 'Profile details saved to your BangAI account.');
       audioEngine.playSfx('success');
     } catch (err) {
-      setKeyActionError(err.message);
+      notify('error', err.message);
+      audioEngine.playSfx('error');
     } finally {
-      setCreatingKey(false);
+      setSavingProfile(false);
     }
   };
 
-  const handleRevokeRealApiKey = async (keyId) => {
-    if (!window.confirm('Revoke this API key immediately? Any integration using it will receive 401 Unauthorized.')) return;
-    try {
-      const token = getAuthToken();
-      const res = await fetch('/.netlify/functions/billing?action=revoke-api-key', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
-        body: JSON.stringify({ keyId })
-      });
-      const data = await res.json();
-      if (data.success) {
-        setBillingSummary(prev => ({ ...(prev || {}), apiKeys: data.keys || [] }));
-        setOauthNotice({ type: 'success', message: 'API key revoked.' });
-        audioEngine.playSfx('click');
-      }
-    } catch (err) {
-      setKeyActionError(err.message);
-    }
-  };
-
-  // Connect Google Account (YouTube & Sheets)
   const handleConnectGoogle = () => {
     audioEngine.playSfx('shimmer');
     const token = getAuthToken();
@@ -216,60 +187,50 @@ export default function ProfilePage({ user, onNavigateToDashboard, onNavigateToS
     const top = window.screenTop + (window.outerHeight - popupHeight) / 2;
 
     try {
-      const popup = window.open(
-        connectUrl,
-        'BangGoogleOAuth',
-        `width=${popupWidth},height=${popupHeight},left=${left},top=${top},status=no,toolbar=no,menubar=no`
-      );
+      const popup = window.open(connectUrl, 'BangGoogleOAuth', `width=${popupWidth},height=${popupHeight},left=${left},top=${top},status=no,toolbar=no,menubar=no`);
       if (!popup || popup.closed || typeof popup.closed === 'undefined') {
         window.location.href = connectUrl;
       }
-    } catch (e) {
+    } catch (_) {
       window.location.href = connectUrl;
     }
   };
 
-  // Set Default Channel
   const handleSetDefaultChannel = async (channelId) => {
     audioEngine.playSfx('click');
     try {
       const token = getAuthToken();
-      await fetch('/.netlify/functions/google-oauth?action=set-default', {
+      const res = await fetch('/.netlify/functions/google-oauth?action=set-default', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ channelId })
       });
+      if (!res.ok) throw new Error('Failed to update default channel');
       setChannels(prev => prev.map(c => ({ ...c, isDefault: c.channelId === channelId })));
-      setOauthNotice({ type: 'success', message: 'Default channel updated.' });
+      notify('success', 'Default YouTube upload channel updated.');
     } catch (err) {
-      console.warn(err);
+      notify('error', err.message);
     }
   };
 
-  // Disconnect Channel
   const handleDisconnectChannel = async (channelId, title) => {
-    if (!window.confirm(`Are you sure you want to disconnect channel "${title}"?`)) return;
+    if (!window.confirm(`Disconnect YouTube channel "${title}"? Scheduled uploads using it will pause until reconnected.`)) return;
     audioEngine.playSfx('click');
     try {
       const token = getAuthToken();
       const res = await fetch('/.netlify/functions/google-oauth?action=disconnect', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ channelId })
       });
-      if (res.ok) {
-        setChannels(prev => prev.filter(c => c.channelId !== channelId));
-        setOauthNotice({ type: 'success', message: `Channel "${title}" disconnected.` });
-      }
+      if (!res.ok) throw new Error('Failed to disconnect channel');
+      setChannels(prev => prev.filter(c => c.channelId !== channelId));
+      notify('success', `Channel "${title}" disconnected.`);
     } catch (err) {
-      alert('Failed to disconnect: ' + err.message);
+      notify('error', err.message);
     }
   };
 
-  // Permanent Channel Face Handlers
   const handleOpenFaceEditor = (channel) => {
     audioEngine.playSfx('click');
     setFaceForm({
@@ -277,44 +238,30 @@ export default function ProfilePage({ user, onNavigateToDashboard, onNavigateToS
       characterName: channel.characterName || '',
       characterGender: channel.characterGender || 'auto'
     });
-    setFaceError(null);
+    setFaceError('');
     setEditingFaceChannelId(channel.channelId);
   };
 
-  const handleCancelFaceEditor = () => {
-    audioEngine.playSfx('click');
-    setEditingFaceChannelId(null);
-    setFaceError(null);
-  };
-
   const handleSaveChannelFace = async (channelId) => {
-    audioEngine.playSfx('click');
     const rawUrl = faceForm.characterImageUrl.trim();
     if (!rawUrl) {
-      setFaceError('Please enter a photo URL.');
+      setFaceError('Please enter a reference portrait URL.');
       return;
     }
     try {
-      const u = new URL(rawUrl);
-      if (u.protocol !== 'http:' && u.protocol !== 'https:') {
-        setFaceError('URL must start with http:// or https://');
-        return;
-      }
-    } catch (_) {
-      setFaceError('Please enter a valid URL.');
+      const parsed = new URL(rawUrl);
+      if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('bad protocol');
+    } catch {
+      setFaceError('Enter a valid http:// or https:// image URL.');
       return;
     }
-
     setSavingFace(true);
-    setFaceError(null);
+    setFaceError('');
     try {
       const token = getAuthToken();
       const res = await fetch('/.netlify/functions/channel-face', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({
           action: 'set',
           channelId,
@@ -332,7 +279,7 @@ export default function ProfilePage({ user, onNavigateToDashboard, onNavigateToS
         characterGender: data.channel?.characterGender || faceForm.characterGender
       } : c));
       setEditingFaceChannelId(null);
-      setOauthNotice({ type: 'success', message: 'Channel face saved successfully.' });
+      notify('success', 'Permanent channel face saved.');
       audioEngine.playSfx('success');
     } catch (err) {
       setFaceError(err.message);
@@ -344,37 +291,27 @@ export default function ProfilePage({ user, onNavigateToDashboard, onNavigateToS
 
   const handleRemoveChannelFace = async (channelId) => {
     if (!window.confirm('Remove saved character face from this channel?')) return;
-    audioEngine.playSfx('click');
     setSavingFace(true);
     try {
       const token = getAuthToken();
       const res = await fetch('/.netlify/functions/channel-face', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ action: 'remove', channelId })
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to remove channel face.');
       setChannels(prev => prev.map(c => c.channelId === channelId ? {
-        ...c,
-        characterImageUrl: '',
-        characterName: '',
-        characterGender: 'auto'
+        ...c, characterImageUrl: '', characterName: '', characterGender: 'auto'
       } : c));
-      setOauthNotice({ type: 'success', message: 'Channel face removed.' });
-      audioEngine.playSfx('success');
+      notify('success', 'Channel character face removed.');
     } catch (err) {
-      alert('Error removing channel face: ' + err.message);
-      audioEngine.playSfx('error');
+      notify('error', err.message);
     } finally {
       setSavingFace(false);
     }
   };
 
-  // 1-Click Auto Create Formatted Production Log Sheet
   const handleAutoCreateSheet = async () => {
     audioEngine.playSfx('shimmer');
     setIsSubmittingSheet(true);
@@ -385,30 +322,29 @@ export default function ProfilePage({ user, onNavigateToDashboard, onNavigateToS
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({})
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok && data.sheet) {
         setSheetsList(prev => [data.sheet, ...prev]);
-        setOauthNotice({ type: 'success', message: '🎉 Created new "Bang AI Production Log" sheet in your Google Drive!' });
+        notify('success', 'Created new "Bang AI Production Log" Google Sheet in your Drive.');
         audioEngine.playSfx('boom');
       } else {
-        throw new Error(data.error || 'Failed to auto-create sheet');
+        if (data.needsOAuth || res.status === 401) {
+          notify('error', data.error || 'Connect Google OAuth first so BangAI can create sheets in Drive.');
+          handleConnectGoogle();
+        } else {
+          notify('error', data.error || 'Failed to auto-create spreadsheet.');
+        }
       }
     } catch (err) {
-      if (err.message.includes('token') || err.message.includes('Unauthorized') || !sheetsStatus.connected) {
-        handleConnectGoogle();
-      } else {
-        alert(err.message);
-      }
+      notify('error', err.message);
     } finally {
       setIsSubmittingSheet(false);
     }
   };
 
-  // Link Custom Google Sheet by ID or URL
   const handleLinkCustomSheet = async (e) => {
     e.preventDefault();
     if (!sheetInputUrl.trim()) return;
-    audioEngine.playSfx('click');
     setIsSubmittingSheet(true);
     try {
       const token = getAuthToken();
@@ -420,27 +356,25 @@ export default function ProfilePage({ user, onNavigateToDashboard, onNavigateToS
           title: sheetInputTitle.trim() || 'Custom Production Log'
         })
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok && data.sheet) {
         setSheetsList(prev => [data.sheet, ...prev]);
         setShowAddSheetModal(false);
         setSheetInputUrl('');
         setSheetInputTitle('');
-        setOauthNotice({ type: 'success', message: '🎉 Google Sheet linked successfully!' });
+        notify('success', 'Google Sheet linked successfully.');
         audioEngine.playSfx('success');
       } else {
-        throw new Error(data.error || 'Failed to link spreadsheet');
+        notify('error', data.error || 'Failed to link Google Sheet.');
       }
     } catch (err) {
-      alert(err.message);
+      notify('error', err.message);
     } finally {
       setIsSubmittingSheet(false);
     }
   };
 
-  // Set Default Sheet
   const handleSetDefaultSheet = async (sheetId) => {
-    audioEngine.playSfx('click');
     try {
       const token = getAuthToken();
       await fetch('/.netlify/functions/google-oauth?action=set-default', {
@@ -448,17 +382,15 @@ export default function ProfilePage({ user, onNavigateToDashboard, onNavigateToS
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ sheetId })
       });
-      setSheetsList(prev => prev.map(s => ({ ...s, isDefault: (s.sheetId === sheetId || s.spreadsheetId === sheetId) })));
-      setOauthNotice({ type: 'success', message: 'Default Google Sheet updated.' });
+      setSheetsList(prev => prev.map(s => ({ ...s, isDefault: s.sheetId === sheetId || s.spreadsheetId === sheetId })));
+      notify('success', 'Default Google Sheet updated.');
     } catch (err) {
-      console.warn(err);
+      notify('error', err.message);
     }
   };
 
-  // Disconnect Sheet
   const handleDisconnectSheet = async (sheetId, title) => {
-    if (!window.confirm(`Are you sure you want to disconnect spreadsheet "${title}"?`)) return;
-    audioEngine.playSfx('click');
+    if (!window.confirm(`Disconnect Google Sheet "${title}"?`)) return;
     try {
       const token = getAuthToken();
       const res = await fetch('/.netlify/functions/google-oauth?action=disconnect-sheet', {
@@ -466,1475 +398,843 @@ export default function ProfilePage({ user, onNavigateToDashboard, onNavigateToS
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ sheetId })
       });
-      if (res.ok) {
-        setSheetsList(prev => prev.filter(s => s.sheetId !== sheetId && s.spreadsheetId !== sheetId));
-        setOauthNotice({ type: 'success', message: `Spreadsheet "${title}" disconnected.` });
-      }
+      if (!res.ok) throw new Error('Failed to disconnect sheet');
+      setSheetsList(prev => prev.filter(s => s.sheetId !== sheetId && s.spreadsheetId !== sheetId));
+      notify('success', `Spreadsheet "${title}" disconnected.`);
     } catch (err) {
-      alert('Failed to disconnect: ' + err.message);
+      notify('error', err.message);
     }
   };
 
+  const handleCreateRealApiKey = async () => {
+    setCreatingKey(true);
+    setKeyActionError('');
+    setRevealedSecretKey('');
+    try {
+      const token = getAuthToken();
+      const res = await fetch('/.netlify/functions/billing?action=create-api-key', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ name: newKeyName || 'Production Key' })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        setKeyActionError(data.message || data.error || 'Could not generate key');
+        audioEngine.playSfx('error');
+        return;
+      }
+      setRevealedSecretKey(data.apiKey || '');
+      setBillingSummary(prev => ({ ...(prev || {}), apiKeys: data.keys || [] }));
+      notify('success', 'New API key generated. Copy it now — it will never be shown again.');
+      audioEngine.playSfx('success');
+    } catch (err) {
+      setKeyActionError(err.message);
+    } finally {
+      setCreatingKey(false);
+    }
+  };
+
+  const handleRevokeRealApiKey = async (keyId) => {
+    if (!window.confirm('Revoke this API key immediately? Any requests using it will fail.')) return;
+    try {
+      const token = getAuthToken();
+      const res = await fetch('/.netlify/functions/billing?action=revoke-api-key', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ keyId })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (data.success) {
+        setBillingSummary(prev => ({ ...(prev || {}), apiKeys: data.keys || [] }));
+        notify('success', 'API key revoked.');
+      }
+    } catch (err) {
+      setKeyActionError(err.message);
+    }
+  };
+
+  const handleChangePassword = async (e) => {
+    e.preventDefault();
+    if (pwForm.newPassword.length < 6) {
+      notify('error', 'New password must be at least 6 characters.');
+      return;
+    }
+    if (pwForm.newPassword !== pwForm.confirmPassword) {
+      notify('error', 'New passwords do not match.');
+      return;
+    }
+    setSavingPw(true);
+    try {
+      const res = await changeUserPassword({
+        currentPassword: pwForm.currentPassword,
+        newPassword: pwForm.newPassword
+      });
+      setPwForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+      notify('success', res.message || 'Password updated cleanly.');
+      audioEngine.playSfx('success');
+    } catch (err) {
+      notify('error', err.message);
+      audioEngine.playSfx('error');
+    } finally {
+      setSavingPw(false);
+    }
+  };
+
+  const handleExportFullData = async () => {
+    setExportingData(true);
+    try {
+      const bundle = await exportUserData();
+      const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `bangai-account-export-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      notify('success', 'Exported complete account JSON bundle.');
+    } catch (err) {
+      notify('error', err.message);
+    } finally {
+      setExportingData(false);
+    }
+  };
+
+  const handleConfirmDeleteAccount = async (e) => {
+    e.preventDefault();
+    if (deleteConfirmText.trim().toUpperCase() !== 'DELETE') return;
+    setDeletingAccount(true);
+    try {
+      await deleteUserAccount('DELETE');
+      if (typeof onNavigate === 'function') onNavigate('');
+      window.location.reload();
+    } catch (err) {
+      notify('error', err.message);
+      setDeletingAccount(false);
+    }
+  };
+
+  const cardSurface = {
+    background: 'var(--bg-card)',
+    border: '1px solid var(--border-subtle)',
+    borderRadius: '18px'
+  };
+
+  const creditsTotal = billingSummary?.credits?.unlimited
+    ? '∞'
+    : Number(billingSummary?.credits?.total ?? user?.credits ?? 90).toLocaleString();
+  const planName = billingSummary?.plan?.name || user?.plan || 'Free Sandbox';
+  const usage = billingSummary?.usage || {};
+  const isGoogleLinked = user?.authProvider === 'google' || channels.length > 0 || sheetsStatus.connected;
+
   return (
-    <div style={{ maxWidth: '1100px', margin: '0 auto', padding: isMobile ? '20px 12px 60px 12px' : '40px 24px 80px 24px' }}>
-      {/* ── NOTIFICATION TOAST ─────────────────────────────────────── */}
-      {oauthNotice && (
+    <div style={{ maxWidth: '1120px', margin: '0 auto', padding: isMobile ? '20px 14px 72px' : '36px 24px 96px', width: '100%' }}>
+      {/* Notification Banner */}
+      {notice && (
         <div style={{
-          background: oauthNotice.type === 'success' ? 'rgba(16, 185, 129, 0.12)' : 'rgba(239, 68, 68, 0.12)',
-          border: `1.5px solid ${oauthNotice.type === 'success' ? '#10b981' : '#ef4444'}`,
-          padding: '14px 20px',
-          borderRadius: '16px',
-          marginBottom: '28px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          color: oauthNotice.type === 'success' ? '#10b981' : '#ef4444',
-          fontSize: '14px',
-          fontWeight: 600,
-          boxShadow: 'var(--shadow-card)'
+          marginBottom: '18px', padding: '12px 16px', borderRadius: '12px',
+          background: notice.type === 'success' ? 'rgba(16, 185, 129, 0.12)' : 'rgba(239, 68, 68, 0.12)',
+          border: `1px solid ${notice.type === 'success' ? 'rgba(16, 185, 129, 0.4)' : 'rgba(239, 68, 68, 0.4)'}`,
+          color: notice.type === 'success' ? '#10b981' : '#f87171',
+          display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px',
+          fontSize: '13px', fontWeight: 600
         }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            {oauthNotice.type === 'success' ? <CheckCircle2 size={18} /> : <AlertCircle size={18} />}
-            <span>{oauthNotice.message}</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            {notice.type === 'success' ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
+            <span>{notice.message}</span>
           </div>
-          <button 
-            onClick={() => setOauthNotice(null)} 
-            style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', fontSize: '13px' }}
-          >
-            ✕
+          <button type="button" onClick={() => setNotice(null)} style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer' }}>
+            <X size={15} />
           </button>
         </div>
       )}
 
-      {/* ── HEADER HERO ACCOUNT CARD ───────────────────────────────── */}
-      <div className="saas-card" style={{
-        padding: isMobile ? '20px 16px' : '36px',
-        borderRadius: isMobile ? '18px' : '24px',
-        marginBottom: isMobile ? '20px' : '28px',
-        position: 'relative',
-        overflow: 'hidden',
-        border: '1.5px solid var(--border-subtle)',
-        background: 'var(--bg-card)',
-        boxShadow: 'var(--shadow-card)'
+      {/* Hero Account Identity Card */}
+      <div style={{
+        ...cardSurface,
+        padding: isMobile ? '20px 16px' : '28px',
+        marginBottom: '22px',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '20px'
       }}>
-        {/* Cosmic Ambient Highlight */}
-        <div style={{
-          position: 'absolute',
-          top: '-120px',
-          right: '-100px',
-          width: '320px',
-          height: '320px',
-          background: 'radial-gradient(circle, rgba(255, 79, 0, 0.12), transparent 70%)',
-          pointerEvents: 'none'
-        }} />
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '18px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
+            {user?.avatar && !imgError ? (
+              <img
+                src={user.avatar}
+                alt={user.name || 'Avatar'}
+                onError={() => setImgError(true)}
+                style={{ width: '64px', height: '64px', borderRadius: '16px', objectFit: 'cover', border: '1px solid var(--border-medium)' }}
+              />
+            ) : (
+              <div style={{
+                width: '64px', height: '64px', borderRadius: '16px',
+                background: 'linear-gradient(135deg, #ff4f00, #fb923c)',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                color: '#fff', fontSize: '24px', fontWeight: 900, fontFamily: "'Space Grotesk', sans-serif"
+              }}>
+                {(user?.name || user?.email || 'C')[0].toUpperCase()}
+              </div>
+            )}
 
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: isMobile ? '16px' : '24px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? '14px' : '22px' }}>
-            <div style={{
-              width: isMobile ? '56px' : '80px',
-              height: isMobile ? '56px' : '80px',
-              borderRadius: '50%',
-              background: 'linear-gradient(135deg, var(--accent-primary), #ff7733)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: isMobile ? '22px' : '32px',
-              fontWeight: 800,
-              color: '#ffffff',
-              boxShadow: '0 0 28px rgba(255, 79, 0, 0.35)',
-              border: '3px solid var(--bg-card)',
-              flexShrink: 0
-            }}>
-              {user?.name ? user.name[0].toUpperCase() : 'B'}
-            </div>
             <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                <h1 className="font-display" style={{ fontSize: isMobile ? '18px' : '24px', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
-                  {user?.name || 'Bang AI Studio Creator'}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                <h1 className="font-display" style={{ fontSize: 'clamp(20px, 3vw, 26px)', fontWeight: 800, margin: 0, color: 'var(--text-primary)' }}>
+                  {user?.name || 'Bang Creator'}
                 </h1>
                 <span style={{
-                  background: 'rgba(255, 79, 0, 0.12)',
-                  color: 'var(--accent-primary)',
-                  border: '1px solid rgba(255, 79, 0, 0.3)',
-                  borderRadius: '99px',
-                  padding: '2px 8px',
-                  fontSize: '10.5px',
-                  fontWeight: 800,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                  letterSpacing: '0.04em'
+                  padding: '3px 10px', borderRadius: '99px', fontSize: '11px', fontWeight: 800,
+                  background: 'rgba(255,79,0,0.12)', border: '1px solid rgba(255,79,0,0.3)', color: '#ff6d2b'
                 }}>
-                  <Crown size={11} /> {String(billingSummary?.plan?.name || user?.plan || 'Free Sandbox').toUpperCase()} TIER
+                  {planName}
                 </span>
               </div>
-              <p style={{ fontSize: isMobile ? '13px' : '14px', color: 'var(--text-muted)', marginTop: '4px', marginBottom: '6px' }}>
-                {user?.email || 'creator@bangai.studio'}
-              </p>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '11.5px', color: 'var(--text-secondary)', flexWrap: 'wrap' }}>
-                <span>Status: <strong style={{ color: '#10b981' }}>Active</strong></span>
-                <span>•</span>
-                <span>Wallet: <strong>{billingSummary?.credits?.unlimited ? '∞ Unlimited' : `${billingSummary?.credits?.total ?? user?.credits ?? 90} Cr`}</strong></span>
-                {typeof onNavigate === 'function' && (billingSummary?.plan?.id || user?.planId || 'free') !== 'agency' && (
-                  <>
-                    <span>•</span>
-                    <button
-                      type="button"
-                      onClick={() => onNavigate('pricing')}
-                      style={{ background: 'none', border: 'none', color: '#ff4f00', fontWeight: 700, cursor: 'pointer', padding: 0, fontSize: '11.5px' }}
-                    >
-                      ⚡ Upgrade / Top-Up →
-                    </button>
-                  </>
-                )}
+              <div style={{ fontSize: '13px', color: 'var(--text-secondary)', marginTop: '3px' }}>
+                {user?.email}
+                {user?.channel ? ` · ${user.channel}` : ''}
+                {user?.niche ? ` · ${user.niche}` : ''}
+              </div>
+              <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', marginTop: '4px' }}>
+                Member since {user?.createdAt ? new Date(user.createdAt).toLocaleDateString() : '2026'}
               </div>
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', width: isMobile ? '100%' : 'auto' }}>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
             <button
-              onClick={onNavigateToDashboard}
-              className="btn-glow"
+              type="button"
+              onClick={() => {
+                audioEngine.playSfx('click');
+                setEditingProfile(!editingProfile);
+              }}
+              className="btn-outline"
+              style={{ padding: '8px 13px', fontSize: '12px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+            >
+              <Edit3 size={13} />
+              <span>{editingProfile ? 'Cancel Edit' : 'Edit Profile'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => (typeof onNavigate === 'function' ? onNavigate('wallet') : null)}
               style={{
-                padding: '10px 20px',
-                fontSize: '13px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '8px',
-                flex: isMobile ? '1' : 'none'
+                padding: '8px 13px', fontSize: '12px', borderRadius: '10px',
+                background: 'var(--bg-input)', border: '1px solid var(--border-medium)',
+                color: 'var(--text-primary)', fontWeight: 700, cursor: 'pointer',
+                display: 'inline-flex', alignItems: 'center', gap: '6px'
               }}
             >
-              <Film size={15} />
-              <span>Launch Studio</span>
+              <Zap size={13} fill="#ff4f00" color="#ff4f00" />
+              <span>{creditsTotal} Cr Wallet</span>
+              <ArrowUpRight size={13} />
             </button>
-            <button
-              onClick={fetchPublishingData}
-              className="btn-outline"
-              title="Refresh Account Data"
-              style={{ padding: '10px 14px', fontSize: '13px', display: 'flex', alignItems: 'center', gap: '6px' }}
-            >
-              <RefreshCw size={14} className={loadingChannels ? 'spin-animation' : ''} />
-              <span>Sync</span>
-            </button>
+
+            {typeof onNavigateToSettings === 'function' && (
+              <button
+                type="button"
+                onClick={onNavigateToSettings}
+                className="btn-outline"
+                style={{ padding: '8px 13px', fontSize: '12px' }}
+              >
+                Studio Settings
+              </button>
+            )}
           </div>
         </div>
 
-        {/* ── REAL LIVE USAGE & CREDIT METERS ───────────────────────── */}
-        {(() => {
-          const totalCr = billingSummary?.credits?.total ?? user?.credits ?? 90;
-          const subCr = billingSummary?.credits?.subscription ?? user?.subscriptionCredits ?? 0;
-          const topupCr = billingSummary?.credits?.topup ?? user?.topupCredits ?? totalCr;
-          const monthlyCapCr = Math.max(90, billingSummary?.plan?.monthlyCredits || 90);
-          const walletPct = billingSummary?.credits?.unlimited ? 100 : Math.min(100, Math.round((totalCr / Math.max(monthlyCapCr, totalCr, 1)) * 100));
-
-          const chatUsed = billingSummary?.usage?.chatUsedToday ?? user?.planEntitlements?.chat?.usedToday ?? 0;
-          const chatCap = billingSummary?.usage?.chatDailyCap ?? user?.planEntitlements?.chat?.dailyMessages ?? 10;
-          const chatPct = Math.min(100, Math.round((chatUsed / Math.max(1, chatCap)) * 100));
-
-          const uStats = billingSummary?.usage || {};
-          const monthlyRenders = (uStats.templatesThisMonth || 0) + (uStats.directorRunsThisMonth || 0) + (uStats.thumbnailsThisMonth || 0) + (uStats.stockRunsThisMonth || 0);
-          const apiCalls = uStats.apiCallsThisMonth || 0;
-
-          return (
-            <div style={{
-              marginTop: isMobile ? '18px' : '28px',
-              paddingTop: isMobile ? '16px' : '24px',
-              borderTop: '1px solid var(--border-subtle)',
-              display: 'grid',
-              gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fit, minmax(220px, 1fr))',
-              gap: isMobile ? '10px' : '16px'
-            }}>
-              <div style={{ background: 'var(--bg-input)', borderRadius: '14px', padding: '14px 16px', border: '1px solid var(--border-subtle)' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11.5px', color: 'var(--text-muted)', marginBottom: '6px' }}>
-                  <span>Bang Credits Wallet</span>
-                  <strong style={{ color: 'var(--text-primary)' }}>{billingSummary?.credits?.unlimited ? '∞ Unlimited' : `${totalCr} Cr (Sub ${subCr} • TopUp ${topupCr})`}</strong>
-                </div>
-                <div style={{ height: '6px', background: 'var(--bg-card)', borderRadius: '3px', overflow: 'hidden' }}>
-                  <div style={{ width: `${walletPct}%`, height: '100%', background: 'var(--accent-primary)' }} />
-                </div>
-              </div>
-
-              <div style={{ background: 'var(--bg-input)', borderRadius: '14px', padding: '14px 16px', border: '1px solid var(--border-subtle)' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11.5px', color: 'var(--text-muted)', marginBottom: '6px' }}>
-                  <span>Daily Chat Messages</span>
-                  <strong style={{ color: 'var(--text-primary)' }}>{chatUsed} / {chatCap} Today</strong>
-                </div>
-                <div style={{ height: '6px', background: 'var(--bg-card)', borderRadius: '3px', overflow: 'hidden' }}>
-                  <div style={{ width: `${chatPct}%`, height: '100%', background: '#10b981' }} />
-                </div>
-              </div>
-
-              <div style={{ background: 'var(--bg-input)', borderRadius: '14px', padding: '14px 16px', border: '1px solid var(--border-subtle)' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11.5px', color: 'var(--text-muted)', marginBottom: '6px' }}>
-                  <span>Monthly Activity ({uStats.month || 'Current'})</span>
-                  <strong style={{ color: 'var(--text-primary)' }}>{monthlyRenders} Renders • {apiCalls} API</strong>
-                </div>
-                <div style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
-                  Tpl {uStats.templatesThisMonth || 0} • Dir {uStats.directorRunsThisMonth || 0} • Thm {uStats.thumbnailsThisMonth || 0} • Stk {uStats.stockRunsThisMonth || 0}
-                </div>
-              </div>
+        {/* Inline Edit Profile Drawer */}
+        {editingProfile && (
+          <form
+            onSubmit={handleSaveProfileDetails}
+            style={{
+              paddingTop: '16px', borderTop: '1px solid var(--border-subtle)',
+              display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(3, 1fr) auto',
+              gap: '10px', alignItems: 'end'
+            }}
+          >
+            <div>
+              <label style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>Display Name</label>
+              <input
+                type="text"
+                required
+                value={profileForm.name}
+                onChange={(e) => setProfileForm(p => ({ ...p, name: e.target.value }))}
+                style={{ width: '100%', padding: '9px 12px', borderRadius: '10px', background: 'var(--bg-input)', border: '1px solid var(--border-medium)', color: 'var(--text-primary)', fontSize: '13px' }}
+              />
             </div>
-          );
-        })()}
+            <div>
+              <label style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>Studio / Brand Name</label>
+              <input
+                type="text"
+                placeholder="e.g. Mystery Vault Shorts"
+                value={profileForm.channel}
+                onChange={(e) => setProfileForm(p => ({ ...p, channel: e.target.value }))}
+                style={{ width: '100%', padding: '9px 12px', borderRadius: '10px', background: 'var(--bg-input)', border: '1px solid var(--border-medium)', color: 'var(--text-primary)', fontSize: '13px' }}
+              />
+            </div>
+            <div>
+              <label style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>Primary Content Niche</label>
+              <input
+                type="text"
+                placeholder="e.g. World Mysteries, Finance, Tech"
+                value={profileForm.niche}
+                onChange={(e) => setProfileForm(p => ({ ...p, niche: e.target.value }))}
+                style={{ width: '100%', padding: '9px 12px', borderRadius: '10px', background: 'var(--bg-input)', border: '1px solid var(--border-medium)', color: 'var(--text-primary)', fontSize: '13px' }}
+              />
+            </div>
+            <button type="submit" disabled={savingProfile} className="btn-glow" style={{ padding: '9px 18px', fontSize: '12.5px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+              <Save size={13} />
+              <span>{savingProfile ? 'Saving...' : 'Save'}</span>
+            </button>
+          </form>
+        )}
+
+        {/* Real Monthly Usage Metrics */}
+        <div style={{
+          display: 'grid',
+          gridTemplateColumns: isMobile ? 'repeat(2, 1fr)' : 'repeat(6, 1fr)',
+          gap: '10px',
+          paddingTop: '14px',
+          borderTop: '1px solid var(--border-subtle)'
+        }}>
+          {[
+            { label: 'YouTube Channels', val: channels.length },
+            { label: 'Production Sheets', val: sheetsList.length },
+            { label: 'Templates (Month)', val: usage.templatesThisMonth ?? 0 },
+            { label: 'Director Runs', val: usage.directorRunsThisMonth ?? 0 },
+            { label: 'Thumbnails', val: usage.thumbnailsThisMonth ?? 0 },
+            { label: 'API Requests', val: usage.apiCallsThisMonth ?? 0 }
+          ].map((stat, idx) => (
+            <div key={idx} style={{ padding: '10px 12px', borderRadius: '12px', background: 'var(--bg-input)' }}>
+              <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 600 }}>{stat.label}</div>
+              <div style={{ fontSize: '18px', fontWeight: 800, color: 'var(--text-primary)', marginTop: '2px', fontFamily: "'Space Grotesk', sans-serif" }}>{stat.val}</div>
+            </div>
+          ))}
+        </div>
       </div>
 
-      {/* ── PROFILE SUB-NAVIGATION TABS ────────────────────────────── */}
-      <div style={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: '8px',
-        overflowX: 'auto',
-        WebkitOverflowScrolling: 'touch',
-        paddingBottom: '8px',
-        marginBottom: isMobile ? '20px' : '28px',
-        borderBottom: '1px solid var(--border-subtle)'
-      }}>
+      {/* Horizontal Tab Bar */}
+      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '22px' }}>
         {[
-          { id: 'overview', label: 'YouTube Channels', count: channels.length, icon: <Film size={15} /> },
-          { id: 'sheets', label: 'Google Sheets Sync', count: sheetsList.length, icon: <Table size={15} /> },
-          { id: 'wallet', label: 'Billing & Ledger', icon: <CreditCard size={15} /> },
-          { id: 'api', label: 'API Keys & Developers', icon: <Key size={15} /> },
-          { id: 'security', label: 'Security & Access', icon: <ShieldCheck size={15} /> }
+          { id: 'overview', label: `Channels & Face Lock (${channels.length})`, icon: Film },
+          { id: 'sheets', label: `Google Sheets (${sheetsList.length})`, icon: FileSpreadsheet },
+          { id: 'wallet', label: 'Credit Snapshot', icon: Wallet },
+          { id: 'api', label: 'Developer API Keys', icon: Key },
+          { id: 'security', label: 'Security & Data', icon: ShieldCheck }
         ].map((tab) => {
+          const Icon = tab.icon;
           const isActive = activeTab === tab.id;
           return (
             <button
               key={tab.id}
               type="button"
-              onClick={() => {
-                audioEngine.playSfx('click');
-                setActiveTab(tab.id);
-              }}
+              onClick={() => { audioEngine.playSfx('click'); setActiveTab(tab.id); }}
               style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: isMobile ? '8px 12px' : '9px 16px',
-                borderRadius: '10px',
-                background: isActive ? 'var(--accent-primary)' : 'transparent',
-                color: isActive ? '#ffffff' : 'var(--text-secondary)',
-                border: 'none',
-                fontSize: isMobile ? '12px' : '13px',
-                fontWeight: isActive ? 700 : 500,
-                cursor: 'pointer',
-                whiteSpace: 'nowrap',
-                transition: 'all 0.15s ease'
+                padding: '9px 14px', borderRadius: '10px', cursor: 'pointer',
+                background: isActive ? 'var(--text-primary)' : 'var(--bg-card)',
+                color: isActive ? 'var(--bg-app)' : 'var(--text-secondary)',
+                border: `1px solid ${isActive ? 'var(--text-primary)' : 'var(--border-subtle)'}`,
+                fontSize: '12.5px', fontWeight: 700,
+                display: 'inline-flex', alignItems: 'center', gap: '7px'
               }}
             >
-              {tab.icon}
+              <Icon size={14} />
               <span>{tab.label}</span>
-              {typeof tab.count === 'number' && (
-                <span style={{
-                  background: isActive ? 'rgba(255,255,255,0.25)' : 'var(--bg-pill)',
-                  padding: '1px 6px',
-                  borderRadius: '10px',
-                  fontSize: '11px',
-                  fontWeight: 700
-                }}>
-                  {tab.count}
-                </span>
-              )}
             </button>
           );
         })}
       </div>
 
-      {/* ── TAB 1: YOUTUBE & PLATFORMS ─────────────────────────────── */}
+      {/* TAB 1: CHANNELS & FACE LOCK */}
       {activeTab === 'overview' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: isMobile ? '18px' : '28px' }}>
-          <div className="saas-card" style={{ padding: isMobile ? '20px 14px' : '32px', borderRadius: isMobile ? '18px' : '24px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '20px', flexWrap: 'wrap', gap: '14px' }}>
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <div style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#ef4444', boxShadow: '0 0 10px #ef4444' }} />
-                  <h2 className="font-display" style={{ fontSize: isMobile ? '16px' : '18px', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
-                    Connected YouTube Channels
-                  </h2>
-                  <span style={{ fontSize: '12px', background: 'var(--bg-input)', padding: '2px 8px', borderRadius: '99px', color: 'var(--text-muted)' }}>
-                    {channels.length} Linked
-                  </span>
-                </div>
-                <p style={{ fontSize: '13px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                  Select which YouTube channel your generated videos automatically upload to directly from the Studio.
-                </p>
-              </div>
+        <div style={{ ...cardSurface, padding: isMobile ? '18px 14px' : '26px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '18px' }}>
+            <div>
+              <h2 className="font-display" style={{ fontSize: '18px', fontWeight: 800, margin: 0 }}>
+                Connected YouTube Channels
+              </h2>
+              <p style={{ fontSize: '13px', color: 'var(--text-secondary)', margin: '4px 0 0' }}>
+                Direct OAuth publishing and recurring presenter face lock for autonomous pipelines.
+              </p>
+            </div>
+            <button type="button" onClick={handleConnectGoogle} className="btn-glow" style={{ padding: '9px 16px', fontSize: '12.5px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+              <Plus size={15} />
+              <span>Connect YouTube Channel</span>
+            </button>
+          </div>
 
+          {channels.some(c => c.needsReconnect || c.isTokenExpired) && (
+            <div style={{
+              marginBottom: '16px', padding: '12px 16px', borderRadius: '12px',
+              background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.35)',
+              display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#f87171', fontSize: '13px', fontWeight: 600 }}>
+                <AlertTriangle size={16} />
+                <span>One or more Google tokens expired. Reconnect OAuth to keep auto-upload active.</span>
+              </div>
+              <button type="button" onClick={handleConnectGoogle} className="btn-outline" style={{ padding: '6px 12px', fontSize: '12px' }}>
+                Reconnect Now
+              </button>
+            </div>
+          )}
+
+          {loadingChannels ? (
+            <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '13px' }}>Loading connected channels...</div>
+          ) : channels.length === 0 ? (
+            <div style={{ padding: '32px 20px', textAlign: 'center', borderRadius: '14px', background: 'var(--bg-input)', border: '1px dashed var(--border-medium)' }}>
+              <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-primary)' }}>No YouTube channels connected yet</div>
+              <p style={{ fontSize: '12.5px', color: 'var(--text-muted)', margin: '6px 0 14px' }}>
+                Link your YouTube channel once via Google OAuth 2.0 to publish Shorts directly from BangAI.
+              </p>
+              <button type="button" onClick={handleConnectGoogle} className="btn-outline" style={{ padding: '8px 16px', fontSize: '12.5px' }}>
+                Connect Google / YouTube
+              </button>
+            </div>
+          ) : (
+            <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fill, minmax(330px, 1fr))', gap: '16px' }}>
+              {channels.map((ch) => (
+                <div key={ch.channelId} style={{ padding: '16px', borderRadius: '14px', background: 'var(--bg-input)', border: `1px solid ${ch.isDefault ? 'rgba(16,185,129,0.45)' : 'var(--border-subtle)'}`, display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                    {ch.thumbnailUrl || ch.avatarUrl ? (
+                      <img src={ch.thumbnailUrl || ch.avatarUrl} alt="" style={{ width: '42px', height: '42px', borderRadius: '50%', objectFit: 'cover' }} />
+                    ) : (
+                      <div style={{ width: '42px', height: '42px', borderRadius: '50%', background: '#ef4444', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800 }}>YT</div>
+                    )}
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontSize: '14px', fontWeight: 800, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {ch.channelTitle || 'YouTube Channel'}
+                      </div>
+                      <div style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>
+                        {ch.subscriberCount ? `${Number(ch.subscriberCount).toLocaleString()} subs · ` : ''}
+                        {ch.customUrl || ch.channelId}
+                      </div>
+                    </div>
+                    {ch.isDefault && (
+                      <span style={{ fontSize: '10.5px', fontWeight: 800, color: '#10b981', background: 'rgba(16,185,129,0.12)', padding: '2px 8px', borderRadius: '99px' }}>Default</span>
+                    )}
+                  </div>
+
+                  {/* Face Lock Box */}
+                  <div style={{ padding: '10px 12px', borderRadius: '10px', background: 'var(--bg-card)', border: '1px solid var(--border-subtle)' }}>
+                    <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '6px' }}>
+                      Recurring Character Face Lock
+                    </div>
+                    {editingFaceChannelId === ch.channelId ? (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                        <input
+                          type="url"
+                          placeholder="Portrait image URL (https://...)"
+                          value={faceForm.characterImageUrl}
+                          onChange={(e) => setFaceForm(f => ({ ...f, characterImageUrl: e.target.value }))}
+                          style={{ padding: '7px 10px', borderRadius: '8px', background: 'var(--bg-input)', border: '1px solid var(--border-medium)', fontSize: '12px', color: 'var(--text-primary)' }}
+                        />
+                        <div style={{ display: 'flex', gap: '6px' }}>
+                          <input
+                            type="text"
+                            placeholder="Character name (optional)"
+                            value={faceForm.characterName}
+                            onChange={(e) => setFaceForm(f => ({ ...f, characterName: e.target.value }))}
+                            style={{ flex: 1, padding: '7px 10px', borderRadius: '8px', background: 'var(--bg-input)', border: '1px solid var(--border-medium)', fontSize: '12px', color: 'var(--text-primary)' }}
+                          />
+                          <select
+                            value={faceForm.characterGender}
+                            onChange={(e) => setFaceForm(f => ({ ...f, characterGender: e.target.value }))}
+                            style={{ padding: '7px 8px', borderRadius: '8px', background: 'var(--bg-input)', border: '1px solid var(--border-medium)', fontSize: '12px', color: 'var(--text-primary)' }}
+                          >
+                            <option value="auto">Auto</option>
+                            <option value="female">Female</option>
+                            <option value="male">Male</option>
+                          </select>
+                        </div>
+                        {faceError && <div style={{ fontSize: '11.5px', color: '#ef4444' }}>{faceError}</div>}
+                        <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end' }}>
+                          <button type="button" onClick={() => setEditingFaceChannelId(null)} className="btn-outline" style={{ padding: '4px 10px', fontSize: '11.5px' }}>Cancel</button>
+                          <button type="button" disabled={savingFace} onClick={() => handleSaveChannelFace(ch.channelId)} className="btn-glow" style={{ padding: '4px 12px', fontSize: '11.5px' }}>
+                            {savingFace ? 'Saving...' : 'Save Face'}
+                          </button>
+                        </div>
+                      </div>
+                    ) : ch.characterImageUrl ? (
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <img src={ch.characterImageUrl} alt="" style={{ width: '30px', height: '30px', borderRadius: '8px', objectFit: 'cover' }} />
+                          <span style={{ fontSize: '12px', fontWeight: 600 }}>{ch.characterName || 'Saved Persona'}</span>
+                        </div>
+                        <div style={{ display: 'flex', gap: '6px' }}>
+                          <button type="button" onClick={() => handleOpenFaceEditor(ch)} className="btn-outline" style={{ padding: '4px 9px', fontSize: '11px' }}>Edit</button>
+                          <button type="button" onClick={() => handleRemoveChannelFace(ch.channelId)} style={{ background: 'none', border: 'none', color: '#ef4444', fontSize: '11px', fontWeight: 700, cursor: 'pointer' }}>Remove</button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                        <span style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>No fixed face set</span>
+                        <button type="button" onClick={() => handleOpenFaceEditor(ch)} className="btn-outline" style={{ padding: '4px 10px', fontSize: '11px' }}>+ Set Face</button>
+                      </div>
+                    )}
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px' }}>
+                    {!ch.isDefault ? (
+                      <button type="button" onClick={() => handleSetDefaultChannel(ch.channelId)} style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px', padding: 0 }}>
+                        <Star size={12} /> Set Default
+                      </button>
+                    ) : (
+                      <span style={{ color: '#10b981', fontWeight: 700 }}>Active Upload Target</span>
+                    )}
+                    <button type="button" onClick={() => handleDisconnectChannel(ch.channelId, ch.channelTitle)} style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                      <Trash2 size={12} /> Disconnect
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 2: GOOGLE SHEETS */}
+      {activeTab === 'sheets' && (
+        <div style={{ ...cardSurface, padding: isMobile ? '18px 14px' : '26px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '18px' }}>
+            <div>
+              <h2 className="font-display" style={{ fontSize: '18px', fontWeight: 800, margin: 0 }}>Google Sheets Anti-Repeat Logs</h2>
+              <p style={{ fontSize: '13px', color: 'var(--text-secondary)', margin: '4px 0 0' }}>
+                Tracks generated topics, video links, and YouTube URLs automatically across runs.
+              </p>
+            </div>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              <button type="button" onClick={() => setShowAddSheetModal(true)} className="btn-outline" style={{ padding: '8px 14px', fontSize: '12.5px' }}>
+                + Link Existing Sheet
+              </button>
+              <button type="button" disabled={isSubmittingSheet} onClick={handleAutoCreateSheet} className="btn-glow" style={{ padding: '8px 16px', fontSize: '12.5px' }}>
+                {isSubmittingSheet ? 'Creating...' : '1-Click Auto Create Sheet'}
+              </button>
+            </div>
+          </div>
+
+          {sheetsList.length === 0 ? (
+            <div style={{ padding: '28px', textAlign: 'center', borderRadius: '14px', background: 'var(--bg-input)', border: '1px dashed var(--border-medium)', fontSize: '13px', color: 'var(--text-muted)' }}>
+              No Google Sheets connected yet. Auto-create a structured production log in Google Drive or paste an existing Sheet URL.
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              {sheetsList.map((s) => (
+                <div key={s.sheetId || s.spreadsheetId} style={{
+                  padding: '14px 16px', borderRadius: '12px', background: 'var(--bg-input)',
+                  border: `1px solid ${s.isDefault ? 'rgba(16,185,129,0.45)' : 'var(--border-subtle)'}`,
+                  display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px'
+                }}>
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: '14px', color: 'var(--text-primary)' }}>
+                      {s.title || 'Production Log'} {s.isDefault && <span style={{ fontSize: '11px', color: '#10b981', marginLeft: '6px' }}>● Default</span>}
+                    </div>
+                    <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', fontFamily: 'JetBrains Mono, monospace', marginTop: '2px' }}>
+                      {s.spreadsheetId}
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                    {s.url && (
+                      <a href={s.url} target="_blank" rel="noreferrer" className="btn-outline" style={{ padding: '6px 10px', fontSize: '11.5px', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                        Open <ExternalLink size={11} />
+                      </a>
+                    )}
+                    {!s.isDefault && (
+                      <button type="button" onClick={() => handleSetDefaultSheet(s.sheetId || s.spreadsheetId)} className="btn-outline" style={{ padding: '6px 10px', fontSize: '11.5px' }}>
+                        Set Default
+                      </button>
+                    )}
+                    <button type="button" onClick={() => handleDisconnectSheet(s.sheetId || s.spreadsheetId, s.title)} style={{ background: 'none', border: 'none', color: '#ef4444', fontSize: '12px', cursor: 'pointer', fontWeight: 700 }}>
+                      Remove
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 3: CREDIT SNAPSHOT */}
+      {activeTab === 'wallet' && (
+        <div style={{ ...cardSurface, padding: isMobile ? '18px 14px' : '26px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '18px' }}>
+            <div>
+              <h2 className="font-display" style={{ fontSize: '18px', fontWeight: 800, margin: 0 }}>Credit Balance Overview</h2>
+              <p style={{ fontSize: '13px', color: 'var(--text-secondary)', margin: '4px 0 0' }}>
+                Tier: <strong>{planName}</strong> · Spent this month: <strong>{billingSummary?.credits?.spentThisMonth ?? 0} Cr</strong>
+              </p>
+            </div>
+            <button type="button" onClick={() => onNavigate?.('wallet')} className="btn-glow" style={{ padding: '9px 16px', fontSize: '12.5px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+              <span>Open Dedicated Credit Wallet</span>
+              <ArrowUpRight size={14} />
+            </button>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(3, 1fr)', gap: '12px' }}>
+            <div style={{ padding: '16px', borderRadius: '14px', background: 'var(--bg-input)' }}>
+              <div style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>Total Spendable Balance</div>
+              <div style={{ fontSize: '26px', fontWeight: 900, color: '#ff6d2b', marginTop: '4px' }}>{creditsTotal} Cr</div>
+            </div>
+            <div style={{ padding: '16px', borderRadius: '14px', background: 'var(--bg-input)' }}>
+              <div style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>Monthly Allowance</div>
+              <div style={{ fontSize: '26px', fontWeight: 900, color: '#38bdf8', marginTop: '4px' }}>{billingSummary?.credits?.subscription ?? 0} Cr</div>
+            </div>
+            <div style={{ padding: '16px', borderRadius: '14px', background: 'var(--bg-input)' }}>
+              <div style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>Permanent Top-Up Credits</div>
+              <div style={{ fontSize: '26px', fontWeight: 900, color: '#10b981', marginTop: '4px' }}>{billingSummary?.credits?.topup ?? user?.credits ?? 90} Cr</div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: API KEYS */}
+      {activeTab === 'api' && (
+        <div style={{ ...cardSurface, padding: isMobile ? '18px 14px' : '26px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '18px' }}>
+            <div>
+              <h2 className="font-display" style={{ fontSize: '18px', fontWeight: 800, margin: 0 }}>Developer API Keys</h2>
+              <p style={{ fontSize: '13px', color: 'var(--text-secondary)', margin: '4px 0 0' }}>
+                {billingSummary?.entitlements?.api?.enabled
+                  ? `Enabled on ${planName} (${billingSummary.entitlements.api.rpm} RPM · Scopes: ${(billingSummary.entitlements.api.allowedScopes || []).join(', ')})`
+                  : 'REST API keys unlock starting on the Starter plan (templates & jobs).'}
+              </p>
+            </div>
+            <button type="button" onClick={() => onNavigate?.('api')} className="btn-outline" style={{ padding: '8px 14px', fontSize: '12.5px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+              <Code2 size={14} />
+              <span>Interactive API Docs</span>
+            </button>
+          </div>
+
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '14px' }}>
+            <input
+              type="text"
+              placeholder="Key label (e.g. n8n Production)"
+              value={newKeyName}
+              onChange={(e) => setNewKeyName(e.target.value)}
+              style={{ flex: 1, minWidth: '200px', padding: '9px 12px', borderRadius: '10px', background: 'var(--bg-input)', border: '1px solid var(--border-medium)', color: 'var(--text-primary)', fontSize: '13px' }}
+            />
+            <button type="button" disabled={creatingKey} onClick={handleCreateRealApiKey} className="btn-glow" style={{ padding: '9px 16px', fontSize: '12.5px' }}>
+              {creatingKey ? 'Creating...' : '+ Generate Live Key'}
+            </button>
+          </div>
+
+          {keyActionError && <div style={{ color: '#f87171', fontSize: '12.5px', marginBottom: '12px' }}>{keyActionError}</div>}
+
+          {revealedSecretKey && (
+            <div style={{ padding: '12px 14px', borderRadius: '12px', background: 'rgba(16,185,129,0.1)', border: '1px solid rgba(16,185,129,0.35)', marginBottom: '14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
+              <code style={{ fontSize: '12.5px', color: '#10b981', wordBreak: 'break-all' }}>{revealedSecretKey}</code>
               <button
-                onClick={handleConnectGoogle}
-                className="btn-glow"
-                style={{
-                  padding: '9px 18px',
-                  fontSize: '13px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '6px',
-                  width: isMobile ? '100%' : 'auto',
-                  background: 'linear-gradient(135deg, #ef4444, #dc2626)',
-                  boxShadow: '0 0 20px rgba(239, 68, 68, 0.4)'
-                }}
+                type="button"
+                onClick={() => { navigator.clipboard.writeText(revealedSecretKey); setCopiedKey(true); setTimeout(() => setCopiedKey(false), 2000); }}
+                className="btn-outline"
+                style={{ padding: '5px 10px', fontSize: '11.5px', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
               >
-                <Plus size={16} />
-                <span>+ Connect YouTube Channel</span>
+                {copiedKey ? <Check size={12} color="#10b981" /> : <Copy size={12} />}
+                <span>{copiedKey ? 'Copied' : 'Copy'}</span>
+              </button>
+            </div>
+          )}
+
+          {(billingSummary?.apiKeys || []).length === 0 ? (
+            <div style={{ padding: '20px', borderRadius: '12px', background: 'var(--bg-input)', color: 'var(--text-muted)', fontSize: '13px' }}>
+              No active developer API keys yet.
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              {(billingSummary?.apiKeys || []).map((k) => (
+                <div key={k.id} style={{ padding: '12px 14px', borderRadius: '12px', background: 'var(--bg-input)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: '13px' }}>{k.name}</div>
+                    <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', fontFamily: 'JetBrains Mono, monospace' }}>
+                      {k.prefix}•••••••• · Created {k.createdAt ? new Date(k.createdAt).toLocaleDateString() : '—'}
+                    </div>
+                  </div>
+                  <button type="button" onClick={() => handleRevokeRealApiKey(k.id)} style={{ background: 'none', border: 'none', color: '#ef4444', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}>
+                    Revoke
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 5: REAL SECURITY & DATA */}
+      {activeTab === 'security' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+          {/* Auth Methods & Password Management */}
+          <div style={{ ...cardSurface, padding: isMobile ? '18px 14px' : '26px' }}>
+            <h2 className="font-display" style={{ fontSize: '18px', fontWeight: 800, margin: '0 0 14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <Lock size={17} color="#10b981" />
+              <span>Authentication & Password</span>
+            </h2>
+
+            <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: '12px', marginBottom: '20px' }}>
+              <div style={{ padding: '14px', borderRadius: '12px', background: 'var(--bg-input)' }}>
+                <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-secondary)' }}>Email & Password Sign-In</div>
+                <div style={{ fontSize: '13.5px', fontWeight: 800, marginTop: '4px', color: user?.hasPassword ? '#10b981' : '#f59e0b' }}>
+                  {user?.hasPassword ? 'Configured (PBKDF2 Protected)' : 'Not Set Yet (Google OAuth Account)'}
+                </div>
+              </div>
+              <div style={{ padding: '14px', borderRadius: '12px', background: 'var(--bg-input)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                <div>
+                  <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-secondary)' }}>Google OAuth Integration</div>
+                  <div style={{ fontSize: '13.5px', fontWeight: 800, marginTop: '4px', color: isGoogleLinked ? '#10b981' : 'var(--text-muted)' }}>
+                    {isGoogleLinked ? 'Connected' : 'Not Connected'}
+                  </div>
+                </div>
+                {!isGoogleLinked && (
+                  <button type="button" onClick={handleConnectGoogle} className="btn-outline" style={{ padding: '6px 12px', fontSize: '11.5px' }}>Connect</button>
+                )}
+              </div>
+            </div>
+
+            <form onSubmit={handleChangePassword} style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fit, minmax(190px, 1fr)) auto', gap: '10px', alignItems: 'end' }}>
+              {user?.hasPassword && (
+                <div>
+                  <label style={{ fontSize: '11.5px', color: 'var(--text-secondary)', fontWeight: 700, display: 'block', marginBottom: '5px' }}>Current Password</label>
+                  <input
+                    type="password"
+                    required
+                    value={pwForm.currentPassword}
+                    onChange={(e) => setPwForm(p => ({ ...p, currentPassword: e.target.value }))}
+                    style={{ width: '100%', padding: '9px 12px', borderRadius: '10px', background: 'var(--bg-input)', border: '1px solid var(--border-medium)', color: 'var(--text-primary)', fontSize: '13px' }}
+                  />
+                </div>
+              )}
+              <div>
+                <label style={{ fontSize: '11.5px', color: 'var(--text-secondary)', fontWeight: 700, display: 'block', marginBottom: '5px' }}>
+                  {user?.hasPassword ? 'New Password (min 6 chars)' : 'Set Account Password'}
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={pwForm.newPassword}
+                  onChange={(e) => setPwForm(p => ({ ...p, newPassword: e.target.value }))}
+                  style={{ width: '100%', padding: '9px 12px', borderRadius: '10px', background: 'var(--bg-input)', border: '1px solid var(--border-medium)', color: 'var(--text-primary)', fontSize: '13px' }}
+                />
+              </div>
+              <div>
+                <label style={{ fontSize: '11.5px', color: 'var(--text-secondary)', fontWeight: 700, display: 'block', marginBottom: '5px' }}>Confirm Password</label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={pwForm.confirmPassword}
+                  onChange={(e) => setPwForm(p => ({ ...p, confirmPassword: e.target.value }))}
+                  style={{ width: '100%', padding: '9px 12px', borderRadius: '10px', background: 'var(--bg-input)', border: '1px solid var(--border-medium)', color: 'var(--text-primary)', fontSize: '13px' }}
+                />
+              </div>
+              <button type="submit" disabled={savingPw} className="btn-glow" style={{ padding: '9px 18px', fontSize: '12.5px' }}>
+                {savingPw ? 'Updating...' : (user?.hasPassword ? 'Update Password' : 'Set Password')}
+              </button>
+            </form>
+          </div>
+
+          {/* Export Full Data + Delete Account */}
+          <div style={{ ...cardSurface, padding: isMobile ? '18px 14px' : '26px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', paddingBottom: '16px', borderBottom: '1px solid var(--border-subtle)' }}>
+              <div>
+                <div style={{ fontWeight: 800, fontSize: '15px', color: 'var(--text-primary)' }}>Export Full Account Data (JSON)</div>
+                <div style={{ fontSize: '12.5px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                  Download your profile, channels metadata, sheets, credit ledger, automations, and recent threads. Secrets excluded.
+                </div>
+              </div>
+              <button type="button" disabled={exportingData} onClick={handleExportFullData} className="btn-outline" style={{ padding: '8px 14px', fontSize: '12.5px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                <Download size={14} />
+                <span>{exportingData ? 'Exporting...' : 'Download Export'}</span>
               </button>
             </div>
 
-            {/* Expired Token Notice Banner */}
-            {channels.some(c => c.needsReconnect || c.isTokenExpired) && (
-              <div style={{
-                background: 'rgba(239, 68, 68, 0.1)',
-                border: '1.5px solid rgba(239, 68, 68, 0.4)',
-                borderRadius: '16px',
-                padding: '14px 18px',
-                marginBottom: '20px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                flexWrap: 'wrap',
-                gap: '12px'
-              }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <AlertTriangle size={20} color="#ef4444" style={{ flexShrink: 0 }} />
-                  <div>
-                    <div style={{ fontSize: '13.5px', fontWeight: 700, color: '#ef4444' }}>
-                      Action Required: YouTube Token Expired
-                    </div>
-                    <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                      Google requires periodic re-authorization. Click Reconnect to resume automated publishing.
-                    </div>
-                  </div>
-                </div>
-                <button
-                  onClick={handleConnectGoogle}
-                  style={{
-                    background: 'linear-gradient(135deg, #ef4444, #dc2626)',
-                    color: '#fff',
-                    border: 'none',
-                    borderRadius: '8px',
-                    padding: '7px 16px',
-                    fontSize: '12px',
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px'
-                  }}
-                >
-                  <RefreshCw size={13} />
-                  <span>⚡ Reconnect Channel</span>
-                </button>
-              </div>
-            )}
-
-            {channels.length === 0 ? (
-              <div style={{
-                background: 'var(--bg-input)',
-                borderRadius: '16px',
-                padding: '36px 20px',
-                textAlign: 'center',
-                border: '1px dashed var(--border-medium)'
-              }}>
-                <div style={{
-                  width: '48px',
-                  height: '48px',
-                  borderRadius: '50%',
-                  background: 'rgba(239, 68, 68, 0.1)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  margin: '0 auto 12px auto'
-                }}>
-                  <Film size={24} color="#ef4444" />
-                </div>
-                <h3 style={{ fontSize: '15px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '6px' }}>
-                  No YouTube Channels Connected
-                </h3>
-                <p style={{ fontSize: '13px', color: 'var(--text-muted)', maxWidth: '440px', margin: '0 auto 16px auto' }}>
-                  Connect your YouTube channel to enable 1-click autonomous uploading of AI-generated videos and Shorts directly from Bang AI.
-                </p>
-                <button
-                  onClick={handleConnectGoogle}
-                  className="btn-glow"
-                  style={{ padding: '8px 18px', fontSize: '13px', margin: '0 auto', background: 'linear-gradient(135deg, #ef4444, #dc2626)' }}
-                >
-                  + Connect YouTube Channel
-                </button>
-              </div>
-            ) : (
-              <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fill, minmax(min(320px, 100%), 1fr))', gap: '16px' }}>
-                {channels.map((ch) => {
-                  const isExpired = !!(ch.needsReconnect || ch.isTokenExpired);
-                  return (
-                    <div 
-                      key={ch.channelId}
-                      style={{
-                        background: 'var(--bg-input)',
-                        border: isExpired ? '1.5px solid #ef4444' : (ch.isDefault ? '1.5px solid var(--accent-primary)' : '1px solid var(--border-subtle)'),
-                        borderRadius: '16px',
-                        padding: '18px',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '12px',
-                        position: 'relative'
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                          {ch.avatarUrl ? (
-                            <img 
-                              src={ch.avatarUrl} 
-                              alt={ch.channelTitle} 
-                              style={{ width: '42px', height: '42px', borderRadius: '50%', objectFit: 'cover', border: isExpired ? '2px solid #ef4444' : '2px solid var(--border-subtle)' }}
-                            />
-                          ) : (
-                            <div style={{
-                              width: '42px',
-                              height: '42px',
-                              borderRadius: '50%',
-                              background: 'rgba(239, 68, 68, 0.2)',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              color: '#ef4444',
-                              fontWeight: 800
-                            }}>
-                              {ch.channelTitle ? ch.channelTitle[0].toUpperCase() : 'Y'}
-                            </div>
-                          )}
-                          <div>
-                            <div style={{ fontSize: '15px', fontWeight: 800, color: 'var(--text-primary)' }}>
-                              {ch.channelTitle}
-                            </div>
-                            <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                              {ch.customUrl || `@${ch.channelId.substring(0, 10)}`}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          {ch.isDefault && (
-                            <span style={{
-                              fontSize: '10.5px',
-                              fontWeight: 700,
-                              color: '#fbbf24',
-                              background: 'rgba(251, 191, 36, 0.15)',
-                              padding: '2px 7px',
-                              borderRadius: '99px',
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '3px'
-                            }}>
-                              <Star size={10} /> Default
-                            </span>
-                          )}
-                          {isExpired ? (
-                            <span style={{
-                              fontSize: '11px',
-                              fontWeight: 700,
-                              color: '#ef4444',
-                              background: 'rgba(239, 68, 68, 0.18)',
-                              padding: '3px 8px',
-                              borderRadius: '99px'
-                            }}>
-                              Expired
-                            </span>
-                          ) : (
-                            <span style={{
-                              fontSize: '11px',
-                              fontWeight: 700,
-                              color: '#10b981',
-                              background: 'rgba(16, 185, 129, 0.12)',
-                              padding: '3px 8px',
-                              borderRadius: '99px',
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '4px'
-                            }}>
-                              <CheckCircle2 size={11} /> Verified
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      <div style={{
-                        display: 'grid',
-                        gridTemplateColumns: '1fr 1fr',
-                        gap: '8px',
-                        background: 'var(--bg-elevated)',
-                        padding: '8px 12px',
-                        borderRadius: '10px',
-                        fontSize: '12px'
-                      }}>
-                        <div>
-                          <span style={{ color: 'var(--text-muted)' }}>Subscribers:</span>{' '}
-                          <strong style={{ color: 'var(--text-primary)' }}>
-                            {Number(ch.subscriberCount || 0).toLocaleString()}
-                          </strong>
-                        </div>
-                        <div>
-                          <span style={{ color: 'var(--text-muted)' }}>Default Privacy:</span>{' '}
-                          <strong style={{ color: 'var(--text-primary)', textTransform: 'capitalize' }}>
-                            {ch.defaultPrivacy || 'Public'}
-                          </strong>
-                        </div>
-                      </div>
-
-                      {/* ── PERMANENT CHANNEL FACE SECTION ──────────────────────── */}
-                      <div style={{
-                        background: 'var(--bg-card)',
-                        border: '1px solid var(--border-subtle)',
-                        borderRadius: '12px',
-                        padding: '12px',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '8px'
-                      }}>
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                          <span style={{
-                            fontSize: '11px',
-                            fontWeight: 700,
-                            color: 'var(--text-muted)',
-                            textTransform: 'uppercase',
-                            letterSpacing: '0.04em',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '5px'
-                          }}>
-                            <span>👤</span> Permanent Channel Face
-                          </span>
-                          {ch.characterImageUrl && (
-                            <span style={{
-                              fontSize: '10px',
-                              fontWeight: 700,
-                              color: '#10b981',
-                              background: 'rgba(16, 185, 129, 0.12)',
-                              padding: '2px 7px',
-                              borderRadius: '99px'
-                            }}>
-                              Active Face
-                            </span>
-                          )}
-                        </div>
-
-                        {editingFaceChannelId === ch.channelId ? (
-                          /* Inline Face Editor */
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', paddingTop: '4px' }}>
-                            <div>
-                              <label style={{ fontSize: '10.5px', fontWeight: 600, color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>
-                                Character Photo URL (ImgBB direct link)
-                              </label>
-                              <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                                <input
-                                  type="url"
-                                  value={faceForm.characterImageUrl}
-                                  onChange={e => setFaceForm(prev => ({ ...prev, characterImageUrl: e.target.value }))}
-                                  placeholder="https://i.ibb.co/...jpg"
-                                  style={{
-                                    flex: 1,
-                                    padding: '7px 10px',
-                                    borderRadius: '8px',
-                                    border: '1px solid var(--border-subtle)',
-                                    background: 'var(--bg-input)',
-                                    color: 'var(--text-primary)',
-                                    fontSize: '12px',
-                                    outline: 'none'
-                                  }}
-                                />
-                                {faceForm.characterImageUrl.trim() && (
-                                  <div style={{ width: '32px', height: '32px', borderRadius: '6px', overflow: 'hidden', border: '1px solid #10b981', flexShrink: 0 }}>
-                                    <img
-                                      src={faceForm.characterImageUrl.trim()}
-                                      alt="Face Preview"
-                                      onError={e => { e.target.style.display = 'none'; }}
-                                      style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                                    />
-                                  </div>
-                                )}
-                              </div>
-                            </div>
-
-                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-                              <div>
-                                <label style={{ fontSize: '10.5px', fontWeight: 600, color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>
-                                  Character Name (Optional)
-                                </label>
-                                <input
-                                  type="text"
-                                  maxLength={40}
-                                  value={faceForm.characterName}
-                                  onChange={e => setFaceForm(prev => ({ ...prev, characterName: e.target.value }))}
-                                  placeholder="e.g. Aryan or Ananya"
-                                  style={{
-                                    width: '100%',
-                                    padding: '7px 10px',
-                                    borderRadius: '8px',
-                                    border: '1px solid var(--border-subtle)',
-                                    background: 'var(--bg-input)',
-                                    color: 'var(--text-primary)',
-                                    fontSize: '12px',
-                                    outline: 'none',
-                                    boxSizing: 'border-box'
-                                  }}
-                                />
-                              </div>
-
-                              <div>
-                                <label style={{ fontSize: '10.5px', fontWeight: 600, color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>
-                                  Gender
-                                </label>
-                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '4px' }}>
-                                  {[
-                                    { id: 'auto', label: 'Auto' },
-                                    { id: 'female', label: 'Female' },
-                                    { id: 'male', label: 'Male' }
-                                  ].map(g => (
-                                    <button
-                                      key={g.id}
-                                      type="button"
-                                      onClick={() => setFaceForm(prev => ({ ...prev, characterGender: g.id }))}
-                                      style={{
-                                        padding: '6px 2px',
-                                        borderRadius: '6px',
-                                        cursor: 'pointer',
-                                        border: faceForm.characterGender === g.id ? '1.5px solid #10b981' : '1px solid var(--border-subtle)',
-                                        background: faceForm.characterGender === g.id ? 'rgba(16, 185, 129, 0.15)' : 'var(--bg-input)',
-                                        color: faceForm.characterGender === g.id ? '#10b981' : 'var(--text-muted)',
-                                        fontSize: '10.5px',
-                                        fontWeight: faceForm.characterGender === g.id ? 700 : 500
-                                      }}
-                                    >
-                                      {g.label}
-                                    </button>
-                                  ))}
-                                </div>
-                              </div>
-                            </div>
-
-                            {faceError && (
-                              <div style={{ fontSize: '11px', color: '#ef4444', background: 'rgba(239, 68, 68, 0.1)', padding: '6px 8px', borderRadius: '6px' }}>
-                                ⚠️ {faceError}
-                              </div>
-                            )}
-
-                            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '2px' }}>
-                              <button
-                                type="button"
-                                onClick={handleCancelFaceEditor}
-                                disabled={savingFace}
-                                style={{
-                                  background: 'none',
-                                  border: '1px solid var(--border-subtle)',
-                                  borderRadius: '6px',
-                                  padding: '5px 12px',
-                                  color: 'var(--text-muted)',
-                                  fontSize: '11px',
-                                  fontWeight: 600,
-                                  cursor: 'pointer'
-                                }}
-                              >
-                                Cancel
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleSaveChannelFace(ch.channelId)}
-                                disabled={savingFace}
-                                style={{
-                                  background: '#10b981',
-                                  border: 'none',
-                                  borderRadius: '6px',
-                                  padding: '5px 14px',
-                                  color: '#fff',
-                                  fontSize: '11px',
-                                  fontWeight: 700,
-                                  cursor: 'pointer',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  gap: '4px'
-                                }}
-                              >
-                                {savingFace ? 'Saving...' : 'Save Face'}
-                              </button>
-                            </div>
-                          </div>
-                        ) : ch.characterImageUrl ? (
-                          /* Face Displayed */
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                              <div style={{ width: '40px', height: '40px', borderRadius: '8px', overflow: 'hidden', border: '1.5px solid #10b981', flexShrink: 0, background: 'var(--bg-input)' }}>
-                                <img
-                                  src={ch.characterImageUrl}
-                                  alt={ch.characterName || 'Channel Face'}
-                                  onError={e => {
-                                    e.target.style.display = 'none';
-                                    e.target.parentElement.innerHTML = '<div style=\"width:100%;height:100%;display:flex;align-items:center;justify-content:center;color:#ef4444;font-size:10px;\">Invalid</div>';
-                                  }}
-                                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                                />
-                              </div>
-                              <div>
-                                <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-primary)' }}>
-                                  {ch.characterName || 'Consistent Channel Influencer'}
-                                </div>
-                                <div style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px' }}>
-                                  <span style={{ textTransform: 'capitalize' }}>
-                                    {ch.characterGender === 'female' ? '👩 Female' : (ch.characterGender === 'male' ? '👨 Male' : '✨ Auto Balanced')}
-                                  </span>
-                                  <span>·</span>
-                                  <span style={{ color: '#10b981' }}>Reused across videos</span>
-                                </div>
-                              </div>
-                            </div>
-
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                              <button
-                                type="button"
-                                onClick={() => handleOpenFaceEditor(ch)}
-                                style={{
-                                  background: 'var(--bg-elevated)',
-                                  border: '1px solid var(--border-subtle)',
-                                  borderRadius: '6px',
-                                  padding: '5px 10px',
-                                  color: 'var(--text-primary)',
-                                  fontSize: '11px',
-                                  fontWeight: 600,
-                                  cursor: 'pointer'
-                                }}
-                              >
-                                Change
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveChannelFace(ch.channelId)}
-                                style={{
-                                  background: 'none',
-                                  border: 'none',
-                                  color: '#ef4444',
-                                  fontSize: '11px',
-                                  fontWeight: 600,
-                                  cursor: 'pointer',
-                                  padding: '5px 6px'
-                                }}
-                              >
-                                Remove
-                              </button>
-                            </div>
-                          </div>
-                        ) : (
-                          /* No Face Set */
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-                            <div style={{ fontSize: '11px', color: 'var(--text-muted)', lineHeight: 1.4 }}>
-                              No recurring face set. AI generates dynamic personas per video.
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => handleOpenFaceEditor(ch)}
-                              style={{
-                                background: 'rgba(16, 185, 129, 0.1)',
-                                border: '1px solid rgba(16, 185, 129, 0.3)',
-                                borderRadius: '6px',
-                                padding: '5px 10px',
-                                color: '#10b981',
-                                fontSize: '11px',
-                                fontWeight: 700,
-                                cursor: 'pointer',
-                                whiteSpace: 'nowrap'
-                              }}
-                            >
-                              + Set Face
-                            </button>
-                          </div>
-                        )}
-                      </div>
-
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingTop: '4px' }}>
-                        {!ch.isDefault ? (
-                          <button
-                            onClick={() => handleSetDefaultChannel(ch.channelId)}
-                            style={{
-                              background: 'none',
-                              border: 'none',
-                              color: 'var(--text-muted)',
-                              fontSize: '11.5px',
-                              cursor: 'pointer',
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '4px'
-                            }}
-                          >
-                            <Star size={12} /> Set as Default
-                          </button>
-                        ) : (
-                          <span style={{ fontSize: '11px', color: '#10b981' }}>⚡ Active in Prompt Bar</span>
-                        )}
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                          <button
-                            onClick={() => handleDisconnectChannel(ch.channelId, ch.channelTitle)}
-                            style={{
-                              background: 'none',
-                              border: 'none',
-                              color: 'var(--text-muted)',
-                              fontSize: '12px',
-                              cursor: 'pointer',
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '4px'
-                            }}
-                          >
-                            <Trash2 size={12} />
-                            <span>Disconnect</span>
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* ── TAB 2: GOOGLE SHEETS CLOUD SYNC ────────────────────────── */}
-      {activeTab === 'sheets' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: isMobile ? '18px' : '28px' }}>
-          <div className="saas-card" style={{ padding: isMobile ? '20px 14px' : '32px', borderRadius: isMobile ? '18px' : '24px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '20px', flexWrap: 'wrap', gap: '14px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
               <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <div style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#10b981', boxShadow: '0 0 10px #10b981' }} />
-                  <h2 className="font-display" style={{ fontSize: isMobile ? '16px' : '18px', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
-                    Google Sheets Multi-Sheet Sync
-                  </h2>
-                  <span style={{ fontSize: '12px', background: 'var(--bg-input)', padding: '2px 8px', borderRadius: '99px', color: 'var(--text-muted)' }}>
-                    {sheetsList.length} Connected
-                  </span>
-                </div>
-                <p style={{ fontSize: '13px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                  Automatically append video prompts, generated scripts, voiceover URLs, and live video links into Google Sheets.
-                </p>
-              </div>
-
-              <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', width: isMobile ? '100%' : 'auto' }}>
-                <button
-                  onClick={handleAutoCreateSheet}
-                  disabled={isSubmittingSheet}
-                  className="btn-glow"
-                  style={{
-                    padding: '9px 16px',
-                    fontSize: '12.5px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '6px',
-                    width: isMobile ? '100%' : 'auto',
-                    background: 'linear-gradient(135deg, #10b981, #059669)',
-                    boxShadow: '0 0 20px rgba(16, 185, 129, 0.4)'
-                  }}
-                >
-                  <Plus size={15} />
-                  <span>{isSubmittingSheet ? 'Creating...' : '+ 1-Click Auto-Create Log Sheet'}</span>
-                </button>
-                <button
-                  onClick={() => setShowAddSheetModal(true)}
-                  className="btn-outline"
-                  style={{
-                    padding: '9px 16px',
-                    fontSize: '12.5px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '6px',
-                    width: isMobile ? '100%' : 'auto'
-                  }}
-                >
-                  <FileSpreadsheet size={15} />
-                  <span>Link Existing Sheet</span>
-                </button>
-              </div>
-            </div>
-
-            {sheetsList.length === 0 ? (
-              <div style={{
-                background: 'var(--bg-input)',
-                borderRadius: '16px',
-                padding: '36px 20px',
-                textAlign: 'center',
-                border: '1px dashed var(--border-medium)'
-              }}>
-                <div style={{
-                  width: '48px',
-                  height: '48px',
-                  borderRadius: '50%',
-                  background: 'rgba(16, 185, 129, 0.1)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  margin: '0 auto 12px auto'
-                }}>
-                  <Table size={24} color="#10b981" />
-                </div>
-                <h3 style={{ fontSize: '15px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '6px' }}>
-                  No Google Sheets Connected
-                </h3>
-                <p style={{ fontSize: '13px', color: 'var(--text-muted)', maxWidth: '440px', margin: '0 auto 16px auto' }}>
-                  Click <strong>"+ 1-Click Auto-Create Log Sheet"</strong> to automatically generate a formatted spreadsheet in your Google Drive.
-                </p>
-                <button
-                  onClick={handleAutoCreateSheet}
-                  className="btn-glow"
-                  style={{ padding: '8px 18px', fontSize: '13px', margin: '0 auto', background: 'linear-gradient(135deg, #10b981, #059669)' }}
-                >
-                  + 1-Click Auto-Create Log Sheet
-                </button>
-              </div>
-            ) : (
-              <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fill, minmax(min(320px, 100%), 1fr))', gap: '16px' }}>
-                {sheetsList.map((sheet) => (
-                  <div 
-                    key={sheet.sheetId || sheet.spreadsheetId}
-                    style={{
-                      background: 'var(--bg-input)',
-                      border: sheet.isDefault ? '1.5px solid #10b981' : '1px solid var(--border-subtle)',
-                      borderRadius: '16px',
-                      padding: '18px',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '12px',
-                      position: 'relative'
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                        <div style={{
-                          width: '40px',
-                          height: '40px',
-                          borderRadius: '10px',
-                          background: 'rgba(16, 185, 129, 0.15)',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center'
-                        }}>
-                          <Table size={20} color="#10b981" />
-                        </div>
-                        <div>
-                          <div style={{ fontSize: '15px', fontWeight: 800, color: 'var(--text-primary)' }}>
-                            {sheet.title || 'Production Log'}
-                          </div>
-                          <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                            Tab: <strong>{sheet.sheetName || 'Sheet1'}</strong>
-                          </div>
-                        </div>
-                      </div>
-
-                      {sheet.isDefault && (
-                        <span style={{
-                          fontSize: '10.5px',
-                          fontWeight: 700,
-                          color: '#fbbf24',
-                          background: 'rgba(251, 191, 36, 0.15)',
-                          padding: '2px 7px',
-                          borderRadius: '99px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '3px'
-                        }}>
-                          <Star size={10} /> Default
-                        </span>
-                      )}
-                    </div>
-
-                    {sheet.spreadsheetId && (
-                      <div style={{
-                        background: 'var(--bg-elevated)',
-                        padding: '8px 12px',
-                        borderRadius: '10px',
-                        fontSize: '12px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between'
-                      }}>
-                        <span style={{ color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '180px' }}>
-                          ID: {sheet.spreadsheetId}
-                        </span>
-                        <a
-                          href={sheet.url || `https://docs.google.com/spreadsheets/d/${sheet.spreadsheetId}/edit`}
-                          target="_blank"
-                          rel="noreferrer"
-                          style={{ color: '#38bdf8', display: 'flex', alignItems: 'center', gap: '4px', textDecoration: 'none', fontWeight: 600 }}
-                        >
-                          <span>Open in Drive</span>
-                          <ExternalLink size={12} />
-                        </a>
-                      </div>
-                    )}
-
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingTop: '4px' }}>
-                      {!sheet.isDefault ? (
-                        <button
-                          onClick={() => handleSetDefaultSheet(sheet.sheetId || sheet.spreadsheetId)}
-                          style={{
-                            background: 'none',
-                            border: 'none',
-                            color: 'var(--text-muted)',
-                            fontSize: '11.5px',
-                            cursor: 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '4px'
-                          }}
-                        >
-                          <Star size={12} /> Set as Default
-                        </button>
-                      ) : (
-                        <span style={{ fontSize: '11px', color: '#10b981' }}>⚡ Active in Prompt Bar</span>
-                      )}
-                      <button
-                        onClick={() => handleDisconnectSheet(sheet.sheetId || sheet.spreadsheetId, sheet.title)}
-                        style={{
-                          background: 'none',
-                          border: 'none',
-                          color: 'var(--text-muted)',
-                          fontSize: '12px',
-                          cursor: 'pointer',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '4px'
-                        }}
-                      >
-                        <Trash2 size={12} />
-                        <span>Disconnect</span>
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* ── TAB: BILLING, ENTITLEMENTS & CREDIT LEDGER ──────────────── */}
-      {activeTab === 'wallet' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: isMobile ? '18px' : '24px' }}>
-          <div className="saas-card" style={{ padding: isMobile ? '20px 14px' : '28px', borderRadius: isMobile ? '18px' : '24px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '20px' }}>
-              <div>
-                <h3 className="font-display" style={{ fontSize: '18px', fontWeight: 800, margin: 0 }}>
-                  💳 Subscription Wallet & Feature Entitlements
-                </h3>
-                <div style={{ fontSize: '12.5px', color: 'var(--text-secondary)', marginTop: '3px' }}>
-                  Current Tier: <strong>{billingSummary?.plan?.name || user?.plan || 'Free Sandbox'}</strong> • Enforcement: <strong>{billingSummary?.enforcementMode || 'shadow'}</strong>
+                <div style={{ fontWeight: 800, fontSize: '15px', color: '#ef4444' }}>Delete BangAI Account</div>
+                <div style={{ fontSize: '12.5px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                  Permanently deletes your user profile, pauses 24h automations, and revokes all API keys.
                 </div>
               </div>
-              {typeof onNavigate === 'function' && (
-                <button type="button" onClick={() => onNavigate('pricing')} className="btn-glow" style={{ padding: '8px 16px', fontSize: '12.5px' }}>
-                  ⚡ Upgrade Plan / Buy Top-Up
-                </button>
-              )}
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fit, minmax(190px, 1fr))', gap: '12px', marginBottom: '22px' }}>
-              <div style={{ padding: '14px', borderRadius: '14px', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)' }}>
-                <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Monthly Subscription Bucket</div>
-                <div style={{ fontSize: '22px', fontWeight: 900, color: '#38bdf8' }}>{billingSummary?.credits?.subscription ?? 0} Cr</div>
-                <div style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>Used first before Top-Up bucket</div>
-              </div>
-              <div style={{ padding: '14px', borderRadius: '14px', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)' }}>
-                <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Non-Expiring Top-Up Bucket</div>
-                <div style={{ fontSize: '22px', fontWeight: 900, color: '#10b981' }}>{billingSummary?.credits?.topup ?? user?.credits ?? 90} Cr</div>
-                <div style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>Never expires across cycles</div>
-              </div>
-              <div style={{ padding: '14px', borderRadius: '14px', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)' }}>
-                <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Thumbnails & Stock Studio</div>
-                <div style={{ fontSize: '15px', fontWeight: 800, marginTop: '4px' }}>
-                  {billingSummary?.entitlements?.thumbnails?.maxResolution || '1K'} Max • {billingSummary?.entitlements?.stockStudio?.maxParagraphs || 2} Scenes
-                </div>
-                <div style={{ fontSize: '11px', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                  BYOK: {billingSummary?.entitlements?.stockStudio?.allowByok ? `${billingSummary.entitlements.stockStudio.byokRemainingThisMonth}/${billingSummary.entitlements.stockStudio.byokMonthlyCap} left/mo` : 'Starter+ only'}
-                </div>
-              </div>
-              <div style={{ padding: '14px', borderRadius: '14px', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)' }}>
-                <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Spent / Refunded ({billingSummary?.usage?.month || 'Month'})</div>
-                <div style={{ fontSize: '15px', fontWeight: 800, marginTop: '4px' }}>
-                  -{billingSummary?.credits?.spentThisMonth || 0} Cr / +{billingSummary?.credits?.refundedThisMonth || 0} Cr
-                </div>
-                <div style={{ fontSize: '11px', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                  Shadow Preview: {billingSummary?.credits?.shadowTrackedThisMonth || 0} Cr
-                </div>
-              </div>
-            </div>
-
-            <h4 style={{ fontSize: '14px', fontWeight: 800, marginBottom: '10px' }}>📒 Recent Credit Ledger Transactions</h4>
-            {(billingSummary?.recentTransactions || []).length === 0 ? (
-              <div style={{ fontSize: '12.5px', color: 'var(--text-muted)', padding: '14px', borderRadius: '12px', background: 'var(--bg-input)' }}>
-                No credit transactions recorded yet. Click Sync to refresh.
-              </div>
-            ) : (
-              <div style={{ overflowX: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px', textAlign: 'left' }}>
-                  <thead>
-                    <tr style={{ borderBottom: '1.5px solid var(--border-medium)', color: 'var(--text-muted)' }}>
-                      <th style={{ padding: '8px 10px' }}>Time</th>
-                      <th style={{ padding: '8px 10px' }}>Type</th>
-                      <th style={{ padding: '8px 10px' }}>Feature</th>
-                      <th style={{ padding: '8px 10px' }}>Delta</th>
-                      <th style={{ padding: '8px 10px' }}>Balance</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(billingSummary?.recentTransactions || []).map((tx) => (
-                      <tr key={tx._id} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
-                        <td style={{ padding: '8px 10px', color: 'var(--text-muted)' }}>{tx.createdAt ? new Date(tx.createdAt).toLocaleString() : '—'}</td>
-                        <td style={{ padding: '8px 10px', fontFamily: 'JetBrains Mono', fontSize: '11px' }}>{tx.type}</td>
-                        <td style={{ padding: '8px 10px' }}>{tx.feature || tx.source || '—'}</td>
-                        <td style={{ padding: '8px 10px', fontWeight: 700, color: Number(tx.amount || 0) >= 0 ? '#10b981' : '#f59e0b' }}>
-                          {tx.type === 'shadow_debit' ? `${tx.intendedAmount || 0} Cr (shadow)` : `${Number(tx.amount || 0) > 0 ? '+' : ''}${tx.amount} Cr`}
-                        </td>
-                        <td style={{ padding: '8px 10px', fontWeight: 700 }}>{tx.balanceAfter ?? '—'} Cr</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* ── TAB 3: API KEYS & DEVELOPER ACCESS ─────────────────────── */}
-      {activeTab === 'api' && (() => {
-        const apiEnt = billingSummary?.entitlements?.api || user?.planEntitlements?.api || { enabled: false, allowedScopes: [], rpm: 0, maxKeys: 0 };
-        const canApi = Boolean(billingSummary?.credits?.unlimited || user?.unlimitedCredits || apiEnt.enabled);
-        const keyList = billingSummary?.apiKeys || [];
-
-        return (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: isMobile ? '18px' : '24px' }}>
-            <div className="saas-card" style={{ padding: isMobile ? '20px 14px' : '32px', borderRadius: isMobile ? '18px' : '24px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '18px', flexWrap: 'wrap', gap: '14px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                  <div style={{ width: '44px', height: '44px', borderRadius: '12px', background: 'rgba(255, 79, 0, 0.12)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                    <Key size={22} color="var(--accent-primary)" />
-                  </div>
-                  <div>
-                    <h3 className="font-display" style={{ fontSize: isMobile ? '16px' : '18px', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
-                      Bang AI Developer API Keys (bg_live_)
-                    </h3>
-                    <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                      Starts at Starter (Templates & Jobs · 5 RPM) • Pro (+Thumbnails, Director) • Agency (All + Webhooks)
-                    </div>
-                  </div>
-                </div>
-
-                {typeof onNavigate === 'function' && (
-                  <button type="button" onClick={() => onNavigate('api')} className="btn-outline" style={{ padding: '7px 14px', fontSize: '12.5px' }}>
-                    <Code2 size={14} /> Open /api/v1 Docs →
-                  </button>
-                )}
-              </div>
-
-              {!canApi ? (
-                <div style={{ padding: '18px', borderRadius: '14px', background: 'rgba(245, 158, 11, 0.1)', border: '1px solid rgba(245, 158, 11, 0.35)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
-                  <div>
-                    <div style={{ fontSize: '14px', fontWeight: 800, color: '#f59e0b' }}>🔒 Developer REST API Starts on Starter</div>
-                    <div style={{ fontSize: '12.5px', color: 'var(--text-secondary)', marginTop: '3px' }}>
-                      Upgrade from Free Sandbox to Starter to mint live SHA-256 vaulted <code>bg_live_...</code> keys for AI Templates and Job Polling.
-                    </div>
-                  </div>
-                  {typeof onNavigate === 'function' && (
-                    <button type="button" onClick={() => onNavigate('pricing')} className="btn-glow" style={{ padding: '8px 16px', fontSize: '12.5px' }}>
-                      ⚡ Upgrade to Starter
-                    </button>
-                  )}
-                </div>
-              ) : (
-                <>
-                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '16px' }}>
-                    <input
-                      type="text"
-                      placeholder="Key label (e.g. n8n Production Workflow)"
-                      value={newKeyName}
-                      onChange={(e) => setNewKeyName(e.target.value)}
-                      style={{ flex: '1 1 240px', padding: '9px 12px', borderRadius: '10px', border: '1px solid var(--border-medium)', background: 'var(--bg-input)', color: 'var(--text-primary)', fontSize: '13px' }}
-                    />
-                    <button
-                      type="button"
-                      disabled={creatingKey}
-                      onClick={handleCreateRealApiKey}
-                      className="btn-glow"
-                      style={{ padding: '9px 18px', fontSize: '13px', display: 'flex', alignItems: 'center', gap: '6px' }}
-                    >
-                      <Plus size={14} />
-                      <span>{creatingKey ? 'Minting...' : 'Generate bg_live_ Key'}</span>
-                    </button>
-                  </div>
-
-                  {keyActionError && (
-                    <div style={{ padding: '10px 12px', borderRadius: '10px', background: 'rgba(239, 68, 68, 0.12)', color: '#ef4444', fontSize: '12.5px', marginBottom: '14px' }}>
-                      {keyActionError}
-                    </div>
-                  )}
-
-                  {revealedSecretKey && (
-                    <div style={{ padding: '14px', borderRadius: '14px', background: 'rgba(16, 185, 129, 0.1)', border: '1.5px solid #10b981', marginBottom: '18px' }}>
-                      <div style={{ fontSize: '12px', fontWeight: 800, color: '#10b981', marginBottom: '6px' }}>
-                        Copy this secret key now — only its SHA-256 hash is persisted in our database:
-                      </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                        <code style={{ flex: 1, fontFamily: 'JetBrains Mono, monospace', fontSize: '12.5px', wordBreak: 'break-all' }}>{revealedSecretKey}</code>
-                        <button type="button" onClick={() => handleCopyKey(revealedSecretKey)} className="btn-glow" style={{ padding: '6px 12px', fontSize: '12px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          {copiedKey ? <Check size={13} /> : <Copy size={13} />}
-                          <span>{copiedKey ? 'Copied' : 'Copy Key'}</span>
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '18px' }}>
-                    {keyList.length === 0 ? (
-                      <div style={{ fontSize: '12.5px', color: 'var(--text-muted)', padding: '14px', borderRadius: '12px', background: 'var(--bg-input)' }}>
-                        No API keys generated yet. Click "Generate bg_live_ Key" above to create one.
-                      </div>
-                    ) : (
-                      keyList.map((k) => (
-                        <div key={k.keyId} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', padding: '12px 14px', borderRadius: '12px', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', opacity: k.status === 'revoked' ? 0.55 : 1 }}>
-                          <div>
-                            <div style={{ fontSize: '13px', fontWeight: 800 }}>
-                              {k.name} <span style={{ fontFamily: 'JetBrains Mono', fontSize: '11.5px', color: 'var(--text-muted)' }}>({k.prefix}••••{k.last4})</span>
-                            </div>
-                            <div style={{ fontSize: '11.5px', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                              Scopes: {(k.scopes || []).join(', ')} • Calls: {k.usageCount || 0} • Status: <strong>{k.status}</strong>
-                            </div>
-                          </div>
-                          {k.status === 'active' && (
-                            <button type="button" onClick={() => handleRevokeRealApiKey(k.keyId)} className="btn-outline" style={{ padding: '5px 12px', fontSize: '12px', color: '#ef4444', borderColor: 'rgba(239, 68, 68, 0.35)' }}>
-                              Revoke
-                            </button>
-                          )}
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </>
-              )}
-
-              {/* Plan API Scope Pills */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', fontSize: '12px', color: 'var(--text-muted)' }}>
-                <span>Allowed Scopes ({apiEnt.rpm || 0} RPM):</span>
-                {(apiEnt.allowedScopes || []).length === 0 ? (
-                  <span>None on Free tier</span>
-                ) : (
-                  (apiEnt.allowedScopes || []).map((sc) => (
-                    <span key={sc} className="badge badge-brand" style={{ fontSize: '11px', padding: '2px 8px' }}>{sc}</span>
-                  ))
-                )}
-              </div>
-            </div>
-          </div>
-        );
-      })()}
-
-      {/* ── TAB 4: SECURITY & ACCESS ───────────────────────────────── */}
-      {activeTab === 'security' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: isMobile ? '18px' : '24px' }}>
-          <div className="saas-card" style={{ padding: isMobile ? '20px 14px' : '32px', borderRadius: isMobile ? '18px' : '24px' }}>
-            <h3 className="font-display" style={{ fontSize: isMobile ? '16px' : '18px', fontWeight: 800, color: 'var(--text-primary)', marginBottom: '18px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <ShieldCheck size={20} color="#10b981" />
-              <span>Account Security & Login Sessions</span>
-            </h3>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              <div style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: isMobile ? 'flex-start' : 'center',
-                flexDirection: isMobile ? 'column' : 'row',
-                gap: isMobile ? '8px' : '0',
-                padding: '14px 0',
-                borderBottom: '1px solid var(--border-subtle)'
-              }}>
-                <div>
-                  <div style={{ fontWeight: 700, color: 'var(--text-primary)', fontSize: '14px' }}>
-                    Google OAuth Single Sign-On
-                  </div>
-                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                    Protected by Google Account identity token vault and refresh rotation.
-                  </div>
-                </div>
-                <span style={{ fontSize: '12px', color: '#10b981', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '4px' }}>
-                  <CheckCircle2 size={14} /> Connected & Active
-                </span>
-              </div>
-
-              <div style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: isMobile ? 'flex-start' : 'center',
-                flexDirection: isMobile ? 'column' : 'row',
-                gap: isMobile ? '8px' : '0',
-                padding: '14px 0',
-                borderBottom: '1px solid var(--border-subtle)'
-              }}>
-                <div>
-                  <div style={{ fontWeight: 700, color: 'var(--text-primary)', fontSize: '14px' }}>
-                    Active Browser Session
-                  </div>
-                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                    Current active workspace session token authenticated via JWT.
-                  </div>
-                </div>
-                <span style={{ fontSize: '11.5px', background: 'var(--bg-input)', padding: '4px 10px', borderRadius: '8px', color: 'var(--text-secondary)' }}>
-                  Current Device (Verified)
-                </span>
-              </div>
-
-              <div style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: isMobile ? 'flex-start' : 'center',
-                flexDirection: isMobile ? 'column' : 'row',
-                gap: isMobile ? '10px' : '0',
-                padding: '14px 0'
-              }}>
-                <div>
-                  <div style={{ fontWeight: 700, color: 'var(--text-primary)', fontSize: '14px' }}>
-                    Export Personal Workspace Data
-                  </div>
-                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                    Download a JSON copy of your channel configurations and generation records.
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const exportData = {
-                      user: user?.name,
-                      email: user?.email,
-                      channelsCount: channels.length,
-                      sheetsCount: sheetsList.length,
-                      exportedAt: new Date().toISOString()
-                    };
-                    const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement('a');
-                    a.href = url;
-                    a.download = `bangai-account-${Date.now()}.json`;
-                    a.click();
-                  }}
-                  className="btn-outline"
-                  style={{
-                    padding: '8px 16px',
-                    fontSize: '12.5px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '6px',
-                    width: isMobile ? '100%' : 'auto'
-                  }}
-                >
-                  <Download size={13} />
-                  <span>Export JSON</span>
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => setShowDeleteModal(true)}
+                style={{
+                  padding: '8px 14px', fontSize: '12.5px', borderRadius: '10px',
+                  background: 'rgba(239, 68, 68, 0.12)', border: '1px solid rgba(239, 68, 68, 0.4)',
+                  color: '#f87171', fontWeight: 700, cursor: 'pointer'
+                }}
+              >
+                Delete Account
+              </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* ── MODAL: LINK EXISTING GOOGLE SHEET ─────────────────────── */}
+      {/* Link Sheet Modal */}
       {showAddSheetModal && (
-        <div style={{
-          position: 'fixed',
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          background: 'rgba(0, 0, 0, 0.75)',
-          backdropFilter: 'blur(6px)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          zIndex: 1000,
-          padding: '16px'
-        }}>
-          <div className="saas-card" style={{
-            background: 'var(--bg-card)',
-            border: '1.5px solid var(--border-medium)',
-            borderRadius: isMobile ? '18px' : '20px',
-            padding: isMobile ? '20px 16px' : '28px',
-            maxWidth: '480px',
-            width: '100%',
-            position: 'relative'
-          }}>
-            <h3 style={{ fontSize: '18px', fontWeight: 800, color: 'var(--text-primary)', marginBottom: '8px' }}>
-              📊 Link Existing Google Spreadsheet
-            </h3>
-            <p style={{ fontSize: '13px', color: 'var(--text-muted)', marginBottom: '20px', lineHeight: 1.5 }}>
-              Paste your Google Sheet link or Spreadsheet ID below. Generated video production data will be appended as new rows.
+        <div style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(6px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px' }}>
+          <div style={{ ...cardSurface, maxWidth: '460px', width: '100%', padding: '24px' }}>
+            <h3 style={{ fontSize: '17px', fontWeight: 800, margin: '0 0 8px' }}>Link Existing Google Spreadsheet</h3>
+            <p style={{ fontSize: '12.5px', color: 'var(--text-muted)', marginBottom: '16px' }}>
+              Paste a Google Sheet URL or Spreadsheet ID to track your generated videos cleanly.
             </p>
-
-            <form onSubmit={handleLinkCustomSheet}>
-              <div style={{ marginBottom: '14px' }}>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '6px' }}>
-                  Spreadsheet Title (Optional)
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. My Video Production Matrix"
-                  value={sheetInputTitle}
-                  onChange={(e) => setSheetInputTitle(e.target.value)}
-                  style={{
-                    width: '100%',
-                    background: 'var(--bg-input)',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: '10px',
-                    padding: '10px 14px',
-                    color: 'var(--text-primary)',
-                    fontSize: '13px',
-                    outline: 'none'
-                  }}
-                />
-              </div>
-
-              <div style={{ marginBottom: '20px' }}>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '6px' }}>
-                  Google Sheet URL or Spreadsheet ID *
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="https://docs.google.com/spreadsheets/d/1BxiMVs.../edit"
-                  value={sheetInputUrl}
-                  onChange={(e) => setSheetInputUrl(e.target.value)}
-                  style={{
-                    width: '100%',
-                    background: 'var(--bg-input)',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: '10px',
-                    padding: '10px 14px',
-                    color: 'var(--text-primary)',
-                    fontSize: '13px',
-                    outline: 'none'
-                  }}
-                />
-              </div>
-
-              <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
-                <button
-                  type="button"
-                  onClick={() => setShowAddSheetModal(false)}
-                  className="btn-outline"
-                  style={{ padding: '8px 16px', fontSize: '13px' }}
-                >
-                  Cancel
+            <form onSubmit={handleLinkCustomSheet} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <input
+                type="text"
+                placeholder="Title (optional)"
+                value={sheetInputTitle}
+                onChange={(e) => setSheetInputTitle(e.target.value)}
+                style={{ padding: '10px 12px', borderRadius: '10px', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', color: 'var(--text-primary)', fontSize: '13px' }}
+              />
+              <input
+                type="text"
+                required
+                placeholder="https://docs.google.com/spreadsheets/d/..."
+                value={sheetInputUrl}
+                onChange={(e) => setSheetInputUrl(e.target.value)}
+                style={{ padding: '10px 12px', borderRadius: '10px', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', color: 'var(--text-primary)', fontSize: '13px' }}
+              />
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                <button type="button" onClick={() => setShowAddSheetModal(false)} className="btn-outline" style={{ padding: '8px 14px', fontSize: '12.5px' }}>Cancel</button>
+                <button type="submit" disabled={isSubmittingSheet} className="btn-glow" style={{ padding: '8px 16px', fontSize: '12.5px' }}>
+                  {isSubmittingSheet ? 'Linking...' : 'Connect Sheet'}
                 </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Account Confirmation Modal */}
+      {showDeleteModal && (
+        <div style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0,0,0,0.8)', backdropFilter: 'blur(8px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px' }}>
+          <div style={{ ...cardSurface, maxWidth: '440px', width: '100%', padding: '24px', borderColor: 'rgba(239,68,68,0.45)' }}>
+            <h3 style={{ fontSize: '17px', fontWeight: 800, color: '#f87171', margin: '0 0 8px' }}>Confirm Account Deletion</h3>
+            <p style={{ fontSize: '13px', color: 'var(--text-secondary)', lineHeight: 1.5, marginBottom: '14px' }}>
+              Type <strong>DELETE</strong> below to permanently remove your BangAI account, revoke all API keys, and pause active automations.
+            </p>
+            <form onSubmit={handleConfirmDeleteAccount} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <input
+                type="text"
+                required
+                placeholder="Type DELETE"
+                value={deleteConfirmText}
+                onChange={(e) => setDeleteConfirmText(e.target.value)}
+                style={{ padding: '10px 12px', borderRadius: '10px', background: 'var(--bg-input)', border: '1px solid rgba(239,68,68,0.4)', color: 'var(--text-primary)', fontSize: '13px' }}
+              />
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                <button type="button" onClick={() => setShowDeleteModal(false)} className="btn-outline" style={{ padding: '8px 14px', fontSize: '12.5px' }}>Cancel</button>
                 <button
                   type="submit"
-                  disabled={isSubmittingSheet}
-                  className="btn-glow"
-                  style={{ padding: '8px 20px', fontSize: '13px', background: 'linear-gradient(135deg, #10b981, #059669)' }}
+                  disabled={deletingAccount || deleteConfirmText.trim().toUpperCase() !== 'DELETE'}
+                  style={{
+                    padding: '8px 16px', fontSize: '12.5px', borderRadius: '10px', border: 'none',
+                    background: '#ef4444', color: '#fff', fontWeight: 700, cursor: 'pointer',
+                    opacity: deleteConfirmText.trim().toUpperCase() === 'DELETE' ? 1 : 0.5
+                  }}
                 >
-                  {isSubmittingSheet ? 'Connecting...' : 'Connect Sheet'}
+                  {deletingAccount ? 'Deleting...' : 'Permanently Delete'}
                 </button>
               </div>
             </form>

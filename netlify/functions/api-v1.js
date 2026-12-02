@@ -11,7 +11,9 @@ import {
   PLAN_ORDER,
   verifyApiPrincipal,
   getUserCreditBuckets,
-  getPlanEntitlements
+  getPlanEntitlements,
+  findUserByIdentity,
+  deliverDeveloperWebhook
 } from './lib/billing-engine.js';
 import { handler as generateTemplateHandler } from './generate-template.js';
 import { handler as generateStoryHandler } from './generate-story.js';
@@ -113,22 +115,48 @@ export const handler = async (event) => {
   const apiKeyHeader = event.headers?.['x-api-key'] || event.headers?.['X-API-Key'] || '';
   const rawToken = apiKeyHeader || bearer || '';
 
-  // Map route -> required scope
+  // Map route + HTTP method BEFORE rate limiting so wrong methods return 405 cleanly
   let requiredScope = null;
   let allowFreeReadOnly = false;
-  if (route === '/me' && event.httpMethod === 'GET') {
+  if (route === '/me') {
+    if (event.httpMethod !== 'GET') {
+      return { statusCode: 405, headers: baseCors, body: JSON.stringify({ success: false, error: 'METHOD_NOT_ALLOWED', allowedMethods: ['GET'] }) };
+    }
     allowFreeReadOnly = true;
-  } else if (route === '/templates' || route === '/templates/generate') {
+  } else if (route === '/templates') {
+    if (event.httpMethod !== 'GET') {
+      return { statusCode: 405, headers: baseCors, body: JSON.stringify({ success: false, error: 'METHOD_NOT_ALLOWED', allowedMethods: ['GET'] }) };
+    }
+    requiredScope = 'templates';
+  } else if (route === '/templates/generate') {
+    if (event.httpMethod !== 'POST') {
+      return { statusCode: 405, headers: baseCors, body: JSON.stringify({ success: false, error: 'METHOD_NOT_ALLOWED', allowedMethods: ['POST'] }) };
+    }
     requiredScope = 'templates';
   } else if (route === '/videos/generate') {
+    if (event.httpMethod !== 'POST') {
+      return { statusCode: 405, headers: baseCors, body: JSON.stringify({ success: false, error: 'METHOD_NOT_ALLOWED', allowedMethods: ['POST'] }) };
+    }
     requiredScope = 'video_director';
   } else if (route === '/thumbnails/generate') {
+    if (event.httpMethod !== 'POST') {
+      return { statusCode: 405, headers: baseCors, body: JSON.stringify({ success: false, error: 'METHOD_NOT_ALLOWED', allowedMethods: ['POST'] }) };
+    }
     requiredScope = 'thumbnails';
   } else if (route === '/stock-studio/generate') {
+    if (event.httpMethod !== 'POST') {
+      return { statusCode: 405, headers: baseCors, body: JSON.stringify({ success: false, error: 'METHOD_NOT_ALLOWED', allowedMethods: ['POST'] }) };
+    }
     requiredScope = 'stock_studio';
   } else if (route === '/chat/completions') {
+    if (event.httpMethod !== 'POST') {
+      return { statusCode: 405, headers: baseCors, body: JSON.stringify({ success: false, error: 'METHOD_NOT_ALLOWED', allowedMethods: ['POST'] }) };
+    }
     requiredScope = 'chat';
   } else if (route.startsWith('/jobs/') || route.startsWith('/videos/')) {
+    if (event.httpMethod !== 'GET') {
+      return { statusCode: 405, headers: baseCors, body: JSON.stringify({ success: false, error: 'METHOD_NOT_ALLOWED', allowedMethods: ['GET'] }) };
+    }
     requiredScope = 'jobs';
   } else {
     return {
@@ -267,6 +295,14 @@ export const handler = async (event) => {
         body: {
           templateId,
           topic,
+          prompt: topic,
+          customEpisodeTopic: String(body.customEpisodeTopic || topic).trim(),
+          episodeMode: body.episodeMode || 'next',
+          seasonTag: body.seasonTag || '',
+          seriesId: body.seriesId || null,
+          characterMode: body.characterMode || (body.characterImageUrl ? 'upload' : 'random'),
+          characterImageUrl: body.characterImageUrl || '',
+          influencerGender: body.gender || body.influencerGender || 'auto',
           selectedChannelId: body.selectedChannelId || '',
           autoUploadToYouTube: Boolean(body.autoUploadToYouTube),
           youtubePrivacy: body.youtubePrivacy || 'public',
@@ -431,6 +467,7 @@ export const handler = async (event) => {
         token: auth.internalToken,
         body: {
           action: 'run-now',
+          transient: true,
           topic,
           creditMode: body.creditMode || 'bang_credits',
           settings: body.settings || undefined,
@@ -503,7 +540,7 @@ export const handler = async (event) => {
         headers: rateHeaders,
         body: JSON.stringify({
           success: true,
-          reply: out.parsed.reply || out.parsed.response || out.parsed.content || '',
+          reply: out.parsed.message || out.parsed.reply || out.parsed.response || out.parsed.content || '',
           model: out.parsed.model || body.model || 'bang-ai-auto',
           billing: out.parsed.billing || null
         })
@@ -521,7 +558,8 @@ export const handler = async (event) => {
         $or: [{ jobId: lookupId }, { threadId: lookupId }, { taskId: lookupId }]
       });
 
-      if (apiJob && apiJob.userId !== auth.userId && auth.userDoc.role !== 'admin') {
+      const isAdminRole = ['admin', 'master_admin'].includes(auth.userDoc?.role);
+      if (apiJob && apiJob.userId !== auth.userId && !isAdminRole) {
         return { statusCode: 403, headers: rateHeaders, body: JSON.stringify({ success: false, error: 'FORBIDDEN' }) };
       }
 
@@ -534,19 +572,40 @@ export const handler = async (event) => {
             token: auth.internalToken
           });
           if (pollOut.parsed?.state === 'success') {
-            await db.collection('api_jobs').updateOne(
-              { _id: apiJob._id },
-              { $set: { status: 'COMPLETED', imageUrl: pollOut.parsed.resultUrl || null, updatedAt: new Date().toISOString() } }
-            ).catch(() => {});
+            const transition = await db.collection('api_jobs').findOneAndUpdate(
+              { _id: apiJob._id, status: { $nin: ['COMPLETED', 'FAILED'] } },
+              { $set: { status: 'COMPLETED', imageUrl: pollOut.parsed.resultUrl || null, updatedAt: new Date().toISOString() } },
+              { returnDocument: 'before' }
+            );
             apiJob.status = 'COMPLETED';
             apiJob.imageUrl = pollOut.parsed.resultUrl || null;
+            if (transition) {
+              await deliverDeveloperWebhook(db, {
+                userId: apiJob.userId,
+                email: apiJob.userEmail,
+                eventName: 'job.completed',
+                payload: { jobId: apiJob.jobId, taskId: apiJob.taskId, type: 'thumbnail', status: 'COMPLETED', imageUrl: apiJob.imageUrl },
+                explicitWebhookUrl: apiJob.webhookUrl || null
+              }).catch(() => {});
+            }
           } else if (pollOut.parsed?.state === 'failed' || pollOut.parsed?.state === 'fail') {
-            await db.collection('api_jobs').updateOne(
-              { _id: apiJob._id },
-              { $set: { status: 'FAILED', errorMessage: pollOut.parsed.error || pollOut.parsed.failReason || 'Failed', updatedAt: new Date().toISOString() } }
-            ).catch(() => {});
+            const failReason = pollOut.parsed.error || pollOut.parsed.failReason || 'Failed';
+            const transition = await db.collection('api_jobs').findOneAndUpdate(
+              { _id: apiJob._id, status: { $nin: ['COMPLETED', 'FAILED'] } },
+              { $set: { status: 'FAILED', errorMessage: failReason, updatedAt: new Date().toISOString() } },
+              { returnDocument: 'before' }
+            );
             apiJob.status = 'FAILED';
-            apiJob.errorMessage = pollOut.parsed.error || pollOut.parsed.failReason || 'Failed';
+            apiJob.errorMessage = failReason;
+            if (transition) {
+              await deliverDeveloperWebhook(db, {
+                userId: apiJob.userId,
+                email: apiJob.userEmail,
+                eventName: 'job.failed',
+                payload: { jobId: apiJob.jobId, taskId: apiJob.taskId, type: 'thumbnail', status: 'FAILED', errorMessage: failReason },
+                explicitWebhookUrl: apiJob.webhookUrl || null
+              }).catch(() => {});
+            }
           }
         }
         return {
@@ -566,8 +625,43 @@ export const handler = async (event) => {
       }
 
       if (apiJob?.type === 'stock_studio' && apiJob.taskId) {
-        const autoDoc = await db.collection('stock_studio_automations').findOne({ userId: auth.userId });
+        if (apiJob.status !== 'COMPLETED' && apiJob.status !== 'FAILED') {
+          await delegateToHandler(stockStudioHandler, {
+            method: 'GET',
+            query: { action: 'status' },
+            token: auth.internalToken
+          }).catch(() => {});
+        }
+        const [autoDoc, stkJob] = await Promise.all([
+          db.collection('stock_studio_automations').findOne({ userId: apiJob.userId }),
+          db.collection('stock_studio_jobs').findOne({ taskId: apiJob.taskId })
+        ]);
         const matchedTopic = autoDoc?.completedTopics?.find(ct => ct.taskId === apiJob.taskId) || null;
+        const resolvedStatusRaw = matchedTopic?.status || stkJob?.status || (autoDoc?.lastTaskId === apiJob.taskId ? autoDoc?.lastTaskStatus : null) || apiJob.status;
+        const normStatus = String(resolvedStatusRaw || '').toUpperCase();
+        const isDone = normStatus === 'COMPLETED' || normStatus === 'COMPLETE';
+        const isFail = normStatus === 'FAILED';
+        const videoUrl = matchedTopic?.videoUrl || (autoDoc?.lastTaskId === apiJob.taskId ? autoDoc?.lastVideoUrl : null) || null;
+        const youtubeUrl = matchedTopic?.youtubeUrl || (autoDoc?.lastTaskId === apiJob.taskId ? autoDoc?.lastYoutubeUrl : null) || null;
+
+        if ((isDone || isFail) && apiJob.status !== 'COMPLETED' && apiJob.status !== 'FAILED') {
+          const finalStatus = isDone ? 'COMPLETED' : 'FAILED';
+          const transition = await db.collection('api_jobs').findOneAndUpdate(
+            { _id: apiJob._id, status: { $nin: ['COMPLETED', 'FAILED'] } },
+            { $set: { status: finalStatus, videoUrl, youtubeUrl, updatedAt: new Date().toISOString() } },
+            { returnDocument: 'before' }
+          );
+          if (transition) {
+            await deliverDeveloperWebhook(db, {
+              userId: apiJob.userId,
+              email: apiJob.userEmail,
+              eventName: isDone ? 'job.completed' : 'job.failed',
+              payload: { jobId: apiJob.jobId, taskId: apiJob.taskId, type: 'stock_studio', status: finalStatus, videoUrl, youtubeUrl },
+              explicitWebhookUrl: apiJob.webhookUrl || null
+            }).catch(() => {});
+          }
+        }
+
         return {
           statusCode: 200,
           headers: rateHeaders,
@@ -576,9 +670,9 @@ export const handler = async (event) => {
             jobId: apiJob.jobId,
             taskId: apiJob.taskId,
             type: 'stock_studio',
-            status: matchedTopic?.status || autoDoc?.lastTaskStatus || apiJob.status,
-            videoUrl: matchedTopic?.videoUrl || (autoDoc?.lastTaskId === apiJob.taskId ? autoDoc?.lastVideoUrl : null) || null,
-            youtubeUrl: matchedTopic?.youtubeUrl || (autoDoc?.lastTaskId === apiJob.taskId ? autoDoc?.lastYoutubeUrl : null) || null,
+            status: isDone ? 'COMPLETED' : (isFail ? 'FAILED' : (resolvedStatusRaw || 'PROCESSING')),
+            videoUrl,
+            youtubeUrl,
             creditCost: apiJob.creditCost ?? null
           })
         };
@@ -595,7 +689,7 @@ export const handler = async (event) => {
       if (!threadDoc && !tplDoc && !apiJob) {
         return { statusCode: 404, headers: rateHeaders, body: JSON.stringify({ success: false, error: 'JOB_NOT_FOUND' }) };
       }
-      if (ownerId && String(ownerId) !== auth.userId && auth.userDoc.role !== 'admin') {
+      if (ownerId && String(ownerId) !== auth.userId && !isAdminRole) {
         return { statusCode: 403, headers: rateHeaders, body: JSON.stringify({ success: false, error: 'FORBIDDEN' }) };
       }
 

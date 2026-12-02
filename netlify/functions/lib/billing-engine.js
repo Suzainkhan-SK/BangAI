@@ -537,6 +537,18 @@ export async function getBillingConfig(db, forceRefresh = false) {
 export async function saveBillingConfig(db, nextConfig, adminUsername = 'admin') {
   if (!db) throw new Error('Database connection required');
   const merged = deepMergeBilling(DEFAULT_BILLING_CONFIG, nextConfig || {});
+  const syncedSignupCredits = Math.max(
+    0,
+    Number(
+      nextConfig?.freeSignupCredits !== undefined
+        ? merged.freeSignupCredits
+        : (merged.plans?.free?.signupBonusCredits ?? merged.freeSignupCredits ?? 90)
+    )
+  );
+  merged.freeSignupCredits = syncedSignupCredits;
+  if (merged.plans?.free) {
+    merged.plans.free.signupBonusCredits = syncedSignupCredits;
+  }
   merged._id = 'billing_configuration';
   merged.updatedAt = new Date().toISOString();
   merged.updatedBy = adminUsername;
@@ -2336,6 +2348,28 @@ export async function settleStockStudioCompletion(db, {
   const stockGlobal = cfg.features?.stockStudio || {};
 
   if (resolvedStatus === 'failed') {
+    let refundedAmount = 0;
+    if (claimed.creditMode === 'byok' && (claimed.userId || claimed.userEmail)) {
+      const jobMonth = new Date(claimed.createdAt || Date.now()).toISOString().slice(0, 7);
+      const idQuery = buildUserQuery(claimed.userId || '', claimed.userEmail || '');
+      await db.collection('users').updateOne(
+        idQuery,
+        [
+          {
+            $set: {
+              'byokUsage.count': {
+                $cond: [
+                  { $eq: ['$byokUsage.month', jobMonth] },
+                  { $max: [0, { $subtract: [{ $ifNull: ['$byokUsage.count', 0] }, 1] }] },
+                  { $ifNull: ['$byokUsage.count', 0] }
+                ]
+              }
+            }
+          }
+        ]
+      ).catch(() => {});
+    }
+
     if (stockGlobal.autoRefundOnFail !== false && claimed.creditTxRef) {
       const rf = await atomicRefundCredits(db, {
         referenceId: claimed.creditTxRef,
@@ -2343,13 +2377,13 @@ export async function settleStockStudioCompletion(db, {
         email: claimed.userEmail,
         reason: errorReason || 'Stock Studio GPU render failed — automatic credit refund'
       });
+      refundedAmount = rf.refundedAmount || 0;
       await jobsCol.updateOne(
         { _id: claimed._id },
-        { $set: { refunded: true, refundedAmount: rf.refundedAmount || 0 } }
+        { $set: { refunded: true, refundedAmount } }
       ).catch(() => {});
-      return { ok: true, status: 'failed', refundedAmount: rf.refundedAmount || 0 };
     }
-    return { ok: true, status: 'failed', refundedAmount: 0 };
+    return { ok: true, status: 'failed', refundedAmount, byokRestored: claimed.creditMode === 'byok' };
   }
 
   // Completed: check long-video overage (>90s in Bang API Credits mode)
@@ -2952,6 +2986,13 @@ export async function deliverDeveloperWebhook(db, {
     return { ok: false, skipped: true, reason: 'Webhooks enabled on Studio Agency plan' };
   }
 
+  const subscribedEvents = Array.isArray(userDoc.settings?.webhookEvents)
+    ? userDoc.settings.webhookEvents
+    : null;
+  if (!testMode && subscribedEvents && subscribedEvents.length > 0 && !subscribedEvents.includes(eventName)) {
+    return { ok: false, skipped: true, reason: `Webhook event "${eventName}" not enabled in user settings` };
+  }
+
   const envelope = {
     id: `evt_${crypto.randomBytes(8).toString('hex')}`,
     event: eventName,
@@ -3078,7 +3119,7 @@ export async function getUserUsageSummary(db, { userId, email }) {
       creditsRefundedThisMonth += Math.abs(Number(tx.amount || 0));
     }
     const feat = String(tx.feature || '');
-    if (feat === 'director_video') directorRunsThisMonth++;
+    if (feat === 'director_video' || feat === 'ai_director' || feat === 'ai_director_4k') directorRunsThisMonth++;
     if (feat.startsWith('stock_')) stockRunsThisMonth++;
   }
 

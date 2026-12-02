@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { Zap, ArrowRight, Sparkles, Check } from 'lucide-react';
+import { ArrowRight, Check } from 'lucide-react';
 import { audioEngine } from '../../audio/audioEngine';
 import { useBreakpoint } from '../../hooks/useMediaQuery';
+import { ScrollReveal } from './ScrollReveal';
 
 export default function CallToAction({ onStartCreation }) {
   const { isMobile } = useBreakpoint();
@@ -10,140 +11,58 @@ export default function CallToAction({ onStartCreation }) {
   const handleSubmit = (e) => {
     e.preventDefault();
     audioEngine.playSfx('boom');
-    onStartCreation(prompt.trim() || 'The secret history of lost ancient civilizations');
+    onStartCreation(prompt.trim() || 'Unsolved mysteries of the Bermuda Triangle Flight 19');
   };
 
   return (
-    <section style={{
-      position: 'relative',
-      paddingTop: isMobile ? '56px' : '90px',
-      paddingBottom: isMobile ? '56px' : '90px',
-      overflow: 'hidden',
-      borderTop: '1px solid var(--border-subtle)',
-      background: 'linear-gradient(180deg, var(--bg-surface) 0%, var(--bg-app) 100%)'
-    }}>
-      {/* Cosmic Glow Mesh */}
-      <div style={{
-        position: 'absolute',
-        top: '50%',
-        left: '50%',
-        transform: 'translate(-50%, -50%)',
-        width: '900px',
-        height: '450px',
-        background: 'radial-gradient(circle, rgba(255, 79, 0, 0.16) 0%, rgba(56, 189, 248, 0.08) 45%, transparent 70%)',
-        filter: 'blur(90px)',
-        pointerEvents: 'none',
-        zIndex: 0
-      }} />
+    <section style={{ paddingTop: isMobile ? '56px' : '88px', paddingBottom: isMobile ? '56px' : '96px', borderBottom: '1px solid var(--border-subtle)' }}>
+      <div className="container" style={{ maxWidth: '820px', textAlign: 'center' }}>
+        <ScrollReveal variant="scale">
+          <div style={{ fontSize: '12px', fontWeight: 700, color: '#ff6d2b', letterSpacing: '0.06em', textTransform: 'uppercase', marginBottom: '10px' }}>
+            READY TO SHIP
+          </div>
+          <h2 className="font-display" style={{ fontSize: 'clamp(28px, 5.5vw, 46px)', fontWeight: 900, lineHeight: 1.08, letterSpacing: '-0.03em', margin: '0 0 14px', color: 'var(--text-primary)' }}>
+            Generate Your Next Video Today
+          </h2>
+          <p style={{ fontSize: '15.5px', color: 'var(--text-secondary)', margin: '0 auto 28px', maxWidth: '580px', lineHeight: 1.6 }}>
+            Start on Free Sandbox with 90 welcome Bang Credits. No credit card required.
+          </p>
 
-      <div className="container" style={{ position: 'relative', zIndex: 10, maxWidth: '880px', textAlign: 'center' }}>
-        <div className="glow-pill animate-float" style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: '8px',
-          padding: '6px 16px',
-          borderRadius: '999px',
-          background: 'rgba(255, 79, 0, 0.08)',
-          border: '1px solid rgba(255, 79, 0, 0.25)',
-          marginBottom: '20px'
-        }}>
-          <Sparkles size={14} color="var(--accent-primary)" />
-          <span style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-primary)' }}>
-            Start Creating in Under 60 Seconds
-          </span>
-        </div>
-
-        <h2 className="font-display" style={{
-          fontSize: 'clamp(30px, 6.5vw, 52px)',
-          fontWeight: 900,
-          lineHeight: 1.1,
-          letterSpacing: '-0.03em',
-          marginBottom: '18px',
-          color: 'var(--text-primary)'
-        }}>
-          Ready to Build Your <span className="grad-text">Viral Video Empire</span>?
-        </h2>
-
-        <p style={{
-          fontSize: isMobile ? '15px' : '17.5px',
-          color: 'var(--text-secondary)',
-          lineHeight: 1.6,
-          maxWidth: '660px',
-          margin: '0 auto 36px auto'
-        }}>
-          Turn your ideas into high-retention cinematic videos with autonomous AI templates, photorealistic generative video prompts, and studio narration in seconds.
-        </p>
-
-        {/* Action Form */}
-        <form onSubmit={handleSubmit} style={{
-          maxWidth: '620px',
-          margin: '0 auto 24px auto',
-          display: 'flex',
-          flexDirection: isMobile ? 'column' : 'row',
-          gap: '10px',
-          background: 'var(--bg-card)',
-          padding: '8px',
-          borderRadius: '16px',
-          border: '1.5px solid var(--border-glow)',
-          boxShadow: 'var(--shadow-glow)'
-        }}>
-          <input
-            type="text"
-            value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
-            placeholder="Enter any topic (e.g. Deep Space Mysteries, Tech AI, True Crime)..."
+          <form
+            onSubmit={handleSubmit}
             style={{
-              flex: 1,
-              background: 'transparent',
-              border: 'none',
-              padding: '12px 16px',
-              fontSize: '14.5px',
-              color: 'var(--text-primary)',
-              outline: 'none'
-            }}
-          />
-
-          <button
-            type="submit"
-            className="btn-glow"
-            style={{
-              padding: '12px 24px',
-              fontSize: '14.5px',
-              fontWeight: 700,
-              borderRadius: '12px',
+              background: 'var(--bg-card)',
+              border: '1px solid var(--border-medium)',
+              borderRadius: '14px',
+              padding: '8px 8px 8px 16px',
               display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
+              flexDirection: isMobile ? 'column' : 'row',
               gap: '8px',
-              whiteSpace: 'nowrap'
+              marginBottom: '20px'
             }}
           >
-            <Zap size={16} fill="#ffffff" />
-            <span>Generate Free</span>
-            <ArrowRight size={16} />
-          </button>
-        </form>
+            <input
+              type="text"
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              placeholder="Enter any video topic or story hook..."
+              style={{ flex: 1, border: 'none', background: 'transparent', color: 'var(--text-primary)', fontSize: '14px', outline: 'none', padding: isMobile ? '8px' : '0' }}
+            />
+            <button type="submit" className="btn-glow" style={{ padding: '11px 22px', borderRadius: '10px', fontSize: '13.5px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '7px' }}>
+              <span>Launch Studio</span>
+              <ArrowRight size={15} />
+            </button>
+          </form>
 
-        {/* Feature Checkmarks */}
-        <div style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          flexWrap: 'wrap',
-          gap: isMobile ? '12px 18px' : '24px',
-          fontSize: '12.5px',
-          color: 'var(--text-muted)'
-        }}>
-          <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <Check size={14} color="#10b981" /> Free 5 Videos / Month
-          </span>
-          <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <Check size={14} color="#10b981" /> No Credit Card Required
-          </span>
-          <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <Check size={14} color="#10b981" /> Multi-Platform 1-Click Export
-          </span>
-        </div>
+          <div style={{ display: 'flex', justifyContent: 'center', gap: '20px', flexWrap: 'wrap', fontSize: '12.5px', color: 'var(--text-muted)' }}>
+            {['90 Welcome Bang Credits', '6 Active AI Templates', 'Auto-Refund Protection'].map((t, i) => (
+              <span key={i} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                <Check size={13} color="#10b981" />
+                <span>{t}</span>
+              </span>
+            ))}
+          </div>
+        </ScrollReveal>
       </div>
     </section>
   );
