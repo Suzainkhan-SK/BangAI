@@ -231,6 +231,25 @@ export function getAuthToken() {
   return typeof window !== 'undefined' ? (localStorage.getItem('bangai_token') || localStorage.getItem('shortsai_token') || '') : '';
 }
 
+export function updateStoredUserBilling(billingPatch) {
+  if (typeof window === 'undefined' || !billingPatch || typeof billingPatch !== 'object') return null;
+  try {
+    const raw = localStorage.getItem('bangai_user') || localStorage.getItem('shortsai_user');
+    if (!raw) return null;
+    const current = JSON.parse(raw);
+    const merged = {
+      ...current,
+      ...billingPatch
+    };
+    localStorage.setItem('bangai_user', JSON.stringify(merged));
+    localStorage.setItem('shortsai_user', JSON.stringify(merged));
+    window.dispatchEvent(new CustomEvent('bangai:user-updated', { detail: merged }));
+    return merged;
+  } catch (e) {
+    return null;
+  }
+}
+
 export function getStoredUser() {
   // STRICT: User is only valid if a real JWT token exists in storage
   const token = typeof window !== 'undefined' ? (localStorage.getItem('bangai_token') || localStorage.getItem('shortsai_token')) : null;

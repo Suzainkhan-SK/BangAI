@@ -4,7 +4,157 @@
 // Supports any custom provider (OpenAI-compatible, Kie-compatible, Fal queue, Replicate, custom HTTP)
 // Key rotation, automatic multi-provider failover, and real-time MongoDB activity logging
 
+import crypto from 'node:crypto';
 import { getDb } from './db.js';
+import { verifyToken } from './google-oauth.js';
+import {
+  getBillingConfig,
+  findUserByIdentity,
+  assertUserActive,
+  authorizeThumbnailGeneration,
+  atomicRefundCredits,
+  settleThumbnailJob,
+  getPlanMeta,
+  resolveUserPlanId,
+  getUserCreditBuckets
+} from './lib/billing-engine.js';
+
+function hashApiKey(key) {
+  return crypto.createHash('sha256').update(String(key || '')).digest('hex').slice(0, 12);
+}
+
+function pickKeyByHash(keys, keyHash) {
+  if (!keyHash || !Array.isArray(keys)) return null;
+  for (const item of keys) {
+    const raw = typeof item === 'string' ? item.trim() : (item?.key || '');
+    if (raw && hashApiKey(raw) === keyHash) return raw;
+  }
+  return null;
+}
+
+async function buildFreshUserBilling(db, cfg, userId, email) {
+  if (!db) return null;
+  const freshUserDoc = await findUserByIdentity(db, { userId, email });
+  if (!freshUserDoc) return null;
+  const planId = resolveUserPlanId(freshUserDoc);
+  const planMeta = getPlanMeta(cfg, planId);
+  const buckets = getUserCreditBuckets(freshUserDoc);
+  return {
+    planId,
+    plan: planMeta.name,
+    credits: buckets.totalCredits,
+    creditsRemaining: buckets.totalCredits,
+    subscriptionCredits: buckets.subscriptionCredits,
+    topupCredits: buckets.topupCredits
+  };
+}
+
+async function authenticateThumbnailRequest(event, db, corsHeaders, body = {}) {
+  const authHeader = event.headers?.authorization || event.headers?.Authorization || '';
+  const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const token = bearer || body.token || '';
+  const verifiedUser = verifyToken(token);
+  if (!verifiedUser) {
+    return {
+      ok: false,
+      response: {
+        statusCode: 401,
+        headers: corsHeaders,
+        body: JSON.stringify({ success: false, error: 'UNAUTHORIZED', message: 'Please sign in to use AI Thumbnail Studio.' })
+      }
+    };
+  }
+  const userId = String(verifiedUser.userId || verifiedUser.id || '');
+  const userEmail = String(verifiedUser.email || '').toLowerCase();
+  const userDoc = db ? await findUserByIdentity(db, { userId, email: userEmail }) : null;
+  if (!userDoc) {
+    return {
+      ok: false,
+      response: {
+        statusCode: 404,
+        headers: corsHeaders,
+        body: JSON.stringify({ success: false, error: 'USER_NOT_FOUND', message: 'Account not found. Please sign in again.' })
+      }
+    };
+  }
+  const activeCheck = assertUserActive(userDoc);
+  if (!activeCheck.ok) {
+    return {
+      ok: false,
+      response: {
+        statusCode: 403,
+        headers: corsHeaders,
+        body: JSON.stringify({ success: false, error: activeCheck.error, message: activeCheck.message })
+      }
+    };
+  }
+  return {
+    ok: true,
+    verifiedUser,
+    userDoc,
+    userId: userDoc.id || String(userDoc._id),
+    userEmail: String(userDoc.email || userEmail).toLowerCase()
+  };
+}
+
+async function recordAndBuildSyncResponse(db, corsHeaders, {
+  providerUsed,
+  model,
+  resolvedModel,
+  maskedKey,
+  durationMs,
+  imgUrl,
+  promptSnippet,
+  auth,
+  authz,
+  logType = 'GENERATION_SUCCESS'
+}) {
+  const syncTaskId = `sync:${providerUsed}:${Date.now()}:${crypto.randomBytes(3).toString('hex')}`;
+  await logThumbnailActivity({
+    type: logType,
+    provider: providerUsed,
+    model: resolvedModel,
+    keyMasked: maskedKey,
+    durationMs,
+    resultUrl: imgUrl,
+    ...(promptSnippet ? { promptSnippet } : {})
+  });
+  if (db) {
+    await db.collection('thumbnail_jobs').insertOne({
+      taskId: syncTaskId,
+      userId: auth.userId,
+      userEmail: auth.userEmail,
+      creditTxRef: authz.referenceId,
+      creditCost: authz.creditCost,
+      charged: authz.charged,
+      modelId: model,
+      resolvedModel,
+      providerUsed,
+      resolution: authz.resolution,
+      status: 'completed',
+      settled: true,
+      resultUrl: imgUrl,
+      createdAt: new Date(),
+      settledAt: new Date()
+    }).catch(() => {});
+  }
+  return {
+    statusCode: 200,
+    headers: corsHeaders,
+    body: JSON.stringify({
+      success: true,
+      taskId: syncTaskId,
+      providerUsed,
+      keyUsed: 'secure_vault',
+      modelId: resolvedModel,
+      state: 'success',
+      resultUrl: imgUrl,
+      creditCost: authz.creditCost,
+      charged: authz.charged,
+      billing: authz.billing || null
+    })
+  };
+}
 
 const KIE_BASE_API_URL = 'https://api.kie.ai/api/v1/jobs';
 const CDN_UPLOAD_URL = 'https://kieai.redpandaai.co/api/file-base64-upload';
@@ -551,6 +701,8 @@ export const handler = async (event, context) => {
   if (action === 'getConfig') {
     const forceFresh = Boolean(event.queryStringParameters?.t || event.queryStringParameters?.refresh);
     const config = await getThumbnailConfig(forceFresh);
+    const db = await getDb().catch(() => null);
+    const billingCfg = db ? await getBillingConfig(db).catch(() => null) : null;
     // Also resolve active provider name for frontend display
     const activeProvId = config.activeProvider || 'kie.ai';
     const builtInProviderNames = {
@@ -582,14 +734,23 @@ export const handler = async (event, context) => {
         models: config.models || [],
         presets: config.presets || [],
         styles: config.styles || [],
-        customProviders: config.customProviders || {}
+        customProviders: config.customProviders || {},
+        pricingConfig: {
+          resolutionMultipliers: billingCfg?.features?.thumbnails?.resolutionMultipliers || { '1K': 1.0, '2K': 1.5, '4K': 2.25 },
+          globalMultiplier: Number(billingCfg?.features?.thumbnails?.globalMultiplier ?? 1.0),
+          globalPromoMultiplier: Number(billingCfg?.globalPromoMultiplier ?? 1.0)
+        }
       })
     };
   }
 
   // ── ACTION 1: CREATE THUMBNAIL TASK WITH MULTI-PROVIDER ROTATION & FAILOVER ──
   if (action === 'createTask') {
-    const { model, input, provider: requestedProvider } = body;
+    const db = await getDb();
+    const auth = await authenticateThumbnailRequest(event, db, corsHeaders, body);
+    if (!auth.ok) return auth.response;
+
+    const { model, input, provider: requestedProvider, resolution: topResolution } = body;
     if (!model || !input) {
       return {
         statusCode: 400,
@@ -616,8 +777,47 @@ export const handler = async (event, context) => {
       imageUrl: effectiveImageUrl
     };
 
-    // 2. Resolve Provider Hierarchy & Failover Chain
+    // 2. Server-Side Pricing Authority, Tier Resolution Gating & Atomic Reservation
     const requestedModelObj = (config.models || []).find(m => m.id === model || m.providerModelId === model);
+    const reqResolution = String(topResolution || input.resolution || config.defaultResolution || '2K').trim().toUpperCase();
+    const isI2I = Boolean(
+      effectiveImageUrl ||
+      requestedModelObj?.type === 'image-to-image' ||
+      String(model).includes('image-to-image') ||
+      String(model).includes('image-edit')
+    );
+    const jobRefId = `thumb_${crypto.randomBytes(8).toString('hex')}`;
+    const authz = await authorizeThumbnailGeneration(db, {
+      userId: auth.userId,
+      email: auth.userEmail,
+      modelId: model,
+      resolution: reqResolution,
+      isI2I,
+      thumbConfig: config,
+      referenceId: jobRefId,
+      source: 'thumbnail_studio',
+      metadata: {
+        provider: requestedProvider || requestedModelObj?.provider || config.activeProvider || 'kie.ai',
+        aspectRatio: effectiveInput.aspect_ratio || '16:9'
+      }
+    });
+    if (!authz.ok) {
+      return {
+        statusCode: authz.statusCode || 403,
+        headers: corsHeaders,
+        body: JSON.stringify({
+          success: false,
+          error: authz.error,
+          message: authz.message,
+          required: authz.required,
+          available: authz.available,
+          requiredPlan: authz.requiredPlan,
+          maxResolution: authz.maxResolution
+        })
+      };
+    }
+
+    // 3. Resolve Provider Hierarchy & Failover Chain
     const modelExplicitProvider = requestedModelObj?.provider;
     const primaryProvider = requestedProvider || modelExplicitProvider || config.activeProvider || 'topview.ai';
     let providerChain = [primaryProvider];
@@ -631,6 +831,7 @@ export const handler = async (event, context) => {
     }
 
     let lastError = null;
+    try {
 
     // Loop through provider chain
     for (const currentProvider of providerChain) {
@@ -735,7 +936,7 @@ export const handler = async (event, context) => {
             model: resolvedModel,
             prompt: effectiveInput.prompt,
             aspectRatio: effectiveInput.aspect_ratio || '16:9',
-            resolution: effectiveInput.resolution || '2K',
+            resolution: authz.resolution || effectiveInput.resolution || '2K',
             imageUrl: effectiveInput.imageUrl,
             width: effectiveInput.aspect_ratio === '9:16' ? 768 : 1024,
             height: effectiveInput.aspect_ratio === '9:16' ? 1024 : 768
@@ -752,7 +953,7 @@ export const handler = async (event, context) => {
             targetUrl,
             promptSnippet: effectiveInput.prompt.slice(0, 80),
             aspectRatio: effectiveInput.aspect_ratio || '16:9',
-            resolution: effectiveInput.resolution || '2K'
+            resolution: authz.resolution || effectiveInput.resolution || '2K'
           });
 
           const res = await fetch(targetUrl, {
@@ -808,29 +1009,18 @@ export const handler = async (event, context) => {
               throw new Error('Image URL not found at response path: ' + (providerDef.responseImageUrlPath || 'data[0].url'));
             }
 
-            await logThumbnailActivity({
-              type: 'GENERATION_SUCCESS',
-              provider: currentProvider,
-              model: resolvedModel,
-              keyMasked: maskedKey,
+            return recordAndBuildSyncResponse(db, corsHeaders, {
+              providerUsed: currentProvider,
+              model,
+              resolvedModel,
+              maskedKey,
               durationMs,
-              resultUrl: imgUrl,
-              promptSnippet: effectiveInput.prompt.slice(0, 80)
+              imgUrl,
+              promptSnippet: effectiveInput.prompt.slice(0, 80),
+              auth,
+              authz,
+              logType: 'GENERATION_SUCCESS'
             });
-
-            return {
-              statusCode: 200,
-              headers: corsHeaders,
-              body: JSON.stringify({
-                success: true,
-                taskId: `sync:${currentProvider}:${Date.now()}`,
-                providerUsed: currentProvider,
-                keyUsed: key,
-                modelId: resolvedModel,
-                state: 'success',
-                resultUrl: imgUrl
-              })
-            };
           }
 
           // ── ASYNC PROVIDER MODE (Returns task ID for status polling) ──
@@ -848,51 +1038,64 @@ export const handler = async (event, context) => {
               || getValueByPath(json, 'output[0]') 
               || getValueByPath(json, 'images[0].url');
             if (directImgUrl) {
-              await logThumbnailActivity({
-                type: 'GENERATION_SUCCESS',
-                provider: currentProvider,
-                model: resolvedModel,
-                keyMasked: maskedKey,
+              return recordAndBuildSyncResponse(db, corsHeaders, {
+                providerUsed: currentProvider,
+                model,
+                resolvedModel,
+                maskedKey,
                 durationMs,
-                resultUrl: directImgUrl
+                imgUrl: directImgUrl,
+                auth,
+                authz,
+                logType: 'GENERATION_SUCCESS'
               });
-              return {
-                statusCode: 200,
-                headers: corsHeaders,
-                body: JSON.stringify({
-                  success: true,
-                  taskId: `sync:${currentProvider}:${Date.now()}`,
-                  providerUsed: currentProvider,
-                  keyUsed: key,
-                  modelId: resolvedModel,
-                  state: 'success',
-                  resultUrl: directImgUrl
-                })
-              };
             }
             const errDetail = json?.msg || json?.message || json?.error?.message || (typeof json?.error === 'string' ? json.error : null) || (json?.code && json.code !== 200 ? `Provider returned error code ${json.code}` : null);
             throw new Error(errDetail || ('Task ID not found in response path: ' + (providerDef.responseTaskIdPath || 'data.taskId')));
           }
 
+          const fullTaskId = `${currentProvider}:${taskId}`;
           await logThumbnailActivity({
             type: 'TASK_CREATED_ASYNC',
             provider: currentProvider,
             model: resolvedModel,
             keyMasked: maskedKey,
-            taskId: `${currentProvider}:${taskId}`,
+            taskId: fullTaskId,
             durationMs
           });
+
+          if (db) {
+            await db.collection('thumbnail_jobs').insertOne({
+              taskId: fullTaskId,
+              userId: auth.userId,
+              userEmail: auth.userEmail,
+              creditTxRef: authz.referenceId || jobRefId,
+              creditCost: authz.creditCost,
+              charged: authz.charged,
+              modelId: model,
+              resolvedModel,
+              providerUsed: currentProvider,
+              keyHash: hashApiKey(key),
+              resolution: authz.resolution,
+              status: 'waiting',
+              settled: false,
+              createdAt: new Date()
+            }).catch(() => {});
+          }
 
           return {
             statusCode: 200,
             headers: corsHeaders,
             body: JSON.stringify({
               success: true,
-              taskId: `${currentProvider}:${taskId}`,
+              taskId: fullTaskId,
               providerUsed: currentProvider,
-              keyUsed: key,
+              keyUsed: 'secure_vault',
               modelId: resolvedModel,
-              state: 'waiting'
+              state: 'waiting',
+              creditCost: authz.creditCost,
+              charged: authz.charged,
+              billing: authz.billing || null
             })
           };
 
@@ -918,17 +1121,54 @@ export const handler = async (event, context) => {
       });
     }
 
+    // All providers exhausted -> automatically refund reserved Bang Credits
+    const cfgForRefund = await getBillingConfig(db).catch(() => null);
+    await atomicRefundCredits(db, {
+      referenceId: authz.referenceId || jobRefId,
+      userId: auth.userId,
+      email: auth.userEmail,
+      reason: `All thumbnail providers exhausted: ${lastError?.message || 'Unknown error'}`
+    }).catch(() => {});
+    const refundedBilling = await buildFreshUserBilling(db, cfgForRefund, auth.userId, auth.userEmail).catch(() => null);
+
     return {
       statusCode: 502,
       headers: corsHeaders,
       body: JSON.stringify({
+        success: false,
+        refunded: true,
+        billing: refundedBilling,
         error: `All thumbnail generation providers and keys exhausted in failover chain: ${lastError?.message || 'Unknown error'}`
       })
     };
+    } catch (unexpectedErr) {
+      const cfgForRefund = await getBillingConfig(db).catch(() => null);
+      await atomicRefundCredits(db, {
+        referenceId: authz.referenceId || jobRefId,
+        userId: auth.userId,
+        email: auth.userEmail,
+        reason: `Thumbnail dispatch error: ${unexpectedErr.message}`
+      }).catch(() => {});
+      const refundedBilling = await buildFreshUserBilling(db, cfgForRefund, auth.userId, auth.userEmail).catch(() => null);
+      return {
+        statusCode: 500,
+        headers: corsHeaders,
+        body: JSON.stringify({
+          success: false,
+          refunded: true,
+          billing: refundedBilling,
+          error: unexpectedErr.message
+        })
+      };
+    }
   }
 
   // ── ACTION 2: POLL ASYNC TASK STATUS (UNIVERSAL FOR ANY PROVIDER) ──
   if (action === 'pollTask') {
+    const db = await getDb();
+    const auth = await authenticateThumbnailRequest(event, db, corsHeaders, body);
+    if (!auth.ok) return auth.response;
+
     const rawTaskId = event.queryStringParameters?.taskId || body.taskId;
     if (!rawTaskId) {
       return {
@@ -938,7 +1178,17 @@ export const handler = async (event, context) => {
       };
     }
 
-    // 1. Check for immediate sync tasks
+    const jobDoc = db ? await db.collection('thumbnail_jobs').findOne({ taskId: String(rawTaskId) }).catch(() => null) : null;
+    const isAdminUser = auth.verifiedUser?.role === 'admin' || auth.verifiedUser?.role === 'master_admin';
+    if (jobDoc?.userId && jobDoc.userId !== auth.userId && !isAdminUser) {
+      return {
+        statusCode: 403,
+        headers: corsHeaders,
+        body: JSON.stringify({ success: false, error: 'FORBIDDEN', message: 'You do not have permission to view this thumbnail job.' })
+      };
+    }
+
+    // 1. Check for immediate sync tasks (fixed: resolves stored resultUrl for GET polling too)
     if (rawTaskId.startsWith('sync:') || rawTaskId.startsWith('tog:') || rawTaskId.startsWith('oai:')) {
       return {
         statusCode: 200,
@@ -946,7 +1196,8 @@ export const handler = async (event, context) => {
         body: JSON.stringify({
           success: true,
           state: 'success',
-          resultUrl: body.resultUrl || null
+          resultUrl: jobDoc?.resultUrl || body.resultUrl || null,
+          creditCost: jobDoc?.creditCost ?? null
         })
       };
     }
@@ -965,7 +1216,8 @@ export const handler = async (event, context) => {
     const keyDoc = await getKeyDoc();
     const providerDef = getProviderDef(config, keyDoc, providerId);
     const keys = getProviderKeys(keyDoc, providerId);
-    const key = body.keyUsed || getActiveKeyForProvider(keys, providerId);
+    const key = (jobDoc?.keyHash && pickKeyByHash(keys, jobDoc.keyHash)) || getActiveKeyForProvider(keys, providerId);
+    const resolvedModelSlug = body.modelId || jobDoc?.resolvedModel || providerDef.defaultModel || '';
 
     // 3. Construct Polling URL
     let pollUrl = providerDef.pollUrlTemplate || 'https://api.kie.ai/api/v1/jobs/recordInfo?taskId={{taskId}}';
@@ -976,7 +1228,7 @@ export const handler = async (event, context) => {
       .replace(/\{predictionId\}/g, encodeURIComponent(realTaskId))
       .replace(/\{\{id\}\}/g, encodeURIComponent(realTaskId))
       .replace(/\{id\}/g, encodeURIComponent(realTaskId))
-      .replace(/\{\{model\}\}/g, encodeURIComponent(body.modelId || providerDef.defaultModel || ''));
+      .replace(/\{\{model\}\}/g, encodeURIComponent(resolvedModelSlug));
 
     const headers = getAuthHeaders(providerDef, key);
 
@@ -1027,7 +1279,7 @@ export const handler = async (event, context) => {
 
         // Fal.ai special fallback to request details endpoint
         if (!resultUrl && providerId === 'fal.ai') {
-          const detailUrl = `https://queue.fal.run/${body.modelId || 'fal-ai/flux/schnell'}/requests/${realTaskId}`;
+          const detailUrl = `https://queue.fal.run/${resolvedModelSlug || 'fal-ai/flux/schnell'}/requests/${realTaskId}`;
           const resDet = await fetch(detailUrl, { headers });
           const jsonDet = await resDet.json().catch(() => ({}));
           resultUrl = jsonDet.images?.[0]?.url;
@@ -1039,6 +1291,12 @@ export const handler = async (event, context) => {
           taskId: rawTaskId,
           resultUrl
         });
+
+        await settleThumbnailJob(db, {
+          taskId: rawTaskId,
+          status: 'complete',
+          resultUrl
+        }).catch(() => {});
 
         return {
           statusCode: 200,
@@ -1055,13 +1313,20 @@ export const handler = async (event, context) => {
       // Status Check: FAILED
       if (String(statusVal).toUpperCase() === 'FAILED' || String(statusVal).toUpperCase() === 'FAIL' || statusVal === 'failed') {
         const errMsg = pollJson.data?.error || pollJson.error?.message || pollJson.error || pollJson.msg || 'Generation task failed on provider';
+        const settledFail = await settleThumbnailJob(db, {
+          taskId: rawTaskId,
+          status: 'failed',
+          errorReason: errMsg
+        }).catch(() => ({}));
         return {
           statusCode: 200,
           headers: corsHeaders,
           body: JSON.stringify({
             success: false,
             state: 'failed',
-            error: errMsg
+            error: errMsg,
+            refunded: Boolean(settledFail?.refundedAmount),
+            billing: settledFail?.billing || null
           })
         };
       }
@@ -1075,13 +1340,20 @@ export const handler = async (event, context) => {
           taskId: rawTaskId,
           error: failReason
         });
+        const settledFail = await settleThumbnailJob(db, {
+          taskId: rawTaskId,
+          status: 'failed',
+          errorReason: failReason
+        }).catch(() => ({}));
         return {
           statusCode: 200,
           headers: corsHeaders,
           body: JSON.stringify({
             success: false,
             state: 'fail',
-            failReason
+            failReason,
+            refunded: Boolean(settledFail?.refundedAmount),
+            billing: settledFail?.billing || null
           })
         };
       }
@@ -1107,6 +1379,10 @@ export const handler = async (event, context) => {
 
   // ── ACTION 3: CDN UPLOAD (REFERENCE IMAGE) ─────────────────
   if (action === 'uploadImage') {
+    const db = await getDb();
+    const auth = await authenticateThumbnailRequest(event, db, corsHeaders, body);
+    if (!auth.ok) return auth.response;
+
     const { base64Data, fileName = 'reference_image.png', uploadPath = 'images' } = body;
     if (!base64Data) {
       return {

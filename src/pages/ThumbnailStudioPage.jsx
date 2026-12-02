@@ -9,6 +9,7 @@ import {
 import AppShell from '../components/Layout/AppShell';
 import { audioEngine } from '../audio/audioEngine';
 import { useBreakpoint } from '../hooks/useMediaQuery';
+import { getStoredUser, updateStoredUserBilling, verifySession } from '../utils/authClient';
 import {
   THUMBNAIL_MODELS,
   TEXT_TO_IMAGE_MODELS,
@@ -119,6 +120,24 @@ export default function ThumbnailStudioPage({
   onNavigate
 }) {
   const { isMobile, isTablet } = useBreakpoint();
+  const RES_ORDER = ['1K', '2K', '4K'];
+  const [liveUser, setLiveUser] = useState(() => getStoredUser() || user || null);
+  useEffect(() => {
+    if (user) setLiveUser(user);
+    const onUserUpdated = (e) => {
+      if (e?.detail) setLiveUser(e.detail);
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('bangai:user-updated', onUserUpdated);
+      return () => window.removeEventListener('bangai:user-updated', onUserUpdated);
+    }
+  }, [user]);
+
+  const effectiveUser = liveUser || user || getStoredUser() || {};
+  const thumbEnt = effectiveUser?.planEntitlements?.thumbnails || {};
+  const isUnlimited = Boolean(effectiveUser?.unlimitedCredits);
+  const maxAllowedRes = isUnlimited ? '4K' : String(thumbEnt.maxResolution || '1K').toUpperCase();
+  const maxAllowedIdx = Math.max(0, RES_ORDER.indexOf(maxAllowedRes));
 
   // Read persisted live config instantly on frame 0 to eliminate provider flash on reload
   const cachedConfig = React.useMemo(() => getStoredThumbnailConfig(), []);
@@ -147,7 +166,7 @@ export default function ThumbnailStudioPage({
   const [selectedPresetId, setSelectedPresetId] = useState('');
   const [prompt, setPrompt] = useState(TEXT_TO_IMAGE_MODELS[0].defaultPrompt);
   const [aspectRatio, setAspectRatio] = useState('16:9');
-  const [resolution, setResolution] = useState('2K');
+  const [resolution, setResolution] = useState(() => (RES_ORDER.indexOf('2K') <= maxAllowedIdx ? '2K' : maxAllowedRes));
 
   // Load live config from serverless backend on mount with fresh bust
   useEffect(() => {
@@ -291,7 +310,9 @@ export default function ThumbnailStudioPage({
         setGenerationMode(m.type);
       }
       if (m.supportedResolutions && m.supportedResolutions.length > 0 && !m.supportedResolutions.includes(resolution)) {
-        setResolution(m.supportedResolutions[m.supportedResolutions.length - 1]);
+        const withinTier = m.supportedResolutions.filter(r => RES_ORDER.indexOf(r) <= maxAllowedIdx);
+        const pick = withinTier.length > 0 ? withinTier[withinTier.length - 1] : m.supportedResolutions[0];
+        setResolution(pick);
       }
       if (!prompt || providerModelsList.some(other => other.defaultPrompt === prompt)) {
         setPrompt(m.defaultPrompt);
@@ -427,10 +448,19 @@ export default function ThumbnailStudioPage({
         provider: activeModel.provider || activeProvider
       });
 
-      // 3. Poll for result
-      setGenerationStep('Synthesizing high-retention composition & textures...');
+      if (taskRes.billing) {
+        updateStoredUserBilling(taskRes.billing);
+      }
+
+      // 3. Poll for result (or resolve instantaneously for sync providers)
+      setGenerationStep(
+        taskRes.state === 'success' && taskRes.resultUrl
+          ? 'Finalizing synchronized render...'
+          : 'Synthesizing high-retention composition & textures...'
+      );
       const pollRes = await pollThumbnailTask(taskRes.taskId, taskRes.keyUsed, {
         maxSeconds: 300,
+        initialResultUrl: taskRes.state === 'success' ? taskRes.resultUrl : null,
         onProgress: ({ elapsedSec }) => {
           setElapsedSec(elapsedSec);
           if (elapsedSec > 4 && elapsedSec < 10) {
@@ -458,10 +488,27 @@ export default function ThumbnailStudioPage({
       setLastRawResponse(pollRes.taskData || pollRes);
       setHistory(prev => [resultObj, ...prev]);
       audioEngine.playSfx('success');
+      verifySession().then(u => {
+        if (u) {
+          updateStoredUserBilling(u);
+          setLiveUser(u);
+        }
+      }).catch(() => {});
     } catch (err) {
       console.error('Thumbnail generation error:', err);
-      setErrorMessage(err.message || 'Vision engine task failed. Please try again.');
+      const refundNote = err?.refunded ? ' (Reserved credits refunded automatically.)' : '';
+      setErrorMessage((err.message || 'Vision engine task failed. Please try again.') + refundNote);
       audioEngine.playSfx('error');
+      if (err?.billing) {
+        updateStoredUserBilling(err.billing);
+      } else {
+        verifySession().then(u => {
+          if (u) {
+            updateStoredUserBilling(u);
+            setLiveUser(u);
+          }
+        }).catch(() => {});
+      }
     } finally {
       setIsGenerating(false);
     }
@@ -1364,7 +1411,7 @@ export default function ThumbnailStudioPage({
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                       <label style={{ fontSize: '11px', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                        Render Resolution & Quality
+                        Render Resolution & Quality (Plan Max: {maxAllowedRes})
                       </label>
                       <span style={{ fontSize: '11px', color: '#ff4f00', fontWeight: 700 }}>
                         {getModelCredits(activeModel, resolution)} Credits
@@ -1374,6 +1421,8 @@ export default function ThumbnailStudioPage({
                       {RESOLUTIONS.map(r => {
                         const cost = getModelCredits(activeModel, r.id);
                         const isSelected = resolution === r.id;
+                        const isLockedByPlan = RES_ORDER.indexOf(r.id) > maxAllowedIdx;
+                        const requiredLabel = r.id === '4K' ? '🔒 Pro+' : '🔒 Starter+';
                         return (
                           <button
                             key={r.id}
@@ -1388,6 +1437,7 @@ export default function ThumbnailStudioPage({
                               fontWeight: isSelected ? 800 : 600,
                               fontSize: '11.5px',
                               cursor: 'pointer',
+                              opacity: isLockedByPlan ? 0.8 : 1,
                               display: 'flex',
                               flexDirection: 'column',
                               alignItems: 'center',
@@ -1397,8 +1447,8 @@ export default function ThumbnailStudioPage({
                           >
                             <span style={{ fontWeight: 800 }}>{r.id}</span>
                             <span style={{ fontSize: '10px', opacity: 0.85 }}>{cost} Credits</span>
-                            <span style={{ fontSize: '8.5px', color: 'var(--text-muted)' }}>
-                              {r.id === '1K' ? 'Standard' : r.id === '2K' ? 'High-Def' : 'Master 4K'}
+                            <span style={{ fontSize: '8.5px', color: isLockedByPlan ? '#f59e0b' : 'var(--text-muted)', fontWeight: isLockedByPlan ? 700 : 500 }}>
+                              {isLockedByPlan ? requiredLabel : (r.id === '1K' ? 'Standard' : r.id === '2K' ? 'High-Def' : 'Master 4K')}
                             </span>
                           </button>
                         );

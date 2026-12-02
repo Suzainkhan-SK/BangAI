@@ -19,6 +19,7 @@ import ThumbnailManagerView from './views/ThumbnailManagerView';
 import DesignStudioView from './views/DesignStudioView';
 import AssetVaultView from './views/AssetVaultView';
 import UsersManagerView from './views/UsersManagerView';
+import BillingManagerView from './views/BillingManagerView';
 import InfrastructureView from './views/InfrastructureView';
 import TelemetryView from './views/TelemetryView';
 import SecurityLogsView from './views/SecurityLogsView';
@@ -119,6 +120,8 @@ export default function AdminApp({ theme = 'dark', onToggleTheme, onExitToApp })
         return <DesignStudioView />;
 
       // Category 3: Users, Media Asset Pipeline & Operations
+      case 'billing-manager':
+        return <BillingManagerView />;
       case 'asset-vault':
         return <AssetVaultView />;
       case 'users-manager':

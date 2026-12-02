@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import AppShell from '../components/Layout/AppShell';
 import { useBreakpoint } from '../hooks/useMediaQuery';
+import { updateStoredUserBilling, verifySession } from '../utils/authClient';
 
 const MODAL_CLUSTERS = [
   {
@@ -57,6 +58,31 @@ export default function BasicTemplatesPage({
   } catch {
     parsedUser = user || null;
   }
+  const [liveUser, setLiveUser] = useState(() => parsedUser || user || null);
+  useEffect(() => {
+    setLiveUser(prev => parsedUser || user || prev);
+    const onUserUpdated = (e) => {
+      if (e?.detail) setLiveUser(e.detail);
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('bangai:user-updated', onUserUpdated);
+      return () => window.removeEventListener('bangai:user-updated', onUserUpdated);
+    }
+  }, [user]);
+
+  const effectiveUser = liveUser || parsedUser || user || {};
+  const stockEnt = effectiveUser?.planEntitlements?.stockStudio || {};
+  const isUnlimitedUser = Boolean(effectiveUser?.unlimitedCredits);
+  const maxParagraphs = isUnlimitedUser ? 10 : Math.max(1, Number(stockEnt.maxParagraphs ?? 2));
+  const allowByok = isUnlimitedUser ? true : Boolean(stockEnt.allowByok);
+  const byokCap = Number(stockEnt.byokMonthlyCap ?? 0);
+  const byokRemaining = Number(stockEnt.byokRemainingThisMonth ?? byokCap);
+  const byokFee = isUnlimitedUser ? 0 : Number(stockEnt.byokFeePerRender ?? 2);
+  const edgeTtsCr = Number(stockEnt.edgeTtsCredits ?? 12);
+  const paidVoiceCr = Number(stockEnt.paidVoiceCredits ?? 22);
+  const longThresholdSec = Number(stockEnt.longVideoThresholdSec ?? 90);
+  const longExtraCr = Number(stockEnt.longVideoExtraPer60s ?? 8);
+
   const userId = parsedUser?.id || parsedUser?._id || parsedUser?.userId || '';
   const userEmail = parsedUser?.email || '';
 
@@ -126,6 +152,14 @@ export default function BasicTemplatesPage({
           if (Array.isArray(data.channels) && data.channels.length > 0) {
             chList = data.channels;
           }
+          if (data.automation.lastTaskStatus === 'completed' || data.automation.lastTaskStatus === 'failed') {
+            verifySession().then((u) => {
+              if (u) {
+                updateStoredUserBilling(u);
+                setLiveUser(u);
+              }
+            }).catch(() => {});
+          }
         }
       }
       if (chList.length === 0 || forceChannels) {
@@ -180,8 +214,9 @@ export default function BasicTemplatesPage({
       if (data.success) {
         setAutomationConfig(data.automation);
         setAutoStatusMsg('✅ Stock Studio Automation settings saved successfully!');
+        if (data.billing) updateStoredUserBilling(data.billing);
       } else {
-        setAutoStatusMsg(`❌ Error: ${data.error || 'Failed to save settings'}`);
+        setAutoStatusMsg(`❌ ${data.message || data.error || 'Failed to save settings'}`);
       }
     } catch (err) {
       setAutoStatusMsg(`❌ Error: ${err.message}`);
@@ -213,7 +248,7 @@ export default function BasicTemplatesPage({
         setAutoStatusMsg(data.message);
         fetchAutomationConfig();
       } else {
-        setAutoStatusMsg(`❌ Error: ${data.error}`);
+        setAutoStatusMsg(`❌ ${data.message || data.error || 'Failed to toggle automation'}`);
       }
     } catch (err) {
       setAutoStatusMsg(`❌ Error: ${err.message}`);
@@ -242,10 +277,13 @@ export default function BasicTemplatesPage({
       });
       const data = await res.json();
       if (data.success) {
-        setAutoStatusMsg(`🚀 Video for "${data.topic}" dispatched! YouTube Auto-Upload: ${data.autoUploadToYouTube ? 'Active' : 'Disabled'}.`);
+        if (data.billing) updateStoredUserBilling(data.billing);
+        const modeLabel = data.creditMode === 'byok' ? 'BYOK Compute' : 'Bang Credits';
+        const feeText = data.creditCost !== undefined ? ` (${data.creditCost} Cr reserved · ${modeLabel})` : '';
+        setAutoStatusMsg(`🚀 Video for "${data.topic}" dispatched${feeText}! YouTube Auto-Upload: ${data.autoUploadToYouTube ? 'Active' : 'Disabled'}.`);
         fetchAutomationConfig();
       } else {
-        setAutoStatusMsg(`❌ Dispatch failed: ${data.error || 'Unknown error'}`);
+        setAutoStatusMsg(`❌ ${data.message || data.error || 'Dispatch failed'}`);
       }
     } catch (err) {
       setAutoStatusMsg(`❌ Error: ${err.message}`);
@@ -445,6 +483,12 @@ export default function BasicTemplatesPage({
                 onClick={() => {
                   setIsAutomationOpen(true);
                   setAutoStatusMsg('');
+                  verifySession().then((u) => {
+                    if (u) {
+                      updateStoredUserBilling(u);
+                      setLiveUser(u);
+                    }
+                  }).catch(() => {});
                 }}
                 className="btn-zapier-primary"
                 style={{
@@ -706,8 +750,11 @@ export default function BasicTemplatesPage({
 
               {/* Credit Mode Switcher */}
               <div style={{ padding: '14px', borderRadius: '10px', background: 'var(--bg-app)', border: '1px solid var(--border-subtle)' }}>
-                <div style={{ fontSize: '12.5px', fontWeight: 800, marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <div style={{ fontSize: '12.5px', fontWeight: 800, marginBottom: '8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                   <span>⚡ Video Rendering Credit Mode</span>
+                  <span style={{ fontSize: '11px', color: 'var(--text-secondary)', fontWeight: 600 }}>
+                    Plan Limit: Max {maxParagraphs} paragraphs • Auto-refunds if render fails
+                  </span>
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                   <div
@@ -720,9 +767,14 @@ export default function BasicTemplatesPage({
                       background: automationConfig.creditMode === 'bang_credits' ? 'rgba(6, 182, 212, 0.12)' : 'transparent'
                     }}
                   >
-                    <div style={{ fontSize: '13px', fontWeight: 800, color: '#06b6d4' }}>⚡ Bang API Credits</div>
-                    <div style={{ fontSize: '11px', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                      Uses platform system rotated keys for Gemini, ElevenLabs, and Pexels stock footage.
+                    <div style={{ fontSize: '13px', fontWeight: 800, color: '#06b6d4', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span>⚡ Bang API Credits</span>
+                      <span style={{ fontSize: '10.5px', fontWeight: 700, padding: '1px 6px', borderRadius: '6px', background: 'rgba(6,182,212,0.18)' }}>
+                        {edgeTtsCr}/{paidVoiceCr} Cr
+                      </span>
+                    </div>
+                    <div style={{ fontSize: '11px', color: 'var(--text-secondary)', marginTop: '3px', lineHeight: 1.4 }}>
+                      {edgeTtsCr} Cr EdgeTTS · {paidVoiceCr} Cr Paid Voice · &gt;{longThresholdSec}s +{longExtraCr} Cr/60s. Uses rotated platform keys.
                     </div>
                   </div>
 
@@ -733,12 +785,20 @@ export default function BasicTemplatesPage({
                       borderRadius: '8px',
                       cursor: 'pointer',
                       border: automationConfig.creditMode === 'byok' ? '1px solid #f59e0b' : '1px solid var(--border-subtle)',
-                      background: automationConfig.creditMode === 'byok' ? 'rgba(245, 158, 11, 0.12)' : 'transparent'
+                      background: automationConfig.creditMode === 'byok' ? 'rgba(245, 158, 11, 0.12)' : 'transparent',
+                      opacity: allowByok ? 1 : 0.78
                     }}
                   >
-                    <div style={{ fontSize: '13px', fontWeight: 800, color: '#f59e0b' }}>🔑 BYOK Keys</div>
-                    <div style={{ fontSize: '11px', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                      Uses your personal API keys configured in Stock Studio settings.
+                    <div style={{ fontSize: '13px', fontWeight: 800, color: '#f59e0b', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span>🔑 BYOK Keys</span>
+                      <span style={{ fontSize: '10.5px', fontWeight: 700, padding: '1px 6px', borderRadius: '6px', background: allowByok ? 'rgba(245,158,11,0.18)' : 'rgba(239,68,68,0.16)', color: allowByok ? '#f59e0b' : '#ef4444' }}>
+                        {allowByok ? `${byokFee} Cr fee` : '🔒 Starter+'}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: '11px', color: 'var(--text-secondary)', marginTop: '3px', lineHeight: 1.4 }}>
+                      {allowByok
+                        ? `${byokRemaining}/${byokCap} monthly renders left · ${byokFee} Cr Modal compute fee using your own API keys.`
+                        : 'Requires Starter plan or above. Uses your personal API keys with low GPU compute fee.'}
                     </div>
                   </div>
                 </div>
@@ -934,18 +994,46 @@ export default function BasicTemplatesPage({
                 </div>
               )}
 
-              {/* Applied Video Creation Settings Summary */}
+              {/* Applied Video Configuration & Paragraph Cap */}
               <div style={{ padding: '14px', borderRadius: '10px', background: 'var(--bg-app)', border: '1px solid var(--border-subtle)' }}>
-                <div style={{ fontSize: '12.5px', fontWeight: 800, marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <div style={{ fontSize: '12.5px', fontWeight: 800, marginBottom: '8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                   <span>🎬 Applied Video Configuration</span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11.5px' }}>
+                    <span style={{ color: 'var(--text-secondary)' }}>Script Scenes:</span>
+                    <select
+                      value={Number(automationConfig.settings?.paragraph_number || 2)}
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
+                        setAutomationConfig(prev => ({
+                          ...prev,
+                          settings: { ...(prev.settings || {}), paragraph_number: val }
+                        }));
+                      }}
+                      style={{
+                        padding: '3px 8px',
+                        borderRadius: '6px',
+                        border: '1px solid var(--border-subtle)',
+                        background: 'var(--bg-card)',
+                        color: 'var(--text-primary)',
+                        fontSize: '11.5px',
+                        fontWeight: 700
+                      }}
+                    >
+                      {[1, 2, 3, 4, 6, 8, 10].map((num) => (
+                        <option key={num} value={num}>
+                          {num} {num === 1 ? 'scene' : 'scenes'}{num > maxParagraphs ? ' (Upgrade)' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '8px', fontSize: '11.5px', color: 'var(--text-secondary)' }}>
                   <div>Aspect: <strong style={{ color: 'var(--text-primary)' }}>{automationConfig.settings?.video_aspect || '9:16 (Shorts)'}</strong></div>
                   <div>Footage: <strong style={{ color: 'var(--text-primary)' }}>{automationConfig.settings?.video_source || 'pexels'} (Failover Active)</strong></div>
                   <div>LLM: <strong style={{ color: 'var(--text-primary)' }}>{automationConfig.settings?.script_engine || 'gemini'} ({automationConfig.settings?.script_model || 'gemini-2.5-flash'})</strong></div>
-                  <div>Voice: <strong style={{ color: 'var(--text-primary)' }}>Aravinda (ElevenLabs)</strong></div>
+                  <div>Voice: <strong style={{ color: 'var(--text-primary)' }}>Aravinda (ElevenLabs · {paidVoiceCr} Cr)</strong></div>
                   <div>Subtitles: <strong style={{ color: 'var(--text-primary)' }}>{automationConfig.settings?.subtitle_preset || 'mrbeast-viral'}</strong></div>
-                  <div>Duration: <strong style={{ color: 'var(--text-primary)' }}>{automationConfig.settings?.duration || 60}s</strong></div>
+                  <div>Scenes Cap: <strong style={{ color: 'var(--text-primary)' }}>{automationConfig.settings?.paragraph_number || 2} / {maxParagraphs} max</strong></div>
                 </div>
               </div>
             </div>

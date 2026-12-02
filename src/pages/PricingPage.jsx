@@ -1,200 +1,157 @@
-import React, { useState } from 'react';
-import { 
-  Check, 
-  Sparkles, 
-  Zap, 
-  ShieldCheck, 
-  ArrowRight, 
-  HelpCircle,
-  Film,
-  Crown,
-  Lock,
-  ChevronDown,
-  ChevronUp,
-  RefreshCw,
-  Globe2,
-  Clock,
-  HeartHandshake,
-  CreditCard,
-  Layers,
-  Sliders,
-  Share2,
-  Code2,
-  Minus
+import React, { useState, useEffect } from 'react';
+import {
+  Check, Sparkles, Zap, ShieldCheck, ArrowRight, HelpCircle,
+  ChevronDown, ChevronUp, CreditCard, Coins, Minus, Tag, X, Lock
 } from 'lucide-react';
 import { audioEngine } from '../audio/audioEngine';
 import { useBreakpoint } from '../hooks/useMediaQuery';
+import {
+  DEFAULT_PUBLIC_PLANS,
+  DEFAULT_TOPUP_PACKS,
+  buildPlanFeatureBullets,
+  fetchPublicBillingCatalog,
+  formatCurrencyPrice
+} from '../utils/billingCatalog';
 
-export default function PricingPage({ user, onNavigateToRegister, onNavigateToDashboard, onSelectPlan }) {
-  const { isMobile, isTablet } = useBreakpoint();
+export default function PricingPage({ user, onNavigateToRegister, onNavigateToDashboard, onSelectPlan, onNavigate }) {
+  const { isMobile } = useBreakpoint();
   const [isAnnual, setIsAnnual] = useState(true);
+  const [currency, setCurrency] = useState('INR');
   const [openFaq, setOpenFaq] = useState(0);
+  const [catalog, setCatalog] = useState({
+    enforcementMode: 'shadow',
+    globalPromoMultiplier: 1,
+    plans: DEFAULT_PUBLIC_PLANS,
+    topupPacks: DEFAULT_TOPUP_PACKS
+  });
 
-  const handleAction = (planId) => {
-    audioEngine.playSfx('boom');
-    if (onSelectPlan) {
-      onSelectPlan(planId);
-    } else if (user && onNavigateToDashboard) {
-      onNavigateToDashboard();
-    } else if (onNavigateToRegister) {
-      onNavigateToRegister();
+  // Live checkout / promo estimator modal
+  const [selectedCheckout, setSelectedCheckout] = useState(null); // { itemType: 'plan'|'topup', itemId, name }
+  const [promoCode, setPromoCode] = useState('');
+  const [estimateResult, setEstimateResult] = useState(null);
+  const [estimating, setEstimating] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    fetchPublicBillingCatalog().then((data) => {
+      if (mounted && data) {
+        setCatalog({
+          enforcementMode: data.enforcementMode || 'shadow',
+          globalPromoMultiplier: Number(data.globalPromoMultiplier ?? 1),
+          plans: Array.isArray(data.plans) && data.plans.length > 0 ? data.plans.filter(p => p.active !== false) : DEFAULT_PUBLIC_PLANS,
+          topupPacks: Array.isArray(data.topupPacks) && data.topupPacks.length > 0 ? data.topupPacks : DEFAULT_TOPUP_PACKS
+        });
+      }
+    });
+    return () => { mounted = false; };
+  }, []);
+
+  const currentPlanId = user?.planId || 'free';
+
+  const runEstimate = async (item, codeOverride = promoCode) => {
+    setEstimating(true);
+    try {
+      const res = await fetch('/.netlify/functions/billing?action=estimate-checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          itemType: item.itemType,
+          itemId: item.itemId,
+          currency,
+          billingCycle: isAnnual ? 'annual' : 'monthly',
+          promoCode: codeOverride
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      setEstimateResult(data);
+    } catch (err) {
+      setEstimateResult({ success: false, error: err.message });
+    } finally {
+      setEstimating(false);
     }
   };
 
-  const plans = [
-    {
-      id: 'starter',
-      name: 'Free Starter',
-      badge: 'Sandbox',
-      price: '$0',
-      period: 'forever',
-      description: 'Ideal for creators testing the autonomous engine and producing their first viral videos.',
-      features: [
-        '5 Full AI Videos / Month',
-        'All Aspect Ratios (9:16, 16:9, 1:1)',
-        'Full HD 1080p Master Export',
-        'Studio Voice Models in 31+ Languages',
-        'Word-by-Word Kinetic Subtitles',
-        'Curated Background Music Library',
-        'Zero Watermark on All Exports',
-        'Community Creator Support'
-      ],
-      btnText: user ? 'Current Free Tier' : 'Start Free Sandbox',
-      popular: false,
-      btnClass: 'btn-outline'
-    },
-    {
-      id: 'pro',
-      name: 'Creator Pro',
-      badge: 'MOST POPULAR',
-      price: isAnnual ? '$29' : '$39',
-      period: 'per month',
-      description: 'Everything serious creators, agencies, and faceless channels need to scale across networks.',
-      features: [
-        '50 Full AI Videos / Month',
-        'Full HD 1080p & 4K Master Renders',
-        'All Studio Voice Models with Emotion Pitch',
-        'Smart -18dB Acoustic Speech Ducking',
-        '7-Checkpoint Narrative Quality Critic',
-        '1-Click Direct Syndication (YouTube, Reels, TikTok, LinkedIn)',
-        'Kinetic Subtitles with Emoji & Font Presets',
-        'High-CTR AI SEO Titles, Descriptions & Pinned Questions',
-        'Priority GPU Rendering Queue',
-        'Priority 24/7 Creator Support'
-      ],
-      btnText: user ? 'Upgrade to Pro' : 'Get Creator Pro',
-      popular: true,
-      btnClass: 'btn-glow'
-    },
-    {
-      id: 'agency',
-      name: 'Studio Agency',
-      badge: 'ENTERPRISE',
-      price: isAnnual ? '$89' : '$119',
-      period: 'per month',
-      description: 'For media companies, marketing agencies, and high-volume automated content networks.',
-      features: [
-        'Unlimited AI Videos / Month',
-        'Omnichannel Syndication across 4 Networks',
-        'Custom Voice Cloning & Custom Music Ingestion',
-        'Developer REST API & Enterprise Webhooks',
-        'Dedicated Cloud Compute Priority',
-        'Multi-Channel YouTube & Social Management',
-        'Full Commercial Rights & White-Label Export',
-        'Dedicated 24/7 Technical Account Manager'
-      ],
-      btnText: user ? 'Upgrade to Agency' : 'Scale with Agency',
-      popular: false,
-      btnClass: 'btn-outline'
+  const handlePlanSelect = (plan) => {
+    audioEngine.playSfx('boom');
+    if (onSelectPlan) {
+      onSelectPlan(plan.id);
+      return;
     }
-  ];
+    if (plan.id === 'free') {
+      if (user && onNavigateToDashboard) onNavigateToDashboard();
+      else if (onNavigateToRegister) onNavigateToRegister();
+      return;
+    }
+    const item = { itemType: 'plan', itemId: plan.id, name: plan.name };
+    setSelectedCheckout(item);
+    setEstimateResult(null);
+    runEstimate(item, '');
+  };
 
-  // Feature Comparison Matrix Data
+  const handleTopupSelect = (pack) => {
+    audioEngine.playSfx('click');
+    const item = { itemType: 'topup', itemId: pack.id, name: pack.name };
+    setSelectedCheckout(item);
+    setEstimateResult(null);
+    runEstimate(item, '');
+  };
+
   const comparisonSections = [
     {
-      category: 'Video Generation & Formats',
+      category: 'Bang Credits & AI Generation Quota',
       rows: [
-        { name: 'Monthly Video Quota', starter: '5 Videos', pro: '50 Videos', agency: 'Unlimited' },
-        { name: '9:16 Vertical (Shorts, Reels, TikTok)', starter: true, pro: true, agency: true },
-        { name: '16:9 Cinema (YouTube, Web, TV)', starter: true, pro: true, agency: true },
-        { name: '1:1 Square (Feed & Paid Ads)', starter: true, pro: true, agency: true },
-        { name: 'Max Render Resolution', starter: '1080p Full HD', pro: '4K Ultra HD', agency: '4K Ultra Broadcast' },
-        { name: 'Watermark-Free Export', starter: true, pro: true, agency: true },
-        { name: 'GPU Rendering Queue', starter: 'Standard', pro: 'Priority Fast-Lane', agency: 'Dedicated Cluster' }
+        { name: 'Bang Credits Allowance', free: '90 (Signup)', starter: '350 / mo', pro: '1,350 / mo', agency: '4,200 / mo' },
+        { name: 'Unused Credit Rollover', free: false, starter: false, pro: '15% Cap', agency: '25% Cap' },
+        { name: 'Top-Up Bonus Credits', free: false, starter: false, pro: '+5% Bonus', agency: '+10% Bonus' },
+        { name: 'AI Templates Access', free: '3 Core', starter: 'All 6 Templates', pro: 'All 6 Templates', agency: 'All 6 Templates' },
+        { name: 'AI Director Free Story Revisions', free: '3 Revisions', starter: '3 Revisions', pro: '5 Revisions', agency: '99 Revisions' }
       ]
     },
     {
-      category: 'Audio, Speech & Sound Design',
+      category: 'Stock Studio, Thumbnails & Design Lab',
       rows: [
-        { name: 'Languages & Dialects Supported', starter: '31+ Languages', pro: '31+ Languages', agency: '31+ Languages' },
-        { name: 'Studio Voice Synthesis', starter: 'Standard Models', pro: 'Expressive Emotion Pitch', agency: 'Custom Voice Cloning' },
-        { name: 'Smart -18dB Audio Ducking', starter: 'Basic', pro: 'Automated Curve (-18dB)', agency: 'Custom Ducking Profiles' },
-        { name: 'Dynamic Background Music', starter: 'Standard Library', pro: 'Curated Multi-Genre', agency: 'Custom Music Ingestion' },
-        { name: 'Cinematic Sound Effects & Whooshes', starter: false, pro: true, agency: true }
+        { name: 'Stock Studio Credit Modes', free: 'Bang Credits only', starter: 'Bang Cr + BYOK', pro: 'Bang Cr + BYOK', agency: 'Bang Cr + BYOK' },
+        { name: 'BYOK Compute Fee & Monthly Cap', free: 'Locked', starter: '2 Cr · 30/mo', pro: '1 Cr · 100/mo', agency: '0 Cr Free · 200/mo' },
+        { name: 'Stock Script Scenes (Paragraphs)', free: 'Max 2 scenes', starter: 'Max 3 scenes', pro: 'Max 6 scenes', agency: 'Max 10 scenes' },
+        { name: 'AI Thumbnail Max Resolution', free: '1K Standard', starter: '2K High-Def', pro: '4K Master HD', agency: '4K Master HD' },
+        { name: 'Design Studio (Voice / Sub Previews/Day)', free: '5 / 1 (150 ch)', starter: '25 / 5 (350 ch)', pro: '100 / 25 (520 ch)', agency: '300 / 75 (Custom WM)' }
       ]
     },
     {
-      category: 'Subtitles & Narrative Quality',
+      category: 'Chat Mode, Autopilot & Developer API',
       rows: [
-        { name: 'Kinetic Subtitles & Emoji Sync', starter: true, pro: true, agency: true },
-        { name: 'Custom Subtitle Font Presets', starter: '1 Style', pro: 'All Creator Styles', agency: 'Custom Brand Typography' },
-        { name: '7-Checkpoint Quality Critic', starter: false, pro: true, agency: true },
-        { name: 'Automated Curiosity Hook Engine', starter: true, pro: true, agency: true }
-      ]
-    },
-    {
-      category: 'Publishing, API & Automation',
-      rows: [
-        { name: '1-Click Direct YouTube Upload', starter: true, pro: true, agency: true },
-        { name: 'Multi-Platform Syndication (Reels, TikTok, LinkedIn)', starter: false, pro: true, agency: true },
-        { name: 'Auto-Pin Curiosity Question Comment', starter: false, pro: true, agency: true },
-        { name: 'Developer REST API Access', starter: false, pro: 'Standard API', agency: 'High-Volume Enterprise API' },
-        { name: 'Cloud Event Webhooks', starter: false, pro: false, agency: true },
-        { name: 'Google Sheets Multi-Sheet Sync', starter: true, pro: true, agency: true }
-      ]
-    },
-    {
-      category: 'Licensing & Creator Support',
-      rows: [
-        { name: 'Commercial Rights & Monetization', starter: true, pro: true, agency: true },
-        { name: 'YouTube & Social Monetization Safe', starter: true, pro: true, agency: true },
-        { name: 'Support SLA', starter: 'Community Help', pro: 'Priority 24/7 Creator Support', agency: 'Dedicated Account Manager' }
+        { name: 'Chat Daily Messages', free: '10 / day', starter: '50 / day', pro: '250 / day', agency: '1,000 / day (0 Cr overflow)' },
+        { name: 'BangAI Fiesta Multi-Model Arena', free: false, starter: false, pro: '3 Models', agency: '5 Models' },
+        { name: 'Active 24h Autopilot Slots', free: '0 (Manual only)', starter: '1 Active Slot', pro: '3 Active Slots', agency: '10 Active Slots' },
+        { name: 'Developer REST API (/api/v1/*)', free: false, starter: 'Templates & Jobs (5 RPM)', pro: '+Thumbnails & Director (20 RPM)', agency: 'Full + Stock + Chat (60 RPM)' },
+        { name: 'HMAC Signed Event Webhooks', free: false, starter: false, pro: false, agency: true }
       ]
     }
   ];
 
-  // Pricing FAQs
   const faqs = [
     {
-      q: 'Can I monetize videos generated with Bang AI on YouTube and TikTok?',
-      a: 'Yes, 100%. All visual scenes, studio voiceovers, and dynamic soundtrack scores generated through Bang AI include full commercial rights. You own your content completely and can monetize immediately via YouTube Partner Program, TikTok Creator Rewards, and Instagram Reels bonuses.'
+      q: 'How do Bang Credits work across different AI studios?',
+      a: 'Subscription credits reset monthly (with rollover on Pro & Agency), while Top-Up credit packs never expire and are consumed only after your monthly subscription bucket. If a render fails or times out, reserved credits are automatically refunded.'
     },
     {
-      q: 'Can I cancel, upgrade, or downgrade my plan at any time?',
-      a: 'Yes, absolutely. There are zero long-term contracts. You can cancel or change your plan at any time directly from your billing settings. If you cancel, your subscription remains active until the end of your current billing period.'
+      q: 'What is Stock Studio Dual-Mode (Bang Credits vs BYOK)?',
+      a: 'Bang API Credits Mode renders using platform system keys (12 Cr EdgeTTS, 22 Cr Paid Voice, +8 Cr per 60s above 90s). Starting on Starter, BYOK Mode lets you connect your own API keys at just 2 Cr (Starter), 1 Cr (Pro), or 0 Cr (Agency) platform fee.'
     },
     {
-      q: 'Do you put watermarks on videos created on the Free Starter plan?',
-      a: 'No. Every video exported from Bang AI is completely watermark-free, even on our Free Starter plan. We want you to see the real production quality before deciding to scale.'
+      q: 'Which plans unlock the Developer REST API (/api/v1/*)?',
+      a: 'API access starts directly on the Starter plan (scoped to AI Templates and Job Status polling at 5 RPM). Creator Pro expands access to AI Thumbnails & AI Director (20 RPM), and Studio Agency unlocks all endpoints including Stock Studio, Chat, and signed Webhooks (60 RPM).'
     },
     {
-      q: 'What formats and aspect ratios are supported across plans?',
-      a: 'All plans include full support for 9:16 Vertical (ideal for Shorts, Reels, and TikTok), 16:9 Cinematic Widescreen (ideal for YouTube longform, TV, and web), and 1:1 Square (for feeds and paid ads).'
-    },
-    {
-      q: 'What payment methods do you accept?',
-      a: 'We accept all major credit and debit cards (Visa, Mastercard, American Express, Discover), as well as Apple Pay, Google Pay, and international bank transfers for Enterprise Studio plans.'
-    },
-    {
-      q: 'Is there a money-back guarantee?',
-      a: 'Yes! We offer an unconditional 14-day money-back guarantee on all paid plans. If you are not completely delighted with your video output quality, simply reach out to support for a prompt refund.'
+      q: 'Can I preview costs in INR, USD, or USDT?',
+      a: 'Yes! Switch between ₹ INR, $ USD, and ₮ USDT above. Automated payment gateway checkout will be enabled in the next rollout; admins can also grant plans or top-ups immediately via Billing Control.'
     }
   ];
 
   return (
-    <div style={{ maxWidth: '1180px', margin: '0 auto', padding: isMobile ? '24px 12px 60px 12px' : '50px 24px 90px 24px' }}>
-      {/* ── HEADER ────────────────────────────────────────────────── */}
-      <div style={{ textAlign: 'center', maxWidth: '780px', margin: isMobile ? '0 auto 32px auto' : '0 auto 48px auto' }}>
+    <div style={{ maxWidth: '1220px', margin: '0 auto', padding: isMobile ? '24px 12px 60px 12px' : '44px 24px 90px 24px' }}>
+      {/* HEADER */}
+      <div style={{ textAlign: 'center', maxWidth: '800px', margin: isMobile ? '0 auto 28px auto' : '0 auto 44px auto' }}>
         <div className="glow-pill" style={{
           display: 'inline-flex',
           alignItems: 'center',
@@ -203,323 +160,368 @@ export default function PricingPage({ user, onNavigateToRegister, onNavigateToDa
           borderRadius: '999px',
           background: 'rgba(255, 79, 0, 0.08)',
           border: '1px solid rgba(255, 79, 0, 0.25)',
-          marginBottom: '16px'
+          marginBottom: '14px'
         }}>
           <Sparkles size={14} color="var(--accent-primary)" />
-          <span style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-primary)' }}>
-            Transparent Predictable Pricing
+          <span style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--text-primary)' }}>
+            Bang Credits Economy • India & Global Pricing
           </span>
         </div>
 
         <h1 className="font-display" style={{
-          fontSize: 'clamp(26px, 6vw, 46px)',
+          fontSize: 'clamp(26px, 5.5vw, 44px)',
           fontWeight: 900,
           letterSpacing: '-0.03em',
-          marginBottom: '16px',
+          marginBottom: '14px',
           color: 'var(--text-primary)'
         }}>
-          Simple Plans for <span className="grad-text">Every Creator & Studio</span>
+          Plans Built for <span className="grad-text">Autonomous Video Scale</span>
         </h1>
-        <p style={{ fontSize: isMobile ? '14.5px' : '16px', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
-          No hidden rendering fees. Zero watermarks. Full commercial rights. 
-          Choose the plan that powers your multi-platform video output.
+        <p style={{ fontSize: isMobile ? '14px' : '15.5px', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+          One unified Bang Credits wallet across AI Templates, AI Director, 4K Thumbnail Studio, Design Lab, Chat Arena & Stock Studio — with API access starting on Starter.
         </p>
 
-        {/* ── MONTHLY / ANNUAL BILLING TOGGLE ─────────────────────── */}
-        <div style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: '6px',
-          background: 'var(--bg-card)',
-          border: '1px solid var(--border-medium)',
-          borderRadius: '999px',
-          padding: '4px',
-          marginTop: isMobile ? '20px' : '28px',
-          boxShadow: 'var(--shadow-card)'
-        }}>
-          <button
-            type="button"
-            onClick={() => {
-              audioEngine.playSfx('click');
-              setIsAnnual(false);
-            }}
-            style={{
-              padding: isMobile ? '7px 14px' : '8px 20px',
-              borderRadius: '999px',
-              border: 'none',
-              background: !isAnnual ? 'var(--accent-primary)' : 'transparent',
-              color: !isAnnual ? '#ffffff' : 'var(--text-secondary)',
-              fontSize: isMobile ? '12px' : '13px',
-              fontWeight: 700,
-              cursor: 'pointer',
-              transition: 'all 0.15s ease'
-            }}
-          >
-            Monthly Billing
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              audioEngine.playSfx('click');
-              setIsAnnual(true);
-            }}
-            style={{
-              padding: isMobile ? '7px 14px' : '8px 20px',
-              borderRadius: '999px',
-              border: 'none',
-              background: isAnnual ? 'var(--accent-primary)' : 'transparent',
-              color: isAnnual ? '#ffffff' : 'var(--text-secondary)',
-              fontSize: isMobile ? '12px' : '13px',
-              fontWeight: 700,
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              transition: 'all 0.15s ease'
-            }}
-          >
-            <span>Annual Billing</span>
-            <span style={{
-              fontSize: '10.5px',
-              background: '#10b981',
-              color: '#ffffff',
-              padding: '2px 7px',
-              borderRadius: '99px',
-              fontWeight: 800,
-              letterSpacing: '0.02em'
-            }}>
-              SAVE 25%
-            </span>
-          </button>
-        </div>
-      </div>
-
-      {/* ── PRICING CARDS GRID ────────────────────────────────────── */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fit, minmax(min(310px, 100%), 1fr))',
-        gap: isMobile ? '16px' : '24px',
-        marginBottom: isMobile ? '40px' : '64px',
-        alignItems: 'stretch'
-      }}>
-        {plans.map((plan) => (
-          <div
-            key={plan.id}
-            className="saas-card"
-            style={{
-              borderRadius: isMobile ? '20px' : '24px',
-              padding: isMobile ? '24px 18px' : '36px 30px',
-              position: 'relative',
-              display: 'flex',
-              flexDirection: 'column',
-              justifyContent: 'space-between',
-              border: plan.popular ? '2px solid var(--accent-primary)' : '1px solid var(--border-subtle)',
-              boxShadow: plan.popular ? 'var(--shadow-glow)' : 'var(--shadow-card)',
-              background: 'var(--bg-card)',
-              transition: 'transform 0.2s ease, border-color 0.2s ease'
-            }}
-          >
-            {plan.popular && (
-              <div style={{
-                position: 'absolute',
-                top: '-13px',
-                left: '50%',
-                transform: 'translateX(-50%)',
-                background: 'var(--accent-primary)',
-                color: '#ffffff',
-                fontSize: '11px',
-                fontWeight: 800,
-                padding: '4px 14px',
-                borderRadius: '99px',
-                textTransform: 'uppercase',
-                letterSpacing: '0.05em',
-                boxShadow: '0 4px 14px rgba(255, 79, 0, 0.4)'
-              }}>
-                {plan.badge}
-              </div>
-            )}
-
-            <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-                <h3 className="font-display" style={{ fontSize: '22px', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
-                  {plan.name}
-                </h3>
-                {!plan.popular && (
-                  <span style={{ fontSize: '11px', color: 'var(--text-muted)', background: 'var(--bg-pill)', padding: '2px 8px', borderRadius: '6px', fontWeight: 600 }}>
-                    {plan.badge}
-                  </span>
-                )}
-              </div>
-
-              <p style={{ fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '22px', minHeight: isMobile ? 'auto' : '38px', lineHeight: 1.5 }}>
-                {plan.description}
-              </p>
-
-              <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px', marginBottom: '26px' }}>
-                <span className="font-display" style={{ fontSize: 'clamp(36px, 6vw, 48px)', fontWeight: 900, color: 'var(--text-primary)', lineHeight: 1 }}>
-                  {plan.price}
-                </span>
-                <span style={{ fontSize: '13.5px', color: 'var(--text-muted)' }}>
-                  /{plan.period}
-                </span>
-              </div>
-
-              {/* Feature Checklist */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', borderTop: '1px solid var(--border-subtle)', paddingTop: '22px' }}>
-                {plan.features.map((f, i) => (
-                  <div key={i} style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', fontSize: '13.5px', color: 'var(--text-primary)', lineHeight: 1.4 }}>
-                    <Check size={16} color="#10b981" style={{ flexShrink: 0, marginTop: '2px' }} />
-                    <span>{f}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <button
-              onClick={() => handleAction(plan.id)}
-              className={plan.popular ? 'btn-glow' : 'btn-outline'}
-              style={{ width: '100%', justifyContent: 'center', padding: '13px', fontSize: '14px', fontWeight: 700, marginTop: isMobile ? '22px' : '32px' }}
-            >
-              <span>{plan.btnText}</span>
-              <ArrowRight size={16} />
-            </button>
-          </div>
-        ))}
-      </div>
-
-      {/* ── TRUST & SATISFACTION BANNER ────────────────────────────── */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fit, minmax(240px, 1fr))',
-        gap: isMobile ? '12px' : '16px',
-        marginBottom: isMobile ? '40px' : '64px'
-      }}>
-        {[
-          { icon: <HeartHandshake size={20} color="var(--accent-primary)" />, title: '14-Day Money-Back Guarantee', desc: 'Risk-free trial. Full refund if not completely satisfied.' },
-          { icon: <ShieldCheck size={20} color="#10b981" />, title: 'Full Commercial Rights', desc: '100% monetization-safe content with zero copyright claims.' },
-          { icon: <Clock size={20} color="#38bdf8" />, title: 'Cancel Anytime in 1-Click', desc: 'Zero long-term lock-in. Downgrade or pause whenever you wish.' },
-          { icon: <CreditCard size={20} color="#f59e0b" />, title: 'No Hidden Export Fees', desc: 'Predictable pricing with full transparency on every render.' }
-        ].map((item, idx) => (
-          <div
-            key={idx}
-            className="saas-card"
-            style={{
-              padding: isMobile ? '16px' : '20px',
-              borderRadius: '16px',
-              display: 'flex',
-              alignItems: 'flex-start',
-              gap: '14px',
-              background: 'var(--bg-card)',
-              border: '1px solid var(--border-subtle)'
-            }}
-          >
-            <div style={{
-              width: '40px',
-              height: '40px',
-              borderRadius: '10px',
-              background: 'var(--bg-input)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexShrink: 0
-            }}>
-              {item.icon}
-            </div>
-            <div>
-              <div style={{ fontSize: '13.5px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '3px' }}>
-                {item.title}
-              </div>
-              <div style={{ fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.4 }}>
-                {item.desc}
-              </div>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* ── DETAILED FEATURE COMPARISON TABLE ──────────────────────── */}
-      <div className="saas-card" style={{ padding: isMobile ? '20px 14px' : '36px', borderRadius: isMobile ? '18px' : '24px', marginBottom: isMobile ? '40px' : '64px' }}>
-        <div style={{ textAlign: 'center', maxWidth: '640px', margin: isMobile ? '0 auto 20px auto' : '0 auto 36px auto' }}>
-          <h2 className="font-display" style={{ fontSize: isMobile ? '20px' : '24px', fontWeight: 800, color: 'var(--text-primary)', marginBottom: '8px' }}>
-            Compare Plan Capabilities
-          </h2>
-          <p style={{ fontSize: isMobile ? '13px' : '14px', color: 'var(--text-secondary)' }}>
-            Deep-dive into technical features, export quotas, and automation tools across every tier.
-          </p>
-        </div>
-
-        {isMobile && (
+        {catalog.globalPromoMultiplier !== 1 && (
           <div style={{
-            fontSize: '11.5px',
-            color: 'var(--text-muted)',
-            marginBottom: '12px',
-            textAlign: 'center',
-            display: 'flex',
+            display: 'inline-flex',
             alignItems: 'center',
-            justifyContent: 'center',
-            gap: '6px'
+            gap: '6px',
+            marginTop: '10px',
+            padding: '4px 12px',
+            borderRadius: '999px',
+            background: 'rgba(16, 185, 129, 0.14)',
+            border: '1px solid rgba(16, 185, 129, 0.35)',
+            color: '#10b981',
+            fontSize: '12px',
+            fontWeight: 700
           }}>
-            <span>👉</span>
-            <span>Swipe horizontally to compare all features</span>
+            <Zap size={13} /> Active Global Credit Multiplier: {catalog.globalPromoMultiplier}x
           </div>
         )}
 
-        <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', minWidth: isMobile ? '560px' : '600px' }}>
+        {/* Currency + Monthly/Annual Controls */}
+        <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginTop: '24px' }}>
+          <div style={{ display: 'inline-flex', background: 'var(--bg-card)', border: '1px solid var(--border-medium)', borderRadius: '999px', padding: '4px', gap: '4px' }}>
+            {['INR', 'USD', 'USDT'].map((curr) => (
+              <button
+                key={curr}
+                type="button"
+                onClick={() => { audioEngine.playSfx('click'); setCurrency(curr); }}
+                style={{
+                  padding: '7px 14px',
+                  borderRadius: '999px',
+                  border: 'none',
+                  background: currency === curr ? 'var(--accent-primary)' : 'transparent',
+                  color: currency === curr ? '#ffffff' : 'var(--text-secondary)',
+                  fontSize: '12.5px',
+                  fontWeight: 700,
+                  cursor: 'pointer'
+                }}
+              >
+                {curr === 'INR' ? '🇮🇳 ₹ INR' : (curr === 'USD' ? '🇺🇸 $ USD' : '🪙 USDT')}
+              </button>
+            ))}
+          </div>
+
+          <div style={{ display: 'inline-flex', background: 'var(--bg-card)', border: '1px solid var(--border-medium)', borderRadius: '999px', padding: '4px', gap: '4px' }}>
+            <button
+              type="button"
+              onClick={() => { audioEngine.playSfx('click'); setIsAnnual(false); }}
+              style={{
+                padding: '7px 16px',
+                borderRadius: '999px',
+                border: 'none',
+                background: !isAnnual ? 'var(--accent-primary)' : 'transparent',
+                color: !isAnnual ? '#ffffff' : 'var(--text-secondary)',
+                fontSize: '12.5px',
+                fontWeight: 700,
+                cursor: 'pointer'
+              }}
+            >
+              Monthly
+            </button>
+            <button
+              type="button"
+              onClick={() => { audioEngine.playSfx('click'); setIsAnnual(true); }}
+              style={{
+                padding: '7px 16px',
+                borderRadius: '999px',
+                border: 'none',
+                background: isAnnual ? 'var(--accent-primary)' : 'transparent',
+                color: isAnnual ? '#ffffff' : 'var(--text-secondary)',
+                fontSize: '12.5px',
+                fontWeight: 700,
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px'
+              }}
+            >
+              <span>Annual</span>
+              <span style={{ fontSize: '10px', background: '#10b981', color: '#fff', padding: '2px 7px', borderRadius: '99px', fontWeight: 800 }}>
+                SAVE 20%
+              </span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* 4 SUBSCRIPTION PLAN CARDS */}
+      <div style={{
+        display: 'grid',
+        gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fit, minmax(min(270px, 100%), 1fr))',
+        gap: isMobile ? '16px' : '20px',
+        marginBottom: isMobile ? '40px' : '56px',
+        alignItems: 'stretch'
+      }}>
+        {catalog.plans.map((plan) => {
+          const pObj = plan.pricing?.[currency] || plan.pricing?.USD || { monthly: 0, annualMonthly: 0 };
+          const priceVal = isAnnual ? Number(pObj.annualMonthly ?? pObj.monthly ?? 0) : Number(pObj.monthly ?? 0);
+          const isCurrent = user && currentPlanId === plan.id;
+          const bullets = buildPlanFeatureBullets(plan);
+
+          return (
+            <div
+              key={plan.id}
+              className="saas-card"
+              style={{
+                borderRadius: '22px',
+                padding: isMobile ? '22px 18px' : '28px 22px',
+                position: 'relative',
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'space-between',
+                border: plan.popular ? '2px solid var(--accent-primary)' : (isCurrent ? '2px solid #10b981' : '1px solid var(--border-subtle)'),
+                boxShadow: plan.popular ? 'var(--shadow-glow)' : 'var(--shadow-card)',
+                background: 'var(--bg-card)'
+              }}
+            >
+              {plan.popular && (
+                <div style={{
+                  position: 'absolute',
+                  top: '-13px',
+                  left: '50%',
+                  transform: 'translateX(-50%)',
+                  background: 'var(--accent-primary)',
+                  color: '#ffffff',
+                  fontSize: '10.5px',
+                  fontWeight: 800,
+                  padding: '4px 12px',
+                  borderRadius: '99px',
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.05em'
+                }}>
+                  {plan.badge}
+                </div>
+              )}
+
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', gap: '6px' }}>
+                  <h3 className="font-display" style={{ fontSize: '20px', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
+                    {plan.name}
+                  </h3>
+                  <span style={{
+                    fontSize: '10.5px',
+                    color: isCurrent ? '#10b981' : 'var(--text-muted)',
+                    background: isCurrent ? 'rgba(16, 185, 129, 0.14)' : 'var(--bg-pill)',
+                    padding: '2px 8px',
+                    borderRadius: '6px',
+                    fontWeight: 700
+                  }}>
+                    {isCurrent ? 'CURRENT PLAN' : plan.badge}
+                  </span>
+                </div>
+
+                <p style={{ fontSize: '12.5px', color: 'var(--text-secondary)', marginBottom: '18px', minHeight: '36px', lineHeight: 1.45 }}>
+                  {plan.tagline}
+                </p>
+
+                <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px', marginBottom: '20px' }}>
+                  <span className="font-display" style={{ fontSize: '36px', fontWeight: 900, color: 'var(--text-primary)', lineHeight: 1 }}>
+                    {priceVal === 0 ? (currency === 'INR' ? '₹0' : '$0') : formatCurrencyPrice(priceVal, currency)}
+                  </span>
+                  <span style={{ fontSize: '12.5px', color: 'var(--text-muted)' }}>
+                    {priceVal === 0 ? '/forever' : (isAnnual ? '/mo (billed yearly)' : '/month')}
+                  </span>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', borderTop: '1px solid var(--border-subtle)', paddingTop: '16px' }}>
+                  {bullets.map((f, i) => (
+                    <div key={i} style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', fontSize: '12.5px', color: 'var(--text-primary)', lineHeight: 1.4 }}>
+                      <Check size={15} color="#10b981" style={{ flexShrink: 0, marginTop: '2px' }} />
+                      <span>{f}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => handlePlanSelect(plan)}
+                className={plan.popular ? 'btn-glow' : 'btn-outline'}
+                style={{ width: '100%', justifyContent: 'center', padding: '12px', fontSize: '13.5px', fontWeight: 700, marginTop: '24px' }}
+              >
+                <span>{isCurrent ? 'Open Dashboard' : (plan.id === 'free' ? 'Start Free Sandbox' : `Select ${plan.name}`)}</span>
+                <ArrowRight size={15} />
+              </button>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* PAY-AS-YOU-GO TOP-UP PACKS */}
+      <div className="saas-card" style={{ padding: isMobile ? '20px 16px' : '30px', borderRadius: '22px', marginBottom: isMobile ? '40px' : '56px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '20px' }}>
+          <div>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: '#f59e0b', fontSize: '12px', fontWeight: 800, marginBottom: '4px' }}>
+              <Coins size={15} /> NON-EXPIRING TOP-UP BUCKET
+            </div>
+            <h2 className="font-display" style={{ fontSize: '22px', fontWeight: 800, margin: 0, color: 'var(--text-primary)' }}>
+              Bang Credit Booster Packs
+            </h2>
+            <p style={{ fontSize: '13px', color: 'var(--text-secondary)', margin: '4px 0 0 0' }}>
+              Top-Up credits never expire and sit safely alongside your monthly subscription bucket (Pro gets +5% bonus, Agency gets +10% bonus).
+            </p>
+          </div>
+          {user && typeof onNavigate === 'function' && (
+            <button type="button" onClick={() => onNavigate('profile')} className="btn-outline" style={{ fontSize: '12.5px', padding: '8px 14px' }}>
+              View My Wallet ({user.credits ?? 90} Cr) →
+            </button>
+          )}
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px' }}>
+          {catalog.topupPacks.map((pack) => {
+            const packPrice = pack.pricing?.[currency] ?? pack.pricing?.USD ?? 0;
+            return (
+              <div key={pack.id} style={{ padding: '18px', borderRadius: '16px', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '12px' }}>
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                    <span style={{ fontSize: '14px', fontWeight: 800, color: 'var(--text-primary)' }}>{pack.name}</span>
+                    <span style={{ fontSize: '10px', fontWeight: 800, padding: '2px 7px', borderRadius: '6px', background: 'rgba(255, 79, 0, 0.14)', color: '#ff4f00' }}>
+                      {pack.badge}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: '26px', fontWeight: 900, color: '#10b981' }}>
+                    +{Number(pack.credits || 0).toLocaleString()} <span style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-muted)' }}>Credits</span>
+                  </div>
+                  <div style={{ fontSize: '18px', fontWeight: 800, color: 'var(--text-primary)', marginTop: '4px' }}>
+                    {formatCurrencyPrice(packPrice, currency)}
+                  </div>
+                </div>
+                <button type="button" onClick={() => handleTopupSelect(pack)} className="btn-outline" style={{ width: '100%', justifyContent: 'center', padding: '9px', fontSize: '12.5px', fontWeight: 700 }}>
+                  <CreditCard size={14} /> Preview Top-Up
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* PROMO & CHECKOUT ESTIMATOR MODAL */}
+      {selectedCheckout && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', backdropFilter: 'blur(4px)' }}>
+          <div className="saas-card" style={{ width: '100%', maxWidth: '480px', padding: '24px', borderRadius: '20px', background: 'var(--bg-card)', border: '1px solid var(--border-medium)', position: 'relative' }}>
+            <button type="button" onClick={() => setSelectedCheckout(null)} style={{ position: 'absolute', top: '16px', right: '16px', background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}>
+              <X size={18} />
+            </button>
+            <h3 className="font-display" style={{ margin: '0 0 6px 0', fontSize: '19px', fontWeight: 800 }}>
+              {selectedCheckout.itemType === 'topup' ? 'Top-Up Credit Pack' : 'Upgrade Plan'}: {selectedCheckout.name}
+            </h3>
+            <p style={{ fontSize: '12.5px', color: 'var(--text-secondary)', margin: '0 0 16px 0' }}>
+              Apply a promo code to calculate live {currency} totals.
+            </p>
+
+            <div style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
+              <input
+                type="text"
+                placeholder="Enter promo code (e.g. LAUNCH25)"
+                value={promoCode}
+                onChange={(e) => setPromoCode(e.target.value)}
+                style={{ flex: 1, padding: '9px 12px', borderRadius: '10px', border: '1px solid var(--border-medium)', background: 'var(--bg-input)', color: 'var(--text-primary)', fontSize: '13px' }}
+              />
+              <button type="button" disabled={estimating} onClick={() => runEstimate(selectedCheckout, promoCode)} className="btn-outline" style={{ padding: '8px 14px', fontSize: '12.5px', fontWeight: 700 }}>
+                <Tag size={14} /> Apply
+              </button>
+            </div>
+
+            {estimateResult && (
+              <div style={{ padding: '14px', borderRadius: '12px', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', marginBottom: '16px', fontSize: '13px' }}>
+                {estimateResult.success ? (
+                  <>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
+                      <span>Total Receivable Credits:</span>
+                      <strong style={{ color: '#10b981' }}>{estimateResult.totalCredits?.toLocaleString()} Cr</strong>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
+                      <span>Payable Amount ({estimateResult.currency}):</span>
+                      <strong style={{ fontSize: '16px' }}>{formatCurrencyPrice(estimateResult.finalAmount, estimateResult.currency)}</strong>
+                    </div>
+                    {estimateResult.appliedPromo && (
+                      <div style={{ fontSize: '12px', color: '#10b981', marginTop: '4px' }}>
+                        Promo <strong>{estimateResult.appliedPromo.code}</strong> applied: {estimateResult.appliedPromo.discountPercent}% off + {estimateResult.appliedPromo.bonusCredits} bonus Cr
+                      </div>
+                    )}
+                    <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', marginTop: '10px', paddingTop: '10px', borderTop: '1px solid var(--border-subtle)', display: 'flex', gap: '6px', alignItems: 'flex-start' }}>
+                      <Lock size={14} style={{ flexShrink: 0, marginTop: '2px' }} />
+                      <span>{estimateResult.message}</span>
+                    </div>
+                  </>
+                ) : (
+                  <div style={{ color: '#ef4444' }}>{estimateResult.message || estimateResult.error}</div>
+                )}
+              </div>
+            )}
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+              <button type="button" onClick={() => setSelectedCheckout(null)} className="btn-outline" style={{ padding: '8px 16px', fontSize: '12.5px' }}>
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* DETAILED FEATURE COMPARISON MATRIX */}
+      <div className="saas-card" style={{ padding: isMobile ? '20px 14px' : '32px', borderRadius: '22px', marginBottom: isMobile ? '40px' : '56px' }}>
+        <div style={{ textAlign: 'center', maxWidth: '640px', margin: '0 auto 28px auto' }}>
+          <h2 className="font-display" style={{ fontSize: isMobile ? '20px' : '24px', fontWeight: 800, color: 'var(--text-primary)', marginBottom: '6px' }}>
+            Full 4-Tier Capability Breakdown
+          </h2>
+          <p style={{ fontSize: '13.5px', color: 'var(--text-secondary)' }}>
+            Synced directly with your live Admin Billing Configuration.
+          </p>
+        </div>
+
+        <div style={{ overflowX: 'auto' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', minWidth: '680px' }}>
             <thead>
               <tr style={{ borderBottom: '2px solid var(--border-medium)' }}>
-                <th style={{ padding: isMobile ? '12px 10px' : '14px 16px', fontSize: isMobile ? '13px' : '14px', fontWeight: 800, color: 'var(--text-primary)', width: '40%' }}>
-                  Features & Capabilities
-                </th>
-                <th style={{ padding: isMobile ? '12px 10px' : '14px 16px', fontSize: isMobile ? '12.5px' : '13.5px', fontWeight: 800, color: 'var(--text-primary)', textAlign: 'center', width: '20%' }}>
-                  Free Starter
-                </th>
-                <th style={{ padding: isMobile ? '12px 10px' : '14px 16px', fontSize: isMobile ? '12.5px' : '13.5px', fontWeight: 800, color: 'var(--accent-primary)', textAlign: 'center', width: '20%' }}>
-                  Creator Pro
-                </th>
-                <th style={{ padding: isMobile ? '12px 10px' : '14px 16px', fontSize: isMobile ? '12.5px' : '13.5px', fontWeight: 800, color: 'var(--text-primary)', textAlign: 'center', width: '20%' }}>
-                  Studio Agency
-                </th>
+                <th style={{ padding: '12px 14px', fontSize: '13.5px', fontWeight: 800, width: '32%' }}>Feature</th>
+                <th style={{ padding: '12px 10px', fontSize: '12.5px', fontWeight: 800, textAlign: 'center' }}>Free Sandbox</th>
+                <th style={{ padding: '12px 10px', fontSize: '12.5px', fontWeight: 800, textAlign: 'center' }}>Starter</th>
+                <th style={{ padding: '12px 10px', fontSize: '12.5px', fontWeight: 800, textAlign: 'center', color: 'var(--accent-primary)' }}>Creator Pro</th>
+                <th style={{ padding: '12px 10px', fontSize: '12.5px', fontWeight: 800, textAlign: 'center' }}>Studio Agency</th>
               </tr>
             </thead>
             <tbody>
               {comparisonSections.map((sec, secIdx) => (
                 <React.Fragment key={secIdx}>
                   <tr style={{ background: 'var(--bg-input)' }}>
-                    <td
-                      colSpan={4}
-                      style={{
-                        padding: isMobile ? '8px 10px' : '10px 16px',
-                        fontSize: isMobile ? '11px' : '12px',
-                        fontWeight: 800,
-                        color: 'var(--text-muted)',
-                        textTransform: 'uppercase',
-                        letterSpacing: '0.04em'
-                      }}
-                    >
+                    <td colSpan={5} style={{ padding: '9px 14px', fontSize: '11.5px', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
                       {sec.category}
                     </td>
                   </tr>
                   {sec.rows.map((row, rowIdx) => (
                     <tr key={rowIdx} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
-                      <td style={{ padding: isMobile ? '10px 10px' : '12px 16px', fontSize: isMobile ? '12px' : '13px', color: 'var(--text-primary)', fontWeight: 500 }}>
-                        {row.name}
-                      </td>
-                      <td style={{ padding: isMobile ? '10px 8px' : '12px 16px', fontSize: isMobile ? '11.5px' : '12.5px', textAlign: 'center', color: 'var(--text-secondary)' }}>
-                        {typeof row.starter === 'boolean' ? (
-                          row.starter ? <Check size={16} color="#10b981" style={{ margin: '0 auto' }} /> : <Minus size={16} color="var(--text-muted)" style={{ margin: '0 auto' }} />
-                        ) : row.starter}
-                      </td>
-                      <td style={{ padding: isMobile ? '10px 8px' : '12px 16px', fontSize: isMobile ? '11.5px' : '12.5px', textAlign: 'center', color: 'var(--text-primary)', fontWeight: 600 }}>
-                        {typeof row.pro === 'boolean' ? (
-                          row.pro ? <Check size={16} color="#10b981" style={{ margin: '0 auto' }} /> : <Minus size={16} color="var(--text-muted)" style={{ margin: '0 auto' }} />
-                        ) : row.pro}
-                      </td>
-                      <td style={{ padding: isMobile ? '10px 8px' : '12px 16px', fontSize: isMobile ? '11.5px' : '12.5px', textAlign: 'center', color: 'var(--text-primary)', fontWeight: 700 }}>
-                        {typeof row.agency === 'boolean' ? (
-                          row.agency ? <Check size={16} color="#10b981" style={{ margin: '0 auto' }} /> : <Minus size={16} color="var(--text-muted)" style={{ margin: '0 auto' }} />
-                        ) : row.agency}
-                      </td>
+                      <td style={{ padding: '11px 14px', fontSize: '12.5px', fontWeight: 500 }}>{row.name}</td>
+                      {['free', 'starter', 'pro', 'agency'].map((col) => (
+                        <td key={col} style={{ padding: '11px 8px', fontSize: '12px', textAlign: 'center', color: col === 'pro' ? 'var(--text-primary)' : 'var(--text-secondary)', fontWeight: col === 'pro' || col === 'agency' ? 600 : 400 }}>
+                          {typeof row[col] === 'boolean'
+                            ? (row[col] ? <Check size={15} color="#10b981" style={{ margin: '0 auto' }} /> : <Minus size={15} color="var(--text-muted)" style={{ margin: '0 auto' }} />)
+                            : row[col]}
+                        </td>
+                      ))}
                     </tr>
                   ))}
                 </React.Fragment>
@@ -529,16 +531,13 @@ export default function PricingPage({ user, onNavigateToRegister, onNavigateToDa
         </div>
       </div>
 
-      {/* ── PRICING FAQ ACCORDION ──────────────────────────────────── */}
-      <div className="saas-card" style={{ padding: isMobile ? '20px 14px' : '36px', borderRadius: isMobile ? '18px' : '24px' }}>
-        <div style={{ textAlign: 'center', maxWidth: '640px', margin: isMobile ? '0 auto 24px auto' : '0 auto 32px auto' }}>
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: 'var(--accent-primary)', fontSize: '12px', fontWeight: 700, marginBottom: '8px' }}>
-            <HelpCircle size={15} />
-            <span>PRICING & BILLING QUESTIONS</span>
+      {/* FAQ */}
+      <div className="saas-card" style={{ padding: isMobile ? '20px 14px' : '32px', borderRadius: '22px' }}>
+        <div style={{ textAlign: 'center', maxWidth: '640px', margin: '0 auto 24px auto' }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: 'var(--accent-primary)', fontSize: '12px', fontWeight: 700, marginBottom: '6px' }}>
+            <HelpCircle size={15} /> PRICING & CREDITS FAQ
           </div>
-          <h2 className="font-display" style={{ fontSize: isMobile ? '20px' : '24px', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
-            Frequently Asked Billing Questions
-          </h2>
+          <h2 className="font-display" style={{ fontSize: '22px', fontWeight: 800, margin: 0 }}>Frequently Asked Questions</h2>
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', maxWidth: '820px', margin: '0 auto' }}>
@@ -547,28 +546,23 @@ export default function PricingPage({ user, onNavigateToRegister, onNavigateToDa
             return (
               <div
                 key={idx}
-                onClick={() => {
-                  audioEngine.playSfx('click');
-                  setOpenFaq(isOpen ? -1 : idx);
-                }}
+                onClick={() => { audioEngine.playSfx('click'); setOpenFaq(isOpen ? -1 : idx); }}
                 style={{
                   background: isOpen ? 'var(--bg-elevated)' : 'var(--bg-input)',
                   border: `1.5px solid ${isOpen ? 'var(--accent-primary)' : 'var(--border-subtle)'}`,
-                  borderRadius: isMobile ? '14px' : '16px',
-                  padding: isMobile ? '14px 14px' : '18px 20px',
-                  cursor: 'pointer',
-                  transition: 'all 0.15s ease'
+                  borderRadius: '14px',
+                  padding: '16px 18px',
+                  cursor: 'pointer'
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
-                  <h3 style={{ fontSize: isMobile ? '14px' : '15px', fontWeight: 700, color: isOpen ? 'var(--accent-primary)' : 'var(--text-primary)', margin: 0 }}>
+                  <h3 style={{ fontSize: '14.5px', fontWeight: 700, color: isOpen ? 'var(--accent-primary)' : 'var(--text-primary)', margin: 0 }}>
                     {faq.q}
                   </h3>
-                  {isOpen ? <ChevronUp size={18} color="var(--accent-primary)" style={{ flexShrink: 0 }} /> : <ChevronDown size={18} color="var(--text-muted)" style={{ flexShrink: 0 }} />}
+                  {isOpen ? <ChevronUp size={17} color="var(--accent-primary)" /> : <ChevronDown size={17} color="var(--text-muted)" />}
                 </div>
-
                 {isOpen && (
-                  <p style={{ fontSize: isMobile ? '13px' : '13.5px', color: 'var(--text-secondary)', lineHeight: 1.6, marginTop: '12px', marginBottom: 0 }}>
+                  <p style={{ fontSize: '13px', color: 'var(--text-secondary)', lineHeight: 1.6, marginTop: '10px', marginBottom: 0 }}>
                     {faq.a}
                   </p>
                 )}

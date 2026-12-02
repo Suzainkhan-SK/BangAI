@@ -6,17 +6,53 @@
 import { json2videoCreateMovie, JSON2VIDEO_KEYS } from './api-keys.js';
 import { getDb } from './db.js';
 import { toJson2VideoSubtitleSettings, detectSubtitleLanguage } from '../../src/lib/json2videoSubtitles.js';
+import { verifyToken } from './google-oauth.js';
+import { authorizeDesignPreview, findUserByIdentity, assertUserActive } from './lib/billing-engine.js';
 
 export const handler = async (event) => {
   const headers = {
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
     'Content-Type': 'application/json'
   };
 
   if (event.httpMethod === 'OPTIONS') {
     return { statusCode: 200, headers, body: '' };
+  }
+
+  const authHeader = event.headers?.authorization || event.headers?.Authorization || '';
+  const bearerToken = authHeader.replace(/^Bearer\s+/i, '').trim() || event.queryStringParameters?.token || '';
+  const authUser = verifyToken(bearerToken);
+  if (!authUser) {
+    return {
+      statusCode: 401,
+      headers,
+      body: JSON.stringify({ success: false, error: 'UNAUTHORIZED', message: 'Please sign in to render subtitle previews.' })
+    };
+  }
+
+  let db = null;
+  try {
+    db = await getDb();
+    if (db && typeof db.collection === 'function') {
+      const userDoc = await findUserByIdentity(db, {
+        userId: authUser.userId || authUser.id,
+        email: (authUser.email || '').toLowerCase()
+      });
+      if (userDoc) {
+        const activeCheck = assertUserActive(userDoc);
+        if (!activeCheck.ok) {
+          return {
+            statusCode: 403,
+            headers,
+            body: JSON.stringify({ success: false, error: activeCheck.error, message: activeCheck.message })
+          };
+        }
+      }
+    }
+  } catch (dbErr) {
+    console.warn('[preview-subtitle] Auth DB check warning:', dbErr.message);
   }
 
   // ─── 1. GET: POLL PROJECT STATUS (Server-Side Key Resolution) ────────
@@ -134,7 +170,29 @@ export const handler = async (event) => {
         };
       }
 
-      const previewText = (text || 'This is how your viral subtitles will look in the final video. High retention and high energy!').substring(0, 200);
+      const rawInputText = (text || 'This is how your viral subtitles will look in the final video. High retention and high energy!').trim();
+      const designAuthz = await authorizeDesignPreview(db, {
+        userId: authUser.userId || authUser.id,
+        email: (authUser.email || '').toLowerCase(),
+        kind: 'subtitle',
+        text: rawInputText,
+        subtitleSettings
+      });
+
+      if (!designAuthz.ok) {
+        return {
+          statusCode: designAuthz.statusCode || 403,
+          headers,
+          body: JSON.stringify({
+            success: false,
+            error: designAuthz.error || 'DESIGN_STUDIO_LIMIT',
+            message: designAuthz.message || 'Subtitle render limit reached for your plan.'
+          })
+        };
+      }
+
+      const charCap = designAuthz.shadowMode ? 520 : Math.min(520, designAuthz.maxPreviewChars || 200);
+      const previewText = rawInputText.substring(0, charCap);
 
       // Production rule: accept a real ElevenLabs id, otherwise fall back to Adam.
       const rawVoice = String(elevenLabsVoiceId || voiceId || '').trim();
@@ -204,7 +262,8 @@ export const handler = async (event) => {
         body: JSON.stringify({
           success: true,
           status: 'rendering',
-          project: createResult.project
+          project: createResult.project,
+          billing: designAuthz.billing || null
         })
       };
 

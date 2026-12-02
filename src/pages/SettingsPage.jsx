@@ -31,7 +31,7 @@ import { VOICES } from '../data/voices';
 import { VISUAL_STYLES } from '../data/visualStyles';
 import { audioEngine } from '../audio/audioEngine';
 import { useBreakpoint } from '../hooks/useMediaQuery';
-import { updateUserSettings } from '../utils/authClient';
+import { getAuthToken, updateUserSettings } from '../utils/authClient';
 
 export default function SettingsPage({ user, onNavigateToDashboard }) {
   const { isMobile, isTablet } = useBreakpoint();
@@ -119,21 +119,43 @@ export default function SettingsPage({ user, onNavigateToDashboard }) {
     setTimeout(() => setCopiedSecret(false), 2000);
   };
 
-  const handleSendWebhookTest = () => {
+  const handleSendWebhookTest = async () => {
     audioEngine.playSfx('click');
     setIsPingingWebhook(true);
     setWebhookPingResult(null);
 
-    setTimeout(() => {
-      setIsPingingWebhook(false);
-      setWebhookPingResult({
-        success: true,
-        statusCode: 200,
-        latencyMs: 142,
-        message: 'Endpoint acknowledged payload with 200 OK'
+    try {
+      const token = getAuthToken();
+      const res = await fetch('/.netlify/functions/billing?action=test-webhook', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({
+          webhookUrl,
+          webhookSecret
+        })
       });
-      audioEngine.playSfx('success');
-    }, 800);
+      const data = await res.json().catch(() => ({}));
+      setWebhookPingResult({
+        success: Boolean(data.success),
+        statusCode: data.statusCode || res.status,
+        latencyMs: data.latencyMs || 0,
+        message: data.message || data.error || 'Webhook verification finished.'
+      });
+      audioEngine.playSfx(data.success ? 'success' : 'error');
+    } catch (err) {
+      setWebhookPingResult({
+        success: false,
+        statusCode: 0,
+        latencyMs: 0,
+        message: `Webhook test failed: ${err.message}`
+      });
+      audioEngine.playSfx('error');
+    } finally {
+      setIsPingingWebhook(false);
+    }
   };
 
   const handleResetDefaults = () => {
@@ -645,8 +667,8 @@ export default function SettingsPage({ user, onNavigateToDashboard }) {
             {/* Test Result Banner */}
             {webhookPingResult && (
               <div style={{
-                background: 'rgba(16, 185, 129, 0.12)',
-                border: '1px solid #10b981',
+                background: webhookPingResult.success ? 'rgba(16, 185, 129, 0.12)' : 'rgba(239, 68, 68, 0.12)',
+                border: `1px solid ${webhookPingResult.success ? '#10b981' : '#ef4444'}`,
                 padding: '12px 16px',
                 borderRadius: '12px',
                 marginBottom: '20px',
@@ -654,11 +676,11 @@ export default function SettingsPage({ user, onNavigateToDashboard }) {
                 alignItems: 'center',
                 justifyContent: 'space-between',
                 fontSize: '13px',
-                color: '#10b981'
+                color: webhookPingResult.success ? '#10b981' : '#ef4444'
               }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <CheckCircle2 size={16} />
-                  <span>{webhookPingResult.message} ({webhookPingResult.latencyMs}ms)</span>
+                  <span>{webhookPingResult.message}{webhookPingResult.latencyMs ? ` (${webhookPingResult.latencyMs}ms)` : ''}</span>
                 </div>
                 <button
                   onClick={() => setWebhookPingResult(null)}

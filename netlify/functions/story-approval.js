@@ -7,6 +7,7 @@ import { getDb } from './db.js';
 import { verifyToken } from './google-oauth.js';
 import { getN8nConfig } from './n8n-config.js';
 import { getDirectExecutionStatus, getLatestWorkflowExecutions } from './n8n-checker.js';
+import { reconcileGenerationRefund, deliverDeveloperWebhook } from './lib/billing-engine.js';
 
 const N8N_API_URL = 'https://cmpunktg36.app.n8n.cloud/api/v1';
 const N8N_API_KEY = process.env.N8N_API_KEY || 'n8n_api_d07ac84c49c0e4b37d0025c7d8cb5c6d773a14f0';
@@ -219,6 +220,10 @@ export const handler = async (event, context) => {
                 { threadId },
                 { $set: { status: 'failed', refunded: true, updatedAt: new Date() } }
               );
+              await reconcileGenerationRefund(db, {
+                threadId,
+                reason: `Universal probe detected execution failure (${execInfo.status})`
+              }).catch(e => console.warn('[story-approval] Probe refund warning:', e.message));
             }
             console.log(`[story-approval] Universal probe detected execution ${execInfo.id} failure (${execInfo.status}) for thread ${threadId}`);
           }
@@ -244,6 +249,10 @@ export const handler = async (event, context) => {
                 { threadId },
                 { $set: { status: 'failed', refunded: true, updatedAt: new Date() } }
               );
+              await reconcileGenerationRefund(db, {
+                threadId,
+                reason: 'Execution stall timeout auto-refund'
+              }).catch(e => console.warn('[story-approval] Stall refund warning:', e.message));
             }
             console.log(`[story-approval] Detected stalled execution for thread ${threadId} (${latest.status}) — ${Math.round(timeSinceUpdate / 60000)}m with no update`);
           } else {
@@ -424,7 +433,7 @@ export const handler = async (event, context) => {
         updatedAt: now
       };
 
-      if (status === 'FAILED') {
+      if (status === 'FAILED' || status === 'EXECUTION_TIMEOUT') {
         const canRetryAt = new Date(Date.now() + 5 * 60 * 1000);
         updateDoc.canRetryAt = canRetryAt.toISOString();
         updateDoc.retryCooldownSeconds = 300;
@@ -436,6 +445,10 @@ export const handler = async (event, context) => {
             { threadId },
             { $set: { status: 'failed', refunded: true, updatedAt: now } }
           );
+          await reconcileGenerationRefund(db, {
+            threadId,
+            reason: `Workflow callback ${status}: ${data.errorMessage || 'Pipeline error'}`
+          });
         } catch (_) {}
       }
 
@@ -550,6 +563,45 @@ export const handler = async (event, context) => {
         );
       } catch (genSyncErr) {
         console.warn('[story-approval] Error syncing to template_generations:', genSyncErr.message);
+      }
+
+      // Sync & fire Developer API Webhook if this thread originated via /api/v1
+      if (['COMPLETED', 'FAILED', 'EXECUTION_TIMEOUT'].includes(status)) {
+        try {
+          const apiJob = await db.collection('api_jobs').findOne({ threadId });
+          if (apiJob) {
+            await db.collection('api_jobs').updateOne(
+              { _id: apiJob._id },
+              {
+                $set: {
+                  status,
+                  ...(data.videoUrl ? { videoUrl: data.videoUrl } : {}),
+                  ...(data.youtubeUrl ? { youtubeUrl: data.youtubeUrl } : {}),
+                  ...(updateDoc.errorMessage ? { errorMessage: updateDoc.errorMessage } : {}),
+                  updatedAt: now
+                }
+              }
+            );
+            await deliverDeveloperWebhook(db, {
+              userId: apiJob.userId,
+              email: apiJob.userEmail,
+              eventName: status === 'COMPLETED' ? 'job.completed' : 'job.failed',
+              payload: {
+                jobId: apiJob.jobId,
+                threadId,
+                type: apiJob.type,
+                status,
+                videoUrl: data.videoUrl || null,
+                youtubeUrl: data.youtubeUrl || null,
+                title: data.title || data.suggestedTitle || null,
+                errorMessage: updateDoc.errorMessage || null
+              },
+              explicitWebhookUrl: apiJob.webhookUrl || null
+            });
+          }
+        } catch (whErr) {
+          console.warn('[story-approval] Developer webhook delivery notice:', whErr.message);
+        }
       }
 
       console.log('[story-approval] Stored thread', threadId, 'with status', status);

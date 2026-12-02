@@ -53,6 +53,7 @@ export default function StudioPage({
         WebkitOverflowScrolling: 'touch'
       }}>
         <StudioLab
+          user={user}
           initialTab={tab}
           onTabChange={handleTabChange}
           selectedVoiceId={settings.voiceId}

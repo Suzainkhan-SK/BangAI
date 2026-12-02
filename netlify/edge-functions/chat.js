@@ -147,13 +147,35 @@ export default async function handler(request, context) {
     messages = [],
     images = [],
     webSearch = false,
-    reasoning = false
+    reasoning = false,
+    fiesta = false,
+    fiestaModelsCount = 1,
+    turnId = null,
+    token: bodyToken = ''
   } = body;
 
-  // Determine model
+  const authHeader = request.headers.get('authorization') || '';
+  const bearerToken = authHeader.replace(/^Bearer\s+/i, '').trim() || String(bodyToken || '').trim();
+
+  if (!bearerToken) {
+    return new Response(
+      JSON.stringify({
+        success: false,
+        error: 'UNAUTHORIZED',
+        message: 'Please sign in to use Bang AI Chat.'
+      }),
+      {
+        status: 401,
+        headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' }
+      }
+    );
+  }
+
+  // Determine model before quota check so auto-routed prompts work smoothly on Free
   let selectedModel;
   let routingMeta;
-  if (!modelKey || modelKey === 'bang-ai-auto') {
+  const isAutoSelected = !modelKey || modelKey === 'bang-ai-auto' || modelKey === 'auto';
+  if (isAutoSelected) {
     routingMeta = autoRouteModel({ message, images, webSearch, reasoning });
     selectedModel = routingMeta.id;
   } else {
@@ -165,6 +187,57 @@ export default async function handler(request, context) {
       name: config.name,
       reason: `Manual selection: ${config.name}`
     };
+  }
+
+  // Enforce Auth, Ban check, Tier gate, Daily Allowance & Credit Overflow via Node function
+  let billingMeta = null;
+  try {
+    const authzUrl = new URL('/.netlify/functions/chat?action=authorize-chat', request.url);
+    const authzRes = await fetch(authzUrl.toString(), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${bearerToken}`
+      },
+      body: JSON.stringify({
+        modelKey: modelKey || 'bang-ai-auto',
+        fiesta: Boolean(fiesta),
+        fiestaModelsCount: Number(fiestaModelsCount || 1),
+        autoRouted: isAutoSelected,
+        turnId: turnId || null
+      })
+    });
+
+    const authzText = await authzRes.text();
+    let authzData = {};
+    try { authzData = JSON.parse(authzText); } catch (e) {}
+
+    if (!authzRes.ok || authzData.ok === false) {
+      return new Response(
+        JSON.stringify({
+          success: false,
+          error: authzData.error || 'CHAT_AUTHORIZATION_FAILED',
+          message: authzData.message || 'Unable to authorize Bang AI chat turn.'
+        }),
+        {
+          status: authzRes.status === 200 ? 403 : authzRes.status,
+          headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' }
+        }
+      );
+    }
+    billingMeta = authzData.billing || null;
+  } catch (authzErr) {
+    return new Response(
+      JSON.stringify({
+        success: false,
+        error: 'AUTH_SERVICE_UNAVAILABLE',
+        message: 'Could not verify account entitlement for chat.'
+      }),
+      {
+        status: 503,
+        headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' }
+      }
+    );
   }
 
   const systemPrompt = `You are Bang AI — the world's most advanced, production-grade creative co-producer, viral strategist, and AI systems architect built into Bang AI Studio.
@@ -279,7 +352,7 @@ Provide comprehensive, production-ready, beautifully structured responses with d
     );
   }
 
-  // Stream raw SSE directly to browser with routing headers
+  // Stream raw SSE directly to browser with routing & live billing headers
   return new Response(upstreamResponse.body, {
     status: 200,
     headers: {
@@ -287,8 +360,9 @@ Provide comprehensive, production-ready, beautifully structured responses with d
       'Cache-Control': 'no-cache, no-transform',
       'Connection': 'keep-alive',
       'Access-Control-Allow-Origin': '*',
-      'Access-Control-Expose-Headers': 'x-bangai-routing',
-      'x-bangai-routing': encodeURIComponent(JSON.stringify(routingMeta))
+      'Access-Control-Expose-Headers': 'x-bangai-routing, x-bangai-billing',
+      'x-bangai-routing': encodeURIComponent(JSON.stringify(routingMeta)),
+      ...(billingMeta ? { 'x-bangai-billing': encodeURIComponent(JSON.stringify(billingMeta)) } : {})
     }
   });
 }

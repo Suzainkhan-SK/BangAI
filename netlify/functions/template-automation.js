@@ -7,6 +7,17 @@ import { getDb } from './db.js';
 import { verifyToken, getFreshGoogleToken } from './google-oauth.js';
 import { getN8nConfig } from './n8n-config.js';
 import { getUserTemplateQuota } from './template-quota.js';
+import {
+  authorizeTemplateGeneration,
+  reconcileGenerationRefund,
+  acquireDistributedLock,
+  releaseDistributedLock,
+  findUserByIdentity,
+  assertUserActive,
+  resolveUserPlanId,
+  getPlanMeta,
+  getBillingConfig
+} from './lib/billing-engine.js';
 
 // Default n8n Cloud Webhook endpoints for autonomous templates
 const TEMPLATE_WEBHOOKS = {
@@ -101,6 +112,23 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
   if (!userDoc) {
     throw new Error(`User account for ${userEmail} was not found.`);
   }
+
+  const activeCheck = assertUserActive(userDoc);
+  if (!activeCheck.ok) {
+    const banErr = new Error(activeCheck.message);
+    banErr.code = activeCheck.error;
+    banErr.statusCode = 403;
+    throw banErr;
+  }
+
+  // Acquire per-automation lock so concurrent cron-runner & GET cannot double-fire
+  const autoLockKey = `tpl_auto_${String(automation._id || userId || userEmail)}`;
+  const autoLock = await acquireDistributedLock(db, autoLockKey, 90000);
+  if (!autoLock.acquired) {
+    return { skipped: true, reason: 'LOCKED_BY_OTHER_RUNNER' };
+  }
+
+  try {
 
   // 1.5. Enforce 24-Hour Daily Quota Limit from Admin Panel
   const isAdmin = userDoc.role === 'admin' || userDoc.role === 'master_admin';
@@ -347,6 +375,52 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
   const postData = JSON.stringify(postPayload);
 
   // 5. Record initial thread & generation
+  // 4.8 Authorize Autopilot Tier & Reserve Bang Credits before DB seed / webhook call
+  const autoRefId = `auto_${threadId}`;
+  const autoAuthz = await authorizeTemplateGeneration(db, {
+    userId,
+    email: userEmail,
+    templateId,
+    referenceId: autoRefId,
+    isAutopilot: true,
+    source: isManualTrigger ? 'autopilot_manual' : 'autopilot_cron',
+    metadata: { threadId, templateId, dayNumber: completedDays }
+  });
+
+  if (!autoAuthz.ok) {
+    if (isManualTrigger) {
+      const aErr = new Error(autoAuthz.message || 'Insufficient credits or plan tier required for Autopilot.');
+      aErr.code = autoAuthz.error || 'INSUFFICIENT_CREDITS';
+      aErr.statusCode = autoAuthz.statusCode || 402;
+      throw aErr;
+    } else {
+      const autoId = automation._id || automation.id;
+      if (autoId) {
+        await db.collection('template_automations').updateOne(
+          { _id: autoId },
+          {
+            $set: {
+              nextRunAt: new Date(Date.now() + 60 * 60 * 1000),
+              updatedAt: new Date()
+            },
+            $push: {
+              executionLogs: {
+                $each: [{
+                  timestamp: new Date(),
+                  status: 'credit_deferred',
+                  message: `Scheduled run deferred: ${autoAuthz.message || autoAuthz.error}`
+                }],
+                $slice: -30
+              }
+            }
+          }
+        ).catch(() => {});
+      }
+      return { deferred: true, reason: autoAuthz.error || 'CREDIT_OR_TIER_REQUIRED' };
+    }
+  }
+
+  // 5. Log execution in threads so dashboard / templates live tracking picks it up instantly
   try {
     await db.collection('threads').updateOne(
       { threadId },
@@ -359,6 +433,8 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
           templateId,
           status: 'started',
           isAutonomousDaily: true,
+          creditTxRef: autoRefId,
+          creditCost: autoAuthz.creditCost,
           updatedAt: new Date()
         },
         $setOnInsert: {
@@ -388,6 +464,8 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
       createdAt: new Date(),
       status: 'dispatched',
       isAutonomousDaily: true,
+      creditTxRef: autoRefId,
+      creditCost: autoAuthz.creditCost,
       resetByAdmin: false
     });
   } catch (err) {
@@ -396,17 +474,42 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
 
   // 6. Call n8n Webhook
   console.log(`[template-automation] Dispatching Day ${completedDays} to n8n webhook: ${webhookUrl}`);
-  const res = await fetch(webhookUrl, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-webhook-secret': webhookSecret
-    },
-    body: postData
-  });
+  let res;
+  let respText = '';
+  try {
+    res = await fetch(webhookUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-webhook-secret': webhookSecret
+      },
+      body: postData
+    });
+    respText = await res.text();
+  } catch (dispatchErr) {
+    await reconcileGenerationRefund(db, {
+      referenceId: autoRefId,
+      reason: `Autopilot webhook network failure: ${dispatchErr.message}`
+    }).catch(() => {});
+    await db.collection('template_generations').updateMany(
+      { threadId },
+      { $set: { status: 'failed', refunded: true, updatedAt: new Date() } }
+    ).catch(() => {});
+    throw dispatchErr;
+  }
 
-  const respText = await res.text();
   console.log(`[template-automation] n8n response: ${res.status} ${respText.slice(0, 100)}`);
+  if (!res.ok) {
+    await reconcileGenerationRefund(db, {
+      referenceId: autoRefId,
+      reason: `Autopilot n8n HTTP ${res.status}`
+    }).catch(() => {});
+    await db.collection('template_generations').updateMany(
+      { threadId },
+      { $set: { status: 'failed', refunded: true, updatedAt: new Date() } }
+    ).catch(() => {});
+    throw new Error(`n8n webhook returned HTTP ${res.status}`);
+  }
 
   // 7. Calculate Next Run (respects custom intervalHours or default 24h)
   const now = new Date();
@@ -422,6 +525,7 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
     channelTitle: userYouTubeChannelTitle || 'Auto-Upload',
     executedAt: now,
     status: 'dispatched',
+    creditCost: autoAuthz.creditCost,
     isManualTrigger
   };
 
@@ -466,8 +570,13 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
     autoUploadToYouTube,
     nextRunAt: isFinished ? null : nextRunAt,
     isFinished,
-    status: newStatus
+    status: newStatus,
+    creditCost: autoAuthz.creditCost,
+    billing: autoAuthz.billing || null
   };
+  } finally {
+    await releaseDistributedLock(db, autoLockKey, autoLock.ownerId);
+  }
 }
 
 export const handler = async (event) => {
@@ -672,50 +781,76 @@ export const handler = async (event) => {
 
       // ── CRON / BACKGROUND RUNNER: Process all due automations ──────────────
       if (action === 'cron-runner' || action === 'process-due') {
-        const now = new Date();
-        const dueAutomations = await autoCol.find({
-          status: 'ACTIVE',
-          nextRunAt: { $lte: now }
-        }).toArray();
+        const expectedSecret = process.env.SHORTSAI_WEBHOOK_SECRET || 's-vshorts-sec-9a8b7c6d5e4f3a2b1c0';
+        const incomingSecret = event.headers['x-cron-secret'] || event.headers['x-webhook-secret'] || event.headers['X-Cron-Secret'] || '';
+        const cronUser = tokenFromHeader ? verifyToken(tokenFromHeader) : null;
+        const isCronAdmin = cronUser && (cronUser.role === 'admin' || cronUser.role === 'master_admin');
 
-        console.log(`[template-automation] Cron trigger: found ${dueAutomations.length} due automations.`);
-        const results = [];
-
-        for (const item of dueAutomations) {
-          try {
-            const res = await executeAutonomousRun(db, item, false, hostHeader);
-            results.push({ id: item._id, email: item.userEmail, success: true, res });
-          } catch (itemErr) {
-            console.error(`[template-automation] Error processing ${item.userEmail}:`, itemErr.message);
-            // Log failure to doc
-            await autoCol.updateOne(
-              { _id: item._id },
-              {
-                $push: {
-                  executionLogs: {
-                    $each: [{
-                      timestamp: new Date(),
-                      status: 'failed',
-                      message: `Execution failed: ${itemErr.message}`
-                    }],
-                    $slice: -30
-                  }
-                }
-              }
-            );
-            results.push({ id: item._id, email: item.userEmail, success: false, error: itemErr.message });
-          }
+        if (!event._isInternalCron && incomingSecret !== expectedSecret && !isCronAdmin) {
+          return {
+            statusCode: 401,
+            headers: corsHeaders,
+            body: JSON.stringify({ success: false, error: 'UNAUTHORIZED_CRON_TRIGGER', message: 'Scheduled cron runner requires internal authorization.' })
+          };
         }
 
-        return {
-          statusCode: 200,
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            success: true,
-            processedCount: dueAutomations.length,
-            results
-          })
-        };
+        const globalLock = await acquireDistributedLock(db, 'cron_template_runner', 120000);
+        if (!globalLock.acquired) {
+          return {
+            statusCode: 200,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ success: true, skipped: true, reason: 'CRON_LOCK_HELD' })
+          };
+        }
+
+        try {
+          const now = new Date();
+          const dueAutomations = await autoCol.find({
+            status: 'ACTIVE',
+            nextRunAt: { $lte: now }
+          }).toArray();
+
+          console.log(`[template-automation] Cron trigger: found ${dueAutomations.length} due automations.`);
+          const results = [];
+
+          for (const item of dueAutomations) {
+            try {
+              const res = await executeAutonomousRun(db, item, false, hostHeader);
+              results.push({ id: item._id, email: item.userEmail, success: true, res });
+            } catch (itemErr) {
+              console.error(`[template-automation] Error processing ${item.userEmail}:`, itemErr.message);
+              // Log failure to doc
+              await autoCol.updateOne(
+                { _id: item._id },
+                {
+                  $push: {
+                    executionLogs: {
+                      $each: [{
+                        timestamp: new Date(),
+                        status: 'failed',
+                        message: `Execution failed: ${itemErr.message}`
+                      }],
+                      $slice: -30
+                    }
+                  }
+                }
+              );
+              results.push({ id: item._id, email: item.userEmail, success: false, error: itemErr.message });
+            }
+          }
+
+          return {
+            statusCode: 200,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              success: true,
+              processedCount: dueAutomations.length,
+              results
+            })
+          };
+        } finally {
+          await releaseDistributedLock(db, 'cron_template_runner', globalLock.ownerId);
+        }
       }
 
       // ── Authenticated User Actions ─────────────────────────────────────────
@@ -730,6 +865,18 @@ export const handler = async (event) => {
 
       const userId = String(user.userId || user.id || '');
       const userEmail = String(user.email || '').toLowerCase();
+
+      const authUserDoc = await findUserByIdentity(db, { userId, email: userEmail });
+      if (authUserDoc) {
+        const activeCheck = assertUserActive(authUserDoc);
+        if (!activeCheck.ok) {
+          return {
+            statusCode: 403,
+            headers: corsHeaders,
+            body: JSON.stringify({ success: false, error: activeCheck.error, message: activeCheck.message })
+          };
+        }
+      }
 
       // Find or init doc
       let autoDoc = await autoCol.findOne({
@@ -755,6 +902,25 @@ export const handler = async (event) => {
         const selectedChannelId = payload.selectedChannelId !== undefined ? payload.selectedChannelId : (autoDoc?.selectedChannelId || '');
         const autoUploadToYouTube = payload.autoUploadToYouTube !== false;
         const requestedStatus = payload.status || autoDoc?.status || 'ACTIVE';
+
+        if (requestedStatus === 'ACTIVE' && authUserDoc && !authUserDoc.unlimitedCredits) {
+          const cfg = await getBillingConfig(db);
+          if (cfg.enforcementMode === 'enforced') {
+            const pMeta = getPlanMeta(cfg, resolveUserPlanId(authUserDoc));
+            if (Number(pMeta.autopilot?.maxActiveSlots ?? 0) <= 0) {
+              return {
+                statusCode: 403,
+                headers: corsHeaders,
+                body: JSON.stringify({
+                  success: false,
+                  error: 'TIER_UPGRADE_REQUIRED',
+                  requiredPlan: 'starter',
+                  message: 'Autonomous 24-Hour Autopilot unlocks on the Starter plan and above.'
+                })
+              };
+            }
+          }
+        }
 
         // Islamic Stories specific configurations
         const islamicStoryMode = payload.islamicStoryMode || autoDoc?.islamicStoryMode || 'random';
@@ -875,6 +1041,24 @@ export const handler = async (event) => {
         }
 
         const newStatus = autoDoc.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE';
+        if (newStatus === 'ACTIVE' && authUserDoc && !authUserDoc.unlimitedCredits) {
+          const cfg = await getBillingConfig(db);
+          if (cfg.enforcementMode === 'enforced') {
+            const pMeta = getPlanMeta(cfg, resolveUserPlanId(authUserDoc));
+            if (Number(pMeta.autopilot?.maxActiveSlots ?? 0) <= 0) {
+              return {
+                statusCode: 403,
+                headers: corsHeaders,
+                body: JSON.stringify({
+                  success: false,
+                  error: 'TIER_UPGRADE_REQUIRED',
+                  requiredPlan: 'starter',
+                  message: 'Autonomous 24-Hour Autopilot unlocks on the Starter plan and above.'
+                })
+              };
+            }
+          }
+        }
         const now = new Date();
         let nextRunAt = autoDoc.nextRunAt;
 
@@ -1051,7 +1235,30 @@ export const handler = async (event) => {
               })
             };
           }
+          if (execErr.statusCode && [402, 403, 429].includes(execErr.statusCode)) {
+            return {
+              statusCode: execErr.statusCode,
+              headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                success: false,
+                error: execErr.code || 'BILLING_BLOCKED',
+                message: execErr.message
+              })
+            };
+          }
           throw execErr;
+        }
+
+        if (runResult?.skipped) {
+          return {
+            statusCode: 409,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              success: false,
+              error: 'EXECUTION_IN_PROGRESS',
+              message: 'This automation is already launching a run. Please wait a moment.'
+            })
+          };
         }
 
         return {
@@ -1060,6 +1267,7 @@ export const handler = async (event) => {
           body: JSON.stringify({
             success: true,
             message: `⚡ Day ${runResult.dayNumber} video dispatched! Autonomous rendering and direct YouTube upload started.`,
+            billing: runResult.billing || null,
             runResult
           })
         };

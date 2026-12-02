@@ -7,6 +7,8 @@
 
 import { withElevenLabsRetry, withJson2VideoRetry, getJson2VideoKey, JSON2VIDEO_KEYS } from './api-keys.js';
 import { getDb } from './db.js';
+import { verifyToken } from './google-oauth.js';
+import { authorizeDesignPreview, findUserByIdentity, assertUserActive } from './lib/billing-engine.js';
 
 // Native ElevenLabs Pre-Made Voice IDs supported directly on ElevenLabs keys
 const NATIVE_ELEVENLABS_VOICE_IDS = new Set([
@@ -38,13 +40,47 @@ const NATIVE_ELEVENLABS_VOICE_IDS = new Set([
 export const handler = async (event) => {
   const headers = {
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
     'Content-Type': 'application/json'
   };
 
   if (event.httpMethod === 'OPTIONS') {
     return { statusCode: 200, headers, body: '' };
+  }
+
+  const authHeader = event.headers?.authorization || event.headers?.Authorization || '';
+  const bearerToken = authHeader.replace(/^Bearer\s+/i, '').trim() || event.queryStringParameters?.token || '';
+  const authUser = verifyToken(bearerToken);
+  if (!authUser) {
+    return {
+      statusCode: 401,
+      headers,
+      body: JSON.stringify({ success: false, error: 'UNAUTHORIZED', message: 'Please sign in to preview voices in Design Studio.' })
+    };
+  }
+
+  let db = null;
+  try {
+    db = await getDb();
+    if (db && typeof db.collection === 'function') {
+      const userDoc = await findUserByIdentity(db, {
+        userId: authUser.userId || authUser.id,
+        email: (authUser.email || '').toLowerCase()
+      });
+      if (userDoc) {
+        const activeCheck = assertUserActive(userDoc);
+        if (!activeCheck.ok) {
+          return {
+            statusCode: 403,
+            headers,
+            body: JSON.stringify({ success: false, error: activeCheck.error, message: activeCheck.message })
+          };
+        }
+      }
+    }
+  } catch (dbErr) {
+    console.warn('[preview-voice] Auth DB check warning:', dbErr.message);
   }
 
   // ─── 1. GET: POLL JSON2VIDEO TTS PROJECT STATUS ──────────────────────
@@ -174,13 +210,39 @@ export const handler = async (event) => {
       };
     }
 
-    const trimmedText = String(text).trim().substring(0, 3000);
+    const rawTrimmedText = String(text).trim().substring(0, 3000);
     const parsedSpeed = Number(speed);
     const safeSpeed = isFinite(parsedSpeed) && parsedSpeed > 0 ? parsedSpeed : 1.10;
     const voiceSpeed = Math.min(Math.max(Number(safeSpeed.toFixed(2)), 1.10), 1.50);
 
     // Determine target provider
     const isNativeElevenLabs = provider === 'elevenlabs' || (provider !== 'json2video' && NATIVE_ELEVENLABS_VOICE_IDS.has(voiceId));
+    const resolvedProvider = isNativeElevenLabs ? 'elevenlabs' : 'json2video';
+
+    // Design Studio Entitlements, Char Limit, Voice Catalog Tier & Daily Preview Cap
+    const designAuthz = await authorizeDesignPreview(db, {
+      userId: authUser.userId || authUser.id,
+      email: (authUser.email || '').toLowerCase(),
+      kind: 'voice',
+      text: rawTrimmedText,
+      voiceId,
+      provider: resolvedProvider
+    });
+    if (!designAuthz.ok) {
+      return {
+        statusCode: designAuthz.statusCode || 403,
+        headers,
+        body: JSON.stringify({
+          success: false,
+          error: designAuthz.error || 'DESIGN_STUDIO_LIMIT',
+          message: designAuthz.message || 'Voice preview limit reached for your plan.'
+        })
+      };
+    }
+
+    const trimmedText = !designAuthz.shadowMode && designAuthz.maxPreviewChars
+      ? rawTrimmedText.substring(0, designAuthz.maxPreviewChars)
+      : rawTrimmedText;
 
     // ─── 1. ELEVENLABS NATIVE ENGINE (Uses ElevenLabs API Keys) ───────────
     if (isNativeElevenLabs) {
@@ -223,7 +285,8 @@ export const handler = async (event) => {
             audio: elevenLabsAudio,
             mimeType: 'audio/mpeg',
             voiceId,
-            textLength: trimmedText.length
+            textLength: trimmedText.length,
+            billing: designAuthz.billing || null
           })
         };
       } catch (elevenLabsErr) {
@@ -337,7 +400,8 @@ export const handler = async (event) => {
           audioUrl: json2VideoResult.audioUrl,
           mimeType: json2VideoResult.mimeType || 'video/mp4',
           voiceId,
-          textLength: trimmedText.length
+          textLength: trimmedText.length,
+          billing: designAuthz.billing || null
         })
       };
 

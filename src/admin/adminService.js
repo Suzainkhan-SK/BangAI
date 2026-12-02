@@ -294,6 +294,16 @@ export const adminService = {
 
   // 16C. Live Terminal Logs & Task Purging
   getStockStudioTaskLogs: async (taskId) => adminFetch('get-stock-studio-task-logs', 'GET', null, { taskId }),
-  adminDeleteStockStudioTask: async (taskId) => adminFetch('admin-delete-stock-studio-task', 'POST', { taskId })
+  adminDeleteStockStudioTask: async (taskId) => adminFetch('admin-delete-stock-studio-task', 'POST', { taskId }),
+
+  // 17. Subscriptions, Bang Credits & Pricing Control Plane
+  getBillingConfig: async () => adminFetch('get-billing-config', 'GET'),
+  saveBillingConfig: async (config) => adminFetch('save-billing-config', 'POST', { config }),
+  resetBillingDefaults: async () => adminFetch('reset-billing-defaults', 'POST'),
+  getCreditLedger: async ({ limit = 100, email = '', type = 'ALL', feature = 'ALL' } = {}) =>
+    adminFetch('get-credit-ledger', 'GET', null, { limit, email, type, feature }),
+  adminAdjustUserBilling: async (payload) => adminFetch('admin-adjust-user-billing', 'POST', payload),
+  adminBulkMigrateUsersFree: async ({ preserveUnlimited = true, targetCredits = null } = {}) =>
+    adminFetch('admin-bulk-migrate-users-free', 'POST', { preserveUnlimited, targetCredits })
 };
 

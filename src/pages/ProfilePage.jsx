@@ -30,18 +30,23 @@ import {
   Lock,
   Cpu,
   Download,
-  Code2
+  Code2,
+  CreditCard,
+  Coins
 } from 'lucide-react';
 import { audioEngine } from '../audio/audioEngine';
-import { getAuthToken } from '../utils/authClient';
+import { getAuthToken, updateStoredUserBilling } from '../utils/authClient';
 import { useBreakpoint } from '../hooks/useMediaQuery';
 
-export default function ProfilePage({ user, onNavigateToDashboard, onNavigateToSettings }) {
+export default function ProfilePage({ user, onNavigateToDashboard, onNavigateToSettings, onNavigate }) {
   const { isMobile, isTablet } = useBreakpoint();
   const [activeTab, setActiveTab] = useState('overview');
   const [copiedKey, setCopiedKey] = useState(false);
-  const [showKey, setShowKey] = useState(false);
-  const [apiKey, setApiKey] = useState('sk_live_98a7bc62e0f4192b_bang_ai_prod');
+  const [billingSummary, setBillingSummary] = useState(null);
+  const [newKeyName, setNewKeyName] = useState('Production Pipeline Key');
+  const [creatingKey, setCreatingKey] = useState(false);
+  const [revealedSecretKey, setRevealedSecretKey] = useState('');
+  const [keyActionError, setKeyActionError] = useState('');
   const [channels, setChannels] = useState([]);
   const [sheetsList, setSheetsList] = useState([]);
   const [sheetsStatus, setSheetsStatus] = useState({ connected: false });
@@ -60,19 +65,31 @@ export default function ProfilePage({ user, onNavigateToDashboard, onNavigateToS
   const [savingFace, setSavingFace] = useState(false);
   const [faceError, setFaceError] = useState(null);
 
-  // Fetch connected channels & sheets from Netlify serverless token vault
+  // Fetch connected channels, sheets & live MongoDB billing telemetry
   const fetchPublishingData = async () => {
     setLoadingChannels(true);
     try {
       const token = getAuthToken();
-      const res = await fetch('/.netlify/functions/google-oauth?action=channels', {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      const data = await res.json();
+      const [oauthRes, sumRes] = await Promise.all([
+        fetch('/.netlify/functions/google-oauth?action=channels', {
+          headers: { Authorization: `Bearer ${token}` }
+        }),
+        fetch('/.netlify/functions/billing?action=summary', {
+          headers: { Authorization: `Bearer ${token}` }
+        }).catch(() => null)
+      ]);
+      const data = await oauthRes.json();
       if (data) {
         if (Array.isArray(data.channels)) setChannels(data.channels);
         if (Array.isArray(data.sheets)) setSheetsList(data.sheets);
         if (data.sheetsStatus) setSheetsStatus(data.sheetsStatus);
+      }
+      if (sumRes && sumRes.ok) {
+        const sumData = await sumRes.json();
+        if (sumData?.success) {
+          setBillingSummary(sumData);
+          if (sumData.billing) updateStoredUserBilling(sumData.billing);
+        }
       }
     } catch (err) {
       console.error('Error loading publishing data:', err);
@@ -123,20 +140,65 @@ export default function ProfilePage({ user, onNavigateToDashboard, onNavigateToS
     fetchPublishingData();
   }, []);
 
-  const handleCopyKey = () => {
+  const handleCopyKey = (keyStr) => {
     audioEngine.playSfx('click');
-    navigator.clipboard.writeText(apiKey);
+    navigator.clipboard.writeText(keyStr || revealedSecretKey || '');
     setCopiedKey(true);
     setTimeout(() => setCopiedKey(false), 2000);
   };
 
-  const handleRollKey = () => {
-    if (!window.confirm('Are you sure you want to regenerate this API key? Any existing backend automation scripts using the old key will need to be updated.')) return;
-    audioEngine.playSfx('click');
-    const newKey = 'sk_live_' + Math.random().toString(36).substring(2, 10) + Math.random().toString(36).substring(2, 10) + '_bang_ai_prod';
-    setApiKey(newKey);
-    setOauthNotice({ type: 'success', message: 'New Production API key generated successfully.' });
-    audioEngine.playSfx('success');
+  const handleCreateRealApiKey = async () => {
+    setCreatingKey(true);
+    setKeyActionError('');
+    setRevealedSecretKey('');
+    try {
+      const token = getAuthToken();
+      const res = await fetch('/.netlify/functions/billing?action=create-api-key', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ name: newKeyName || 'Production Key' })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setKeyActionError(data.message || data.error || 'Could not create API key');
+        audioEngine.playSfx('error');
+        return;
+      }
+      setRevealedSecretKey(data.apiKey || '');
+      setBillingSummary(prev => ({ ...(prev || {}), apiKeys: data.keys || [] }));
+      setOauthNotice({ type: 'success', message: 'New hashed bg_live_ API key generated. Copy it now!' });
+      audioEngine.playSfx('success');
+    } catch (err) {
+      setKeyActionError(err.message);
+    } finally {
+      setCreatingKey(false);
+    }
+  };
+
+  const handleRevokeRealApiKey = async (keyId) => {
+    if (!window.confirm('Revoke this API key immediately? Any integration using it will receive 401 Unauthorized.')) return;
+    try {
+      const token = getAuthToken();
+      const res = await fetch('/.netlify/functions/billing?action=revoke-api-key', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ keyId })
+      });
+      const data = await res.json();
+      if (data.success) {
+        setBillingSummary(prev => ({ ...(prev || {}), apiKeys: data.keys || [] }));
+        setOauthNotice({ type: 'success', message: 'API key revoked.' });
+        audioEngine.playSfx('click');
+      }
+    } catch (err) {
+      setKeyActionError(err.message);
+    }
   };
 
   // Connect Google Account (YouTube & Sheets)
@@ -503,7 +565,7 @@ export default function ProfilePage({ user, onNavigateToDashboard, onNavigateToS
                   gap: '4px',
                   letterSpacing: '0.04em'
                 }}>
-                  <Crown size={11} /> {(user?.plan || 'PRO').toUpperCase()} TIER
+                  <Crown size={11} /> {String(billingSummary?.plan?.name || user?.plan || 'Free Sandbox').toUpperCase()} TIER
                 </span>
               </div>
               <p style={{ fontSize: isMobile ? '13px' : '14px', color: 'var(--text-muted)', marginTop: '4px', marginBottom: '6px' }}>
@@ -512,7 +574,19 @@ export default function ProfilePage({ user, onNavigateToDashboard, onNavigateToS
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '11.5px', color: 'var(--text-secondary)', flexWrap: 'wrap' }}>
                 <span>Status: <strong style={{ color: '#10b981' }}>Active</strong></span>
                 <span>•</span>
-                <span>Renewal: <strong>Monthly</strong></span>
+                <span>Wallet: <strong>{billingSummary?.credits?.unlimited ? '∞ Unlimited' : `${billingSummary?.credits?.total ?? user?.credits ?? 90} Cr`}</strong></span>
+                {typeof onNavigate === 'function' && (billingSummary?.plan?.id || user?.planId || 'free') !== 'agency' && (
+                  <>
+                    <span>•</span>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('pricing')}
+                      style={{ background: 'none', border: 'none', color: '#ff4f00', fontWeight: 700, cursor: 'pointer', padding: 0, fontSize: '11.5px' }}
+                    >
+                      ⚡ Upgrade / Top-Up →
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           </div>
@@ -546,60 +620,63 @@ export default function ProfilePage({ user, onNavigateToDashboard, onNavigateToS
           </div>
         </div>
 
-        {/* ── RESOURCE USAGE GAUGES ───────────────────────────────── */}
-        <div style={{
-          marginTop: isMobile ? '18px' : '28px',
-          paddingTop: isMobile ? '16px' : '24px',
-          borderTop: '1px solid var(--border-subtle)',
-          display: 'grid',
-          gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fit, minmax(220px, 1fr))',
-          gap: isMobile ? '10px' : '16px'
-        }}>
-          <div style={{
-            background: 'var(--bg-input)',
-            borderRadius: '14px',
-            padding: '14px 16px',
-            border: '1px solid var(--border-subtle)'
-          }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11.5px', color: 'var(--text-muted)', marginBottom: '6px' }}>
-              <span>Monthly Video Generations</span>
-              <strong style={{ color: 'var(--text-primary)' }}>24 / 50 Used</strong>
-            </div>
-            <div style={{ height: '6px', background: 'var(--bg-card)', borderRadius: '3px', overflow: 'hidden' }}>
-              <div style={{ width: '48%', height: '100%', background: 'var(--accent-primary)' }} />
-            </div>
-          </div>
+        {/* ── REAL LIVE USAGE & CREDIT METERS ───────────────────────── */}
+        {(() => {
+          const totalCr = billingSummary?.credits?.total ?? user?.credits ?? 90;
+          const subCr = billingSummary?.credits?.subscription ?? user?.subscriptionCredits ?? 0;
+          const topupCr = billingSummary?.credits?.topup ?? user?.topupCredits ?? totalCr;
+          const monthlyCapCr = Math.max(90, billingSummary?.plan?.monthlyCredits || 90);
+          const walletPct = billingSummary?.credits?.unlimited ? 100 : Math.min(100, Math.round((totalCr / Math.max(monthlyCapCr, totalCr, 1)) * 100));
 
-          <div style={{
-            background: 'var(--bg-input)',
-            borderRadius: '14px',
-            padding: '14px 16px',
-            border: '1px solid var(--border-subtle)'
-          }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11.5px', color: 'var(--text-muted)', marginBottom: '6px' }}>
-              <span>Studio Voice Minutes</span>
-              <strong style={{ color: 'var(--text-primary)' }}>42 / 120 mins</strong>
-            </div>
-            <div style={{ height: '6px', background: 'var(--bg-card)', borderRadius: '3px', overflow: 'hidden' }}>
-              <div style={{ width: '35%', height: '100%', background: '#10b981' }} />
-            </div>
-          </div>
+          const chatUsed = billingSummary?.usage?.chatUsedToday ?? user?.planEntitlements?.chat?.usedToday ?? 0;
+          const chatCap = billingSummary?.usage?.chatDailyCap ?? user?.planEntitlements?.chat?.dailyMessages ?? 10;
+          const chatPct = Math.min(100, Math.round((chatUsed / Math.max(1, chatCap)) * 100));
 
-          <div style={{
-            background: 'var(--bg-input)',
-            borderRadius: '14px',
-            padding: '14px 16px',
-            border: '1px solid var(--border-subtle)'
-          }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11.5px', color: 'var(--text-muted)', marginBottom: '6px' }}>
-              <span>Cloud Render Storage</span>
-              <strong style={{ color: 'var(--text-primary)' }}>3.4 / 25 GB</strong>
+          const uStats = billingSummary?.usage || {};
+          const monthlyRenders = (uStats.templatesThisMonth || 0) + (uStats.directorRunsThisMonth || 0) + (uStats.thumbnailsThisMonth || 0) + (uStats.stockRunsThisMonth || 0);
+          const apiCalls = uStats.apiCallsThisMonth || 0;
+
+          return (
+            <div style={{
+              marginTop: isMobile ? '18px' : '28px',
+              paddingTop: isMobile ? '16px' : '24px',
+              borderTop: '1px solid var(--border-subtle)',
+              display: 'grid',
+              gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fit, minmax(220px, 1fr))',
+              gap: isMobile ? '10px' : '16px'
+            }}>
+              <div style={{ background: 'var(--bg-input)', borderRadius: '14px', padding: '14px 16px', border: '1px solid var(--border-subtle)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11.5px', color: 'var(--text-muted)', marginBottom: '6px' }}>
+                  <span>Bang Credits Wallet</span>
+                  <strong style={{ color: 'var(--text-primary)' }}>{billingSummary?.credits?.unlimited ? '∞ Unlimited' : `${totalCr} Cr (Sub ${subCr} • TopUp ${topupCr})`}</strong>
+                </div>
+                <div style={{ height: '6px', background: 'var(--bg-card)', borderRadius: '3px', overflow: 'hidden' }}>
+                  <div style={{ width: `${walletPct}%`, height: '100%', background: 'var(--accent-primary)' }} />
+                </div>
+              </div>
+
+              <div style={{ background: 'var(--bg-input)', borderRadius: '14px', padding: '14px 16px', border: '1px solid var(--border-subtle)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11.5px', color: 'var(--text-muted)', marginBottom: '6px' }}>
+                  <span>Daily Chat Messages</span>
+                  <strong style={{ color: 'var(--text-primary)' }}>{chatUsed} / {chatCap} Today</strong>
+                </div>
+                <div style={{ height: '6px', background: 'var(--bg-card)', borderRadius: '3px', overflow: 'hidden' }}>
+                  <div style={{ width: `${chatPct}%`, height: '100%', background: '#10b981' }} />
+                </div>
+              </div>
+
+              <div style={{ background: 'var(--bg-input)', borderRadius: '14px', padding: '14px 16px', border: '1px solid var(--border-subtle)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11.5px', color: 'var(--text-muted)', marginBottom: '6px' }}>
+                  <span>Monthly Activity ({uStats.month || 'Current'})</span>
+                  <strong style={{ color: 'var(--text-primary)' }}>{monthlyRenders} Renders • {apiCalls} API</strong>
+                </div>
+                <div style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
+                  Tpl {uStats.templatesThisMonth || 0} • Dir {uStats.directorRunsThisMonth || 0} • Thm {uStats.thumbnailsThisMonth || 0} • Stk {uStats.stockRunsThisMonth || 0}
+                </div>
+              </div>
             </div>
-            <div style={{ height: '6px', background: 'var(--bg-card)', borderRadius: '3px', overflow: 'hidden' }}>
-              <div style={{ width: '14%', height: '100%', background: '#38bdf8' }} />
-            </div>
-          </div>
-        </div>
+          );
+        })()}
       </div>
 
       {/* ── PROFILE SUB-NAVIGATION TABS ────────────────────────────── */}
@@ -616,6 +693,7 @@ export default function ProfilePage({ user, onNavigateToDashboard, onNavigateToS
         {[
           { id: 'overview', label: 'YouTube Channels', count: channels.length, icon: <Film size={15} /> },
           { id: 'sheets', label: 'Google Sheets Sync', count: sheetsList.length, icon: <Table size={15} /> },
+          { id: 'wallet', label: 'Billing & Ledger', icon: <CreditCard size={15} /> },
           { id: 'api', label: 'API Keys & Developers', icon: <Key size={15} /> },
           { id: 'security', label: 'Security & Access', icon: <ShieldCheck size={15} /> }
         ].map((tab) => {
@@ -1436,127 +1514,225 @@ export default function ProfilePage({ user, onNavigateToDashboard, onNavigateToS
         </div>
       )}
 
-      {/* ── TAB 3: API KEYS & DEVELOPER ACCESS ─────────────────────── */}
-      {activeTab === 'api' && (
+      {/* ── TAB: BILLING, ENTITLEMENTS & CREDIT LEDGER ──────────────── */}
+      {activeTab === 'wallet' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: isMobile ? '18px' : '24px' }}>
-          <div className="saas-card" style={{ padding: isMobile ? '20px 14px' : '32px', borderRadius: isMobile ? '18px' : '24px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '20px', flexWrap: 'wrap', gap: '14px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <div style={{
-                  width: '44px',
-                  height: '44px',
-                  borderRadius: '12px',
-                  background: 'rgba(255, 79, 0, 0.12)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexShrink: 0
-                }}>
-                  <Key size={22} color="var(--accent-primary)" />
-                </div>
-                <div>
-                  <h3 className="font-display" style={{ fontSize: isMobile ? '16px' : '18px', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
-                    Bang AI Developer API Keys
-                  </h3>
-                  <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                    For automated pipelines and scripts
-                  </div>
+          <div className="saas-card" style={{ padding: isMobile ? '20px 14px' : '28px', borderRadius: isMobile ? '18px' : '24px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '20px' }}>
+              <div>
+                <h3 className="font-display" style={{ fontSize: '18px', fontWeight: 800, margin: 0 }}>
+                  💳 Subscription Wallet & Feature Entitlements
+                </h3>
+                <div style={{ fontSize: '12.5px', color: 'var(--text-secondary)', marginTop: '3px' }}>
+                  Current Tier: <strong>{billingSummary?.plan?.name || user?.plan || 'Free Sandbox'}</strong> • Enforcement: <strong>{billingSummary?.enforcementMode || 'shadow'}</strong>
                 </div>
               </div>
-
-              <div style={{ display: 'flex', gap: '10px', width: isMobile ? '100%' : 'auto' }}>
-                <button
-                  onClick={handleRollKey}
-                  className="btn-outline"
-                  style={{
-                    padding: '8px 14px',
-                    fontSize: '12.5px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '6px',
-                    width: isMobile ? '100%' : 'auto'
-                  }}
-                >
-                  <RefreshCw size={13} />
-                  <span>Roll Key</span>
+              {typeof onNavigate === 'function' && (
+                <button type="button" onClick={() => onNavigate('pricing')} className="btn-glow" style={{ padding: '8px 16px', fontSize: '12.5px' }}>
+                  ⚡ Upgrade Plan / Buy Top-Up
                 </button>
-              </div>
+              )}
             </div>
 
-            <p style={{ fontSize: '13px', color: 'var(--text-secondary)', lineHeight: 1.6, marginBottom: '20px' }}>
-              Use your secret API key to authenticate requests against the Bang AI REST API. Keep this key confidential and never commit it to client-side code repositories.
-            </p>
-
-            <div style={{
-              background: 'var(--bg-input)',
-              padding: isMobile ? '14px 12px' : '16px',
-              borderRadius: '14px',
-              border: '1.5px solid var(--border-medium)',
-              marginBottom: '20px'
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px', flexWrap: 'wrap', gap: '4px' }}>
-                <span style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                  Secret Production Key:
-                </span>
-                <span style={{ fontSize: '11px', color: '#10b981', fontWeight: 700 }}>
-                  Active • Read / Write
-                </span>
+            <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fit, minmax(190px, 1fr))', gap: '12px', marginBottom: '22px' }}>
+              <div style={{ padding: '14px', borderRadius: '14px', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)' }}>
+                <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Monthly Subscription Bucket</div>
+                <div style={{ fontSize: '22px', fontWeight: 900, color: '#38bdf8' }}>{billingSummary?.credits?.subscription ?? 0} Cr</div>
+                <div style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>Used first before Top-Up bucket</div>
               </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: isMobile ? 'wrap' : 'nowrap' }}>
-                <span style={{
-                  fontFamily: 'JetBrains Mono, monospace',
-                  fontSize: isMobile ? '12px' : '13px',
-                  color: 'var(--text-primary)',
-                  flex: isMobile ? '1 1 100%' : 1,
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  wordBreak: 'break-all',
-                  marginBottom: isMobile ? '6px' : '0'
-                }}>
-                  {showKey ? apiKey : 'sk_live_98a7bc••••••••••••••••prod'}
-                </span>
-
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', width: isMobile ? '100%' : 'auto', justifyContent: isMobile ? 'flex-end' : 'flex-start' }}>
-                  <button
-                    type="button"
-                    onClick={() => setShowKey(!showKey)}
-                    style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '4px' }}
-                    title={showKey ? 'Hide key' : 'Show key'}
-                  >
-                    {showKey ? <EyeOff size={16} /> : <Eye size={16} />}
-                  </button>
-
-                  <button
-                    onClick={handleCopyKey}
-                    className="btn-glow"
-                    style={{ padding: '7px 14px', fontSize: '12px', display: 'flex', alignItems: 'center', gap: '6px' }}
-                  >
-                    {copiedKey ? <Check size={13} /> : <Copy size={13} />}
-                    <span>{copiedKey ? 'Copied' : 'Copy'}</span>
-                  </button>
+              <div style={{ padding: '14px', borderRadius: '14px', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)' }}>
+                <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Non-Expiring Top-Up Bucket</div>
+                <div style={{ fontSize: '22px', fontWeight: 900, color: '#10b981' }}>{billingSummary?.credits?.topup ?? user?.credits ?? 90} Cr</div>
+                <div style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>Never expires across cycles</div>
+              </div>
+              <div style={{ padding: '14px', borderRadius: '14px', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)' }}>
+                <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Thumbnails & Stock Studio</div>
+                <div style={{ fontSize: '15px', fontWeight: 800, marginTop: '4px' }}>
+                  {billingSummary?.entitlements?.thumbnails?.maxResolution || '1K'} Max • {billingSummary?.entitlements?.stockStudio?.maxParagraphs || 2} Scenes
+                </div>
+                <div style={{ fontSize: '11px', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                  BYOK: {billingSummary?.entitlements?.stockStudio?.allowByok ? `${billingSummary.entitlements.stockStudio.byokRemainingThisMonth}/${billingSummary.entitlements.stockStudio.byokMonthlyCap} left/mo` : 'Starter+ only'}
+                </div>
+              </div>
+              <div style={{ padding: '14px', borderRadius: '14px', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)' }}>
+                <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Spent / Refunded ({billingSummary?.usage?.month || 'Month'})</div>
+                <div style={{ fontSize: '15px', fontWeight: 800, marginTop: '4px' }}>
+                  -{billingSummary?.credits?.spentThisMonth || 0} Cr / +{billingSummary?.credits?.refundedThisMonth || 0} Cr
+                </div>
+                <div style={{ fontSize: '11px', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                  Shadow Preview: {billingSummary?.credits?.shadowTrackedThisMonth || 0} Cr
                 </div>
               </div>
             </div>
 
-            {/* Scope Permissions */}
-            <div style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              flexWrap: 'wrap',
-              fontSize: '12px',
-              color: 'var(--text-muted)'
-            }}>
-              <span>Scopes:</span>
-              <span className="badge badge-brand" style={{ fontSize: '11px', padding: '2px 8px' }}>videos:create</span>
-              <span className="badge badge-brand" style={{ fontSize: '11px', padding: '2px 8px' }}>status:read</span>
-              <span className="badge badge-brand" style={{ fontSize: '11px', padding: '2px 8px' }}>webhooks:subscribe</span>
-            </div>
+            <h4 style={{ fontSize: '14px', fontWeight: 800, marginBottom: '10px' }}>📒 Recent Credit Ledger Transactions</h4>
+            {(billingSummary?.recentTransactions || []).length === 0 ? (
+              <div style={{ fontSize: '12.5px', color: 'var(--text-muted)', padding: '14px', borderRadius: '12px', background: 'var(--bg-input)' }}>
+                No credit transactions recorded yet. Click Sync to refresh.
+              </div>
+            ) : (
+              <div style={{ overflowX: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px', textAlign: 'left' }}>
+                  <thead>
+                    <tr style={{ borderBottom: '1.5px solid var(--border-medium)', color: 'var(--text-muted)' }}>
+                      <th style={{ padding: '8px 10px' }}>Time</th>
+                      <th style={{ padding: '8px 10px' }}>Type</th>
+                      <th style={{ padding: '8px 10px' }}>Feature</th>
+                      <th style={{ padding: '8px 10px' }}>Delta</th>
+                      <th style={{ padding: '8px 10px' }}>Balance</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(billingSummary?.recentTransactions || []).map((tx) => (
+                      <tr key={tx._id} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+                        <td style={{ padding: '8px 10px', color: 'var(--text-muted)' }}>{tx.createdAt ? new Date(tx.createdAt).toLocaleString() : '—'}</td>
+                        <td style={{ padding: '8px 10px', fontFamily: 'JetBrains Mono', fontSize: '11px' }}>{tx.type}</td>
+                        <td style={{ padding: '8px 10px' }}>{tx.feature || tx.source || '—'}</td>
+                        <td style={{ padding: '8px 10px', fontWeight: 700, color: Number(tx.amount || 0) >= 0 ? '#10b981' : '#f59e0b' }}>
+                          {tx.type === 'shadow_debit' ? `${tx.intendedAmount || 0} Cr (shadow)` : `${Number(tx.amount || 0) > 0 ? '+' : ''}${tx.amount} Cr`}
+                        </td>
+                        <td style={{ padding: '8px 10px', fontWeight: 700 }}>{tx.balanceAfter ?? '—'} Cr</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </div>
       )}
+
+      {/* ── TAB 3: API KEYS & DEVELOPER ACCESS ─────────────────────── */}
+      {activeTab === 'api' && (() => {
+        const apiEnt = billingSummary?.entitlements?.api || user?.planEntitlements?.api || { enabled: false, allowedScopes: [], rpm: 0, maxKeys: 0 };
+        const canApi = Boolean(billingSummary?.credits?.unlimited || user?.unlimitedCredits || apiEnt.enabled);
+        const keyList = billingSummary?.apiKeys || [];
+
+        return (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: isMobile ? '18px' : '24px' }}>
+            <div className="saas-card" style={{ padding: isMobile ? '20px 14px' : '32px', borderRadius: isMobile ? '18px' : '24px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '18px', flexWrap: 'wrap', gap: '14px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                  <div style={{ width: '44px', height: '44px', borderRadius: '12px', background: 'rgba(255, 79, 0, 0.12)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                    <Key size={22} color="var(--accent-primary)" />
+                  </div>
+                  <div>
+                    <h3 className="font-display" style={{ fontSize: isMobile ? '16px' : '18px', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
+                      Bang AI Developer API Keys (bg_live_)
+                    </h3>
+                    <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                      Starts at Starter (Templates & Jobs · 5 RPM) • Pro (+Thumbnails, Director) • Agency (All + Webhooks)
+                    </div>
+                  </div>
+                </div>
+
+                {typeof onNavigate === 'function' && (
+                  <button type="button" onClick={() => onNavigate('api')} className="btn-outline" style={{ padding: '7px 14px', fontSize: '12.5px' }}>
+                    <Code2 size={14} /> Open /api/v1 Docs →
+                  </button>
+                )}
+              </div>
+
+              {!canApi ? (
+                <div style={{ padding: '18px', borderRadius: '14px', background: 'rgba(245, 158, 11, 0.1)', border: '1px solid rgba(245, 158, 11, 0.35)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+                  <div>
+                    <div style={{ fontSize: '14px', fontWeight: 800, color: '#f59e0b' }}>🔒 Developer REST API Starts on Starter</div>
+                    <div style={{ fontSize: '12.5px', color: 'var(--text-secondary)', marginTop: '3px' }}>
+                      Upgrade from Free Sandbox to Starter to mint live SHA-256 vaulted <code>bg_live_...</code> keys for AI Templates and Job Polling.
+                    </div>
+                  </div>
+                  {typeof onNavigate === 'function' && (
+                    <button type="button" onClick={() => onNavigate('pricing')} className="btn-glow" style={{ padding: '8px 16px', fontSize: '12.5px' }}>
+                      ⚡ Upgrade to Starter
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <>
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '16px' }}>
+                    <input
+                      type="text"
+                      placeholder="Key label (e.g. n8n Production Workflow)"
+                      value={newKeyName}
+                      onChange={(e) => setNewKeyName(e.target.value)}
+                      style={{ flex: '1 1 240px', padding: '9px 12px', borderRadius: '10px', border: '1px solid var(--border-medium)', background: 'var(--bg-input)', color: 'var(--text-primary)', fontSize: '13px' }}
+                    />
+                    <button
+                      type="button"
+                      disabled={creatingKey}
+                      onClick={handleCreateRealApiKey}
+                      className="btn-glow"
+                      style={{ padding: '9px 18px', fontSize: '13px', display: 'flex', alignItems: 'center', gap: '6px' }}
+                    >
+                      <Plus size={14} />
+                      <span>{creatingKey ? 'Minting...' : 'Generate bg_live_ Key'}</span>
+                    </button>
+                  </div>
+
+                  {keyActionError && (
+                    <div style={{ padding: '10px 12px', borderRadius: '10px', background: 'rgba(239, 68, 68, 0.12)', color: '#ef4444', fontSize: '12.5px', marginBottom: '14px' }}>
+                      {keyActionError}
+                    </div>
+                  )}
+
+                  {revealedSecretKey && (
+                    <div style={{ padding: '14px', borderRadius: '14px', background: 'rgba(16, 185, 129, 0.1)', border: '1.5px solid #10b981', marginBottom: '18px' }}>
+                      <div style={{ fontSize: '12px', fontWeight: 800, color: '#10b981', marginBottom: '6px' }}>
+                        Copy this secret key now — only its SHA-256 hash is persisted in our database:
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        <code style={{ flex: 1, fontFamily: 'JetBrains Mono, monospace', fontSize: '12.5px', wordBreak: 'break-all' }}>{revealedSecretKey}</code>
+                        <button type="button" onClick={() => handleCopyKey(revealedSecretKey)} className="btn-glow" style={{ padding: '6px 12px', fontSize: '12px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          {copiedKey ? <Check size={13} /> : <Copy size={13} />}
+                          <span>{copiedKey ? 'Copied' : 'Copy Key'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '18px' }}>
+                    {keyList.length === 0 ? (
+                      <div style={{ fontSize: '12.5px', color: 'var(--text-muted)', padding: '14px', borderRadius: '12px', background: 'var(--bg-input)' }}>
+                        No API keys generated yet. Click "Generate bg_live_ Key" above to create one.
+                      </div>
+                    ) : (
+                      keyList.map((k) => (
+                        <div key={k.keyId} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', padding: '12px 14px', borderRadius: '12px', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', opacity: k.status === 'revoked' ? 0.55 : 1 }}>
+                          <div>
+                            <div style={{ fontSize: '13px', fontWeight: 800 }}>
+                              {k.name} <span style={{ fontFamily: 'JetBrains Mono', fontSize: '11.5px', color: 'var(--text-muted)' }}>({k.prefix}••••{k.last4})</span>
+                            </div>
+                            <div style={{ fontSize: '11.5px', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                              Scopes: {(k.scopes || []).join(', ')} • Calls: {k.usageCount || 0} • Status: <strong>{k.status}</strong>
+                            </div>
+                          </div>
+                          {k.status === 'active' && (
+                            <button type="button" onClick={() => handleRevokeRealApiKey(k.keyId)} className="btn-outline" style={{ padding: '5px 12px', fontSize: '12px', color: '#ef4444', borderColor: 'rgba(239, 68, 68, 0.35)' }}>
+                              Revoke
+                            </button>
+                          )}
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </>
+              )}
+
+              {/* Plan API Scope Pills */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', fontSize: '12px', color: 'var(--text-muted)' }}>
+                <span>Allowed Scopes ({apiEnt.rpm || 0} RPM):</span>
+                {(apiEnt.allowedScopes || []).length === 0 ? (
+                  <span>None on Free tier</span>
+                ) : (
+                  (apiEnt.allowedScopes || []).map((sc) => (
+                    <span key={sc} className="badge badge-brand" style={{ fontSize: '11px', padding: '2px 8px' }}>{sc}</span>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* ── TAB 4: SECURITY & ACCESS ───────────────────────────────── */}
       {activeTab === 'security' && (

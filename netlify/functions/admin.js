@@ -10,6 +10,20 @@ import { getDb } from './db.js';
 import { getFreshGoogleToken } from './google-oauth.js';
 import { getN8nConfig } from './n8n-config.js';
 import { executeStockStudioAutonomousRun } from './stock-studio-automation.js';
+import {
+  DEFAULT_BILLING_CONFIG,
+  PLAN_ORDER,
+  getBillingConfig,
+  saveBillingConfig,
+  resolveUserPlanId,
+  getPlanMeta,
+  getUserCreditBuckets,
+  buildDefaultFreeSignupFields,
+  adjustUserBilling,
+  ensureBillingIndexes,
+  verifyModalHmac,
+  signModalHeaders
+} from './lib/billing-engine.js';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'bang-ai-jwt-production-secret-9a8b7c6d5e4f3a2b1c0';
 const ADMIN_TOKEN_EXPIRY_MS = 24 * 60 * 60 * 1000; // 24 Hours
@@ -176,6 +190,41 @@ export function buildBangAiSystemKeyMap(allDocs) {
   return fullKeyMap;
 }
 
+const MODAL_SYSTEM_KEY_ENDPOINTS = [
+  'https://cmpunktg--bangai-stock-studio-serve.modal.run/api/bangai/system-keys',
+  'https://cmpunktg1--bangai-stock-studio-serve.modal.run/api/bangai/system-keys'
+];
+
+async function pushSystemKeysToModalClusters(payload, { timeoutMs = 12000, waitForAll = false } = {}) {
+  const serialized = JSON.stringify(payload || {});
+  const runOne = async (endpoint) => {
+    const controller = timeoutMs ? new AbortController() : null;
+    const tid = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+    try {
+      const resp = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...signModalHeaders(serialized)
+        },
+        body: serialized,
+        ...(controller ? { signal: controller.signal } : {})
+      });
+      if (tid) clearTimeout(tid);
+      const data = await resp.json().catch(() => ({}));
+      return { endpoint, status: resp.status, ok: resp.ok, success: resp.ok, data };
+    } catch (err) {
+      if (tid) clearTimeout(tid);
+      return { endpoint, ok: false, success: false, error: err.message };
+    }
+  };
+  if (waitForAll) {
+    return Promise.all(MODAL_SYSTEM_KEY_ENDPOINTS.map(runOne));
+  }
+  MODAL_SYSTEM_KEY_ENDPOINTS.forEach((ep) => { runOne(ep).catch(() => {}); });
+  return [];
+}
+
 // Main Serverless Handler
 export async function handler(event) {
   const origin = event.headers.origin || '*';
@@ -250,10 +299,27 @@ export async function handler(event) {
     }
   }
 
-  // 1.1 PUBLIC / RUNTIME ACTION: Get system keys for Bang API Credits rotation
+  // 1.1 RUNTIME ACTION: Get system keys for Bang API Credits rotation (HMAC-protected)
   if (action === 'get-system-keys') {
     try {
       const db = await getDb();
+      const billingCfg = await getBillingConfig(db);
+      const hmacOk = verifyModalHmac(event.headers, '').ok;
+      const authHeader = event.headers.authorization || event.headers.Authorization || '';
+      const tok = authHeader.replace(/^Bearer\s+/i, '').trim();
+      const adminOk = tok ? Boolean(verifyAdminToken(tok)) : false;
+
+      if (!hmacOk && !adminOk) {
+        if (billingCfg?.security?.enforceModalHmac) {
+          return {
+            statusCode: 401,
+            headers: corsHeaders,
+            body: JSON.stringify({ success: false, error: 'UNAUTHORIZED_MODAL_SIGNATURE' })
+          };
+        }
+        console.warn('[admin:get-system-keys] Unauthenticated legacy Modal cluster request allowed (enable enforceModalHmac after Modal deploy).');
+      }
+
       const keysCol = db.collection('api_keys');
       const allDocs = await keysCol.find({}).toArray();
       const fullKeyMap = buildBangAiSystemKeyMap(allDocs);
@@ -1161,25 +1227,10 @@ export async function handler(event) {
         const activeModels = { ...defaultModels, ...(modelsDoc?.models || {}) };
         const defaultProvider = modelsDoc?.defaultProvider || 'gemini';
 
-        const modalEndpoints = [
-          'https://cmpunktg--bangai-stock-studio-serve.modal.run/api/bangai/system-keys',
-          'https://cmpunktg1--bangai-stock-studio-serve.modal.run/api/bangai/system-keys'
-        ];
-
-        const syncResults = [];
-        for (const endpoint of modalEndpoints) {
-          try {
-            const resp = await fetch(endpoint, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ keys: fullKeyMap, models: activeModels, default_provider: defaultProvider })
-            });
-            const data = await resp.json().catch(() => ({}));
-            syncResults.push({ endpoint, status: resp.status, ok: resp.ok, data });
-          } catch (mErr) {
-            syncResults.push({ endpoint, error: mErr.message, ok: false });
-          }
-        }
+        const syncResults = await pushSystemKeysToModalClusters(
+          { keys: fullKeyMap, models: activeModels, default_provider: defaultProvider },
+          { timeoutMs: 12000, waitForAll: true }
+        );
 
         await logAdminAction(db, 'SYNC_KEYS_TO_MODAL', { count: Object.keys(fullKeyMap).length, results: syncResults }, clientIp);
 
@@ -1227,21 +1278,11 @@ export async function handler(event) {
             deepseek: 'deepseek-chat',
             groq: 'llama-3.3-70b-versatile'
           };
-          const modalEndpoints = [
-            'https://cmpunktg--bangai-stock-studio-serve.modal.run/api/bangai/system-keys',
-            'https://cmpunktg1--bangai-stock-studio-serve.modal.run/api/bangai/system-keys'
-          ];
-          for (const ep of modalEndpoints) {
-            fetch(ep, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                keys: fullKeyMap,
-                models: activeModels,
-                default_provider: modelsDoc?.defaultProvider || 'gemini'
-              })
-            }).catch(() => {});
-          }
+          await pushSystemKeysToModalClusters({
+            keys: fullKeyMap,
+            models: activeModels,
+            default_provider: modelsDoc?.defaultProvider || 'gemini'
+          });
         } catch (syncErr) {
           console.warn('[admin.js] Background modal sync notice:', syncErr.message);
         }
@@ -1283,21 +1324,11 @@ export async function handler(event) {
         try {
           const allDocs = await keysCol.find({}).toArray();
           const fullKeyMap = buildBangAiSystemKeyMap(allDocs);
-          const modalEndpoints = [
-            'https://cmpunktg--bangai-stock-studio-serve.modal.run/api/bangai/system-keys',
-            'https://cmpunktg1--bangai-stock-studio-serve.modal.run/api/bangai/system-keys'
-          ];
-          for (const ep of modalEndpoints) {
-            fetch(ep, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                keys: fullKeyMap,
-                models: currentModels,
-                default_provider: updatedDoc.defaultProvider
-              })
-            }).catch(() => {});
-          }
+          await pushSystemKeysToModalClusters({
+            keys: fullKeyMap,
+            models: currentModels,
+            default_provider: updatedDoc.defaultProvider
+          });
         } catch (syncErr) {
           console.warn('[admin.js] Background modal sync notice:', syncErr.message);
         }
@@ -1770,17 +1801,7 @@ export async function handler(event) {
                 // Push to Modal clusters in background
                 const allDocs = await keysCol.find({}).toArray();
                 const fullKeyMap = buildBangAiSystemKeyMap(allDocs);
-                const modalEndpoints = [
-                  'https://cmpunktg--bangai-stock-studio-serve.modal.run/api/bangai/system-keys',
-                  'https://cmpunktg1--bangai-stock-studio-serve.modal.run/api/bangai/system-keys'
-                ];
-                for (const ep of modalEndpoints) {
-                  fetch(ep, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ keys: fullKeyMap })
-                  }).catch(() => {});
-                }
+                await pushSystemKeysToModalClusters({ keys: fullKeyMap });
               }
             } catch (pSyncErr) {
               console.warn('[admin.js] Pexels settings auto-sync notice:', pSyncErr.message);
@@ -4086,20 +4107,28 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
       // ----------------------------------------------------
       case 'get-users': {
         const usersCol = db.collection('users');
+        const billingCfg = await getBillingConfig(db);
         const limit = Number(query.limit) || 100;
         const rawUsers = await usersCol.find({}).sort({ createdAt: -1 }).limit(limit).toArray();
         const users = rawUsers.map(u => {
           const channels = Array.isArray(u.youtubeChannels) ? u.youtubeChannels : [];
+          const planId = resolveUserPlanId(u);
+          const planMeta = getPlanMeta(billingCfg, planId);
+          const buckets = getUserCreditBuckets(u);
           return {
             id: u.id || u._id?.toString(),
             name: u.name || 'Creator',
             email: u.email || 'user@bangai.com',
             avatar: u.avatar || '',
-            tier: u.plan || u.tier || 'Creator Pro Plan',
-            plan: u.plan || u.tier || 'Creator Pro Plan',
-            creditsRemaining: u.credits !== undefined ? u.credits : 100,
-            credits: u.credits !== undefined ? u.credits : 100,
+            planId,
+            tier: u.plan || u.tier || planMeta.name,
+            plan: u.plan || u.tier || planMeta.name,
+            subscriptionCredits: buckets.subscriptionCredits,
+            topupCredits: buckets.topupCredits,
+            creditsRemaining: buckets.totalCredits,
+            credits: buckets.totalCredits,
             unlimitedCredits: Boolean(u.unlimitedCredits),
+            chatUsage: u.chatUsage || null,
             channel: u.channel || '',
             niche: u.niche || '',
             authProvider: u.authProvider || 'email',
@@ -4163,16 +4192,29 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
           return { statusCode: 400, headers: corsHeaders, body: JSON.stringify({ success: false, error: 'email is required' }) };
         }
         const usersCol = db.collection('users');
+        const billingCfg = await getBillingConfig(db);
         const updateObj = { updatedAt: new Date().toISOString() };
         
         if (name !== undefined) updateObj.name = String(name).trim();
         if (tier || plan) {
           const chosenPlan = tier || plan;
-          updateObj.plan = chosenPlan;
-          updateObj.tier = chosenPlan;
+          const resolvedId = resolveUserPlanId({ plan: chosenPlan });
+          const planMeta = getPlanMeta(billingCfg, resolvedId);
+          updateObj.planId = resolvedId;
+          updateObj.plan = chosenPlan || planMeta.name;
+          updateObj.tier = chosenPlan || planMeta.name;
         }
         if (credits !== undefined || creditsRemaining !== undefined) {
-          const credsNum = Number(credits !== undefined ? credits : creditsRemaining);
+          const credsNum = Math.max(0, Number(credits !== undefined ? credits : creditsRemaining) || 0);
+          const existing = await usersCol.findOne({ email });
+          const curSub = existing && typeof existing.subscriptionCredits === 'number' ? Math.max(0, existing.subscriptionCredits) : 0;
+          if (credsNum >= curSub) {
+            updateObj.subscriptionCredits = curSub;
+            updateObj.topupCredits = credsNum - curSub;
+          } else {
+            updateObj.subscriptionCredits = credsNum;
+            updateObj.topupCredits = 0;
+          }
           updateObj.credits = credsNum;
           updateObj.creditsRemaining = credsNum;
         }
@@ -9933,7 +9975,10 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
             try {
               const controller = new AbortController();
               const tid = setTimeout(() => controller.abort(), 9000);
-              const modalTasksRes = await fetch(`${activeUrl}/api/bangai/tasks?limit=100`, { signal: controller.signal });
+              const modalTasksRes = await fetch(`${activeUrl}/api/bangai/tasks?limit=100`, {
+                headers: signModalHeaders(''),
+                signal: controller.signal
+              });
               clearTimeout(tid);
               if (modalTasksRes.ok) {
                 const tData = await modalTasksRes.json();
@@ -10045,8 +10090,8 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
             name: u.name || (u.email ? u.email.split('@')[0] : 'Creator'),
             email: u.email || 'creator@bangai.com',
             avatar: u.avatar || '',
-            tier: u.plan || u.tier || 'Creator Pro Plan',
-            credits: u.credits !== undefined ? u.credits : 100,
+            tier: u.plan || u.tier || 'Free Sandbox',
+            credits: u.credits !== undefined ? u.credits : 90,
             videoCount: userVideoMap[u.email] || 0,
             youtubeChannels: channels.map(c => ({
               channelId: c.channelId,
@@ -10161,17 +10206,7 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
         try {
           const allDocs = await keysCol.find({}).toArray();
           const fullKeyMap = buildBangAiSystemKeyMap(allDocs);
-          const modalEndpoints = [
-            'https://cmpunktg--bangai-stock-studio-serve.modal.run/api/bangai/system-keys',
-            'https://cmpunktg1--bangai-stock-studio-serve.modal.run/api/bangai/system-keys'
-          ];
-          for (const ep of modalEndpoints) {
-            fetch(ep, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ keys: fullKeyMap })
-            }).catch(() => {});
-          }
+          await pushSystemKeysToModalClusters({ keys: fullKeyMap });
         } catch (_) {}
 
         await logAdminAction(db, 'UPDATE_STOCK_STUDIO_SETTINGS', { stockStudio, activeCluster }, clientIp);
@@ -10195,27 +10230,7 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
           default_provider: modelsDoc?.defaultProvider || 'gemini'
         };
 
-        const modalEndpoints = [
-          'https://cmpunktg--bangai-stock-studio-serve.modal.run/api/bangai/system-keys',
-          'https://cmpunktg1--bangai-stock-studio-serve.modal.run/api/bangai/system-keys'
-        ];
-
-        const syncResults = await Promise.all(modalEndpoints.map(async (ep) => {
-          try {
-            const controller = new AbortController();
-            const tid = setTimeout(() => controller.abort(), 12000);
-            const res = await fetch(ep, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(payload),
-              signal: controller.signal
-            });
-            clearTimeout(tid);
-            return { endpoint: ep, success: res.ok, status: res.status };
-          } catch (e) {
-            return { endpoint: ep, success: false, error: e.message };
-          }
-        }));
+        const syncResults = await pushSystemKeysToModalClusters(payload, { timeoutMs: 12000, waitForAll: true });
 
         await logAdminAction(db, 'SYNC_MODAL_CLUSTER_KEYS', { syncResults }, clientIp);
 
@@ -10242,7 +10257,10 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
           const tid = setTimeout(() => controller.abort(), 15000);
           const res = await fetch(`${activeUrl}/api/bangai/clear-cache`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+              'Content-Type': 'application/json',
+              ...signModalHeaders('')
+            },
             signal: controller.signal
           });
           clearTimeout(tid);
@@ -10292,7 +10310,10 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
           const controller = new AbortController();
           const tid = setTimeout(() => controller.abort(), 9000);
           const modalRes = await fetch(`${activeUrl}/api/bangai/task/${encodeURIComponent(taskId)}/logs`, {
-            headers: { 'Accept': 'application/json' },
+            headers: {
+              'Accept': 'application/json',
+              ...signModalHeaders('')
+            },
             signal: controller.signal
           });
           clearTimeout(tid);
@@ -10354,6 +10375,7 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
           const tid = setTimeout(() => controller.abort(), 12000);
           const modalRes = await fetch(`${activeUrl}/api/bangai/task/${encodeURIComponent(taskId)}`, {
             method: 'DELETE',
+            headers: signModalHeaders(''),
             signal: controller.signal
           });
           clearTimeout(tid);
@@ -10390,7 +10412,10 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
         if (hasDue) {
           fetch('https://bangai.netlify.app/.netlify/functions/stock-studio-automation', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+              'Content-Type': 'application/json',
+              'x-cron-secret': process.env.SHORTSAI_WEBHOOK_SECRET || 's-vshorts-sec-9a8b7c6d5e4f3a2b1c0'
+            },
             body: JSON.stringify({ action: 'process-due' })
           }).catch(() => {});
         }
@@ -10411,7 +10436,10 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
           try {
             const controller = new AbortController();
             const timeoutId = setTimeout(() => controller.abort(), 3500);
-            const mRes = await fetch(`${modalBaseUrl}/api/bangai/task/${tid}`, { signal: controller.signal });
+            const mRes = await fetch(`${modalBaseUrl}/api/bangai/task/${tid}`, {
+              headers: signModalHeaders(''),
+              signal: controller.signal
+            });
             clearTimeout(timeoutId);
             if (mRes.ok) {
               const p = await mRes.json();
@@ -10817,6 +10845,258 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
             message: protect
               ? `Workflow "${currentWf.name}" (${workflowId}) is now actively protected by the Universal Error Shield.`
               : `Universal Error Shield detached from "${currentWf.name}" (${workflowId}).`
+          })
+        };
+      }
+
+      // ----------------------------------------------------
+      // [18] SUBSCRIPTIONS, CREDITS & BILLING CONTROL PLANE
+      // ----------------------------------------------------
+      case 'get-billing-config': {
+        await ensureBillingIndexes(db);
+        const [config, thumbCfg, rawUsers, txCount] = await Promise.all([
+          getBillingConfig(db, true),
+          db.collection('system_config').findOne({ _id: 'thumbnail_configuration' }),
+          db.collection('users').find({}, { projection: { planId: 1, plan: 1, tier: 1, credits: 1, subscriptionCredits: 1, topupCredits: 1, unlimitedCredits: 1, isBanned: 1 } }).toArray(),
+          db.collection('credit_transactions').countDocuments({}).catch(() => 0)
+        ]);
+
+        const planCounts = { free: 0, starter: 0, pro: 0, agency: 0 };
+        let totalCirculatingCredits = 0;
+        let bannedCount = 0;
+        let unlimitedCount = 0;
+
+        for (const u of rawUsers) {
+          const pId = resolveUserPlanId(u);
+          planCounts[pId] = (planCounts[pId] || 0) + 1;
+          totalCirculatingCredits += getUserCreditBuckets(u).totalCredits;
+          if (u.isBanned) bannedCount++;
+          if (u.unlimitedCredits) unlimitedCount++;
+        }
+
+        const thumbModels = (thumbCfg?.models || []).map(m => ({
+          id: m.id || m.modelId,
+          provider: m.provider,
+          type: m.type || 'text-to-image',
+          credits: m.credits ?? 6,
+          creditsByResolution: m.creditsByResolution || null
+        }));
+
+        return {
+          statusCode: 200,
+          headers: corsHeaders,
+          body: JSON.stringify({
+            success: true,
+            config,
+            defaults: DEFAULT_BILLING_CONFIG,
+            thumbnailModels: thumbModels,
+            stats: {
+              totalUsers: rawUsers.length,
+              planCounts,
+              totalCirculatingCredits,
+              bannedCount,
+              unlimitedCount,
+              ledgerCount: txCount
+            }
+          })
+        };
+      }
+
+      case 'save-billing-config': {
+        const nextConfig = body.config || body.billingConfig || body;
+        if (!nextConfig || typeof nextConfig !== 'object') {
+          return { statusCode: 400, headers: corsHeaders, body: JSON.stringify({ success: false, error: 'Invalid billing config payload' }) };
+        }
+        delete nextConfig.action;
+        const saved = await saveBillingConfig(db, nextConfig, adminUser?.username || MASTER_ADMIN_USERNAME);
+        await logAdminAction(db, 'BILLING_CONFIG_UPDATED', {
+          enforcementMode: saved.enforcementMode,
+          globalPromoMultiplier: saved.globalPromoMultiplier,
+          freeSignupCredits: saved.freeSignupCredits
+        }, clientIp);
+
+        return {
+          statusCode: 200,
+          headers: corsHeaders,
+          body: JSON.stringify({
+            success: true,
+            message: 'Billing configuration saved & live across BangAI!',
+            config: saved
+          })
+        };
+      }
+
+      case 'reset-billing-defaults': {
+        const saved = await saveBillingConfig(db, DEFAULT_BILLING_CONFIG, adminUser?.username || MASTER_ADMIN_USERNAME);
+        await logAdminAction(db, 'BILLING_CONFIG_RESET', { enforcementMode: saved.enforcementMode }, clientIp);
+        return {
+          statusCode: 200,
+          headers: corsHeaders,
+          body: JSON.stringify({
+            success: true,
+            message: 'Billing configuration reset to safe factory defaults.',
+            config: saved
+          })
+        };
+      }
+
+      case 'get-credit-ledger': {
+        await ensureBillingIndexes(db);
+        const ledgerCol = db.collection('credit_transactions');
+        const limit = Math.min(300, Math.max(10, Number(query.limit) || 100));
+        const filterEmail = String(query.email || '').trim().toLowerCase();
+        const filterType = String(query.type || '').trim();
+        const filterFeature = String(query.feature || '').trim();
+
+        const q = {};
+        if (filterEmail) q.userEmail = { $regex: filterEmail.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
+        if (filterType && filterType !== 'ALL') q.type = filterType;
+        if (filterFeature && filterFeature !== 'ALL') q.feature = filterFeature;
+
+        const [rows, totalMatching] = await Promise.all([
+          ledgerCol.find(q).sort({ createdAt: -1 }).limit(limit).toArray(),
+          ledgerCol.countDocuments(q)
+        ]);
+
+        return {
+          statusCode: 200,
+          headers: corsHeaders,
+          body: JSON.stringify({
+            success: true,
+            total: totalMatching,
+            rows
+          })
+        };
+      }
+
+      case 'admin-adjust-user-billing': {
+        const {
+          email,
+          userId,
+          planId,
+          subscriptionCreditsDelta,
+          topupCreditsDelta,
+          setSubscriptionCredits,
+          setTopupCredits,
+          unlimitedCredits,
+          isBanned,
+          banReason,
+          reason
+        } = body;
+
+        if (!email && !userId) {
+          return { statusCode: 400, headers: corsHeaders, body: JSON.stringify({ success: false, error: 'email or userId is required' }) };
+        }
+
+        const updated = await adjustUserBilling(db, {
+          email,
+          userId,
+          adminUsername: adminUser?.username || MASTER_ADMIN_USERNAME,
+          planId,
+          subscriptionCreditsDelta,
+          topupCreditsDelta,
+          setSubscriptionCredits,
+          setTopupCredits,
+          unlimitedCredits,
+          isBanned,
+          banReason,
+          reason: reason || 'Admin Panel Billing Override'
+        });
+
+        await logAdminAction(db, 'ADMIN_USER_BILLING_ADJUSTED', updated, clientIp);
+
+        return {
+          statusCode: 200,
+          headers: corsHeaders,
+          body: JSON.stringify({
+            success: true,
+            message: `Updated billing state for ${updated.email}: ${updated.plan} (${updated.credits} credits)`,
+            user: updated
+          })
+        };
+      }
+
+      case 'admin-bulk-migrate-users-free': {
+        await ensureBillingIndexes(db);
+        const { preserveUnlimited = true, targetCredits = null, targetEmails = null } = body;
+        const cfg = await getBillingConfig(db, true);
+        const freeFields = buildDefaultFreeSignupFields(cfg);
+        const finalCredits = targetCredits !== null && targetCredits !== undefined
+          ? Math.max(0, Number(targetCredits))
+          : freeFields.credits;
+
+        const usersCol = db.collection('users');
+        const ledgerCol = db.collection('credit_transactions');
+        const queryFilter = Array.isArray(targetEmails) && targetEmails.length > 0
+          ? { email: { $in: targetEmails.map(e => String(e).toLowerCase()) } }
+          : {};
+        const usersList = await usersCol.find(queryFilter).toArray();
+        const now = new Date().toISOString();
+
+        let migratedCount = 0;
+        let skippedCount = 0;
+        const details = [];
+
+        for (const u of usersList) {
+          if (preserveUnlimited && u.unlimitedCredits === true) {
+            skippedCount++;
+            continue;
+          }
+          const before = getUserCreditBuckets(u);
+          await usersCol.updateOne(
+            { _id: u._id },
+            {
+              $set: {
+                planId: 'free',
+                plan: freeFields.plan,
+                tier: freeFields.tier,
+                subscriptionCredits: 0,
+                topupCredits: finalCredits,
+                credits: finalCredits,
+                creditsRemaining: finalCredits,
+                unlimitedCredits: false,
+                subscriptionStatus: 'active',
+                billingInterval: 'none',
+                signupBonusGranted: true,
+                chatUsage: u.chatUsage || freeFields.chatUsage,
+                updatedAt: now
+              }
+            }
+          );
+
+          await ledgerCol.insertOne({
+            _id: `ctx_${crypto.randomBytes(10).toString('hex')}`,
+            userId: u.id || String(u._id),
+            userEmail: String(u.email || '').toLowerCase(),
+            source: 'admin',
+            type: 'admin_adjust',
+            feature: 'migration_free_sandbox',
+            amount: finalCredits - before.totalCredits,
+            balanceBefore: before.totalCredits,
+            balanceAfter: finalCredits,
+            metadata: {
+              adminUsername: adminUser?.username || MASTER_ADMIN_USERNAME,
+              reason: `Converted existing user to ${freeFields.plan} (${finalCredits} Cr)`,
+              previousPlan: u.plan || u.tier || 'legacy'
+            },
+            createdAt: now
+          }).catch(() => {});
+
+          migratedCount++;
+          details.push({ email: u.email, beforeCredits: before.totalCredits, afterCredits: finalCredits, planId: 'free' });
+        }
+
+        await logAdminAction(db, 'BULK_MIGRATE_USERS_FREE', { migratedCount, skippedCount, finalCredits }, clientIp);
+
+        return {
+          statusCode: 200,
+          headers: corsHeaders,
+          body: JSON.stringify({
+            success: true,
+            message: `Converted ${migratedCount} user(s) to ${freeFields.plan} with ${finalCredits} credits (${skippedCount} skipped).`,
+            migratedCount,
+            skippedCount,
+            details
           })
         };
       }

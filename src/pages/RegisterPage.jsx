@@ -25,7 +25,7 @@ export default function RegisterPage({ onRegisterSuccess, onNavigateToLogin, onN
   const [confirmPassword, setConfirmPassword] = useState('');
   const [channel, setChannel] = useState('');
   const [niche, setNiche] = useState('mystery');
-  const [plan, setPlan] = useState('pro');
+  const [plan, setPlan] = useState('free');
 
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
@@ -532,26 +532,26 @@ export default function RegisterPage({ onRegisterSuccess, onNavigateToLogin, onN
                   transition: 'all 0.2s ease'
                 }}
               >
-                <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-primary)' }}>Free Starter</div>
-                <div style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>10 Free 75s Shorts</div>
+                <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-primary)' }}>Free Sandbox</div>
+                <div style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>90 Welcome Credits</div>
               </div>
 
               <div
-                onClick={() => !isLoading && setPlan('pro')}
+                onClick={() => !isLoading && setPlan('starter')}
                 style={{
                   padding: '10px',
                   borderRadius: '12px',
-                  border: `1.5px solid ${plan === 'pro' ? 'var(--accent-primary)' : 'var(--border-subtle)'}`,
-                  background: plan === 'pro' ? 'var(--bg-card-hover)' : 'var(--bg-input)',
+                  border: `1.5px solid ${plan === 'starter' ? 'var(--accent-primary)' : 'var(--border-subtle)'}`,
+                  background: plan === 'starter' ? 'var(--bg-card-hover)' : 'var(--bg-input)',
                   cursor: 'pointer',
                   transition: 'all 0.2s ease'
                 }}
               >
                 <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                  <span>Creator Pro</span>
-                  <span style={{ fontSize: '9px', background: 'var(--grad-primary)', color: '#fff', padding: '1px 5px', borderRadius: '4px' }}>POPULAR</span>
+                  <span>Explore Paid Tiers</span>
+                  <span style={{ fontSize: '9px', background: 'var(--grad-primary)', color: '#fff', padding: '1px 5px', borderRadius: '4px' }}>₹399 / $6+</span>
                 </div>
-                <div style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>100 Shorts + HD Export</div>
+                <div style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>Starts Free · Upgrade Anytime</div>
               </div>
             </div>
           </div>

@@ -1,6 +1,7 @@
 import React, { useState, useRef } from 'react';
 import { Type, Loader2, Play, Check, Palette, ChevronDown, ChevronUp } from 'lucide-react';
 import { SUBTITLE_STYLES, SUBTITLE_FONTS, SUBTITLE_POSITIONS } from '../../data/subtitleStyles';
+import { getAuthToken, updateStoredUserBilling } from '../../utils/authClient';
 
 export default function SubtitleStylePicker({ subtitleSettings, onSubtitleChange }) {
   const [selectedPresetId, setSelectedPresetId] = useState(subtitleSettings?.presetId || 'mrbeast-viral');
@@ -54,11 +55,15 @@ export default function SubtitleStylePicker({ subtitleSettings, onSubtitleChange
     setIsRendering(true);
     setPreviewError(null);
     setPreviewVideoUrl(null);
+    const authToken = getAuthToken();
 
     try {
       const res = await fetch('/.netlify/functions/preview-subtitle', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(authToken ? { 'Authorization': `Bearer ${authToken}` } : {})
+        },
         body: JSON.stringify({
           subtitleSettings: settings,
           text: 'This is how your viral subtitles will look in the final video. High retention and high energy!'
@@ -66,8 +71,11 @@ export default function SubtitleStylePicker({ subtitleSettings, onSubtitleChange
       });
 
       const data = await res.json();
-      if (!data.success) {
-        throw new Error(data.error || 'Failed to render preview');
+      if (data.billing) {
+        updateStoredUserBilling(data.billing);
+      }
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || data.error || 'Failed to render preview');
       }
 
       if (data.videoUrl) {
@@ -75,14 +83,15 @@ export default function SubtitleStylePicker({ subtitleSettings, onSubtitleChange
         return;
       }
 
-      if (data.project && data.apiKey) {
+      if (data.project) {
         const projectId = data.project;
-        const apiKey = data.apiKey;
         const start = Date.now();
 
         while (Date.now() - start < 45000) {
           await new Promise(r => setTimeout(r, 2000));
-          const pollRes = await fetch(`/.netlify/functions/preview-subtitle?project=${encodeURIComponent(projectId)}`);
+          const pollRes = await fetch(`/.netlify/functions/preview-subtitle?project=${encodeURIComponent(projectId)}`, {
+            headers: authToken ? { 'Authorization': `Bearer ${authToken}` } : undefined
+          });
           const pollData = await pollRes.json();
           if (pollData.success && pollData.videoUrl) {
             setPreviewVideoUrl(pollData.videoUrl);

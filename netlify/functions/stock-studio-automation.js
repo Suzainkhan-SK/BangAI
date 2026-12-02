@@ -4,15 +4,30 @@
 // Handles: Scheduled 24h cron execution, user automation configuration, topic queueing, pause/resume, and instant runs.
 
 import { ObjectId } from 'mongodb';
+import crypto from 'crypto';
 import { getDb } from './db.js';
 import { verifyToken, getFreshGoogleToken } from './google-oauth.js';
 import { getN8nConfig } from './n8n-config.js';
+import {
+  authorizeStockStudioGeneration,
+  settleStockStudioCompletion,
+  atomicRefundCredits,
+  acquireDistributedLock,
+  releaseDistributedLock,
+  signModalHeaders,
+  verifyModalHmac,
+  assertUserActive,
+  findUserByIdentity,
+  resolveUserPlanId,
+  getPlanMeta,
+  getBillingConfig
+} from './lib/billing-engine.js';
 
 const MODAL_SERVE_URL = 'https://cmpunktg--bangai-stock-studio-serve.modal.run';
 const N8N_YOUTUBE_WEBHOOK_URL = process.env.N8N_YOUTUBE_WEBHOOK_URL || 'https://cmpunktg36.app.n8n.cloud/webhook/viral-shorts-ai-youtube-upload';
 
 /**
- * Reconciles status and media URLs for a Stock Studio automation document by querying Modal GPU cluster.
+ * Reconciles status, media URLs, and credit settlement/refunds for a Stock Studio task by querying Modal GPU cluster.
  */
 export async function reconcileAutomationTaskStatus(db, autoDoc, modalBaseUrl = MODAL_SERVE_URL) {
   if (!autoDoc || !autoDoc.lastTaskId) return autoDoc;
@@ -21,6 +36,7 @@ export async function reconcileAutomationTaskStatus(db, autoDoc, modalBaseUrl = 
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 4000);
     const res = await fetch(`${modalBaseUrl}/api/bangai/task/${autoDoc.lastTaskId}`, {
+      headers: signModalHeaders(''),
       signal: controller.signal
     });
     clearTimeout(timeoutId);
@@ -30,14 +46,25 @@ export async function reconcileAutomationTaskStatus(db, autoDoc, modalBaseUrl = 
       const taskData = payload?.data || payload || {};
       const rawStatus = taskData.status || (taskData.state === 1 || taskData.state === 'complete' ? 'complete' : taskData.state);
       const isComplete = rawStatus === 'complete' || taskData.state === 1 || !!taskData.video_url;
+      const isFailed = rawStatus === 'failed' || rawStatus === -1 || rawStatus === 'error';
       const ytUrl = taskData.youtube_url || taskData.youtubeUrl || '';
       const videoUrl = taskData.video_url || taskData.videoUrl || '';
+      const taskDuration = Number(taskData.duration || 0) || null;
 
-      autoDoc.lastTaskStatus = isComplete ? 'completed' : (rawStatus === 'processing' || rawStatus === 'rendering' ? 'rendering' : (rawStatus === 'failed' || rawStatus === -1 ? 'failed' : rawStatus));
-      autoDoc.lastTaskProgress = taskData.progress ?? (isComplete ? 100 : 20);
-      autoDoc.lastTaskStep = taskData.step || (isComplete ? 'Complete & Published' : '');
+      autoDoc.lastTaskStatus = isComplete ? 'completed' : (rawStatus === 'processing' || rawStatus === 'rendering' ? 'rendering' : (isFailed ? 'failed' : rawStatus));
+      autoDoc.lastTaskProgress = taskData.progress ?? (isComplete ? 100 : (isFailed ? 0 : 20));
+      autoDoc.lastTaskStep = taskData.step || (isComplete ? 'Complete & Published' : (isFailed ? (taskData.error || 'Render failed') : ''));
       if (videoUrl) autoDoc.lastVideoUrl = videoUrl;
       if (ytUrl) autoDoc.lastYoutubeUrl = ytUrl;
+
+      if (isComplete || isFailed) {
+        await settleStockStudioCompletion(db, {
+          taskId: autoDoc.lastTaskId,
+          status: isComplete ? 'complete' : 'failed',
+          durationSeconds: taskDuration,
+          errorReason: taskData.error || taskData.failed_stage || 'Modal worker task failed'
+        }).catch(() => {});
+      }
 
       // Persist to MongoDB if newly resolved
       const updates = {};
@@ -110,6 +137,24 @@ export async function executeStockStudioAutonomousRun(db, automation, isManualTr
   if (!userDoc) {
     throw new Error(`User account for ${userEmail || userId} was not found.`);
   }
+
+  const activeCheck = assertUserActive(userDoc);
+  if (!activeCheck.ok) {
+    const bErr = new Error(activeCheck.message);
+    bErr.code = activeCheck.error;
+    bErr.statusCode = 403;
+    throw bErr;
+  }
+
+  const resolvedUid = userDoc.id || userDoc._id?.toString() || userId;
+  const resolvedEmail = String(userDoc.email || userEmail || '').toLowerCase();
+  const autoLockKey = `stock_auto_${String(automation._id || resolvedUid)}`;
+  const autoLock = await acquireDistributedLock(db, autoLockKey, 90000);
+  if (!autoLock.acquired) {
+    return { skipped: true, reason: 'LOCKED_BY_OTHER_RUNNER' };
+  }
+
+  try {
 
   // 2. Resolve YouTube Channel
   const channels = userDoc.youtubeChannels || [];
@@ -209,15 +254,77 @@ export async function executeStockStudioAutonomousRun(db, automation, isManualTr
     youtube_webhook_url: youtubeWebhookUrl
   };
 
-  // 7. Dispatch to Modal GPU Cluster
-  const modalRes = await fetch(`${modalUrl}/api/bangai/generate`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(taskPayload)
+  // 6.5 Authorize Stock Studio Dual-Mode, maxParagraphs, Concurrent Limit & Credits
+  const jobRefId = `stk_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+  const requestedCreditMode = automation.creditMode === 'byok' ? 'byok' : 'bang_credits';
+  const stkAuthz = await authorizeStockStudioGeneration(db, {
+    userId: resolvedUid,
+    email: resolvedEmail,
+    creditMode: requestedCreditMode,
+    settings,
+    isAutopilot: !isManualTrigger && automation.status === 'ACTIVE',
+    referenceId: jobRefId,
+    source: isManualTrigger ? 'stock_manual' : 'stock_cron',
+    metadata: { topic: nextTopic, modalCluster: activeCluster }
   });
+
+  if (!stkAuthz.ok) {
+    if (isManualTrigger) {
+      const sErr = new Error(stkAuthz.message || 'Stock Studio generation blocked by plan or credit limit.');
+      sErr.code = stkAuthz.error || 'BILLING_BLOCKED';
+      sErr.statusCode = stkAuthz.statusCode || 402;
+      throw sErr;
+    } else {
+      await db.collection('stock_studio_automations').updateOne(
+        { _id: automation._id },
+        {
+          $set: { nextRunAt: new Date(Date.now() + 60 * 60 * 1000), updatedAt: new Date() },
+          $push: {
+            executionLogs: {
+              $each: [{
+                timestamp: new Date(),
+                status: 'billing_deferred',
+                message: `Scheduled run deferred: ${stkAuthz.message || stkAuthz.error}`
+              }],
+              $slice: -50
+            }
+          }
+        }
+      ).catch(() => {});
+      return { deferred: true, reason: stkAuthz.error || 'BILLING_DEFERRED' };
+    }
+  }
+
+  // 7. Dispatch to Modal GPU Cluster (with signed HMAC headers)
+  const serializedPayload = JSON.stringify(taskPayload);
+  let modalRes;
+  try {
+    modalRes = await fetch(`${modalUrl}/api/bangai/generate`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...signModalHeaders(serializedPayload)
+      },
+      body: serializedPayload
+    });
+  } catch (dispatchErr) {
+    await atomicRefundCredits(db, {
+      referenceId: jobRefId,
+      userId: resolvedUid,
+      email: resolvedEmail,
+      reason: `Modal GPU network dispatch error: ${dispatchErr.message}`
+    }).catch(() => {});
+    throw dispatchErr;
+  }
 
   if (!modalRes.ok) {
     const errText = await modalRes.text().catch(() => '');
+    await atomicRefundCredits(db, {
+      referenceId: jobRefId,
+      userId: resolvedUid,
+      email: resolvedEmail,
+      reason: `Modal GPU HTTP ${modalRes.status}`
+    }).catch(() => {});
     throw new Error(`Modal render dispatch failed (${modalRes.status}): ${errText.slice(0, 200)}`);
   }
 
@@ -225,6 +332,30 @@ export async function executeStockStudioAutonomousRun(db, automation, isManualTr
   const taskId = modalData?.data?.task_id || modalData?.task_id || '';
 
   const now = new Date();
+  if (taskId) {
+    await db.collection('stock_studio_jobs').updateOne(
+      { _id: taskId },
+      {
+        $set: {
+          _id: taskId,
+          taskId,
+          userId: resolvedUid,
+          userEmail: resolvedEmail,
+          creditTxRef: jobRefId,
+          creditMode: stkAuthz.creditMode || requestedCreditMode,
+          creditCost: stkAuthz.creditCost,
+          paragraphCount: Number(settings.paragraph_number) || 2,
+          topic: nextTopic,
+          status: 'dispatched',
+          settled: false,
+          createdAt: now,
+          updatedAt: now
+        }
+      },
+      { upsert: true }
+    ).catch(() => {});
+  }
+
   const nextRunAt = new Date(now.getTime() + 24 * 60 * 60 * 1000);
   const totalRuns = (Number(automation.totalRuns) || 0) + 1;
 
@@ -248,6 +379,8 @@ export async function executeStockStudioAutonomousRun(db, automation, isManualTr
             topic: nextTopic,
             taskId: taskId,
             dispatchedAt: now,
+            creditMode: stkAuthz.creditMode || requestedCreditMode,
+            creditCost: stkAuthz.creditCost,
             autoUploadToYouTube,
             channelTitle: userYouTubeChannelTitle || null
           }],
@@ -259,7 +392,7 @@ export async function executeStockStudioAutonomousRun(db, automation, isManualTr
             status: 'dispatched',
             topic: nextTopic,
             taskId: taskId,
-            message: `Dispatched to Modal GPU. YouTube Auto-Upload: ${autoUploadToYouTube ? `Active (${userYouTubeChannelTitle})` : 'Disabled'}. Trigger: ${isManualTrigger ? 'Manual Run Now' : '24h Autopilot'}`
+            message: `Dispatched to Modal GPU (${stkAuthz.creditMode || requestedCreditMode}, ${stkAuthz.creditCost} Cr). YouTube Auto-Upload: ${autoUploadToYouTube ? `Active (${userYouTubeChannelTitle})` : 'Disabled'}. Trigger: ${isManualTrigger ? 'Manual Run Now' : '24h Autopilot'}`
           }],
           $slice: -50
         }
@@ -274,8 +407,14 @@ export async function executeStockStudioAutonomousRun(db, automation, isManualTr
     remainingTopics: updatedUpcomingTopics.length,
     autoUploadToYouTube,
     channelTitle: userYouTubeChannelTitle,
+    creditCost: stkAuthz.creditCost,
+    creditMode: stkAuthz.creditMode,
+    billing: stkAuthz.billing || null,
     nextRunAt
   };
+  } finally {
+    await releaseDistributedLock(db, autoLockKey, autoLock.ownerId);
+  }
 }
 
 export async function handler(event, context) {
@@ -302,60 +441,153 @@ export async function handler(event, context) {
     }
     const verifiedUser = verifyToken(token);
 
-    // Fallback user resolution via query or body
     const queryParams = event.queryStringParameters || {};
     let reqBody = {};
     if (event.body) {
       try { reqBody = JSON.parse(event.body); } catch (_) {}
     }
 
-    const candidateEmail = verifiedUser?.email || queryParams.email || reqBody.email || '';
-    const candidateUserId = verifiedUser?.id || verifiedUser?.userId || queryParams.userId || reqBody.userId || '';
-
     // =========================================================================
     // 0. CRON / SCHEDULED BACKGROUND RUNNER (Triggered by Netlify Schedule or Modal Cron)
     // =========================================================================
-    const isCronTrigger = 
-      reqBody.action === 'cron-runner' || 
-      reqBody.action === 'process-due' || 
-      queryParams.action === 'cron-runner' || 
+    const isCronTrigger =
+      reqBody.action === 'cron-runner' ||
+      reqBody.action === 'process-due' ||
+      queryParams.action === 'cron-runner' ||
       queryParams.action === 'process-due' ||
       queryParams.cron === '1' ||
       event.headers?.['x-nf-event'] === 'schedule';
 
     if (isCronTrigger) {
-      const now = new Date();
-      const dueAutomations = await autoCol.find({
-        status: 'ACTIVE',
-        nextRunAt: { $lte: now }
-      }).toArray();
+      const cfg = await getBillingConfig(db);
+      const expectedSecret = process.env.SHORTSAI_WEBHOOK_SECRET || 's-vshorts-sec-9a8b7c6d5e4f3a2b1c0';
+      const incomingSecret = event.headers?.['x-cron-secret'] || event.headers?.['x-webhook-secret'] || event.headers?.['X-Cron-Secret'] || '';
+      const isCronAdmin = verifiedUser && (verifiedUser.role === 'admin' || verifiedUser.role === 'master_admin');
+      const isSignedModal = verifyModalHmac(event.headers, event.body || '').ok;
+      const isAuthorizedStrict = Boolean(event._isInternalCron || incomingSecret === expectedSecret || isSignedModal || isCronAdmin);
 
-      console.log(`[stock-studio-automation] Cron trigger: found ${dueAutomations.length} due automations.`);
-      const results = [];
+      if (event.httpMethod === 'GET' && !isAuthorizedStrict) {
+        return {
+          statusCode: 401,
+          headers: corsHeaders,
+          body: JSON.stringify({ success: false, error: 'UNAUTHORIZED_CRON_TRIGGER', message: 'Cron trigger requires POST scheduler or secret auth.' })
+        };
+      }
+      if (cfg.security?.enforceModalHmac && !isAuthorizedStrict) {
+        return {
+          statusCode: 401,
+          headers: corsHeaders,
+          body: JSON.stringify({ success: false, error: 'UNAUTHORIZED_CRON_TRIGGER', message: 'Modal/Cron signature verification failed.' })
+        };
+      }
 
-      for (const item of dueAutomations) {
-        try {
-          const res = await executeStockStudioAutonomousRun(db, item, false);
-          results.push({ id: item._id, email: item.userEmail, success: true, res });
-        } catch (itemErr) {
-          console.error(`[stock-studio-automation] Error processing ${item.userEmail}:`, itemErr.message);
-          await autoCol.updateOne(
-            { _id: item._id },
-            {
-              $push: {
-                executionLogs: {
-                  $each: [{
-                    timestamp: new Date(),
-                    status: 'failed',
-                    message: `Execution failed: ${itemErr.message}`
-                  }],
-                  $slice: -30
+      const globalLock = await acquireDistributedLock(db, 'cron_stock_studio_runner', 120000);
+      if (!globalLock.acquired) {
+        return {
+          statusCode: 200,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ success: true, skipped: true, reason: 'CRON_LOCK_HELD' })
+        };
+      }
+
+      try {
+        const now = new Date();
+        const dueAutomations = await autoCol.find({
+          status: 'ACTIVE',
+          nextRunAt: { $lte: now }
+        }).toArray();
+
+        console.log(`[stock-studio-automation] Cron trigger: found ${dueAutomations.length} due automations.`);
+        const results = [];
+
+        for (const item of dueAutomations) {
+          try {
+            const res = await executeStockStudioAutonomousRun(db, item, false);
+            results.push({ id: item._id, email: item.userEmail, success: true, res });
+          } catch (itemErr) {
+            console.error(`[stock-studio-automation] Error processing ${item.userEmail}:`, itemErr.message);
+            await autoCol.updateOne(
+              { _id: item._id },
+              {
+                $push: {
+                  executionLogs: {
+                    $each: [{
+                      timestamp: new Date(),
+                      status: 'failed',
+                      message: `Execution failed: ${itemErr.message}`
+                    }],
+                    $slice: -30
+                  }
                 }
               }
-            }
-          );
-          results.push({ id: item._id, email: item.userEmail, success: false, error: itemErr.message });
+            );
+            results.push({ id: item._id, email: item.userEmail, success: false, error: itemErr.message });
+          }
         }
+
+        return {
+          statusCode: 200,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            success: true,
+            processedCount: dueAutomations.length,
+            results
+          })
+        };
+      } finally {
+        await releaseDistributedLock(db, 'cron_stock_studio_runner', globalLock.ownerId);
+      }
+    }
+
+    // Check task-completed Modal callback BEFORE user JWT gate (uses Modal HMAC when enabled)
+    if (event.httpMethod === 'POST' && reqBody.action === 'task-completed') {
+      const cfg = await getBillingConfig(db);
+      if (cfg.security?.enforceModalHmac && !verifyModalHmac(event.headers, event.body || '').ok) {
+        return {
+          statusCode: 401,
+          headers: corsHeaders,
+          body: JSON.stringify({ success: false, error: 'UNAUTHORIZED_CALLBACK', message: 'Invalid Modal HMAC signature.' })
+        };
+      }
+
+      const { taskId, youtubeUrl, videoUrl, status: cbStatus, duration, error: cbError } = reqBody;
+      if (!taskId) {
+        return { statusCode: 400, headers: corsHeaders, body: JSON.stringify({ error: 'Missing taskId' }) };
+      }
+
+      const now = new Date();
+      const setFields = { updatedAt: now };
+      if (youtubeUrl) setFields.lastYoutubeUrl = youtubeUrl;
+      if (videoUrl) setFields.lastVideoUrl = videoUrl;
+      if (cbStatus) setFields.lastTaskStatus = cbStatus === 'failed' ? 'failed' : 'completed';
+
+      const settlement = await settleStockStudioCompletion(db, {
+        taskId,
+        status: cbStatus || 'complete',
+        durationSeconds: Number(duration || 0) || null,
+        errorReason: cbError || null
+      }).catch(() => ({ ok: false }));
+
+      const matched = await autoCol.findOne({
+        $or: [{ lastTaskId: taskId }, { 'completedTopics.taskId': taskId }]
+      });
+
+      if (matched) {
+        await autoCol.updateOne({ _id: matched._id }, { $set: setFields });
+        await autoCol.updateOne(
+          { _id: matched._id, 'completedTopics.taskId': taskId },
+          {
+            $set: {
+              'completedTopics.$.status': settlement?.status || 'completed',
+              'completedTopics.$.youtubeUrl': youtubeUrl || null,
+              'completedTopics.$.videoUrl': videoUrl || null,
+              ...(duration ? { 'completedTopics.$.durationSeconds': Number(duration) } : {}),
+              ...(settlement?.overageCharged ? { 'completedTopics.$.overageCharged': settlement.overageCharged } : {}),
+              ...(settlement?.refundedAmount ? { 'completedTopics.$.refundedAmount': settlement.refundedAmount } : {}),
+              'completedTopics.$.completedAt': now
+            }
+          }
+        );
       }
 
       return {
@@ -363,47 +595,49 @@ export async function handler(event, context) {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           success: true,
-          processedCount: dueAutomations.length,
-          results
+          settlement,
+          message: `Task ${taskId} completion recorded successfully.`
         })
       };
     }
 
-    // Helper to find user document
-    const findUser = async () => {
-      const userQuery = [];
-      if (candidateEmail) {
-        userQuery.push({ email: String(candidateEmail).toLowerCase() }, { email: candidateEmail });
-      }
-      if (candidateUserId) {
-        userQuery.push(
-          { id: candidateUserId },
-          { userId: candidateUserId },
-          { _id: candidateUserId },
-          { customId: candidateUserId },
-          { googleId: candidateUserId }
-        );
-        if (ObjectId.isValid(candidateUserId)) {
-          try { userQuery.push({ _id: new ObjectId(candidateUserId) }); } catch (_) {}
-        }
-      }
-      if (userQuery.length > 0) {
-        return await usersCol.findOne({ $or: userQuery });
-      }
-      return null;
-    };
+    // Strict JWT Authentication for all User Actions (GET, save, toggle, run-now)
+    const activeAuthUser = verifiedUser || (reqBody.token ? verifyToken(reqBody.token) : null);
+    if (!activeAuthUser) {
+      return {
+        statusCode: 401,
+        headers: corsHeaders,
+        body: JSON.stringify({ success: false, error: 'UNAUTHORIZED', message: 'Please sign in to access Stock Studio automation.' })
+      };
+    }
+
+    const candidateEmail = (activeAuthUser.email || '').toLowerCase();
+    const candidateUserId = String(activeAuthUser.userId || activeAuthUser.id || '');
+
+    // Helper to find user document strictly by verified JWT identity
+    const findUser = async () => findUserByIdentity(db, { userId: candidateUserId, email: candidateEmail });
 
     // =========================================================================
     // GET: Fetch User's Stock Studio Automation Document & YouTube Channels
     // =========================================================================
     if (event.httpMethod === 'GET') {
       const userDoc = await findUser();
-      const effectiveEmail = userDoc?.email || candidateEmail || 'creator@bangai.com';
-      const effectiveUserId = userDoc?.id || userDoc?._id?.toString() || candidateUserId || 'creator';
+      if (userDoc) {
+        const activeCheck = assertUserActive(userDoc);
+        if (!activeCheck.ok) {
+          return {
+            statusCode: 403,
+            headers: corsHeaders,
+            body: JSON.stringify({ success: false, error: activeCheck.error, message: activeCheck.message })
+          };
+        }
+      }
+      const effectiveEmail = (userDoc?.email || candidateEmail || '').toLowerCase();
+      const effectiveUserId = userDoc?.id || userDoc?._id?.toString() || candidateUserId;
 
       let autoDoc = await autoCol.findOne({
         $or: [
-          { userEmail: String(effectiveEmail).toLowerCase() },
+          { userEmail: effectiveEmail },
           { userId: effectiveUserId }
         ]
       });
@@ -446,8 +680,13 @@ export async function handler(event, context) {
         autoDoc = { ...defaultDoc, _id: insertRes.insertedId };
       }
 
-      // Reconcile real-time status & media links for active/recent tasks from Modal GPU cluster
-      autoDoc = await reconcileAutomationTaskStatus(db, autoDoc, MODAL_SERVE_URL);
+      // Reconcile real-time status, media links & settlement for active/recent tasks from active Modal cluster
+      const sysConfCol = db.collection('system_config');
+      const modalCfgDoc = await sysConfCol.findOne({ _id: 'modal_configuration' });
+      const activeClusterUrl = modalCfgDoc?.activeCluster === 'cmpunktg1'
+        ? 'https://cmpunktg1--bangai-stock-studio-serve.modal.run'
+        : MODAL_SERVE_URL;
+      autoDoc = await reconcileAutomationTaskStatus(db, autoDoc, activeClusterUrl);
 
       // Fetch Connected YouTube Channels from user document
       const channels = (userDoc?.youtubeChannels || []).map(c => ({
@@ -477,55 +716,24 @@ export async function handler(event, context) {
     if (event.httpMethod === 'POST') {
       const action = reqBody.action || 'save';
 
-      // ── ACTION: TASK COMPLETED CALLBACK (From Modal Cluster) ───────────────
-      if (action === 'task-completed') {
-        const { taskId, youtubeUrl, videoUrl, channelTitle } = reqBody;
-        if (!taskId) {
-          return { statusCode: 400, headers: corsHeaders, body: JSON.stringify({ error: 'Missing taskId' }) };
-        }
-
-        const now = new Date();
-        const setFields = { updatedAt: now };
-        if (youtubeUrl) setFields.lastYoutubeUrl = youtubeUrl;
-        if (videoUrl) setFields.lastVideoUrl = videoUrl;
-
-        // 1. Update matching document by lastTaskId or completedTopics.taskId
-        const matched = await autoCol.findOne({
-          $or: [{ lastTaskId: taskId }, { 'completedTopics.taskId': taskId }]
-        });
-
-        if (matched) {
-          await autoCol.updateOne({ _id: matched._id }, { $set: setFields });
-
-          // 2. Update specific completedTopic entry
-          await autoCol.updateOne(
-            { _id: matched._id, 'completedTopics.taskId': taskId },
-            {
-              $set: {
-                'completedTopics.$.status': 'completed',
-                'completedTopics.$.youtubeUrl': youtubeUrl || null,
-                'completedTopics.$.videoUrl': videoUrl || null,
-                'completedTopics.$.completedAt': now
-              }
-            }
-          );
-        }
-
-        return {
-          statusCode: 200,
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ success: true, message: `Task ${taskId} completion recorded successfully.` })
-        };
-      }
-
       // ── User-specific Actions (save, toggle, run-now) ───────────────────────
       const userDoc = await findUser();
-      const effectiveEmail = userDoc?.email || candidateEmail || 'creator@bangai.com';
-      const effectiveUserId = userDoc?.id || userDoc?._id?.toString() || candidateUserId || 'creator';
+      if (userDoc) {
+        const activeCheck = assertUserActive(userDoc);
+        if (!activeCheck.ok) {
+          return {
+            statusCode: 403,
+            headers: corsHeaders,
+            body: JSON.stringify({ success: false, error: activeCheck.error, message: activeCheck.message })
+          };
+        }
+      }
+      const effectiveEmail = (userDoc?.email || candidateEmail || '').toLowerCase();
+      const effectiveUserId = userDoc?.id || userDoc?._id?.toString() || candidateUserId;
 
       let autoDoc = await autoCol.findOne({
         $or: [
-          { userEmail: String(effectiveEmail).toLowerCase() },
+          { userEmail: effectiveEmail },
           { userId: effectiveUserId }
         ]
       });
@@ -554,11 +762,40 @@ export async function handler(event, context) {
       // ── ACTION: SAVE ───────────────────────────────────────────────────────
       if (action === 'save') {
         const { upcomingTopics, settings, creditMode, selectedChannelId, autoUploadToYouTube, youtubePrivacy, status } = reqBody;
-        const now = new Date();
+        const cfg = await getBillingConfig(db);
+        const isEnforced = cfg.enforcementMode === 'enforced';
+        const unlimited = Boolean(userDoc?.unlimitedCredits);
+        const planMeta = getPlanMeta(cfg, resolveUserPlanId(userDoc));
+        const stockPlan = planMeta.stockStudio || {};
 
-        const updates = {
-          updatedAt: now
-        };
+        if (isEnforced && !unlimited) {
+          if (creditMode === 'byok' && !stockPlan.allowByok) {
+            return {
+              statusCode: 403,
+              headers: corsHeaders,
+              body: JSON.stringify({ success: false, error: 'TIER_UPGRADE_REQUIRED', requiredPlan: 'starter', message: 'BYOK mode in Stock Studio unlocks on the Starter plan and above.' })
+            };
+          }
+          const reqParas = Number(settings?.paragraph_number || 0);
+          const maxParas = Math.max(1, Number(stockPlan.maxParagraphs ?? 2));
+          if (reqParas > maxParas) {
+            return {
+              statusCode: 403,
+              headers: corsHeaders,
+              body: JSON.stringify({ success: false, error: 'TIER_LIMIT_EXCEEDED', limit: maxParas, message: `Your ${planMeta.name} plan allows up to ${maxParas} paragraphs per Stock Studio video.` })
+            };
+          }
+          if (status === 'ACTIVE' && Number(planMeta.autopilot?.maxActiveSlots ?? 0) <= 0) {
+            return {
+              statusCode: 403,
+              headers: corsHeaders,
+              body: JSON.stringify({ success: false, error: 'TIER_UPGRADE_REQUIRED', requiredPlan: 'starter', message: 'Autonomous 24h Autopilot unlocks on the Starter plan and above.' })
+            };
+          }
+        }
+
+        const now = new Date();
+        const updates = { updatedAt: now };
 
         if (Array.isArray(upcomingTopics)) {
           updates.upcomingTopics = upcomingTopics.map(t => String(t).trim()).filter(Boolean);
@@ -594,6 +831,24 @@ export async function handler(event, context) {
       // ── ACTION: TOGGLE STATUS (ACTIVE / PAUSED) ───────────────────────────
       if (action === 'toggle') {
         const newStatus = autoDoc.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE';
+        if (newStatus === 'ACTIVE' && userDoc && !userDoc.unlimitedCredits) {
+          const cfg = await getBillingConfig(db);
+          if (cfg.enforcementMode === 'enforced') {
+            const pMeta = getPlanMeta(cfg, resolveUserPlanId(userDoc));
+            if (Number(pMeta.autopilot?.maxActiveSlots ?? 0) <= 0) {
+              return {
+                statusCode: 403,
+                headers: corsHeaders,
+                body: JSON.stringify({
+                  success: false,
+                  error: 'TIER_UPGRADE_REQUIRED',
+                  requiredPlan: 'starter',
+                  message: 'Stock Studio 24h Autopilot unlocks on the Starter plan and above.'
+                })
+              };
+            }
+          }
+        }
         const now = new Date();
         const nextRunAt = newStatus === 'ACTIVE' ? new Date(now.getTime() + 24 * 60 * 60 * 1000) : null;
 
@@ -664,6 +919,17 @@ export async function handler(event, context) {
         }
 
         const runResult = await executeStockStudioAutonomousRun(db, autoDoc, true);
+        if (runResult?.skipped) {
+          return {
+            statusCode: 409,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              success: false,
+              error: 'EXECUTION_IN_PROGRESS',
+              message: 'A Stock Studio dispatch is already in progress. Please wait a moment.'
+            })
+          };
+        }
         const refreshed = await autoCol.findOne({ _id: autoDoc._id });
 
         return {
@@ -693,9 +959,9 @@ export async function handler(event, context) {
   } catch (err) {
     console.error('[stock-studio-automation] Error:', err);
     return {
-      statusCode: 500,
+      statusCode: err.statusCode && [400, 401, 402, 403, 409, 429].includes(err.statusCode) ? err.statusCode : 500,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ success: false, error: err.message })
+      body: JSON.stringify({ success: false, error: err.code || err.message, message: err.message })
     };
   }
 }

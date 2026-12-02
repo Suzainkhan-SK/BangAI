@@ -24,6 +24,16 @@
   status = 200
 
 [[redirects]]
+  from = "/api/v1"
+  to = "/.netlify/functions/api-v1"
+  status = 200
+
+[[redirects]]
+  from = "/api/v1/*"
+  to = "/.netlify/functions/api-v1?path=:splat"
+  status = 200
+
+[[redirects]]
   from = "/api/*"
   to = "/.netlify/functions/:splat"
   status = 200

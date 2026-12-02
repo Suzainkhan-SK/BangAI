@@ -44,6 +44,7 @@ export default function VoiceMatrix({ selectedVoiceId, onSelectVoice, voiceSpeed
   const [stability, setStability] = useState(75);
   const [customText, setCustomText] = useState('');
   const [showCustomInput, setShowCustomInput] = useState(false);
+  const [previewError, setPreviewError] = useState(null);
   const [loadedJsonVoices, setLoadedJsonVoices] = useState(false);
   const audioRef = useRef(null);
 
@@ -160,6 +161,7 @@ export default function VoiceMatrix({ selectedVoiceId, onSelectVoice, voiceSpeed
     const textToSpeak = customText.trim() || voice.sampleText || voice.description || 'Welcome to Bang AI Studio with ElevenLabs synthesis.';
     
     // Prime audio synchronously during click gesture
+    setPreviewError(null);
     const primedAudio = createPrimedAudio();
     audioRef.current = primedAudio;
     setGeneratingVoiceId(voice.id);
@@ -191,6 +193,7 @@ export default function VoiceMatrix({ selectedVoiceId, onSelectVoice, voiceSpeed
       }
     } catch (err) {
       console.error('TTS preview error:', err);
+      setPreviewError(err.message || 'Voice synthesis failed.');
       primedAudio.pause();
       setPlayingVoiceId(null);
     } finally {
@@ -352,6 +355,17 @@ export default function VoiceMatrix({ selectedVoiceId, onSelectVoice, voiceSpeed
             outline: 'none'
           }}
         />
+      )}
+
+      {previewError && (
+        <div style={{
+          padding: '6px 9px', borderRadius: '7px', fontSize: '10.5px', fontWeight: 600,
+          background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.3)',
+          color: '#fca5a5', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px'
+        }}>
+          <span>⚠️ {previewError}</span>
+          <button type="button" onClick={() => setPreviewError(null)} style={{ background: 'none', border: 'none', color: '#fca5a5', cursor: 'pointer', fontSize: '11px' }}>✕</button>
+        </div>
       )}
 
       {/* Categorization & Filter Dropdowns */}

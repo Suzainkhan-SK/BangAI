@@ -7,6 +7,7 @@ import path from 'path';
 import { getDb } from './db.js';
 import { verifyToken, getFreshGoogleToken } from './google-oauth.js';
 import { getN8nConfig } from './n8n-config.js';
+import { authorizeDirectorGeneration, reconcileGenerationRefund } from './lib/billing-engine.js';
 
 const N8N_WEBHOOK_URL = process.env.N8N_WEBHOOK_URL || 'https://cmpunktg36.app.n8n.cloud/webhook/viral-shorts-ai';
 const CACHE_FILE = path.join('/tmp', 'latest_story.json');
@@ -153,6 +154,27 @@ export const handler = async (event, context) => {
     const sessionId = payload.sessionId || `sess_${Date.now()}`;
     const uid = user.userId || user.id;
     const userEmail = (user.email || '').toLowerCase();
+    const directorRefId = `dir_${threadId}`;
+
+    const dirAuthz = await authorizeDirectorGeneration(db, {
+      userId: uid,
+      email: userEmail,
+      resolution: payload.resolution || '1080p',
+      referenceId: directorRefId,
+      source: 'web',
+      metadata: { threadId, endpoint: 'generate-story' }
+    });
+    if (!dirAuthz.ok) {
+      return {
+        statusCode: dirAuthz.statusCode || 402,
+        headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          success: false,
+          error: dirAuthz.error || 'INSUFFICIENT_CREDITS',
+          message: dirAuthz.message || 'Insufficient credits.'
+        })
+      };
+    }
 
     // Pre-seed thread in MongoDB so it belongs to the authenticated user from moment 0
     if (db) {
@@ -241,6 +263,21 @@ export const handler = async (event, context) => {
     });
 
     const respText = await res.text();
+    if (!res.ok) {
+      await reconcileGenerationRefund(db, {
+        referenceId: directorRefId,
+        reason: `generate-story n8n HTTP ${res.status}`
+      }).catch(() => {});
+      return {
+        statusCode: 502,
+        headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          success: false,
+          error: 'WORKFLOW_INACTIVE',
+          message: `n8n Cloud returned HTTP ${res.status}`
+        })
+      };
+    }
 
     return {
       statusCode: 200,
@@ -258,6 +295,8 @@ export const handler = async (event, context) => {
         callbackUrl: callbackUrl,
         selectedChannel: userYouTubeChannelTitle || null,
         selectedSheet: userSpreadsheetId || null,
+        creditCost: dirAuthz.creditCost,
+        billing: dirAuthz.billing || null,
         response: respText.substring(0, 200)
       })
     };

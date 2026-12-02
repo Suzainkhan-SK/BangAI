@@ -40,7 +40,7 @@ import WebSearchSources from '../components/Chat/WebSearchSources';
 import ThinkingAccordion from '../components/Chat/ThinkingAccordion';
 import { audioEngine } from '../audio/audioEngine';
 import { useBreakpoint } from '../hooks/useMediaQuery';
-import { getAuthToken } from '../utils/authClient';
+import { getAuthToken, updateStoredUserBilling } from '../utils/authClient';
 
 function generateId() {
   return 'chat-' + Date.now() + '-' + Math.random().toString(36).substring(2, 7);
@@ -448,7 +448,9 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
     imageAttachments,
     webSearch,
     reasoning,
-    token
+    token,
+    turnId,
+    fiestaModelsCount = 2
   }) => {
     const startTime = Date.now();
     let streamSucceeded = false;
@@ -464,7 +466,10 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
       images: imageAttachments.map((img) => img.data),
       webSearch: !!webSearch,
       reasoning: !!reasoning,
-      threadId: currentId
+      threadId: currentId,
+      fiesta: true,
+      fiestaModelsCount,
+      turnId
     };
 
     try {
@@ -479,10 +484,21 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
           body: JSON.stringify(requestPayload)
         });
 
+        if (!streamRes.ok && [401, 402, 403, 429].includes(streamRes.status)) {
+          const errData = await streamRes.json().catch(() => ({}));
+          const quotaErr = new Error(errData.message || errData.error || `Request blocked (HTTP ${streamRes.status})`);
+          quotaErr.isAuthOrBillingBlock = true;
+          throw quotaErr;
+        }
+
         if (streamRes.ok && streamRes.body) {
           const routingHeader = streamRes.headers.get('x-bangai-routing');
           if (routingHeader) {
             try { routingMeta = JSON.parse(decodeURIComponent(routingHeader)); } catch (e) {}
+          }
+          const billingHeader = streamRes.headers.get('x-bangai-billing');
+          if (billingHeader) {
+            try { updateStoredUserBilling(JSON.parse(decodeURIComponent(billingHeader))); } catch (e) {}
           }
 
           const reader = streamRes.body.getReader();
@@ -587,6 +603,7 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
           }
         }
       } catch (streamErr) {
+        if (streamErr?.isAuthOrBillingBlock) throw streamErr;
         console.warn(`[Fiesta ${modelKey}] Edge streaming unavailable, falling back:`, streamErr);
       }
 
@@ -607,6 +624,10 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
           data = JSON.parse(rawText);
         } catch (jsonErr) {
           throw new Error(`Server returned HTTP ${res.status}`);
+        }
+
+        if (data?.billing) {
+          updateStoredUserBilling(data.billing);
         }
 
         if (!res.ok || data.error) {
@@ -726,7 +747,8 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
 
     const assistantMsgId = 'msg-' + (Date.now() + 1);
     const startTime = Date.now();
-    const token = localStorage.getItem('bangai_token') || localStorage.getItem('shortsai_token') || '';
+    const token = getAuthToken();
+    const turnId = `ct_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
     // Build conversation history for API payload with full multi-turn vision memory
     const historyPayload = [
@@ -818,7 +840,9 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
           imageAttachments,
           webSearch,
           reasoning,
-          token
+          token,
+          turnId,
+          fiestaModelsCount: activeModels.length
         })
       );
 
@@ -902,7 +926,10 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
         images: imageAttachments.map((img) => img.data),
         webSearch: !!webSearch,
         reasoning: !!reasoning,
-        threadId: currentId
+        threadId: currentId,
+        fiesta: false,
+        autoRouted: selectedModelKey === 'bang-ai-auto',
+        turnId
       };
 
       // 1. Try real-time SSE streaming via Edge Function (/api/chat)
@@ -916,10 +943,21 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
           body: JSON.stringify(requestPayload)
         });
 
+        if (!streamRes.ok && [401, 402, 403, 429].includes(streamRes.status)) {
+          const errData = await streamRes.json().catch(() => ({}));
+          const quotaErr = new Error(errData.message || errData.error || `Request blocked (HTTP ${streamRes.status})`);
+          quotaErr.isAuthOrBillingBlock = true;
+          throw quotaErr;
+        }
+
         if (streamRes.ok && streamRes.body) {
           const routingHeader = streamRes.headers.get('x-bangai-routing');
           if (routingHeader) {
             try { routingMeta = JSON.parse(decodeURIComponent(routingHeader)); } catch (e) {}
+          }
+          const billingHeader = streamRes.headers.get('x-bangai-billing');
+          if (billingHeader) {
+            try { updateStoredUserBilling(JSON.parse(decodeURIComponent(billingHeader))); } catch (e) {}
           }
 
           const reader = streamRes.body.getReader();
@@ -1024,6 +1062,7 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
           }
         }
       } catch (streamErr) {
+        if (streamErr?.isAuthOrBillingBlock) throw streamErr;
         console.warn('[ChatPage] Edge SSE streaming unavailable, attempting fallback:', streamErr);
       }
 
@@ -1052,6 +1091,10 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
             throw new Error('Connection gateway error (502). Please check network and retry.');
           }
           throw new Error(`Server returned HTTP ${res.status}: ${rawText.slice(0, 90)}`);
+        }
+
+        if (data?.billing) {
+          updateStoredUserBilling(data.billing);
         }
 
         if (!res.ok || data.error) {
@@ -2814,6 +2857,7 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
         }}>
           <ChatPromptBar
             theme={theme}
+            user={user}
             selectedModelKey={selectedModelKey}
             chatMode={chatMode}
             fiestaModels={fiestaModels}

@@ -87,6 +87,7 @@ const AVAILABLE_MODELS = [
 
 export default function ChatPromptBar({
   theme = 'dark',
+  user = null,
   selectedModelKey = 'bang-ai-auto',
   onSelectModelKey,
   chatMode = 'single',
@@ -917,6 +918,9 @@ export default function ChatPromptBar({
                   {AVAILABLE_MODELS.map((m) => {
                     const isSelected = m.key === selectedModelKey || (m.key === 'bang-ai-auto' && !selectedModelKey);
                     const IconComp = m.icon;
+                    const planId = user?.planEntitlements?.planId || user?.planId || 'free';
+                    const freeModels = user?.planEntitlements?.chat?.freeModelsOnly || ['bang-ai-auto', 'bang-ai-flash', 'bang-ai-search'];
+                    const isStarterModel = planId === 'free' && !user?.unlimitedCredits && !freeModels.includes(m.key) && m.key !== 'bang-ai-auto';
                     return (
                       <div
                         key={m.key}
@@ -965,8 +969,13 @@ export default function ChatPromptBar({
                             <IconComp size={13} />
                           </div>
                           <div>
-                            <div style={{ fontSize: '12px', fontWeight: isSelected ? 700 : 600, color: 'var(--text-primary)' }}>
-                              {m.name}
+                            <div style={{ fontSize: '12px', fontWeight: isSelected ? 700 : 600, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '5px' }}>
+                              <span>{m.name}</span>
+                              {isStarterModel && (
+                                <span style={{ fontSize: '8.5px', fontWeight: 800, padding: '1px 5px', borderRadius: '4px', background: 'rgba(245,158,11,0.16)', color: '#f59e0b' }}>
+                                  STARTER+
+                                </span>
+                              )}
                             </div>
                             <div style={{ fontSize: '10px', color: 'var(--text-muted)', lineHeight: 1.2 }}>
                               {m.desc}
@@ -1055,7 +1064,46 @@ export default function ChatPromptBar({
             </button>
           </div>
 
-          <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
+          <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+            {(() => {
+              const chatEnt = user?.planEntitlements?.chat;
+              if (!chatEnt) return null;
+              if (user?.unlimitedCredits || chatEnt.meteringMode === 'unlimited') {
+                return (
+                  <span style={{
+                    fontSize: '10px', fontWeight: 700, padding: '1px 6px', borderRadius: '99px',
+                    background: 'rgba(16,185,129,0.12)', color: '#10b981', border: '1px solid rgba(16,185,129,0.25)'
+                  }}>
+                    ∞ Unlimited Chat
+                  </span>
+                );
+              }
+              if (chatEnt.meteringMode === 'per_message_credit') {
+                return (
+                  <span style={{
+                    fontSize: '10px', fontWeight: 700, padding: '1px 6px', borderRadius: '99px',
+                    background: 'rgba(99,102,241,0.12)', color: '#818cf8', border: '1px solid rgba(99,102,241,0.25)'
+                  }}>
+                    {chatEnt.creditCostPerMessage} Cr/msg
+                  </span>
+                );
+              }
+              const rem = Math.max(0, Number(chatEnt.remainingToday ?? chatEnt.dailyMessages ?? 10));
+              const total = Number(chatEnt.dailyMessages ?? 10);
+              return (
+                <span
+                  title={chatEnt.overflowChargesCredits ? `${rem}/${total} free messages left today (${chatEnt.creditCostAfterLimit || 1} Cr/msg after limit)` : `${rem}/${total} daily messages remaining`}
+                  style={{
+                    fontSize: '10px', fontWeight: 700, padding: '1px 6px', borderRadius: '99px',
+                    background: rem > 0 ? 'rgba(16,185,129,0.12)' : 'rgba(245,158,11,0.14)',
+                    color: rem > 0 ? '#10b981' : '#f59e0b',
+                    border: `1px solid ${rem > 0 ? 'rgba(16,185,129,0.25)' : 'rgba(245,158,11,0.3)'}`
+                  }}
+                >
+                  {rem > 0 ? `${rem}/${total} free today` : `${chatEnt.creditCostAfterLimit || 1} Cr overflow`}
+                </span>
+              );
+            })()}
             <span>Bang AI 4.5</span>
             <span style={{ opacity: 0.5 }}>•</span>
             <span style={{ color: '#818cf8', fontWeight: 600 }}>

@@ -46,6 +46,7 @@ import { MUSIC_TRACKS as STATIC_MUSIC, MUSIC_MOODS, getMusicTrackById, resolveMu
 import { audioEngine } from '../../audio/audioEngine';
 import { useBreakpoint } from '../../hooks/useMediaQuery';
 import { synthesizeVoicePreview, createPrimedAudio, playPrimedAudio } from '../../lib/voicePreview';
+import { getAuthToken, getStoredUser, updateStoredUserBilling } from '../../utils/authClient';
 
 // ─── DURATION TARGETS ─────────────────────────────────────────────────
 const DURATION_TARGETS = [
@@ -60,6 +61,7 @@ const DURATION_TARGETS = [
 ];
 
 export default function StudioLab({
+  user = null,
   initialTab = 'voices',
   onTabChange,
   selectedVoiceId,
@@ -75,6 +77,33 @@ export default function StudioLab({
   onApplySettingsToVideo,
   onClose
 }) {
+  const activeUser = user || getStoredUser();
+  const designEnt = activeUser?.planEntitlements?.designStudio || {};
+  const isEnforcedBilling = activeUser?.planEntitlements?.enforcementMode === 'enforced' && !activeUser?.unlimitedCredits;
+  const designLevel = activeUser?.unlimitedCredits ? 'pro' : (designEnt.level || 'basic');
+  const maxPreviewChars = activeUser?.unlimitedCredits ? 520 : Math.max(50, Number(designEnt.maxPreviewChars ?? 500));
+  const voicePreviewCap = activeUser?.unlimitedCredits ? 99999 : Number(designEnt.voicePreviewDailyCap ?? 25);
+  const voiceUsedToday = Number(designEnt.voiceUsedToday ?? activeUser?.designUsage?.voicePreviews ?? 0);
+  const subtitlePreviewCap = activeUser?.unlimitedCredits ? 99999 : Number(designEnt.subtitlePreviewDailyCap ?? 5);
+  const subtitleUsedToday = Number(designEnt.subtitleUsedToday ?? activeUser?.designUsage?.subtitlePreviews ?? 0);
+  const [voiceTtsError, setVoiceTtsError] = useState(null);
+
+  const FREE_CORE_VOICE_IDS = useMemo(() => new Set([
+    'adam', 'laura', 'liam', 'brian', 'george', 'daniel', 'lily', 'sarah', 'jessica', 'roger', 'aarav', 'priya',
+    'pNInz6obpgDQGcFmaJgB', 'FGY2WhTYpPnrIDTdsKH5', 'TX3LPaxmHKxFdv7VOQHJ', 'nPczCjzI2devNBz1zQrb',
+    'JBFqnCBsd6RMkjVDRZzb', 'onwK4e9ZLuTAKqWW03F9', 'pFZP5JQG7iQjIQuC4Bku', 'EXAVITQu4vr4xnSDxMaL',
+    'cgSgspJ2msm6clMCkdW9', 'CwhRBWXzGAHq8TQ4Fs17'
+  ]), []);
+
+  const getVoiceRequiredTier = (voice) => {
+    if (!voice) return null;
+    if (voice.source === 'json2video') return designLevel === 'pro' ? null : 'Creator Pro';
+    const idLower = String(voice.id || '').toLowerCase();
+    const elId = String(voice.elevenLabsId || '');
+    if (FREE_CORE_VOICE_IDS.has(idLower) || FREE_CORE_VOICE_IDS.has(elId)) return null;
+    return designLevel === 'basic' ? 'Starter' : null;
+  };
+
   const [activeTab, setActiveTab] = useState(initialTab); // 'voices' | 'subtitles' | 'music'
   const { ready, loading: isCatalogLoading, error: catalogError, reload: reloadCatalog } = useVoiceCatalog();
 
@@ -357,6 +386,7 @@ export default function StudioLab({
     }
 
     // Prime audio synchronously during click
+    setVoiceTtsError(null);
     const primedAudio = createPrimedAudio();
     voiceAudioRef.current = primedAudio;
     setGeneratingVoiceId(voice.id);
@@ -364,7 +394,7 @@ export default function StudioLab({
     try {
       const audioSrc = await synthesizeVoicePreview({
         voiceId: voice.elevenLabsId || voice.id,
-        text: textToSpeak,
+        text: isEnforcedBilling ? textToSpeak.substring(0, maxPreviewChars) : textToSpeak,
         speed: currentVoiceSpeed,
         provider: voice.source === 'json2video' ? 'json2video' : 'elevenlabs'
       });
@@ -388,6 +418,7 @@ export default function StudioLab({
       }
     } catch (err) {
       console.error('TTS error:', err);
+      setVoiceTtsError(err.message || 'Voice preview failed.');
       primedAudio.pause();
       setPlayingVoiceId(null);
     } finally {
@@ -482,14 +513,18 @@ export default function StudioLab({
     setRenderedSubtitleVideoUrl(null);
 
     const chosenVoice = voices.find(v => v.id === subtitleVoiceId) || voices[0];
+    const authToken = getAuthToken();
 
     try {
       const res = await fetch('/.netlify/functions/preview-subtitle', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(authToken ? { 'Authorization': `Bearer ${authToken}` } : {})
+        },
         body: JSON.stringify({
           subtitleSettings: currentSubtitleSettings,
-          text: subtitleCustomText.substring(0, 200),
+          text: subtitleCustomText.substring(0, isEnforcedBilling ? maxPreviewChars : 520),
           elevenLabsVoiceId: chosenVoice?.elevenLabsId || chosenVoice?.id || 'pNInz6obpgDQGcFmaJgB',
           voiceId: chosenVoice?.id || 'adam',
           language: 'Hinglish',
@@ -498,8 +533,11 @@ export default function StudioLab({
       });
 
       const data = await res.json();
-      if (!data.success) {
-        throw new Error(data.error || 'Render failed');
+      if (data.billing) {
+        updateStoredUserBilling(data.billing);
+      }
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || data.error || 'Render failed');
       }
 
       if (data.videoUrl) {
@@ -515,7 +553,9 @@ export default function StudioLab({
 
         while (Date.now() - start < 150000) { // whisper transcription needs the headroom
           await new Promise(r => setTimeout(r, 2500));
-          const pollRes = await fetch(`/.netlify/functions/preview-subtitle?project=${encodeURIComponent(projectId)}`);
+          const pollRes = await fetch(`/.netlify/functions/preview-subtitle?project=${encodeURIComponent(projectId)}`, {
+            headers: authToken ? { 'Authorization': `Bearer ${authToken}` } : undefined
+          });
           const pollData = await pollRes.json();
 
           if (pollData.videoUrl) {
@@ -873,8 +913,14 @@ export default function StudioLab({
                     ))}
                   </select>
                 </div>
+                <span style={{
+                  fontSize: '10.5px', fontWeight: 700, padding: '2px 7px', borderRadius: '99px',
+                  background: 'rgba(16,185,129,0.12)', color: '#10b981', border: '1px solid rgba(16,185,129,0.25)'
+                }}>
+                  Previews: {voiceUsedToday}/{voicePreviewCap >= 9999 ? '∞' : voicePreviewCap} today • {designLevel.toUpperCase()}
+                </span>
                 <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                  {customTtsText.length}/500
+                  {customTtsText.length}/{isEnforcedBilling ? maxPreviewChars : 520}
                 </span>
               </div>
             </div>
@@ -882,7 +928,7 @@ export default function StudioLab({
               value={customTtsText}
               onChange={(e) => setCustomTtsText(e.target.value)}
               placeholder="Type any narration or hook to hear how each voice sounds with your exact words..."
-              rows={2} maxLength={500}
+              rows={2} maxLength={isEnforcedBilling ? maxPreviewChars : 520}
               style={{
                 width: '100%', background: 'var(--bg-input)',
                 border: '1px solid var(--border-subtle)', borderRadius: '10px',
@@ -891,6 +937,17 @@ export default function StudioLab({
                 fontFamily: 'inherit', resize: 'none'
               }}
             />
+            {voiceTtsError && (
+              <div style={{
+                padding: '8px 12px', borderRadius: '8px',
+                background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.3)',
+                color: '#fca5a5', fontSize: '11.5px', fontWeight: 600,
+                display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px'
+              }}>
+                <span>⚠️ {voiceTtsError}</span>
+                <button type="button" onClick={() => setVoiceTtsError(null)} style={{ background: 'none', border: 'none', color: '#fca5a5', cursor: 'pointer', fontSize: '12px' }}>✕</button>
+              </div>
+            )}
           </div>
 
           {/* Voiceover Speed Selector */}
@@ -1131,6 +1188,7 @@ export default function StudioLab({
                 const isGeneratingThis = generatingVoiceId === voice.id;
                 const durationBadge = getDurationBadge(voice.id);
                 const cardColor = voice.color || '#6366f1';
+                const requiredTier = getVoiceRequiredTier(voice);
 
                 if (isMobile) {
                   return (
@@ -1176,6 +1234,11 @@ export default function StudioLab({
                               ) : (
                                 <span style={{ fontSize: '8px', fontWeight: 800, padding: '1px 4px', borderRadius: '4px', background: `${cardColor}18`, color: cardColor, flexShrink: 0 }}>
                                   ⚡ Native
+                                </span>
+                              )}
+                              {requiredTier && (
+                                <span style={{ fontSize: '8px', fontWeight: 800, padding: '1px 4px', borderRadius: '4px', background: 'rgba(239,68,68,0.14)', color: '#f87171', flexShrink: 0 }}>
+                                  🔒 {requiredTier}
                                 </span>
                               )}
                             </div>
@@ -1343,6 +1406,11 @@ export default function StudioLab({
                             ) : (
                               <span style={{ fontSize: '8.5px', fontWeight: 800, padding: '1px 5px', borderRadius: '4px', background: `${cardColor}18`, color: cardColor, flexShrink: 0 }}>
                                 ⚡ Native
+                              </span>
+                            )}
+                            {requiredTier && (
+                              <span style={{ fontSize: '8.5px', fontWeight: 800, padding: '1px 5px', borderRadius: '4px', background: 'rgba(239,68,68,0.14)', color: '#f87171', flexShrink: 0 }}>
+                                🔒 {requiredTier}
                               </span>
                             )}
                           </div>
@@ -1542,12 +1610,20 @@ export default function StudioLab({
                   padding: '14px', border: '1px solid var(--border-subtle)',
                   display: 'flex', flexDirection: 'column', gap: '10px'
                 }}>
-                  <span style={{ fontSize: '12px', fontWeight: 800, color: 'var(--text-primary)', textTransform: 'uppercase' }}>
-                    Test Subtitle Narration Text:
-                  </span>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+                    <span style={{ fontSize: '12px', fontWeight: 800, color: 'var(--text-primary)', textTransform: 'uppercase' }}>
+                      Test Subtitle Narration Text:
+                    </span>
+                    <span style={{
+                      fontSize: '10.5px', fontWeight: 700, padding: '2px 7px', borderRadius: '99px',
+                      background: 'rgba(245,158,11,0.12)', color: '#f59e0b', border: '1px solid rgba(245,158,11,0.28)'
+                    }}>
+                      Renders: {subtitleUsedToday}/{subtitlePreviewCap >= 9999 ? '∞' : subtitlePreviewCap} today • {subtitleCustomText.length}/{isEnforcedBilling ? maxPreviewChars : 520} chars
+                    </span>
+                  </div>
                   <input type="text" value={subtitleCustomText}
                     onChange={(e) => setSubtitleCustomText(e.target.value)}
-                    maxLength={180}
+                    maxLength={isEnforcedBilling ? maxPreviewChars : 520}
                     style={{
                       width: '100%', background: 'var(--bg-input)',
                       border: '1px solid var(--border-subtle)', borderRadius: '8px',
@@ -1646,8 +1722,21 @@ export default function StudioLab({
                   padding: '14px', border: '1px solid var(--border-subtle)',
                   display: 'flex', flexDirection: 'column', gap: '12px'
                 }}>
-                  <div style={{ fontSize: '11px', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                    2. Fine-Tune Typography & Colors:
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+                    <div style={{ fontSize: '11px', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                      2. Fine-Tune Typography & Colors:
+                    </div>
+                    <span style={{
+                      fontSize: '9.5px', fontWeight: 700, padding: '2px 7px', borderRadius: '99px',
+                      background: designLevel === 'pro' ? 'rgba(16,185,129,0.12)' : 'rgba(99,102,241,0.12)',
+                      color: designLevel === 'pro' ? '#10b981' : '#818cf8'
+                    }}>
+                      {designLevel === 'pro'
+                        ? 'PRO STUDIO UNLOCKED'
+                        : designLevel === 'standard'
+                          ? 'STANDARD • Box/Shadow Pro+'
+                          : 'BASIC • Custom Tuning Starter+'}
+                    </span>
                   </div>
 
                   {/* Font Family, Size, Max Words */}

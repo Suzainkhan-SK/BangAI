@@ -10,7 +10,7 @@ import {
 import AppShell from '../components/Layout/AppShell';
 import GenerationThinkingAnimation from '../components/Dashboard/GenerationThinkingAnimation';
 import { audioEngine } from '../audio/audioEngine';
-import { getAuthToken, openGoogleOAuthPopup } from '../utils/authClient';
+import { getAuthToken, openGoogleOAuthPopup, updateStoredUserBilling, verifySession } from '../utils/authClient';
 import { VOICES, getVoiceById } from '../data/voices';
 import { getMusicTrackById } from '../data/musicTracks';
 import { useVideoSettings } from '../state/videoSettings';
@@ -645,13 +645,16 @@ export default function TemplatesPage({
       }
 
       const data = await res.json();
+      if (data.billing) {
+        updateStoredUserBilling(data.billing);
+      }
       if (data.success) {
         setAutoStatusMessage(`🚀 Video successfully dispatched! Autonomous rendering in progress.`);
         audioEngine.playSfx('success');
         fetchAutomationConfig();
         fetchQuotaStatus();
       } else {
-        setAutoStatusMessage(`❌ Run failed: ${data.error || data.message || 'Unknown error'}`);
+        setAutoStatusMessage(`❌ Run failed: ${data.message || data.error || 'Unknown error'}`);
       }
     } catch (err) {
       setAutoStatusMessage(`❌ Run failed: ${err.message}`);
@@ -1031,9 +1034,10 @@ export default function TemplatesPage({
               topic: (customTopics[generatingTemplateId] || '').trim()
             });
 
-            // Immediately re-fetch user quota so refunded credit is reflected in UI
+            // Immediately re-fetch user quota & live credit balance so refunded credit reflects in Navbar
             fetchAutomationConfig();
             fetchQuotaStatus();
+            verifySession().then(u => u && updateStoredUserBilling(u)).catch(() => {});
             return;
           }
           if (data.status === 'COMPLETED' || data.videoUrl || data.story?.videoUrl) {
@@ -1277,7 +1281,10 @@ export default function TemplatesPage({
       }
 
       const data = await res.json();
-      if (!res.ok || !data.success) throw new Error(data.error || 'Failed to dispatch template workflow');
+      if (data.billing) {
+        updateStoredUserBilling(data.billing);
+      }
+      if (!res.ok || !data.success) throw new Error(data.message || data.error || 'Failed to dispatch template workflow');
 
       // Optimistically update quota and refresh from backend
       setQuotaStatus(prev => ({
@@ -1341,11 +1348,16 @@ export default function TemplatesPage({
     }
 
     try {
+      const token = getAuthToken();
       await fetch('/.netlify/functions/terminate-execution', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        },
         body: JSON.stringify({
           threadId: targetThreadId,
+          token,
           reason: 'Creator clicked Cancel Generation from Templates'
         })
       });
@@ -2327,13 +2339,22 @@ export default function TemplatesPage({
                             <span>{tpl.label}</span>
                           </span>
 
-                          <span style={{
-                            background: 'rgba(0,0,0,0.72)', backdropFilter: 'blur(8px)',
-                            border: '1px solid rgba(255,255,255,0.15)', color: '#ffffff',
-                            padding: '3px 9px', borderRadius: '99px', fontSize: '11px', fontWeight: 600
-                          }}>
-                            {tpl.tagline}
-                          </span>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <span style={{
+                              background: 'rgba(16,185,129,0.22)', backdropFilter: 'blur(8px)',
+                              border: '1px solid rgba(16,185,129,0.45)', color: '#6ee7b7',
+                              padding: '3px 8px', borderRadius: '99px', fontSize: '10.5px', fontWeight: 800
+                            }}>
+                              {tpl.id === 'islamic-stories-hindi' ? '70 Cr' : (isNativeAudio ? '45 Cr' : '65 Cr')}
+                            </span>
+                            <span style={{
+                              background: 'rgba(0,0,0,0.72)', backdropFilter: 'blur(8px)',
+                              border: '1px solid rgba(255,255,255,0.15)', color: '#ffffff',
+                              padding: '3px 9px', borderRadius: '99px', fontSize: '11px', fontWeight: 600
+                            }}>
+                              {tpl.tagline}
+                            </span>
+                          </div>
                         </div>
 
                         {/* Centered Play overlay */}

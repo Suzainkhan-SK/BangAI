@@ -136,6 +136,15 @@ function AppContent() {
     });
   }, []);
 
+  // Keep user state synced when live credits / chatUsage / designUsage update
+  useEffect(() => {
+    const handleUserSync = (e) => {
+      if (e?.detail) setUser(e.detail);
+    };
+    window.addEventListener('bangai:user-updated', handleUserSync);
+    return () => window.removeEventListener('bangai:user-updated', handleUserSync);
+  }, []);
+
   // Strict Route Guard: Kick unauthenticated users out of private routes
   useEffect(() => {
     if (currentRoute?.private && !user) {
@@ -472,6 +481,7 @@ function AppContent() {
               user={user}
               onNavigateToDashboard={() => handleNavigate('dashboard')}
               onNavigateToSettings={() => handleNavigate('settings')}
+              onNavigate={handleNavigate}
             />
           ) : (
             <LoginPage
@@ -499,7 +509,9 @@ function AppContent() {
 
         {currentView === 'api' && (
           <ApiDocsPage
+            user={user}
             onNavigateToDashboard={() => handleNavigate('dashboard')}
+            onNavigate={handleNavigate}
           />
         )}
 
@@ -508,6 +520,7 @@ function AppContent() {
             user={user}
             onNavigateToRegister={() => handleNavigate('register')}
             onNavigateToDashboard={() => handleNavigate('dashboard')}
+            onNavigate={handleNavigate}
           />
         )}
 

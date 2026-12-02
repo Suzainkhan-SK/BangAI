@@ -6,6 +6,7 @@
 import { getDb } from './db.js';
 import { verifyToken, getFreshGoogleToken } from './google-oauth.js';
 import { getN8nConfig } from './n8n-config.js';
+import { authorizeTemplateGeneration, reconcileGenerationRefund, findUserByIdentity, assertUserActive } from './lib/billing-engine.js';
 import { verifySeriesOwnership } from './template-series.js';
 import { getUserTemplateQuota } from './template-quota.js';
 export { getUserTemplateQuota };
@@ -170,6 +171,20 @@ export const handler = async (event) => {
     const isAdmin = user.role === 'admin' || user.role === 'master_admin';
 
     const db = await getDb();
+
+    if (db && typeof db.collection === 'function') {
+      const userCheckDoc = await findUserByIdentity(db, { userId, email: userEmail });
+      if (userCheckDoc) {
+        const activeCheck = assertUserActive(userCheckDoc);
+        if (!activeCheck.ok) {
+          return {
+            statusCode: 403,
+            headers: corsHeaders,
+            body: JSON.stringify({ success: false, error: activeCheck.error, message: activeCheck.message })
+          };
+        }
+      }
+    }
 
     // 1. Quota & Governance Verification
     const quota = await getUserTemplateQuota(db, user);
@@ -785,22 +800,109 @@ export const handler = async (event) => {
     }
   }
 
-  const postData = JSON.stringify(postPayload);
+    // 3.5. Authorize Template Tier & Atomically Reserve Bang Credits
+    const tplRefId = `tpl_${threadId}`;
+    const tplAuthz = await authorizeTemplateGeneration(db, {
+      userId,
+      email: userEmail,
+      templateId,
+      referenceId: tplRefId,
+      isAutopilot: false,
+      source: 'web',
+      metadata: { threadId, templateId, isRetry: !!payload.isRetry }
+    });
+
+    if (!tplAuthz.ok) {
+      if (db) {
+        await db.collection('template_generations').updateMany(
+          { threadId },
+          { $set: { status: 'failed', refunded: true, errorMessage: tplAuthz.message || tplAuthz.error, updatedAt: new Date() } }
+        ).catch(() => {});
+        await db.collection('threads').updateOne(
+          { threadId },
+          { $set: { status: 'FAILED', errorMessage: tplAuthz.message || tplAuthz.error, updatedAt: new Date() } }
+        ).catch(() => {});
+      }
+      return {
+        statusCode: tplAuthz.statusCode || 402,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          success: false,
+          error: tplAuthz.error || 'TEMPLATE_AUTHZ_FAILED',
+          message: tplAuthz.message || 'Insufficient Bang Credits or plan tier required for this template.'
+        })
+      };
+    }
+
+    if (db) {
+      await db.collection('template_generations').updateMany(
+        { threadId },
+        { $set: { creditTxRef: tplRefId, creditCost: tplAuthz.creditCost, updatedAt: new Date() } }
+      ).catch(() => {});
+    }
+
+    const postData = JSON.stringify(postPayload);
 
     console.log(`[generate-template] Dispatching 1-click template ${templateId} to n8n webhook...`);
     console.log(`[generate-template] Target YouTube: "${userYouTubeChannelTitle || 'None'}", Auto-Upload: ${autoUploadToYouTube}`);
 
-    const res = await fetch(webhookUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-webhook-secret': webhookSecret
-      },
-      body: postData
-    });
+    let res;
+    let respText = '';
+    try {
+      res = await fetch(webhookUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-webhook-secret': webhookSecret
+        },
+        body: postData
+      });
+      respText = await res.text();
+    } catch (dispatchErr) {
+      await reconcileGenerationRefund(db, {
+        referenceId: tplRefId,
+        reason: `Template dispatch network error: ${dispatchErr.message}`
+      }).catch(() => {});
+      if (db) {
+        await db.collection('template_generations').updateMany(
+          { threadId },
+          { $set: { status: 'failed', refunded: true, errorMessage: dispatchErr.message, updatedAt: new Date() } }
+        ).catch(() => {});
+        await db.collection('threads').updateOne(
+          { threadId },
+          { $set: { status: 'FAILED', errorMessage: dispatchErr.message, updatedAt: new Date() } }
+        ).catch(() => {});
+      }
+      throw dispatchErr;
+    }
 
-    const respText = await res.text();
     console.log(`[generate-template] n8n response: status ${res.status}, body: ${respText.slice(0, 150)}`);
+
+    if (!res.ok) {
+      await reconcileGenerationRefund(db, {
+        referenceId: tplRefId,
+        reason: `Template n8n HTTP ${res.status}`
+      }).catch(() => {});
+      if (db) {
+        await db.collection('template_generations').updateMany(
+          { threadId },
+          { $set: { status: 'failed', refunded: true, errorMessage: `n8n HTTP ${res.status}`, updatedAt: new Date() } }
+        ).catch(() => {});
+        await db.collection('threads').updateOne(
+          { threadId },
+          { $set: { status: 'FAILED', errorMessage: `n8n HTTP ${res.status}`, updatedAt: new Date() } }
+        ).catch(() => {});
+      }
+      return {
+        statusCode: 502,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          success: false,
+          error: 'WORKFLOW_INACTIVE',
+          message: `n8n template webhook returned HTTP ${res.status}. Any reserved credits were automatically refunded.`
+        })
+      };
+    }
 
     return {
       statusCode: 200,
@@ -818,6 +920,8 @@ export const handler = async (event) => {
         remaining: Math.max(0, quota.remaining - 1),
         dailyLimit: quota.dailyLimit,
         usedToday: quota.usedToday + 1,
+        creditCost: tplAuthz.creditCost,
+        billing: tplAuthz.billing || null,
         message: `${meta.title} generation dispatched successfully.`
       })
     };

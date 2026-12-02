@@ -33,7 +33,7 @@ import {
   Clock
 } from 'lucide-react';
 import { useBreakpoint, useBodyScrollLock } from '../../hooks/useMediaQuery';
-import { getAuthToken, getStoredUser, openGoogleOAuthPopup } from '../../utils/authClient';
+import { getAuthToken, getStoredUser, openGoogleOAuthPopup, updateStoredUserBilling } from '../../utils/authClient';
 import { ensureCamelCaseSubtitles } from '../../lib/json2videoSubtitles';
 
 const SESSION_ID_KEY = 'shortsai_session_id';
@@ -942,7 +942,7 @@ export default function DashboardApp({
         chatData = { error: 'INVALID_RESPONSE', message: 'Failed to parse response from server.' };
       }
 
-      // If server returned an error (e.g. 502 Workflow Inactive / Unreachable)
+      // If server returned an error (e.g. 502 Workflow Inactive, or 402/403/429 Chat Quota)
       if (!res.ok || chatData.success === false || chatData.error) {
         audioEngine.playSfx('click');
         setIsGenerating(false);
@@ -950,15 +950,28 @@ export default function DashboardApp({
         const errMsg = chatData.message || chatData.error || `Server responded with HTTP ${res.status}. Please ensure n8n workflow is published.`;
         setPastShorts(prev => prev.map(t =>
           (t.threadId === currentThreadId || t.id === currentThreadId)
-            ? {
-                ...t,
-                status: 'WORKFLOW_INACTIVE',
-                errorMessage: errMsg,
-                n8nStatus: chatData.n8nStatus
-              }
+            ? (mode === 'CHAT'
+                ? {
+                    ...t,
+                    status: 'CHAT',
+                    messages: [
+                      ...(t.messages || []),
+                      { role: 'assistant', content: `⚠️ ${errMsg}` }
+                    ]
+                  }
+                : {
+                    ...t,
+                    status: 'WORKFLOW_INACTIVE',
+                    errorMessage: errMsg,
+                    n8nStatus: chatData.n8nStatus
+                  })
             : t
         ));
         return;
+      }
+
+      if (chatData.billing) {
+        updateStoredUserBilling(chatData.billing);
       }
 
       if (mode === 'CHAT') {
@@ -1068,16 +1081,29 @@ export default function DashboardApp({
     ));
 
     try {
-      await fetch('/.netlify/functions/terminate-execution', {
+      const token = getAuthToken();
+      const termRes = await fetch('/.netlify/functions/terminate-execution', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        },
         body: JSON.stringify({
           threadId: targetThreadId,
           sessionId,
+          token,
           approveUrl: activeThread?.cancelUrl || activeThread?.approveUrl || activeThread?.story?.cancelUrl || activeThread?.story?.approveUrl,
           reason: 'Creator clicked Stop / Terminate'
         })
       });
+      const termData = await termRes.json().catch(() => ({}));
+      if (termData.refundedAmount > 0) {
+        const curUser = getStoredUser();
+        if (curUser) {
+          const nextCr = (Number(curUser.credits || 0) + Number(termData.refundedAmount || 0));
+          updateStoredUserBilling({ credits: nextCr, creditsRemaining: nextCr });
+        }
+      }
     } catch (err) {
       console.warn('Terminate execution error:', err.message);
     }
@@ -1115,17 +1141,30 @@ export default function DashboardApp({
     ));
 
     try {
-      await fetch('/.netlify/functions/approve-story', {
+      const token = getAuthToken();
+      const rejRes = await fetch('/.netlify/functions/approve-story', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        },
         body: JSON.stringify({
           approveUrl: cancelUrl || activeThread?.cancelUrl || activeThread?.approveUrl || activeThread?.story?.cancelUrl || activeThread?.story?.approveUrl,
           executionId: activeThread?.executionId || activeThread?.story?.executionId || null,
           threadId: targetThreadId,
           sessionId,
+          token,
           action: 'CANCEL'
         })
       });
+      const rejData = await rejRes.json().catch(() => ({}));
+      if (rejData.refundedAmount > 0) {
+        const curUser = getStoredUser();
+        if (curUser) {
+          const nextCr = Number(curUser.credits || 0) + Number(rejData.refundedAmount || 0);
+          updateStoredUserBilling({ credits: nextCr, creditsRemaining: nextCr });
+        }
+      }
     } catch (err) {
       console.warn('Reject story error:', err.message);
     }
@@ -1207,14 +1246,19 @@ export default function DashboardApp({
     ));
 
     try {
+      const token = getAuthToken();
       const res = await fetch('/.netlify/functions/approve-story', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        },
         body: JSON.stringify({
           approveUrl: effectiveApproveUrl,
           executionId: activeThread?.executionId || activeThread?.story?.executionId || null,
           threadId: currentThreadId,
           sessionId,
+          token,
           action: effectiveActionType,
           refinePrompt: refinePrompt.trim(),
           refineMode,
@@ -1236,6 +1280,9 @@ export default function DashboardApp({
       });
 
       const data = await res.json();
+      if (data?.billing) {
+        updateStoredUserBilling(data.billing);
+      }
 
       // Only enter error state IF n8n resume failed!
       if (!res.ok || data.success === false || data.n8nResumed === false) {
@@ -1306,10 +1353,14 @@ export default function DashboardApp({
     }
 
     try {
+      const token = getAuthToken();
       // 1. Resume / Launch n8n execution with refined story payload + audiovisual customization
       const res = await fetch('/.netlify/functions/approve-story', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        },
         body: JSON.stringify({
           approveUrl: approveUrl || activeThread?.approveUrl || activeThread?.story?.approveUrl,
           executionId: activeThread?.executionId || activeThread?.story?.executionId || null,

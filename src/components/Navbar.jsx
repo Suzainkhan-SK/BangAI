@@ -251,20 +251,27 @@ export default function Navbar({
 
           {/* ── RIGHT: Credits + Theme + Profile ──────────────────── */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-            {/* Credits badge (Zapier 8px pill) */}
+            {/* Credits badge (Zapier 8px pill — clicks to Plans & Credits) */}
             {user && !isTablet && (
-              <div style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '5px',
-                background: isLight ? '#f8f4f0' : '#251c1c',
-                border: isLight ? '1px solid #c5c0b1' : '1px solid rgba(255,255,255,0.12)',
-                padding: '4px 10px',
-                borderRadius: '8px'
-              }}>
+              <div
+                onClick={() => go('pricing')}
+                role="button"
+                tabIndex={0}
+                title="View Plans, Credits & Top-Up Packs"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  background: isLight ? '#f8f4f0' : '#251c1c',
+                  border: isLight ? '1px solid #c5c0b1' : '1px solid rgba(255,255,255,0.12)',
+                  padding: '4px 10px',
+                  borderRadius: '8px',
+                  cursor: 'pointer'
+                }}
+              >
                 <Zap size={11} fill="#ff4f00" color="#ff4f00" />
                 <span style={{ fontSize: '12px', fontFamily: "'Inter', sans-serif", fontWeight: 600, color: 'var(--text-primary)' }}>
-                  {user.credits ?? 100}
+                  {user.unlimitedCredits ? '∞' : (user.credits ?? 90)}
                 </span>
               </div>
             )}
@@ -643,7 +650,7 @@ export default function Navbar({
                   color: '#818cf8'
                 }}>
                   <Zap size={11} fill="#6366f1" color="#6366f1" />
-                  {user.credits ?? 100}
+                  {user.credits ?? 90}
                 </span>
               </div>
             )}

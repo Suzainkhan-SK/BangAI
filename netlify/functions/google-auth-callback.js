@@ -4,6 +4,13 @@
 
 import crypto from 'crypto';
 import { getDb } from './db.js';
+import {
+  getBillingConfig,
+  buildDefaultFreeSignupFields,
+  sanitizeBillingFieldsForUser,
+  assertUserActive,
+  ensureBillingIndexes
+} from './lib/billing-engine.js';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'bang-ai-jwt-production-secret-9a8b7c6d5e4f3a2b1c0';
 const TOKEN_EXPIRY_MS = 7 * 24 * 60 * 60 * 1000; // 7 Days
@@ -27,19 +34,20 @@ function createToken(payload) {
   return `${header}.${body}.${signature}`;
 }
 
-function sanitizeUser(userDoc) {
+function sanitizeUser(userDoc, billingCfg) {
   if (!userDoc) return null;
+  const billing = sanitizeBillingFieldsForUser(userDoc, billingCfg);
   return {
     id: userDoc.id || userDoc._id,
     name: userDoc.name || 'Bang Creator',
     email: userDoc.email,
     channel: userDoc.channel || `${userDoc.name || 'Creator'}'s Bang AI Studio`,
     niche: userDoc.niche || 'General',
-    plan: userDoc.plan || 'Creator Pro Plan',
-    credits: typeof userDoc.credits === 'number' ? userDoc.credits : 100,
+    ...billing,
     avatar: userDoc.avatar || null,
     authProvider: userDoc.authProvider || (userDoc.hash ? 'email' : 'google'),
-    createdAt: userDoc.createdAt || new Date().toISOString()
+    createdAt: userDoc.createdAt || new Date().toISOString(),
+    settings: userDoc.settings || null
   };
 }
 
@@ -122,7 +130,19 @@ export const handler = async (event, context) => {
 
     let userDoc = await usersCol.findOne({ email });
 
+    const billingCfg = await getBillingConfig(db);
+
     if (userDoc) {
+      const banCheck = assertUserActive(userDoc);
+      if (!banCheck.ok) {
+        return {
+          statusCode: 302,
+          headers: {
+            Location: `${protocol}://${host}/#/login?error=${encodeURIComponent(banCheck.message)}`
+          },
+          body: ''
+        };
+      }
       // Existing user: Link Google ID and update avatar
       await usersCol.updateOne(
         { _id: userDoc._id },
@@ -139,8 +159,24 @@ export const handler = async (event, context) => {
       userDoc = await usersCol.findOne({ _id: userDoc._id });
       console.log(`[google-auth-callback] Logged in existing user: ${email}`);
     } else {
-      // New Google User: Auto-register with 100 credits
+      // New Google User: Auto-register on Free Sandbox with dynamic welcome credits
       const userId = 'usr_' + crypto.randomBytes(8).toString('hex');
+      const freeFields = buildDefaultFreeSignupFields(billingCfg);
+      const clientIp = (event.headers['x-forwarded-for'] || event.headers['client-ip'] || '').split(',')[0].trim();
+
+      // Anti-abuse throttle: cap free signup bonus credits from same IP in 24h
+      const maxIpSignups = Number(billingCfg.maxFreeSignupsPerIpPer24h ?? 2);
+      if (clientIp && maxIpSignups > 0 && freeFields.credits > 0) {
+        const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+        const recentCount = await usersCol.countDocuments({ signupIp: clientIp, createdAt: { $gte: dayAgo } });
+        if (recentCount >= maxIpSignups) {
+          freeFields.topupCredits = 0;
+          freeFields.credits = 0;
+          freeFields.creditsRemaining = 0;
+          freeFields.signupBonusGranted = false;
+        }
+      }
+
       const newUserDoc = {
         id: userId,
         _id: userId,
@@ -151,8 +187,8 @@ export const handler = async (event, context) => {
         authProvider: 'google',
         channel: `${profile.name || 'Creator'}'s Bang AI Studio`,
         niche: 'General',
-        plan: 'Creator Pro Plan',
-        credits: 100,
+        ...freeFields,
+        signupIp: clientIp || null,
         youtubeChannels: [],
         googleSheets: { connected: false },
         createdAt: now,
@@ -161,11 +197,28 @@ export const handler = async (event, context) => {
       };
 
       await usersCol.insertOne(newUserDoc);
+      if (freeFields.credits > 0) {
+        await ensureBillingIndexes(db);
+        await db.collection('credit_transactions').insertOne({
+          _id: `ctx_${crypto.randomBytes(10).toString('hex')}`,
+          userId,
+          userEmail: email,
+          source: 'signup',
+          type: 'signup_bonus',
+          feature: 'welcome_bonus',
+          referenceId: `signup_${userId}`,
+          amount: freeFields.credits,
+          balanceBefore: 0,
+          balanceAfter: freeFields.credits,
+          metadata: { authProvider: 'google', planId: 'free' },
+          createdAt: now
+        }).catch(() => {});
+      }
       userDoc = newUserDoc;
-      console.log(`[google-auth-callback] Registered new user: ${email} (${userId})`);
+      console.log(`[google-auth-callback] Registered new user: ${email} (${userId}) on Free Sandbox (${freeFields.credits} Cr)`);
     }
 
-    const sanitized = sanitizeUser(userDoc);
+    const sanitized = sanitizeUser(userDoc, billingCfg);
     const jwtToken = createToken({ userId: userDoc.id || userDoc._id, email: userDoc.email });
 
     // Redirect to dashboard with session token and sanitized user

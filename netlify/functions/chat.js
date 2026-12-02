@@ -8,6 +8,14 @@
 import { getDb } from './db.js';
 import { verifyToken, getFreshGoogleToken } from './google-oauth.js';
 import { getN8nConfig } from './n8n-config.js';
+import {
+  authorizeChatTurn,
+  authorizeDirectorGeneration,
+  authorizeDirectorRevision,
+  reconcileGenerationRefund,
+  findUserByIdentity,
+  assertUserActive
+} from './lib/billing-engine.js';
 
 const N8N_WEBHOOK_URL = process.env.N8N_WEBHOOK_URL || 'https://cmpunktg36.app.n8n.cloud/webhook/viral-shorts-ai';
 const XKIRO_BASE_URL = process.env.XKIRO_BASE_URL || 'https://api.xkiro.com/v1';
@@ -335,6 +343,20 @@ export const handler = async (event, context) => {
         };
       }
 
+      if (typeof db.collection === 'function') {
+        const userDoc = await findUserByIdentity(db, { userId: resolvedUserId, email: resolvedEmail });
+        if (userDoc) {
+          const activeCheck = assertUserActive(userDoc);
+          if (!activeCheck.ok) {
+            return {
+              statusCode: 403,
+              headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
+              body: JSON.stringify({ error: activeCheck.message })
+            };
+          }
+        }
+      }
+
       // GET: Retrieve user's isolated chat sessions
       if (event.httpMethod === 'GET' && action === 'sessions') {
         const queryOr = [];
@@ -424,6 +446,49 @@ export const handler = async (event, context) => {
     }
   }
 
+  // ─── Edge Chat Authorization & Metering Bridge (/api/chat) ──────
+  if (action === 'authorize-chat' && event.httpMethod === 'POST') {
+    const authHeader = event.headers?.authorization || event.headers?.Authorization || '';
+    const userToken = authHeader.replace(/^Bearer\s+/i, '').trim() || event.queryStringParameters?.token;
+    const user = verifyToken(userToken);
+
+    if (!user) {
+      return {
+        statusCode: 401,
+        headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ok: false, error: 'UNAUTHORIZED', message: 'Please sign in to use Bang AI Chat.' })
+      };
+    }
+
+    try {
+      const payload = JSON.parse(event.body || '{}');
+      const db = await getDb();
+      const authz = await authorizeChatTurn(db, {
+        userId: user.userId || user.id || '',
+        email: (user.email || '').toLowerCase(),
+        modelKey: payload.modelKey || 'bang-ai-auto',
+        fiesta: Boolean(payload.fiesta),
+        fiestaModelsCount: Number(payload.fiestaModelsCount || 1),
+        autoRouted: Boolean(payload.autoRouted),
+        turnId: payload.turnId || null,
+        source: 'edge_chat'
+      });
+
+      return {
+        statusCode: authz.ok ? 200 : (authz.statusCode || 403),
+        headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
+        body: JSON.stringify(authz)
+      };
+    } catch (err) {
+      console.error('[chat.js] authorize-chat error:', err);
+      return {
+        statusCode: 500,
+        headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ok: false, error: err.message })
+      };
+    }
+  }
+
   if (event.httpMethod !== 'POST') {
     return {
       statusCode: 405,
@@ -491,6 +556,22 @@ export const handler = async (event, context) => {
       console.warn('MongoDB connection notice:', e.message);
     }
 
+    if (db) {
+      try {
+        const userDoc = await findUserByIdentity(db, { userId: resolvedUserId, email: resolvedEmail });
+        if (userDoc) {
+          const activeCheck = assertUserActive(userDoc);
+          if (!activeCheck.ok) {
+            return {
+              statusCode: 403,
+              headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
+              body: JSON.stringify({ success: false, error: activeCheck.error, message: activeCheck.message })
+            };
+          }
+        }
+      } catch (banErr) {}
+    }
+
     if (db && mode !== 'CHAT') {
       try {
         const userMsgObj = {
@@ -534,12 +615,35 @@ export const handler = async (event, context) => {
 
     // ─── MODE A: SCRIPT DOCTOR / REFINEMENT (Claude Refines Story) ─────
     if (mode === 'REFINE_STORY') {
+      let existingThread = null;
       let existingStory = null;
       if (db) {
         try {
-          const t = await db.collection('threads').findOne({ threadId: currentThreadId });
-          if (t && t.story) existingStory = t.story;
+          existingThread = await db.collection('threads').findOne({ threadId: currentThreadId });
+          if (existingThread && existingThread.story) existingStory = existingThread.story;
         } catch(e) {}
+      }
+
+      const revAuthz = await authorizeDirectorRevision(db, {
+        userId: resolvedUserId,
+        email: resolvedEmail,
+        threadDoc: existingThread,
+        threadId: currentThreadId,
+        action: 'REFINE_STORY',
+        refineRound: Number(existingThread?.refineRound || 0) + 1,
+        source: 'chat_refine'
+      });
+
+      if (!revAuthz.ok) {
+        return {
+          statusCode: revAuthz.statusCode || 402,
+          headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            success: false,
+            error: revAuthz.error || 'REVISION_LIMIT_REACHED',
+            message: revAuthz.message || 'Insufficient credits for extra story revision.'
+          })
+        };
       }
 
       const systemPrompt = `You are BangAI Master Script Doctor. 
@@ -616,6 +720,7 @@ CRITICAL RULES:
                 status: 'READY_FOR_APPROVAL',
                 updatedAt: now
               },
+              $inc: { freeRevisionsUsed: 1 },
               $push: { messages: assistantMsgObj }
             },
             { upsert: true }
@@ -631,6 +736,7 @@ CRITICAL RULES:
           mode: 'REFINE_STORY',
           message: parsed.message,
           story: updatedStory,
+          billing: revAuthz.billing || null,
           threadId: currentThreadId
         })
       };
@@ -783,6 +889,31 @@ CRITICAL RULES:
         routingInfo = { isAuto: false, key: requestedModelKey, name: resolvedConfig?.name || requestedModelKey, reason: 'Manually selected' };
       }
 
+      // Enforce Chat Daily Quota, Model Access & Credit Overflow cleanly
+      const isAutoSelected = requestedModelKey === 'bang-ai-auto' || requestedModelKey === 'auto';
+      const chatAuthz = await authorizeChatTurn(db, {
+        userId: resolvedUserId,
+        email: resolvedEmail,
+        modelKey: requestedModelKey,
+        fiesta: Boolean(payload?.fiesta),
+        fiestaModelsCount: Number(payload?.fiestaModelsCount || 1),
+        autoRouted: isAutoSelected || Boolean(payload?.autoRouted),
+        turnId: payload?.turnId || null,
+        source: payload?.fiesta ? 'chat_fiesta_fallback' : 'chat_node'
+      });
+
+      if (!chatAuthz.ok) {
+        return {
+          statusCode: chatAuthz.statusCode || 402,
+          headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            success: false,
+            error: chatAuthz.error || 'CHAT_LIMIT_REACHED',
+            message: chatAuthz.message || 'Chat limit or credit balance reached.'
+          })
+        };
+      }
+
       const aiResult = await callBangAI(systemPrompt, conversationHistory, {
         model: resolvedModelId,
         maxTokens: Math.min(resolvedMaxTokens, 1200),
@@ -860,6 +991,7 @@ CRITICAL RULES:
           reasoningContent: aiResult.reasoningContent || null,
           webSearch: aiResult.webSearch,
           routing: routingInfo,
+          billing: chatAuthz?.billing || null,
           threadId: currentThreadId
         })
       };
@@ -932,6 +1064,12 @@ CRITICAL RULES:
     }
 
     if (settings.autoUploadToYouTube !== false && !userYouTubeAccessToken && targetChannel && settings.forceWithoutUpload !== true) {
+      if (db) {
+        await db.collection('threads').updateOne(
+          { threadId: currentThreadId },
+          { $set: { status: 'WORKFLOW_INACTIVE', errorMessage: `YouTube token expired for ${targetChannel.channelTitle || 'YouTube'}.`, updatedAt: now } }
+        ).catch(() => {});
+      }
       return {
         statusCode: 400,
         headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
@@ -939,6 +1077,35 @@ CRITICAL RULES:
           success: false,
           error: 'YOUTUBE_TOKEN_EXPIRED',
           message: `Your YouTube connection for "${targetChannel.channelTitle || 'YouTube'}" has expired. Please reconnect your channel on BangAI before starting generation.`
+        })
+      };
+    }
+
+    // Reserve Bang Credits for AI Director (/video) BEFORE dispatching n8n Cloud pipeline
+    const directorRefId = `dir_${currentThreadId}`;
+    const dirAuthz = await authorizeDirectorGeneration(db, {
+      userId: resolvedUserId,
+      email: resolvedEmail,
+      resolution: settings.resolution || '1080p',
+      referenceId: directorRefId,
+      source: 'web',
+      metadata: { threadId: currentThreadId, mode: 'VIDEO_GENERATION' }
+    });
+
+    if (!dirAuthz.ok) {
+      if (db) {
+        await db.collection('threads').updateOne(
+          { threadId: currentThreadId },
+          { $set: { status: 'FAILED', errorMessage: dirAuthz.message || 'Insufficient credits.', updatedAt: now } }
+        ).catch(() => {});
+      }
+      return {
+        statusCode: dirAuthz.statusCode || 402,
+        headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          success: false,
+          error: dirAuthz.error || 'INSUFFICIENT_CREDITS',
+          message: dirAuthz.message || 'Insufficient Bang Credits for AI Video Director.'
         })
       };
     }
@@ -1016,6 +1183,16 @@ CRITICAL RULES:
       console.log(`[Netlify] n8n Cloud webhook responded with HTTP ${n8nRes.status}`);
     } catch (dispatchErr) {
       console.error('[Netlify] n8n Webhook dispatch error:', dispatchErr.message);
+      await reconcileGenerationRefund(db, {
+        referenceId: directorRefId,
+        reason: `n8n webhook network failure: ${dispatchErr.message}`
+      }).catch(() => {});
+      if (db) {
+        await db.collection('threads').updateOne(
+          { threadId: currentThreadId },
+          { $set: { status: 'WORKFLOW_INACTIVE', errorMessage: dispatchErr.message, updatedAt: now } }
+        ).catch(() => {});
+      }
       return {
         statusCode: 502,
         headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
@@ -1028,6 +1205,16 @@ CRITICAL RULES:
     }
 
     if (!n8nResponseOk) {
+      await reconcileGenerationRefund(db, {
+        referenceId: directorRefId,
+        reason: `n8n webhook returned HTTP ${n8nResponseStatus}`
+      }).catch(() => {});
+      if (db) {
+        await db.collection('threads').updateOne(
+          { threadId: currentThreadId },
+          { $set: { status: 'WORKFLOW_INACTIVE', errorMessage: `n8n HTTP ${n8nResponseStatus}`, updatedAt: now } }
+        ).catch(() => {});
+      }
       return {
         statusCode: 502,
         headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
@@ -1055,6 +1242,9 @@ CRITICAL RULES:
               mode: 'VIDEO_GENERATION',
               language: detectedLanguage,
               privacyStatus: safePrivacyStatus,
+              creditTxRef: directorRefId,
+              creditCost: dirAuthz.creditCost,
+              freeRevisionsUsed: 0,
               finalSettings: {
                 voiceId: n8nPayload.voiceId,
                 elevenLabsVoiceId: n8nPayload.elevenLabsVoiceId,
@@ -1087,6 +1277,8 @@ CRITICAL RULES:
         status: 'GENERATING',
         message: 'Prompt dispatched to n8n Cloud pipeline',
         threadId: currentThreadId,
+        creditCost: dirAuthz.creditCost,
+        billing: dirAuthz.billing || null,
         executionStarted: true
       })
     };

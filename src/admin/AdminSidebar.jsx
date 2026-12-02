@@ -17,6 +17,7 @@ export const ADMIN_PAGES = [
   { id: 'design-studio', name: 'Design Studio (Styles)', icon: '✏️', category: 'Pages & Feature Control' },
 
   // Category 3: Users, Media Asset Pipeline & Operations
+  { id: 'billing-manager', name: 'Billing & Credits Control', icon: '💳', category: 'Users, Media & Operations' },
   { id: 'asset-vault', name: 'Master Asset Vault', icon: '🎬', category: 'Users, Media & Operations' },
   { id: 'users-manager', name: 'User & Quota Center', icon: '👤', category: 'Users, Media & Operations' },
   { id: 'infrastructure', name: 'Cloud Infrastructure', icon: '🗄️', category: 'Users, Media & Operations' },

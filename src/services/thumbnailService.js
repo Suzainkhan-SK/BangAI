@@ -4,6 +4,8 @@
 
 // All vision engine requests, key pools, and rotation are securely handled server-side
 // via /.netlify/functions/thumbnail (zero API keys exposed in browser or DevTools)
+import { getAuthToken, updateStoredUserBilling } from '../utils/authClient';
+
 const THUMBNAIL_PROXY_URL = '/.netlify/functions/thumbnail';
 
 // In-memory cache for live admin-configured settings, models & presets
@@ -296,21 +298,33 @@ export const THUMBNAIL_MODELS = [
   }
 ];
 
-// Helper to calculate exact model credits based on selected resolution
+// Helper to calculate exact model credits based on selected resolution and live Admin billing multipliers
 export function getModelCredits(modelOrId, resolution = '1K') {
   let model = modelOrId;
   if (typeof modelOrId === 'string') {
     const models = getAvailableModels();
     model = models.find(m => m.id === modelOrId) || THUMBNAIL_MODELS.find(m => m.id === modelOrId);
   }
-  if (!model) return 6;
-  if (model.creditsByResolution && model.creditsByResolution[resolution] !== undefined) {
-    return Number(model.creditsByResolution[resolution]);
+  const pricing = liveThumbnailConfigCache?.pricingConfig || {};
+  const upperRes = String(resolution || '1K').trim().toUpperCase();
+  const res = ['1K', '2K', '4K'].includes(upperRes) ? upperRes : '1K';
+  const resMults = pricing.resolutionMultipliers || { '1K': 1.0, '2K': 1.5, '4K': 2.25 };
+  const globalMult = Math.max(0, Number(pricing.globalMultiplier ?? 1.0));
+  const promoMult = Math.max(0, Number(pricing.globalPromoMultiplier ?? 1.0));
+
+  let baseCost = 6;
+  if (model) {
+    if (model.creditsByResolution && model.creditsByResolution[res] !== undefined) {
+      baseCost = Number(model.creditsByResolution[res]);
+    } else if (model.credits !== undefined) {
+      baseCost = Number(model.credits) * Number(resMults[res] ?? 1.0);
+    }
+  } else {
+    baseCost = 6 * Number(resMults[res] ?? 1.0);
   }
-  if (model.credits !== undefined) {
-    return Number(model.credits);
-  }
-  return 6;
+
+  const raw = baseCost * globalMult * promoMult;
+  return raw <= 0 ? 0 : Math.max(1, Math.round(raw));
 }
 
 export const TEXT_TO_IMAGE_MODELS = THUMBNAIL_MODELS.filter(m => m.type === 'text-to-image');
@@ -457,11 +471,13 @@ export function fileToBase64(file) {
 export async function uploadImageToCDN(file) {
   const base64Data = await fileToBase64(file);
   const cleanName = (file.name || 'reference_image.png').replace(/[^a-zA-Z0-9._-]/g, '_');
+  const token = getAuthToken();
 
   const res = await fetch(`${THUMBNAIL_PROXY_URL}?action=uploadImage`, {
     method: 'POST',
     headers: {
-      'Content-Type': 'application/json'
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {})
     },
     body: JSON.stringify({
       base64Data,
@@ -472,7 +488,7 @@ export async function uploadImageToCDN(file) {
 
   if (!res.ok) {
     const errJson = await res.json().catch(() => ({}));
-    throw new Error(errJson.error || `CDN upload failed with status ${res.status}`);
+    throw new Error(errJson.message || errJson.error || `CDN upload failed with status ${res.status}`);
   }
 
   const json = await res.json();
@@ -639,14 +655,17 @@ export function buildModelInput(modelId, { prompt, aspectRatio = '16:9', resolut
 // Generate thumbnail task via secure serverless proxy with multi-key rotation and automatic failover
 export async function createThumbnailTask(modelId, params) {
   const input = buildModelInput(modelId, params);
+  const token = getAuthToken();
 
   const res = await fetch(`${THUMBNAIL_PROXY_URL}?action=createTask`, {
     method: 'POST',
     headers: {
-      'Content-Type': 'application/json'
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {})
     },
     body: JSON.stringify({
       model: modelId,
+      resolution: params?.resolution || input?.resolution || '2K',
       input,
       provider: params?.provider
     })
@@ -654,20 +673,41 @@ export async function createThumbnailTask(modelId, params) {
 
   const json = await res.json().catch(() => ({}));
 
+  if (json.billing) {
+    updateStoredUserBilling(json.billing);
+  }
+
   if (!res.ok || !json.success || !json.taskId) {
-    throw new Error(json.error || `Task creation failed with status ${res.status}`);
+    const err = new Error(json.message || json.error || `Task creation failed with status ${res.status}`);
+    err.statusCode = res.status;
+    err.code = json.error;
+    err.billing = json.billing || null;
+    throw err;
   }
 
   return {
     taskId: json.taskId,
     keyUsed: 'secure_vault',
+    state: json.state || 'waiting',
+    resultUrl: json.resultUrl || null,
+    creditCost: json.creditCost,
+    billing: json.billing || null,
     modelId,
     input
   };
 }
 
 // Poll task result via secure serverless proxy with failover
-export async function pollThumbnailTask(taskId, keyUsed, { onProgress, maxSeconds = 300 } = {}) {
+export async function pollThumbnailTask(taskId, keyUsed, { onProgress, maxSeconds = 300, initialResultUrl = null } = {}) {
+  if (initialResultUrl) {
+    return {
+      state: 'success',
+      resultUrl: initialResultUrl,
+      taskData: { success: true, state: 'success', resultUrl: initialResultUrl },
+      elapsedSec: 0
+    };
+  }
+
   const startTime = Date.now();
   const pollIntervalMs = 2500;
 
@@ -678,16 +718,25 @@ export async function pollThumbnailTask(taskId, keyUsed, { onProgress, maxSecond
     }
 
     try {
+      const token = getAuthToken();
       const res = await fetch(`${THUMBNAIL_PROXY_URL}?action=pollTask&taskId=${encodeURIComponent(taskId)}`, {
-        method: 'GET'
+        method: 'GET',
+        headers: token ? { Authorization: `Bearer ${token}` } : {}
       });
 
       if (res.ok) {
         const json = await res.json();
 
+        if (json.billing) {
+          updateStoredUserBilling(json.billing);
+        }
+
         // Check for immediate failure from provider
         if (json.state === 'failed' || json.state === 'fail' || json.success === false) {
-          throw new Error(json.error || json.failReason || 'Vision engine task processing failed on provider.');
+          const failErr = new Error(json.error || json.failReason || 'Vision engine task processing failed on provider.');
+          failErr.billing = json.billing || null;
+          failErr.refunded = Boolean(json.refunded);
+          throw failErr;
         }
 
         if (json.success) {
@@ -702,6 +751,9 @@ export async function pollThumbnailTask(taskId, keyUsed, { onProgress, maxSecond
             };
           }
         }
+      } else if (res.status === 401 || res.status === 403) {
+        const errJson = await res.json().catch(() => ({}));
+        throw new Error(errJson.message || errJson.error || `Unauthorized (${res.status})`);
       }
     } catch (pollErr) {
       if (pollErr.message && !pollErr.message.includes('fetch')) {

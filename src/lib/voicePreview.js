@@ -7,6 +7,8 @@
  * 4. Resilient serverless polling up to 90s for JSON2Video and ElevenLabs.
  */
 
+import { getAuthToken, updateStoredUserBilling } from '../utils/authClient';
+
 // 44-byte silent WAV data URI
 const SILENT_AUDIO = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
 
@@ -153,10 +155,14 @@ export async function synthesizeVoicePreview({
   }
 
   const trimmedText = String(text).trim().substring(0, 3000);
+  const authToken = getAuthToken();
 
   const res = await fetch('/.netlify/functions/preview-voice', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(authToken ? { 'Authorization': `Bearer ${authToken}` } : {})
+    },
     body: JSON.stringify({
       voiceId,
       text: trimmedText,
@@ -167,8 +173,11 @@ export async function synthesizeVoicePreview({
   });
 
   const data = await res.json().catch(() => ({}));
+  if (data.billing) {
+    updateStoredUserBilling(data.billing);
+  }
   if (!res.ok || !data.success) {
-    throw new Error(data.error || `Voice preview request failed with HTTP ${res.status}`);
+    throw new Error(data.message || data.error || `Voice preview request failed with HTTP ${res.status}`);
   }
 
   // Helper to format playable audio src
@@ -199,7 +208,10 @@ export async function synthesizeVoicePreview({
 
       const pollUrl = `/.netlify/functions/preview-voice?project=${encodeURIComponent(projectId)}`;
       try {
-        const pollRes = await fetch(pollUrl, { signal });
+        const pollRes = await fetch(pollUrl, {
+          headers: authToken ? { 'Authorization': `Bearer ${authToken}` } : undefined,
+          signal
+        });
         if (pollRes.ok) {
           const pollData = await pollRes.json().catch(() => ({}));
 

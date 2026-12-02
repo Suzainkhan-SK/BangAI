@@ -20,8 +20,8 @@ export default function UsersManagerView() {
   // Form states inside Inspector
   const [editFormData, setEditFormData] = useState({
     name: '',
-    tier: 'Creator Pro Plan',
-    credits: 100,
+    tier: 'Free Sandbox',
+    credits: 90,
     unlimitedCredits: false,
     channel: '',
     niche: '',
@@ -61,8 +61,8 @@ export default function UsersManagerView() {
     setActionError('');
     setEditFormData({
       name: user.name || '',
-      tier: user.tier || user.plan || 'Creator Pro Plan',
-      credits: user.credits !== undefined ? user.credits : (user.creditsRemaining || 100),
+      tier: user.tier || user.plan || 'Free Sandbox',
+      credits: user.credits !== undefined ? user.credits : (user.creditsRemaining ?? 90),
       unlimitedCredits: Boolean(user.unlimitedCredits),
       channel: user.channel || '',
       niche: user.niche || '',
@@ -744,10 +744,13 @@ export default function UsersManagerView() {
                       onChange={(e) => setEditFormData({ ...editFormData, tier: e.target.value })}
                       className="admin-select"
                     >
-                      <option value="Creator Pro Plan">Creator Pro Plan</option>
-                      <option value="Free Trial">Free Trial</option>
+                      <option value="Free Sandbox">Free Sandbox</option>
+                      <option value="Starter">Starter</option>
+                      <option value="Creator Pro">Creator Pro</option>
+                      <option value="Studio Agency">Studio Agency</option>
+                      <option value="Creator Pro Plan">Creator Pro Plan (Legacy)</option>
+                      <option value="Free Trial">Free Trial (Legacy)</option>
                       <option value="Enterprise Unlimited">Enterprise Unlimited</option>
-                      <option value="Agency Custom">Agency Custom</option>
                     </select>
                   </div>
 

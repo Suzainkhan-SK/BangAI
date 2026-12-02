@@ -4,6 +4,14 @@
 
 import { getDb } from './db.js';
 import { verifyToken } from './google-oauth.js';
+import {
+  authorizeDirectorRevision,
+  reconcileGenerationRefund,
+  atomicRefundCredits,
+  findUserByIdentity,
+  assertUserActive,
+  getBillingConfig
+} from './lib/billing-engine.js';
 
 function buildResumeUrl(rawUrl, action, extraParams = {}) {
   if (!rawUrl) return null;
@@ -194,19 +202,40 @@ export const handler = async (event, context) => {
     } catch (e) {}
 
     let effectiveApproveUrl = approveUrl;
+    let threadDoc = null;
+    const authHeader = event.headers?.authorization || event.headers?.Authorization || '';
+    const userToken = authHeader.replace(/^Bearer\s+/i, '').trim() || payload.token;
+    const authUser = verifyToken(userToken);
+
+    if (db && authUser) {
+      try {
+        const uDoc = await findUserByIdentity(db, {
+          userId: authUser.userId || authUser.id,
+          email: (authUser.email || '').toLowerCase()
+        });
+        if (uDoc) {
+          const activeCheck = assertUserActive(uDoc);
+          if (!activeCheck.ok) {
+            return {
+              statusCode: 403,
+              headers: CORS,
+              body: JSON.stringify({ success: false, error: activeCheck.error, message: activeCheck.message })
+            };
+          }
+        }
+      } catch (e) {}
+    }
 
     // Check stored thread for staleness and fallback approveUrl
     if (threadId && db) {
       try {
         const found = await db.collection('threads').findOne({ threadId });
         if (found) {
+          threadDoc = found;
           // Ownership verification
-          const authHeader = event.headers?.authorization || event.headers?.Authorization || '';
-          const userToken = authHeader.replace(/^Bearer\s+/i, '').trim() || payload.token;
-          const user = verifyToken(userToken);
-          if (user) {
-            const reqUid = user.userId || user.id;
-            const reqEmail = (user.email || '').toLowerCase();
+          if (authUser) {
+            const reqUid = authUser.userId || authUser.id;
+            const reqEmail = (authUser.email || '').toLowerCase();
             const ownerUid = found.userId;
             const ownerEmail = (found.userEmail || found.email || '').toLowerCase();
             if ((ownerUid && reqUid && ownerUid !== reqUid) && (ownerEmail && reqEmail && ownerEmail !== reqEmail)) {
@@ -287,7 +316,23 @@ export const handler = async (event, context) => {
         webhookSecret
       );
 
+      let refundRes = null;
       if (db && threadId) {
+        const prevStatus = String(threadDoc?.status || '').toUpperCase();
+        if (['GENERATING', 'STARTED', 'READY_FOR_APPROVAL', ''].includes(prevStatus)) {
+          try {
+            const cfg = await getBillingConfig(db);
+            const partialAmt = Number(cfg.features?.director?.stage1CancelRefundCredits ?? 70);
+            refundRes = await reconcileGenerationRefund(db, {
+              threadId,
+              partialAmount: partialAmt,
+              reason: 'Stage 1 cancelled by creator (partial refund minus ideation cost)'
+            });
+          } catch (rfErr) {
+            console.warn('[approve-story] Cancel refund notice:', rfErr.message);
+          }
+        }
+
         await db.collection('threads').updateOne(
           { threadId },
           { 
@@ -317,6 +362,7 @@ export const handler = async (event, context) => {
           action: 'CANCEL',
           status: 'CANCELLED',
           n8nResumed: dispatchResult.ok,
+          refundedAmount: refundRes?.refundedAmount || 0,
           threadId
         })
       };
@@ -325,6 +371,34 @@ export const handler = async (event, context) => {
     // ─── 2. HANDLE STAGE 1 REFINEMENT: REFINE STORY BRIEF ─────────────
     if (action === 'REFINE_STORY' || action === 'REFINE') {
       console.log(`[Netlify] Refinement requested for Story Brief: [${refineMode}] "${refinePrompt}"`);
+
+      const revUserId = authUser?.userId || authUser?.id || threadDoc?.userId || payload.userId || '';
+      const revEmail = (authUser?.email || threadDoc?.userEmail || payload.email || '').toLowerCase();
+      const revAuthz = (revUserId || revEmail)
+        ? await authorizeDirectorRevision(db, {
+            userId: revUserId,
+            email: revEmail,
+            threadDoc,
+            threadId,
+            action: 'REFINE_STORY',
+            refineRound,
+            source: 'web'
+          })
+        : { ok: true, isFreeRevision: true, charged: 0 };
+
+      if (!revAuthz.ok) {
+        return {
+          statusCode: revAuthz.statusCode || 402,
+          headers: CORS,
+          body: JSON.stringify({
+            success: false,
+            n8nResumed: false,
+            error: revAuthz.error || 'REVISION_LIMIT_REACHED',
+            message: revAuthz.message || 'Insufficient credits for extra story revision.',
+            threadId
+          })
+        };
+      }
 
       const dispatchPayload = {
         approval: 'refine',
@@ -352,6 +426,12 @@ export const handler = async (event, context) => {
       const dispatchResult = await dispatchToN8n(targetResumeUrl, dispatchPayload, webhookSecret);
 
       if (!dispatchResult.ok) {
+        if (revAuthz.referenceId) {
+          await atomicRefundCredits(db, {
+            referenceId: revAuthz.referenceId,
+            reason: `Stage 1 refine dispatch failed (${dispatchResult.status})`
+          }).catch(() => {});
+        }
         console.error('[Netlify] Stage 1 Refine dispatch failed:', dispatchResult.error);
         return {
           statusCode: 502,
@@ -392,6 +472,7 @@ export const handler = async (event, context) => {
               generationStage: `AI Agent Story Doctor is refining story brief (Round ${refineRound})...`,
               updatedAt: now
             },
+            $inc: { freeRevisionsUsed: 1 },
             $push: {
               messages: {
                 role: 'user',
@@ -413,6 +494,7 @@ export const handler = async (event, context) => {
           refineRound,
           status: 'GENERATING',
           n8nResumed: true,
+          billing: revAuthz.billing || null,
           message: 'Refinement dispatched to n8n AI Agent',
           threadId
         })
@@ -422,6 +504,34 @@ export const handler = async (event, context) => {
     // ─── 3. HANDLE STAGE 2 REFINEMENT: REFINE 5 SCENES SCREENPLAY ─────
     if (action === 'REFINE_SCENES') {
       console.log(`[Netlify] Refinement requested for 5 Scenes: [${refineMode}] "${refinePrompt}"`);
+
+      const revUserId = authUser?.userId || authUser?.id || threadDoc?.userId || payload.userId || '';
+      const revEmail = (authUser?.email || threadDoc?.userEmail || payload.email || '').toLowerCase();
+      const revAuthz = (revUserId || revEmail)
+        ? await authorizeDirectorRevision(db, {
+            userId: revUserId,
+            email: revEmail,
+            threadDoc,
+            threadId,
+            action: 'REFINE_SCENES',
+            refineRound,
+            source: 'web'
+          })
+        : { ok: true, isFreeRevision: true, charged: 0 };
+
+      if (!revAuthz.ok) {
+        return {
+          statusCode: revAuthz.statusCode || 402,
+          headers: CORS,
+          body: JSON.stringify({
+            success: false,
+            n8nResumed: false,
+            error: revAuthz.error || 'REVISION_LIMIT_REACHED',
+            message: revAuthz.message || 'Insufficient credits for extra scene revision.',
+            threadId
+          })
+        };
+      }
 
       const dispatchPayload = {
         approval: 'refine',
@@ -450,6 +560,12 @@ export const handler = async (event, context) => {
       const dispatchResult = await dispatchToN8n(targetResumeUrl, dispatchPayload, webhookSecret);
 
       if (!dispatchResult.ok) {
+        if (revAuthz.referenceId) {
+          await atomicRefundCredits(db, {
+            referenceId: revAuthz.referenceId,
+            reason: `Stage 2 refine dispatch failed (${dispatchResult.status})`
+          }).catch(() => {});
+        }
         console.error('[Netlify] Stage 2 Refine dispatch failed:', dispatchResult.error);
         return {
           statusCode: 502,
@@ -493,6 +609,7 @@ export const handler = async (event, context) => {
               generationStage: `AI Agent Screenplay Doctor is refining 5 scenes (Round ${refineRound})...`,
               updatedAt: now
             },
+            $inc: { freeRevisionsUsed: 1 },
             $push: {
               messages: {
                 role: 'user',
@@ -515,6 +632,7 @@ export const handler = async (event, context) => {
           refineRound,
           status: 'GENERATING',
           n8nResumed: true,
+          billing: revAuthz.billing || null,
           message: 'Scene refinement dispatched to n8n AI Agent',
           threadId
         })
@@ -547,6 +665,12 @@ export const handler = async (event, context) => {
 
       if (!dispatchResult.ok) {
         console.error('[Netlify] Stage 2 Approve dispatch failed:', dispatchResult.error);
+        if (db && threadId) {
+          await reconcileGenerationRefund(db, {
+            threadId,
+            reason: `Stage 2 scene approval n8n resume failed (${dispatchResult.status})`
+          }).catch(() => {});
+        }
         return {
           statusCode: 502,
           headers: CORS,
@@ -631,6 +755,15 @@ export const handler = async (event, context) => {
 
     if (!dispatchResult.ok) {
       console.error('[Netlify] Stage 1 Approve dispatch failed:', dispatchResult.error);
+      if (db && threadId) {
+        const cfg = await getBillingConfig(db);
+        const partialAmt = Number(cfg.features?.director?.stage1CancelRefundCredits ?? 70);
+        await reconcileGenerationRefund(db, {
+          threadId,
+          partialAmount: partialAmt,
+          reason: `Stage 1 story approval n8n resume failed (${dispatchResult.status})`
+        }).catch(() => {});
+      }
       return {
         statusCode: 502,
         headers: CORS,
