@@ -381,6 +381,7 @@ export default function ApiDocsPage({ user, onNavigateToDashboard, onNavigate })
                   <option value="time-travel-influencer">time-travel-influencer (45 Cr)</option>
                   <option value="family-micro-drama">family-micro-drama (45 Cr)</option>
                   <option value="islamic-stories-hindi">islamic-stories-hindi (70 Cr)</option>
+                  <option value="islamic-stories-60s">islamic-stories-60s (60 Cr)</option>
                 </select>
               )}
 

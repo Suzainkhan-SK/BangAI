@@ -41,7 +41,8 @@ export default function BentoGrid() {
     { icon: '👻', id: '3am-horror', name: '3-AM Horror & Paranormal', specs: '75s+ · 5 Scenes · 1080p', cr: '65 Cr' },
     { icon: '🧭', id: 'time-travel-influencer', name: 'Time Travel Influencer [Native Voice]', specs: '75s · 5 Scenes · Native Audio', cr: '45 Cr' },
     { icon: '🎭', id: 'family-micro-drama', name: 'Ghar Ki Kahani [Family Drama]', specs: '75s · 5 Scenes · Serial Drama', cr: '45 Cr' },
-    { icon: '🕌', id: 'islamic-stories-hindi', name: 'Islamic Stories [Hindi]', specs: '75s · 5 Scenes · Sacred Guard', cr: '70 Cr' }
+    { icon: '🕌', id: 'islamic-stories-hindi', name: 'Islamic Stories [Hindi]', specs: '75s · 5 Scenes · Sacred Guard', cr: '70 Cr' },
+    { icon: '🕌', id: 'islamic-stories-60s', name: 'Islamic Stories 60s [Hindi]', specs: '60s · 4 Scenes · 1080p', cr: '60 Cr' }
   ];
 
   const cardStyle = {

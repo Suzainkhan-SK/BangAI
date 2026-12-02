@@ -26,7 +26,8 @@ const TEMPLATE_WEBHOOKS = {
   '3am-horror':      'https://cmpunktg36.app.n8n.cloud/webhook/template-3am-horror',
   'time-travel-influencer': 'https://cmpunktg36.app.n8n.cloud/webhook/template-time-travel-influencer',
   'family-micro-drama': 'https://cmpunktg36.app.n8n.cloud/webhook/ghar-ki-kahani',
-  'islamic-stories-hindi': 'https://cmpunktg36.app.n8n.cloud/webhook/islamic-stories-hindi'
+  'islamic-stories-hindi': 'https://cmpunktg36.app.n8n.cloud/webhook/islamic-stories-hindi',
+  'islamic-stories-60s': 'https://cmpunktg36.app.n8n.cloud/webhook/islamic-stories-60s'
 };
 
 const TEMPLATE_META = {
@@ -71,6 +72,13 @@ const TEMPLATE_META = {
     musicId: 'cinematic',
     visualStyle: 'Cinematic Realistic Historical',
     language: 'Hindi'
+  },
+  'islamic-stories-60s': {
+    name: 'Islamic Stories 60s [Hindi]',
+    title: 'Islamic Stories 60s [Autopilot]',
+    musicId: 'cinematic',
+    visualStyle: 'Cinematic Realistic Historical',
+    language: 'Hindi'
   }
 };
 
@@ -90,7 +98,8 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
     '3am-horror':      n8nCfg.webhooks?.template_3am_horror      || TEMPLATE_WEBHOOKS['3am-horror'],
     'time-travel-influencer': n8nCfg.webhooks?.template_time_travel_influencer || n8nCfg.webhooks?.timeTravelInfluencer || TEMPLATE_WEBHOOKS['time-travel-influencer'],
     'family-micro-drama': n8nCfg.webhooks?.template_family_micro_drama || n8nCfg.webhooks?.familyMicroDrama || TEMPLATE_WEBHOOKS['family-micro-drama'],
-    'islamic-stories-hindi': n8nCfg.webhooks?.template_islamic_stories || n8nCfg.webhooks?.islamicStoriesHindi || n8nCfg.webhooks?.islamicStories || TEMPLATE_WEBHOOKS['islamic-stories-hindi']
+    'islamic-stories-hindi': n8nCfg.webhooks?.template_islamic_stories || n8nCfg.webhooks?.islamicStoriesHindi || n8nCfg.webhooks?.islamicStories || TEMPLATE_WEBHOOKS['islamic-stories-hindi'],
+    'islamic-stories-60s': n8nCfg.webhooks?.template_islamic_stories_60s || n8nCfg.webhooks?.islamicStories60s || TEMPLATE_WEBHOOKS['islamic-stories-60s']
   };
   const webhookUrl = dynamicWebhooks[templateId];
 
@@ -251,17 +260,27 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
   }
 
   const isIslamic = templateId === 'islamic-stories-hindi';
-  const islamicStoryMode = ['random', 'season', 'series', 'custom'].includes(automation.islamicStoryMode)
-    ? automation.islamicStoryMode
-    : 'random';
-  const islamicSeasonTag = automation.islamicSeasonTag ? String(automation.islamicSeasonTag).trim().toLowerCase() : 'ramadan';
-  const islamicSeriesId = automation.islamicSeriesId ? String(automation.islamicSeriesId).trim() : 'ISL-SER-001';
-  const islamicCustomTopic = typeof automation.islamicCustomTopic === 'string' && automation.islamicCustomTopic.trim()
-    ? automation.islamicCustomTopic.trim()
+  const isIslamic60s = templateId === 'islamic-stories-60s';
+  const islamicStoryMode = isIslamic60s
+    ? (['random', 'series', 'custom'].includes(automation.islamic60sStoryMode || automation.islamicStoryMode)
+      ? (automation.islamic60sStoryMode || automation.islamicStoryMode)
+      : 'random')
+    : (['random', 'season', 'series', 'custom'].includes(automation.islamicStoryMode)
+      ? automation.islamicStoryMode
+      : 'random');
+  const islamicSeasonTag = isIslamic60s ? '' : (automation.islamicSeasonTag ? String(automation.islamicSeasonTag).trim().toLowerCase() : 'ramadan');
+  const islamicSeriesId = isIslamic60s
+    ? String(automation.islamic60sSeriesId || automation.islamicSeriesId || '').trim()
+    : (automation.islamicSeriesId ? String(automation.islamicSeriesId).trim() : 'ISL-SER-001');
+  const rawIslamicCustom = isIslamic60s
+    ? (automation.islamic60sCustomTopic ?? automation.islamicCustomTopic)
+    : automation.islamicCustomTopic;
+  const islamicCustomTopic = typeof rawIslamicCustom === 'string' && rawIslamicCustom.trim()
+    ? rawIslamicCustom.trim()
     : (nextTopic || '');
 
   let displayPrompt = nextTopic;
-  if (isIslamic) {
+  if (isIslamic || isIslamic60s) {
     if (islamicStoryMode === 'custom' && islamicCustomTopic) {
       displayPrompt = islamicCustomTopic;
     } else if (islamicStoryMode === 'season' && islamicSeasonTag) {
@@ -277,8 +296,8 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
   const totalDays = Number(automation.totalDays || 0);
 
   // 4. Construct Dispatch Payload (matches generate-template.js workflow contract exactly)
-  const threadId = `thread-auto-${templateId}-${Date.now()}`;
-  const sessionId = `session-auto-${Date.now()}`;
+  const threadId = `thread-auto-${templateId}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const sessionId = `session-auto-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   const webhookSecret = process.env.SHORTSAI_WEBHOOK_SECRET || 's-vshorts-sec-9a8b7c6d5e4f3a2b1c0';
   const callbackUrl = `https://${hostHeader}/.netlify/functions/story-approval`;
   const meta = TEMPLATE_META[templateId] || TEMPLATE_META['world-mysteries'];
@@ -344,6 +363,28 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
       characterImageUrl: automation.islamicCharImageUrl ? String(automation.islamicCharImageUrl).trim() : '',
       privacyStatus: 'public'
     };
+  } else if (isIslamic60s) {
+    const rawChar60s = automation.islamic60sCharImageUrl || automation.islamicCharImageUrl || '';
+    const characterImages = rawChar60s && String(rawChar60s).trim()
+      ? { custom: String(rawChar60s).trim() }
+      : {};
+
+    postPayload = {
+      ...postPayload,
+      templateId: 'islamic-stories-60s',
+      templateName: 'Islamic Stories 60s [Hindi]',
+      showId: 'ISL-60-001',
+      storyMode: islamicStoryMode,
+      seasonTag: '',
+      ...(islamicStoryMode === 'series' && islamicSeriesId ? { seriesId: islamicSeriesId } : {}),
+      ...(islamicStoryMode === 'custom' ? { customEpisodeTopic: islamicCustomTopic, prompt: islamicCustomTopic } : {}),
+      rawUserInput: displayPrompt,
+      characterImages,
+      privacyStatus: 'public'
+    };
+    if (islamicStoryMode !== 'custom') {
+      delete postPayload.prompt;
+    }
   } else if (templateId === 'time-travel-influencer') {
     const isCustomStory = automation.timeTravelStoryMode === 'custom' && (automation.timeTravelTopic || nextTopic);
     const storyPrompt = isCustomStory ? (automation.timeTravelTopic || nextTopic) : '';
@@ -699,6 +740,11 @@ export const handler = async (event) => {
           islamicSeriesId: 'ISL-SER-001',
           islamicCustomTopic: '',
           islamicCharImageUrl: '',
+          // Islamic Stories 60s
+          islamic60sStoryMode: 'random',
+          islamic60sSeriesId: '',
+          islamic60sCustomTopic: '',
+          islamic60sCharImageUrl: '',
           // Time Travel Influencer
           timeTravelStoryMode: 'library',
           timeTravelTopic: '',
@@ -931,6 +977,14 @@ export const handler = async (event) => {
           : String(autoDoc?.islamicCustomTopic || '').slice(0, 1500);
         const islamicCharImageUrl = payload.islamicCharImageUrl !== undefined ? String(payload.islamicCharImageUrl || '') : (autoDoc?.islamicCharImageUrl || '');
 
+        // Islamic Stories 60s specific configurations
+        const islamic60sStoryMode = payload.islamic60sStoryMode || autoDoc?.islamic60sStoryMode || 'random';
+        const islamic60sSeriesId = payload.islamic60sSeriesId !== undefined ? String(payload.islamic60sSeriesId || '') : (autoDoc?.islamic60sSeriesId || '');
+        const islamic60sCustomTopic = payload.islamic60sCustomTopic !== undefined
+          ? String(payload.islamic60sCustomTopic || '').slice(0, 1500)
+          : String(autoDoc?.islamic60sCustomTopic || '').slice(0, 1500);
+        const islamic60sCharImageUrl = payload.islamic60sCharImageUrl !== undefined ? String(payload.islamic60sCharImageUrl || '') : (autoDoc?.islamic60sCharImageUrl || '');
+
         // Time Travel Influencer specific configurations
         const timeTravelStoryMode = payload.timeTravelStoryMode || autoDoc?.timeTravelStoryMode || 'library';
         const timeTravelTopic = payload.timeTravelTopic !== undefined ? String(payload.timeTravelTopic || '') : (autoDoc?.timeTravelTopic || '');
@@ -982,6 +1036,10 @@ export const handler = async (event) => {
           islamicSeriesId,
           islamicCustomTopic,
           islamicCharImageUrl,
+          islamic60sStoryMode,
+          islamic60sSeriesId,
+          islamic60sCustomTopic,
+          islamic60sCharImageUrl,
           timeTravelStoryMode,
           timeTravelTopic,
           timeTravelSeriesMode,
@@ -1194,6 +1252,10 @@ export const handler = async (event) => {
           islamicSeriesId: payload.islamicSeriesId || autoDoc.islamicSeriesId || 'ISL-SER-001',
           islamicCustomTopic: payload.islamicCustomTopic !== undefined ? payload.islamicCustomTopic : (autoDoc.islamicCustomTopic || ''),
           islamicCharImageUrl: payload.islamicCharImageUrl !== undefined ? payload.islamicCharImageUrl : (autoDoc.islamicCharImageUrl || ''),
+          islamic60sStoryMode: payload.islamic60sStoryMode || autoDoc.islamic60sStoryMode || 'random',
+          islamic60sSeriesId: payload.islamic60sSeriesId !== undefined ? payload.islamic60sSeriesId : (autoDoc.islamic60sSeriesId || ''),
+          islamic60sCustomTopic: payload.islamic60sCustomTopic !== undefined ? payload.islamic60sCustomTopic : (autoDoc.islamic60sCustomTopic || ''),
+          islamic60sCharImageUrl: payload.islamic60sCharImageUrl !== undefined ? payload.islamic60sCharImageUrl : (autoDoc.islamic60sCharImageUrl || ''),
           // Time Travel Influencer
           timeTravelStoryMode: payload.timeTravelStoryMode || autoDoc.timeTravelStoryMode || 'library',
           timeTravelTopic: payload.timeTravelTopic !== undefined ? payload.timeTravelTopic : (autoDoc.timeTravelTopic || ''),

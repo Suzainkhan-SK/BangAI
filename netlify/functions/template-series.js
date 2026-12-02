@@ -6,6 +6,8 @@ import crypto from 'crypto';
 import { verifyToken } from './google-oauth.js';
 
 const BANGAI_MASTER_SPREADSHEET_ID = '1qQmicPbz4RKqNAWfXjr-LgOKSAthPMWqreqr3JskcIc';
+const ISLAMIC_60S_SPREADSHEET_ID = '1dO2c0Bppa4dNyvz2ftbRsi4YA_pw-JW8d8ThpH126Wc';
+const ISLAMIC_60S_SHOW_ID = 'ISL-60-001';
 
 // In-memory cache: Google OAuth service account token (valid up to 1 hr)
 let serviceAccountTokenCache = {
@@ -18,6 +20,11 @@ let sheetDataCache = {
   timestamp: 0,
   seriesRows: null,
   storiesRows: null
+};
+
+let islamic60sMetaCache = {
+  timestamp: 0,
+  data: null
 };
 
 /**
@@ -145,6 +152,144 @@ export async function getSheetRows(spreadsheetId, accessToken) {
   };
 
   return { seriesRows, storiesRows };
+}
+
+/**
+ * Dynamically inspects the 60-second Islamic Stories spreadsheet (1dO2c0Bppa4dNyvz2ftbRsi4YA_pw-JW8d8ThpH126Wc)
+ * for Series rows in the "Series" tab and season_tag entries in "Stories_Random".
+ * Safely degrades to empty lists when Service Account lacks access or rows are not yet populated.
+ */
+export async function getIslamic60sSheetMeta(forceRefresh = false) {
+  const now = Date.now();
+  if (!forceRefresh && islamic60sMetaCache.data && (now - islamic60sMetaCache.timestamp < 60000)) {
+    return islamic60sMetaCache.data;
+  }
+
+  const fallback = {
+    success: true,
+    showId: ISLAMIC_60S_SHOW_ID,
+    spreadsheetId: ISLAMIC_60S_SPREADSHEET_ID,
+    series: [],
+    seasons: [],
+    hasSeasons: false,
+    sheetAccessible: false,
+    note: 'No 60s series or season tags loaded yet.'
+  };
+
+  const sa = parseServiceAccountKey();
+  if (!sa) {
+    return fallback;
+  }
+
+  try {
+    const accessToken = await getServiceAccountAccessToken();
+    if (!accessToken) {
+      return fallback;
+    }
+
+    const [seriesRes, storiesRes] = await Promise.all([
+      fetch(`https://sheets.googleapis.com/v4/spreadsheets/${ISLAMIC_60S_SPREADSHEET_ID}/values/Series!A:Z`, {
+        headers: { Authorization: `Bearer ${accessToken}` }
+      }),
+      fetch(`https://sheets.googleapis.com/v4/spreadsheets/${ISLAMIC_60S_SPREADSHEET_ID}/values/Stories_Random!A:Z`, {
+        headers: { Authorization: `Bearer ${accessToken}` }
+      })
+    ]);
+
+    if (!seriesRes.ok) {
+      const msg = `Sheet access unavailable (${seriesRes.status}).`;
+      const out = { ...fallback, note: msg };
+      islamic60sMetaCache = { timestamp: now, data: out };
+      return out;
+    }
+
+    const seriesJson = await seriesRes.json();
+    const seriesValues = Array.isArray(seriesJson.values) ? seriesJson.values : [];
+    const seriesList = [];
+
+    if (seriesValues.length > 1) {
+      const headers = seriesValues[0].map(h => String(h || '').trim().toLowerCase());
+      const col = (...names) => headers.findIndex(h => names.includes(h));
+      const idxId = col('series_id', 'id');
+      const idxShow = col('show_id');
+      const idxTitleHi = col('title_hi', 'series_title_hi', 'hindi_title');
+      const idxTitle = col('title', 'series_title', 'name', 'title_en');
+      const idxParts = col('total_parts', 'parts', 'parts_count', 'episode_count');
+      const idxStatus = col('status');
+      const idxDesc = col('description', 'synopsis', 'summary');
+
+      for (let i = 1; i < seriesValues.length; i++) {
+        const row = seriesValues[i] || [];
+        const seriesId = String((idxId >= 0 ? row[idxId] : row[0]) || '').trim();
+        if (!seriesId) continue;
+
+        const rowShowId = String((idxShow >= 0 ? row[idxShow] : '') || '').trim();
+        if (rowShowId && rowShowId !== ISLAMIC_60S_SHOW_ID) continue;
+
+        const statusVal = String((idxStatus >= 0 ? row[idxStatus] : '') || '').trim().toLowerCase();
+        if (statusVal && ['archived', 'disabled', 'inactive', 'draft'].includes(statusVal)) continue;
+
+        const title = String((idxTitle >= 0 ? row[idxTitle] : '') || (idxTitleHi >= 0 ? row[idxTitleHi] : '') || seriesId).trim();
+        const titleHi = String((idxTitleHi >= 0 ? row[idxTitleHi] : '') || '').trim();
+        const totalPartsRaw = idxParts >= 0 ? Number(row[idxParts]) : 0;
+        const totalParts = Number.isFinite(totalPartsRaw) && totalPartsRaw > 0 ? totalPartsRaw : null;
+        const description = String((idxDesc >= 0 ? row[idxDesc] : '') || '').trim();
+
+        seriesList.push({
+          seriesId,
+          showId: rowShowId || ISLAMIC_60S_SHOW_ID,
+          title,
+          titleHi,
+          totalParts,
+          description
+        });
+      }
+    }
+
+    const seasonsSet = new Set();
+    if (storiesRes.ok) {
+      const storiesJson = await storiesRes.json();
+      const storiesValues = Array.isArray(storiesJson.values) ? storiesJson.values : [];
+      if (storiesValues.length > 1) {
+        const headers = storiesValues[0].map(h => String(h || '').trim().toLowerCase());
+        const idxStoryId = headers.indexOf('story_id');
+        const idxShow = headers.indexOf('show_id');
+        const idxStatus = headers.indexOf('status');
+        const idxSeason = headers.indexOf('season_tag');
+
+        if (idxSeason >= 0) {
+          for (let i = 1; i < storiesValues.length; i++) {
+            const row = storiesValues[i] || [];
+            const storyId = String((idxStoryId >= 0 ? row[idxStoryId] : row[0]) || '').trim();
+            if (!storyId) continue;
+            const rowShowId = String((idxShow >= 0 ? row[idxShow] : '') || '').trim();
+            if (rowShowId && rowShowId !== ISLAMIC_60S_SHOW_ID) continue;
+            const statusVal = String((idxStatus >= 0 ? row[idxStatus] : '') || '').trim().toLowerCase();
+            if (statusVal && statusVal !== 'ready') continue;
+            const tag = String(row[idxSeason] || '').trim().toLowerCase();
+            if (tag) seasonsSet.add(tag);
+          }
+        }
+      }
+    }
+
+    const seasons = Array.from(seasonsSet);
+    const out = {
+      success: true,
+      showId: ISLAMIC_60S_SHOW_ID,
+      spreadsheetId: ISLAMIC_60S_SPREADSHEET_ID,
+      series: seriesList,
+      seasons,
+      hasSeasons: seasons.length > 0,
+      sheetAccessible: true,
+      note: seriesList.length === 0 ? '60s Series tab currently has 0 series rows.' : ''
+    };
+    islamic60sMetaCache = { timestamp: now, data: out };
+    return out;
+  } catch (err) {
+    console.warn('[template-series] getIslamic60sSheetMeta warning:', err.message);
+    return fallback;
+  }
 }
 
 /**

@@ -7,7 +7,7 @@ import { getDb } from './db.js';
 import { verifyToken, getFreshGoogleToken } from './google-oauth.js';
 import { getN8nConfig } from './n8n-config.js';
 import { authorizeTemplateGeneration, reconcileGenerationRefund, findUserByIdentity, assertUserActive } from './lib/billing-engine.js';
-import { verifySeriesOwnership } from './template-series.js';
+import { verifySeriesOwnership, getIslamic60sSheetMeta } from './template-series.js';
 import { getUserTemplateQuota } from './template-quota.js';
 export { getUserTemplateQuota };
 
@@ -18,7 +18,8 @@ const TEMPLATE_WEBHOOKS = {
   '3am-horror':             'https://cmpunktg36.app.n8n.cloud/webhook/template-3am-horror',
   'time-travel-influencer': 'https://cmpunktg36.app.n8n.cloud/webhook/template-time-travel-influencer',
   'family-micro-drama':     process.env.N8N_FAMILY_WEBHOOK_URL || 'https://cmpunktg36.app.n8n.cloud/webhook/ghar-ki-kahani',
-  'islamic-stories-hindi':  'https://cmpunktg36.app.n8n.cloud/webhook/islamic-stories-hindi'
+  'islamic-stories-hindi':  'https://cmpunktg36.app.n8n.cloud/webhook/islamic-stories-hindi',
+  'islamic-stories-60s':    'https://cmpunktg36.app.n8n.cloud/webhook/islamic-stories-60s'
 };
 
 const TEMPLATE_META = {
@@ -63,6 +64,13 @@ const TEMPLATE_META = {
     musicId: 'cinematic',
     visualStyle: 'Cinematic Realistic Historical',
     language: 'Hindi'
+  },
+  'islamic-stories-60s': {
+    name: 'Islamic Stories 60s [Hindi]',
+    title: 'Islamic Stories 60s [Hindi]',
+    musicId: 'cinematic',
+    visualStyle: 'Cinematic Realistic Historical',
+    language: 'Hindi'
   }
 };
 
@@ -86,10 +94,25 @@ export const handler = async (event) => {
   const tokenFromHeader = authHeader.replace(/^Bearer\s+/i, '').trim();
 
   // -------------------------------------------------------------
-  // GET: Fetch user's current daily quota & system governance status
+  // GET: Fetch 60s Sheet Metadata or User Daily Quota & System Governance
   // -------------------------------------------------------------
   if (event.httpMethod === 'GET') {
     try {
+      const action = event.queryStringParameters?.action;
+      if (action === 'islamic-60s-meta') {
+        const forceRefresh = event.queryStringParameters?.refresh === 'true';
+        const meta60s = await getIslamic60sSheetMeta(forceRefresh);
+        return {
+          statusCode: 200,
+          headers: {
+            ...corsHeaders,
+            'Content-Type': 'application/json',
+            'Cache-Control': 'no-store'
+          },
+          body: JSON.stringify(meta60s)
+        };
+      }
+
       const user = verifyToken(tokenFromHeader);
       const db = await getDb();
       const quota = await getUserTemplateQuota(db, user);
@@ -139,7 +162,8 @@ export const handler = async (event) => {
       '3am-horror':             n8nCfg.webhooks?.template_3am_horror      || TEMPLATE_WEBHOOKS['3am-horror'],
       'time-travel-influencer': n8nCfg.webhooks?.template_time_travel_influencer || n8nCfg.webhooks?.timeTravelInfluencer || TEMPLATE_WEBHOOKS['time-travel-influencer'],
       'family-micro-drama':     process.env.N8N_FAMILY_WEBHOOK_URL || n8nCfg.webhooks?.template_family_micro_drama || n8nCfg.webhooks?.familyMicroDrama || TEMPLATE_WEBHOOKS['family-micro-drama'],
-      'islamic-stories-hindi':  n8nCfg.webhooks?.template_islamic_stories || n8nCfg.webhooks?.islamicStoriesHindi || n8nCfg.webhooks?.islamicStories || TEMPLATE_WEBHOOKS['islamic-stories-hindi']
+      'islamic-stories-hindi':  n8nCfg.webhooks?.template_islamic_stories || n8nCfg.webhooks?.islamicStoriesHindi || n8nCfg.webhooks?.islamicStories || TEMPLATE_WEBHOOKS['islamic-stories-hindi'],
+      'islamic-stories-60s':    n8nCfg.webhooks?.template_islamic_stories_60s || n8nCfg.webhooks?.islamicStories60s || TEMPLATE_WEBHOOKS['islamic-stories-60s']
     };
     const webhookUrl = dynamicWebhooks[templateId];
 
@@ -292,8 +316,8 @@ export const handler = async (event) => {
     const autoLogToSheet = payload.autoLogToSheet !== false;
 
     // Generate a unique thread ID for tracking
-    const threadId = payload.threadId || `thread-template-${templateId}-${Date.now()}`;
-    const sessionId = payload.sessionId || `session-${Date.now()}`;
+    const threadId = payload.threadId || `thread-template-${templateId}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const sessionId = payload.sessionId || `session-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const webhookSecret = process.env.SHORTSAI_WEBHOOK_SECRET || 's-vshorts-sec-9a8b7c6d5e4f3a2b1c0';
 
     const meta = TEMPLATE_META[templateId] || TEMPLATE_META['world-mysteries'];
@@ -305,6 +329,7 @@ export const handler = async (event) => {
       'time-travel-influencer': n8nCfg.productionWorkflows?.timeTravelInfluencer || 'WyTLaDtFXY1bEFsV',
       'family-micro-drama':     n8nCfg.productionWorkflows?.familyMicroDrama     || '3E6YwakGmqrXAmMG',
       'islamic-stories-hindi':  n8nCfg.productionWorkflows?.islamicStoriesHindi  || 'DVNFKAyjUfUvbWTY',
+      'islamic-stories-60s':    n8nCfg.productionWorkflows?.islamicStories60s    || '5fOYDWSeMbzNNNZg',
       'viral-shorts':           n8nCfg.productionWorkflows?.viralShorts          || '2ermdIJB2spqADin'
     };
     const workflowId = WORKFLOW_ID_MAP[templateId] || null;
@@ -483,6 +508,49 @@ export const handler = async (event) => {
           };
         }
       }
+    } else if (templateId === 'islamic-stories-60s') {
+      const storyMode60 = ['random', 'series', 'custom', 'season'].includes(payload.storyMode)
+        ? payload.storyMode
+        : 'random';
+
+      if (storyMode60 === 'custom') {
+        const customTopic60 = String(payload.customEpisodeTopic || '').trim() || String(payload.prompt || '').trim();
+        if (!customTopic60) {
+          return {
+            statusCode: 400,
+            headers: corsHeaders,
+            body: JSON.stringify({
+              success: false,
+              error: 'CUSTOM_TOPIC_REQUIRED',
+              message: 'Please enter a custom Islamic story idea before generating.'
+            })
+          };
+        }
+        if (customTopic60.length > 1500) {
+          return {
+            statusCode: 400,
+            headers: corsHeaders,
+            body: JSON.stringify({
+              success: false,
+              error: 'CUSTOM_TOPIC_TOO_LONG',
+              message: `Custom Islamic episode topic must not exceed 1500 characters (received ${customTopic60.length}).`
+            })
+          };
+        }
+      } else if (storyMode60 === 'series') {
+        const sid60 = String(payload.seriesId || '').trim();
+        if (!sid60) {
+          return {
+            statusCode: 400,
+            headers: corsHeaders,
+            body: JSON.stringify({
+              success: false,
+              error: 'SERIES_ID_REQUIRED',
+              message: 'No 60s Multi-Part Series is currently selected or available. Try Random Library or Custom Topic mode.'
+            })
+          };
+        }
+      }
     }
 
     // 3. Atomically record the generation in MongoDB
@@ -490,7 +558,7 @@ export const handler = async (event) => {
       try {
         const generationPrompt = templateId === 'family-micro-drama'
           ? (effectiveEpisodeMode === 'custom' ? effectiveCustomTopic : 'Next Episode in Season')
-          : templateId === 'islamic-stories-hindi'
+          : (templateId === 'islamic-stories-hindi' || templateId === 'islamic-stories-60s')
           ? (payload.storyMode === 'custom' ? (payload.customEpisodeTopic || payload.prompt || '').trim() : `${(payload.storyMode || 'random').toUpperCase()} mode${payload.seasonTag ? ' (' + payload.seasonTag + ')' : ''}${payload.seriesId ? ' (' + payload.seriesId + ')' : ''}`)
           : (payload.prompt || '').trim();
 
@@ -630,6 +698,64 @@ export const handler = async (event) => {
         characterImages: (payload.characterImages && typeof payload.characterImages === 'object') ? payload.characterImages : {},
         aspectRatio: payload.aspectRatio || '9:16',
         language: payload.language || 'Hindi',
+        visualStyle: payload.visualStyle || meta.visualStyle || 'Cinematic Realistic Historical',
+        voiceId: payload.voiceId || 'adam',
+        elevenLabsVoiceId: payload.elevenLabsVoiceId || '',
+        voiceSpeed: payload.voiceSpeed !== undefined ? Number(payload.voiceSpeed) : 1.20,
+        voiceVolume: payload.voiceVolume !== undefined ? Number(payload.voiceVolume) : 1.0,
+        musicId: resolvedMusicId,
+        musicTrackUrl: resolvedMusicUrl,
+        musicVolume: resolvedMusicVol,
+        subtitleSettings: payload.subtitleSettings || null,
+        subtitleStyle: payload.subtitleStyle || payload.subtitlePreset || 'hormozi',
+        privacyStatus: payload.privacyStatus || 'public',
+        timestamp: new Date().toISOString()
+      };
+    } else if (templateId === 'islamic-stories-60s') {
+      const storyMode = ['random', 'series', 'custom'].includes(payload.storyMode)
+        ? payload.storyMode
+        : 'random';
+      const seasonTag = '';
+      const seriesId = storyMode === 'series' ? String(payload.seriesId || '').trim() : '';
+      const customTopic = storyMode === 'custom'
+        ? (String(payload.customEpisodeTopic || '').trim() || String(payload.prompt || '').trim())
+        : '';
+
+      let displayPrompt = '';
+      if (storyMode === 'custom' && customTopic) {
+        displayPrompt = customTopic;
+      } else if (storyMode === 'series' && seriesId) {
+        displayPrompt = `Series: ${seriesId}`;
+      } else {
+        displayPrompt = 'Random Islamic Story (Curated 60s Library)';
+      }
+
+      postPayload = {
+        storyMode,
+        templateId: 'islamic-stories-60s',
+        templateName: 'Islamic Stories 60s [Hindi]',
+        showId: 'ISL-60-001',
+        ...(storyMode === 'series' ? { seriesId } : {}),
+        ...(storyMode === 'custom' ? { customEpisodeTopic: customTopic, prompt: customTopic } : {}),
+        seasonTag,
+        rawUserInput: displayPrompt,
+        userId: userId || 'anonymous',
+        userEmail: userEmail.toLowerCase(),
+        threadId,
+        sessionId,
+        callbackUrl,
+        webhookSecret,
+        autoUploadToYouTube,
+        userYouTubeAccessToken,
+        userYouTubeChannelId,
+        userYouTubeChannelTitle,
+        autoLogToSheet,
+        userSpreadsheetId,
+        userSheetAccessToken,
+        userSheetName: userSheetName || 'Production Log',
+        characterImages: (payload.characterImages && typeof payload.characterImages === 'object') ? payload.characterImages : {},
+        aspectRatio: '9:16',
+        language: 'Hindi',
         visualStyle: payload.visualStyle || meta.visualStyle || 'Cinematic Realistic Historical',
         voiceId: payload.voiceId || 'adam',
         elevenLabsVoiceId: payload.elevenLabsVoiceId || '',
@@ -879,27 +1005,45 @@ export const handler = async (event) => {
     console.log(`[generate-template] n8n response: status ${res.status}, body: ${respText.slice(0, 150)}`);
 
     if (!res.ok) {
+      let readableErr = `n8n template webhook returned HTTP ${res.status}. Any reserved credits were automatically refunded.`;
+      let rawErrCode = 'WORKFLOW_INACTIVE';
+      try {
+        const parsedResp = JSON.parse(respText);
+        const rawMsg = parsedResp?.message || parsedResp?.errorMessage || parsedResp?.error || '';
+        if (rawMsg && /no unused stories left/i.test(String(rawMsg))) {
+          readableErr = 'No unused stories left for this selection.';
+          rawErrCode = 'NO_UNUSED_STORIES';
+        } else if (rawMsg) {
+          readableErr = String(rawMsg);
+        }
+      } catch (_) {
+        if (/no unused stories left/i.test(respText)) {
+          readableErr = 'No unused stories left for this selection.';
+          rawErrCode = 'NO_UNUSED_STORIES';
+        }
+      }
       await reconcileGenerationRefund(db, {
         referenceId: tplRefId,
-        reason: `Template n8n HTTP ${res.status}`
+        reason: `Template n8n HTTP ${res.status}: ${readableErr}`
       }).catch(() => {});
       if (db) {
         await db.collection('template_generations').updateMany(
           { threadId },
-          { $set: { status: 'failed', refunded: true, errorMessage: `n8n HTTP ${res.status}`, updatedAt: new Date() } }
+          { $set: { status: 'failed', refunded: true, errorMessage: readableErr, updatedAt: new Date() } }
         ).catch(() => {});
         await db.collection('threads').updateOne(
           { threadId },
-          { $set: { status: 'FAILED', errorMessage: `n8n HTTP ${res.status}`, updatedAt: new Date() } }
+          { $set: { status: 'FAILED', errorMessage: readableErr, updatedAt: new Date() } }
         ).catch(() => {});
       }
       return {
-        statusCode: 502,
+        statusCode: rawErrCode === 'NO_UNUSED_STORIES' ? 409 : 502,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           success: false,
-          error: 'WORKFLOW_INACTIVE',
-          message: `n8n template webhook returned HTTP ${res.status}. Any reserved credits were automatically refunded.`
+          error: rawErrCode,
+          errorMessage: readableErr,
+          message: readableErr
         })
       };
     }

@@ -53,7 +53,7 @@ export const DEFAULT_BILLING_CONFIG = {
         fiestaAllowed: false,
         fiestaMaxModels: 1
       },
-      templatesAllowed: ['world-mysteries', '3am-horror', 'islamic-stories-hindi'],
+      templatesAllowed: ['world-mysteries', '3am-horror', 'islamic-stories-hindi', 'islamic-stories-60s'],
       director: {
         allowed: true,
         maxFreeRevisions: 3
@@ -328,6 +328,13 @@ export const DEFAULT_BILLING_CONFIG = {
         label: 'Islamic Stories [Hindi]',
         credits: 70,
         upstreamProfile: '1080p Full Stack + Sacred Guard (279 Nodes)',
+        minPlan: 'free',
+        enabled: true
+      },
+      'islamic-stories-60s': {
+        label: 'Islamic Stories 60s [Hindi]',
+        credits: 60,
+        upstreamProfile: '1080p Full Stack + Sacred Guard (4 Scenes - 60s)',
         minPlan: 'free',
         enabled: true
       }

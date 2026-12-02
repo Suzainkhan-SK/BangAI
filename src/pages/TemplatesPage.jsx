@@ -13,7 +13,8 @@ import { audioEngine } from '../audio/audioEngine';
 import { getAuthToken, openGoogleOAuthPopup, updateStoredUserBilling, verifySession } from '../utils/authClient';
 import { fetchPublicBillingCatalog } from '../utils/billingCatalog';
 import { VOICES, getVoiceById } from '../data/voices';
-import { getMusicTrackById } from '../data/musicTracks';
+import { MUSIC_TRACKS, getMusicTrackById } from '../data/musicTracks';
+import { J2V_SUBTITLE_STYLES } from '../lib/json2videoSubtitles';
 import { useVideoSettings } from '../state/videoSettings';
 import { useVoiceCatalog } from '../hooks/useVoiceCatalog';
 import { useBreakpoint } from '../hooks/useMediaQuery';
@@ -156,6 +157,29 @@ export const ACTIVE_TEMPLATES = [
     sampleLine: 'हज़रत सुलेमान अलैहिस्सलाम और चींटियों की वादी का अज़ीम वाक़िया',
     youtubeUrl: 'https://youtube.com/shorts/r3LTM0G7BTc',
     youtubeId: 'r3LTM0G7BTc'
+  },
+  {
+    id: 'islamic-stories-60s',
+    emoji: '🕌',
+    title: 'Islamic Stories 60s [Hindi]',
+    category: 'islamic',
+    label: 'Islamic Stories 60s',
+    desc: 'Autonomous 4-scene Hindi Islamic storytelling for YouTube Shorts. 60 seconds, verified Quranic and Sahih Hadith sources, full honorifics, luminous sacred rule, anti-repeat library.',
+    tagline: '60s · 4 Scenes · 1080p',
+    duration: '60s',
+    scenes: '4 Scenes',
+    resolution: '1080p',
+    demoImage: '/template-islamic-stories.jpg',
+    videoTitle: '60s Verified Islamic Short (Devanagari Hindi)',
+    specs: '60s · 4 Scenes · 1080p · 9:16 Vertical · Hindi',
+    color: '#0d9488',
+    aiBrain: 'Mistral Large 2512 & Kie Video',
+    badge: '🕌 60S · 4 SCENES',
+    isIslamicStories60s: true,
+    badges: ['Pure Devanagari', 'Verified Sources', 'Luminous Sacred Rule', 'Anti-Repeat Library', '9:16', '60s · 4 Scenes'],
+    sampleLine: 'क़ुरआन और सहीह हदीस पर मबनी 60 सेकंड का मुक़द्दस वाक़िया',
+    youtubeUrl: 'https://youtube.com/shorts/r3LTM0G7BTc',
+    youtubeId: 'r3LTM0G7BTc'
   }
 ];
 
@@ -261,6 +285,22 @@ export default function TemplatesPage({
   const [islamicCustomTopic, setIslamicCustomTopic] = useState('');
   const [islamicCharImageUrl, setIslamicCharImageUrl] = useState('');
 
+  // Islamic Stories 60s (islamic-stories-60s) isolated states — never affects 75s
+  const [islamic60sStoryMode, setIslamic60sStoryMode] = useState('random'); // 'random' | 'series' | 'custom' (or 'season' when season tags exist)
+  const [islamic60sSeriesList, setIslamic60sSeriesList] = useState([]);
+  const [islamic60sSeriesId, setIslamic60sSeriesId] = useState('');
+  const [islamic60sSeasons, setIslamic60sSeasons] = useState([]);
+  const [islamic60sSeasonTag, setIslamic60sSeasonTag] = useState('');
+  const [islamic60sMetaLoading, setIslamic60sMetaLoading] = useState(false);
+  const [islamic60sCustomTopic, setIslamic60sCustomTopic] = useState('');
+  const [islamic60sCharImageUrl, setIslamic60sCharImageUrl] = useState('');
+  const [islamic60sVoiceVolume, setIslamic60sVoiceVolume] = useState(1.0);
+  const [islamic60sMusicId, setIslamic60sMusicId] = useState(null);
+  const [islamic60sMusicVolume, setIslamic60sMusicVolume] = useState(null);
+  const [islamic60sSubtitleStyle, setIslamic60sSubtitleStyle] = useState(null);
+  const [islamic60sPrivacyStatus, setIslamic60sPrivacyStatus] = useState(null);
+  const [islamic60sAutoUpload, setIslamic60sAutoUpload] = useState(true);
+
   const [episodeMode, setEpisodeMode] = useState('next'); // 'next' | 'custom'
   const [customEpisodeIdea, setCustomEpisodeIdea] = useState('');
 
@@ -338,13 +378,40 @@ export default function TemplatesPage({
     if (!tpl) return 65;
     const tplId = tpl.id;
     const isNative = tplId === 'time-travel-influencer' || tplId === 'family-micro-drama' || !!tpl.isNativeVoice;
-    const fallback = tplId === 'islamic-stories-hindi' ? 70 : (isNative ? 45 : 65);
+    const fallback = tplId === 'islamic-stories-60s' ? 60 : (tplId === 'islamic-stories-hindi' ? 70 : (isNative ? 45 : 65));
     const raw = templateCreditCosts?.[tplId]?.credits ?? fallback;
     return Math.max(1, Math.round(Number(raw) * (promoMultiplier || 1)));
   };
 
+  const fetchIslamic60sMeta = async (forceRefresh = false) => {
+    setIslamic60sMetaLoading(true);
+    try {
+      const res = await fetch(`/.netlify/functions/generate-template?action=islamic-60s-meta${forceRefresh ? '&refresh=true' : ''}&_t=${Date.now()}`);
+      if (res.ok) {
+        const meta = await res.json();
+        const sList = Array.isArray(meta?.series) ? meta.series : [];
+        const seasonList = Array.isArray(meta?.seasons) ? meta.seasons : [];
+        setIslamic60sSeriesList(sList);
+        setIslamic60sSeasons(seasonList);
+        if (sList.length > 0) {
+          setIslamic60sSeriesId(prev => (prev && sList.some(s => s.seriesId === prev) ? prev : sList[0].seriesId));
+        } else {
+          setIslamic60sSeriesId('');
+        }
+        if (seasonList.length === 0 && islamic60sStoryMode === 'season') {
+          setIslamic60sStoryMode('random');
+        }
+      }
+    } catch (e) {
+      console.warn('[TemplatesPage] fetchIslamic60sMeta error:', e);
+    } finally {
+      setIslamic60sMetaLoading(false);
+    }
+  };
+
   useEffect(() => {
     fetchQuotaStatus();
+    fetchIslamic60sMeta(false);
     let cancelled = false;
     fetchPublicBillingCatalog().then((cat) => {
       if (cancelled || !cat) return;
@@ -389,6 +456,11 @@ export default function TemplatesPage({
     islamicSeriesId: 'ISL-SER-001',
     islamicCustomTopic: '',
     islamicCharImageUrl: '',
+    // Islamic Stories 60s
+    islamic60sStoryMode: 'random',
+    islamic60sSeriesId: '',
+    islamic60sCustomTopic: '',
+    islamic60sCharImageUrl: '',
     // Time Travel Influencer
     timeTravelStoryMode: 'library',
     timeTravelTopic: '',
@@ -436,6 +508,10 @@ export default function TemplatesPage({
             islamicSeriesId: data.automation.islamicSeriesId || 'ISL-SER-001',
             islamicCustomTopic: data.automation.islamicCustomTopic || '',
             islamicCharImageUrl: data.automation.islamicCharImageUrl || '',
+            islamic60sStoryMode: data.automation.islamic60sStoryMode || 'random',
+            islamic60sSeriesId: data.automation.islamic60sSeriesId || '',
+            islamic60sCustomTopic: data.automation.islamic60sCustomTopic || '',
+            islamic60sCharImageUrl: data.automation.islamic60sCharImageUrl || '',
             timeTravelStoryMode: data.automation.timeTravelStoryMode || 'library',
             timeTravelTopic: data.automation.timeTravelTopic || '',
             timeTravelSeriesMode: data.automation.timeTravelSeriesMode || 'new',
@@ -595,12 +671,15 @@ export default function TemplatesPage({
       const runMusicVol = isNoMusic ? 0 : (videoSettings?.musicVolume ?? automationConfig.musicVolume ?? 0.08);
       const runMusicTrackUrl = isNoMusic ? '' : (videoSettings?.musicTrackUrl || '');
       const isIslamic = automationConfig.templateId === 'islamic-stories-hindi';
+      const isIslamic60s = automationConfig.templateId === 'islamic-stories-60s';
       const isTimeTravel = automationConfig.templateId === 'time-travel-influencer';
       const isFamilyDrama = automationConfig.templateId === 'family-micro-drama';
 
       let runTopic = automationConfig.topic || '';
       if (isIslamic && automationConfig.islamicStoryMode === 'custom') {
         runTopic = automationConfig.islamicCustomTopic || automationConfig.topic || '';
+      } else if (isIslamic60s && (automationConfig.islamic60sStoryMode || 'random') === 'custom') {
+        runTopic = automationConfig.islamic60sCustomTopic || automationConfig.topic || '';
       } else if (isTimeTravel && automationConfig.timeTravelStoryMode === 'custom') {
         runTopic = automationConfig.timeTravelTopic || automationConfig.topic || '';
       } else if (isFamilyDrama && automationConfig.familyEpisodeMode === 'custom') {
@@ -625,6 +704,11 @@ export default function TemplatesPage({
           islamicSeriesId: automationConfig.islamicSeriesId || 'ISL-SER-001',
           islamicCustomTopic: automationConfig.islamicCustomTopic || '',
           islamicCharImageUrl: automationConfig.islamicCharImageUrl || '',
+          // Islamic Stories 60s
+          islamic60sStoryMode: automationConfig.islamic60sStoryMode || 'random',
+          islamic60sSeriesId: automationConfig.islamic60sSeriesId || '',
+          islamic60sCustomTopic: automationConfig.islamic60sCustomTopic || '',
+          islamic60sCharImageUrl: automationConfig.islamic60sCharImageUrl || '',
           // Time Travel Influencer
           timeTravelStoryMode: automationConfig.timeTravelStoryMode || 'library',
           timeTravelTopic: automationConfig.timeTravelTopic || '',
@@ -1042,15 +1126,22 @@ export default function TemplatesPage({
             setLaunchingId(null);
             audioEngine.playSfx('warning');
 
-            const canRetryAt = data.canRetryAt || new Date(Date.now() + (data.retryCooldownSeconds || 300) * 1000).toISOString();
+            const combinedErr = `${data.errorMessage || ''} ${data.detailedError || ''}`;
+            const isNoUnused = /no unused stories left/i.test(combinedErr);
+            const canRetryAt = isNoUnused
+              ? null
+              : (data.canRetryAt || new Date(Date.now() + (data.retryCooldownSeconds || 300) * 1000).toISOString());
             setFailedExecutionInfo({
               threadId: generatingThreadId,
               templateId: generatingTemplateId,
-              errorMessage: data.errorMessage || 'Our AI rendering engine encountered an unexpected hiccup. Your credit has been preserved.',
+              isNoUnused,
+              errorMessage: isNoUnused
+                ? 'No unused stories left for this selection.'
+                : (data.errorMessage || 'Our AI rendering engine encountered an unexpected hiccup. Your credit has been preserved.'),
               detailedError: data.detailedError || null,
               failedNode: data.failedNode || null,
               canRetryAt,
-              retryCooldownSeconds: data.retryCooldownSeconds || 300,
+              retryCooldownSeconds: isNoUnused ? 0 : (data.retryCooldownSeconds || 300),
               topic: (customTopics[generatingTemplateId] || '').trim()
             });
 
@@ -1143,7 +1234,7 @@ export default function TemplatesPage({
       return;
     }
 
-    if (isChannelTokenExpired) {
+    if (isChannelTokenExpired && !(templateId === 'islamic-stories-60s' && !islamic60sAutoUpload)) {
       audioEngine.playSfx('warning');
       setErrorMsg(`⚠️ YouTube Authorization Expired: The connection for "${selectedChannel?.title || selectedChannel?.channelTitle || 'your channel'}" has expired. Please click Reconnect before launching.`);
       return;
@@ -1156,11 +1247,27 @@ export default function TemplatesPage({
       setErrorMsg('✍️ Please enter your custom Islamic episode topic before generating.');
       return;
     }
+    if (templateId === 'islamic-stories-60s') {
+      if (islamic60sStoryMode === 'custom' && !islamic60sCustomTopic.trim()) {
+        audioEngine.playSfx('warning');
+        setCustomizingId('islamic-stories-60s');
+        setErrorMsg('✍️ Please enter your custom 60s Islamic story topic before generating.');
+        return;
+      }
+      if (islamic60sStoryMode === 'series' && (!islamic60sSeriesId || islamic60sSeriesList.length === 0)) {
+        audioEngine.playSfx('warning');
+        setCustomizingId('islamic-stories-60s');
+        setErrorMsg('📖 No 60s Multi-Part Series are available in the sheet yet. Choose Random Library or Custom Topic instead.');
+        return;
+      }
+    }
     const effectiveRunTopic = templateId === 'islamic-stories-hindi'
       ? (islamicStoryMode === 'custom' ? islamicCustomTopic.trim() : '')
-      : targetTopic;
-    const newThreadId = `thread-template-${templateId}-${Date.now()}`;
-    const sessionId = `session-${Date.now()}`;
+      : (templateId === 'islamic-stories-60s'
+        ? (islamic60sStoryMode === 'custom' ? islamic60sCustomTopic.trim() : '')
+        : targetTopic);
+    const newThreadId = `thread-template-${templateId}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const sessionId = `session-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
     setLaunchingId(templateId);
     setIsGenerating(true);
@@ -1231,11 +1338,54 @@ export default function TemplatesPage({
       const chName = selectedChannel?.characterName || '';
       const chGender = selectedChannel?.characterGender || '';
 
-      const res = await fetch('/.netlify/functions/generate-template', {
-        method: 'POST',
-        signal: controller.signal,
-        headers: { 'Content-Type': 'application/json', 'Authorization': token ? `Bearer ${token}` : '' },
-        body: JSON.stringify({
+      let launchRequestBody;
+      if (templateId === 'islamic-stories-60s') {
+        const mode60 = (islamic60sStoryMode === 'season' && islamic60sSeasons.length === 0) ? 'random' : islamic60sStoryMode;
+        const mId60 = islamic60sMusicId !== null ? islamic60sMusicId : chosenMusicId;
+        const isNoMusic60 = mId60 === 'none' || !mId60;
+        const mTrack60 = isNoMusic60 ? null : getMusicTrackById(mId60);
+        const mUrl60 = isNoMusic60 ? '' : (mTrack60?.audioUrl || (mId60 === chosenMusicId ? chosenMusicUrl : '') || '');
+        const mVol60 = isNoMusic60 ? 0 : (islamic60sMusicVolume !== null ? Number(islamic60sMusicVolume) : chosenMusicVol);
+        const subStyle60 = islamic60sSubtitleStyle || chosenSubtitlePreset;
+        const subSettings60 = videoSettings?.subtitleSettings
+          ? {
+              ...videoSettings.subtitleSettings,
+              ...(islamic60sSubtitleStyle ? { style: islamic60sSubtitleStyle, presetId: islamic60sSubtitleStyle } : {})
+            }
+          : (islamic60sSubtitleStyle ? { style: islamic60sSubtitleStyle, presetId: islamic60sSubtitleStyle } : null);
+        const privacy60 = islamic60sPrivacyStatus || videoSettings?.privacyStatus || 'public';
+
+        launchRequestBody = {
+          templateId: 'islamic-stories-60s',
+          templateName: 'Islamic Stories 60s [Hindi]',
+          showId: 'ISL-60-001',
+          storyMode: mode60,
+          seasonTag: '',
+          ...(mode60 === 'series' ? { seriesId: islamic60sSeriesId } : {}),
+          ...(mode60 === 'custom' ? { customEpisodeTopic: islamic60sCustomTopic.trim(), prompt: islamic60sCustomTopic.trim() } : {}),
+          characterImages: islamic60sCharImageUrl.trim() ? { custom: islamic60sCharImageUrl.trim() } : {},
+          threadId: newThreadId,
+          sessionId,
+          selectedChannelId: targetChannelToUse,
+          token,
+          autoUploadToYouTube: islamic60sAutoUpload,
+          privacyStatus: privacy60,
+          aspectRatio: '9:16',
+          language: 'Hindi',
+          visualStyle: targetTpl.visualStyle || 'Cinematic Realistic Historical',
+          voiceId: activeVoiceObj?.id || voiceId,
+          elevenLabsVoiceId,
+          voiceSpeed: clampedSpeed,
+          voiceVolume: Number(islamic60sVoiceVolume ?? videoSettings?.voiceVolume ?? 1.0),
+          musicId: mId60,
+          musicTrackUrl: mUrl60,
+          musicVolume: mVol60,
+          subtitleSettings: subSettings60,
+          subtitleStyle: subStyle60,
+          isRetry
+        };
+      } else {
+        launchRequestBody = {
           templateId,
           threadId: newThreadId,
           sessionId,
@@ -1270,7 +1420,14 @@ export default function TemplatesPage({
           channelCharacterName: templateId === 'time-travel-influencer' ? chName : undefined,
           channelCharacterGender: templateId === 'time-travel-influencer' ? chGender : undefined,
           isRetry
-        })
+        };
+      }
+
+      const res = await fetch('/.netlify/functions/generate-template', {
+        method: 'POST',
+        signal: controller.signal,
+        headers: { 'Content-Type': 'application/json', 'Authorization': token ? `Bearer ${token}` : '' },
+        body: JSON.stringify(launchRequestBody)
       });
 
       if (controller.signal.aborted) return;
@@ -1304,7 +1461,26 @@ export default function TemplatesPage({
       if (data.billing) {
         updateStoredUserBilling(data.billing);
       }
-      if (!res.ok || !data.success) throw new Error(data.message || data.error || 'Failed to dispatch template workflow');
+      if (!res.ok || !data.success) {
+        const errText = data.message || data.errorMessage || data.error || 'Failed to dispatch template workflow';
+        if (/no unused stories left/i.test(errText)) {
+          audioEngine.playSfx('warning');
+          setFailedExecutionInfo({
+            threadId: newThreadId,
+            templateId,
+            isNoUnused: true,
+            errorMessage: 'No unused stories left for this selection.',
+            detailedError: errText,
+            canRetryAt: null,
+            retryCooldownSeconds: 0,
+            topic: effectiveRunTopic
+          });
+          setIsGenerating(false);
+          setLaunchingId(null);
+          return;
+        }
+        throw new Error(errText);
+      }
 
       // Optimistically update quota and refresh from backend
       setQuotaStatus(prev => ({
@@ -2167,7 +2343,7 @@ export default function TemplatesPage({
                   <div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: '6px' }}>
                       <h4 style={{ margin: 0, fontSize: '17px', fontWeight: 800, color: 'var(--text-primary)', letterSpacing: '-0.01em' }}>
-                        Generation Encountered an Issue
+                        {failedExecutionInfo.isNoUnused ? 'Library Stories Exhausted for This Selection' : 'Generation Encountered an Issue'}
                       </h4>
                       <span style={{
                         background: 'rgba(34, 197, 94, 0.15)', border: '1px solid rgba(34, 197, 94, 0.35)',
@@ -2179,8 +2355,50 @@ export default function TemplatesPage({
                       </span>
                     </div>
                     <p style={{ margin: '0 0 10px 0', fontSize: '13.5px', color: 'var(--text-secondary)', lineHeight: 1.55 }}>
-                      {failedExecutionInfo.errorMessage || "Our AI rendering engine encountered an unexpected hiccup while processing your video. Don't worry — your credit has been 100% preserved and restored to your account."}
+                      {failedExecutionInfo.isNoUnused
+                        ? 'No unused stories left for this selection. Switch to Custom Topic to write your own idea or Multi-Part Series to continue a storyline.'
+                        : (failedExecutionInfo.errorMessage || "Our AI rendering engine encountered an unexpected hiccup while processing your video. Don't worry — your credit has been 100% preserved and restored to your account.")}
                     </p>
+                    {failedExecutionInfo.isNoUnused && (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '10px' }}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            audioEngine.playSfx('click');
+                            const tid = failedExecutionInfo.templateId || 'islamic-stories-60s';
+                            if (tid === 'islamic-stories-60s') setIslamic60sStoryMode('custom');
+                            else setIslamicStoryMode('custom');
+                            setCustomizingId(tid);
+                            setFailedExecutionInfo(null);
+                          }}
+                          style={{
+                            padding: '7px 12px', borderRadius: '9px',
+                            background: 'rgba(13, 148, 136, 0.15)', border: '1px solid rgba(13, 148, 136, 0.45)',
+                            color: '#14b8a6', fontSize: '12px', fontWeight: 700, cursor: 'pointer'
+                          }}
+                        >
+                          ✍️ Try Custom Topic
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            audioEngine.playSfx('click');
+                            const tid = failedExecutionInfo.templateId || 'islamic-stories-60s';
+                            if (tid === 'islamic-stories-60s') setIslamic60sStoryMode('series');
+                            else setIslamicStoryMode('series');
+                            setCustomizingId(tid);
+                            setFailedExecutionInfo(null);
+                          }}
+                          style={{
+                            padding: '7px 12px', borderRadius: '9px',
+                            background: 'var(--bg-elevated)', border: '1px solid var(--border-medium)',
+                            color: 'var(--text-primary)', fontSize: '12px', fontWeight: 700, cursor: 'pointer'
+                          }}
+                        >
+                          📖 Open Multi-Part Series
+                        </button>
+                      </div>
+                    )}
                     {failedExecutionInfo.topic && (
                       <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '8px' }}>
                         <strong>Topic:</strong> "{failedExecutionInfo.topic}"
@@ -2294,6 +2512,7 @@ export default function TemplatesPage({
                   const isTimeTravel = tpl.id === 'time-travel-influencer';
                   const isFamilyDrama = tpl.id === 'family-micro-drama';
                   const isIslamicStories = tpl.id === 'islamic-stories-hindi';
+                  const isIslamicStories60s = tpl.id === 'islamic-stories-60s';
                   const isNativeAudio = isTimeTravel || isFamilyDrama || !!tpl.isNativeVoice;
                   const missingCast = GHAR_KI_KAHANI_CHARACTERS.filter(c => c.required && !castPhotos[c.id]);
                   const hasRequiredGkkCast = missingCast.length === 0;
@@ -2485,6 +2704,49 @@ export default function TemplatesPage({
                           </span>
                         </div>
 
+                        {/* Visible Story Mode selector directly on 60s card (Festive Season hidden until season stories exist) */}
+                        {isIslamicStories60s && (
+                          <div style={{
+                            padding: '10px', borderRadius: '10px',
+                            background: 'rgba(13, 148, 136, 0.06)', border: '1px solid rgba(13, 148, 136, 0.22)',
+                            display: 'flex', flexDirection: 'column', gap: '8px'
+                          }}>
+                            <div style={{ fontSize: '10px', fontWeight: 700, color: '#0d9488', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                              🕌 Story Mode
+                            </div>
+                            <div style={{ display: 'grid', gridTemplateColumns: islamic60sSeasons.length > 0 ? 'repeat(2, 1fr)' : 'repeat(3, 1fr)', gap: '6px' }}>
+                              {[
+                                { id: 'random', label: '🎲 Random Library' },
+                                { id: 'series', label: '📖 Multi-Part Series' },
+                                { id: 'custom', label: '✍️ Custom Topic' },
+                                ...(islamic60sSeasons.length > 0 ? [{ id: 'season', label: '🌙 Festive Season' }] : [])
+                              ].map(m => (
+                                <button
+                                  key={m.id}
+                                  type="button"
+                                  onClick={() => {
+                                    audioEngine.playSfx('click');
+                                    setIslamic60sStoryMode(m.id);
+                                    if (m.id === 'custom' || m.id === 'series' || m.id === 'season') {
+                                      setCustomizingId(tpl.id);
+                                    }
+                                  }}
+                                  style={{
+                                    padding: '6px 6px', borderRadius: '7px', cursor: 'pointer',
+                                    background: islamic60sStoryMode === m.id ? 'rgba(13, 148, 136, 0.16)' : 'var(--bg-card)',
+                                    border: islamic60sStoryMode === m.id ? '1.5px solid #0d9488' : '1px solid var(--border-subtle)',
+                                    color: islamic60sStoryMode === m.id ? '#14b8a6' : 'var(--text-secondary)',
+                                    fontSize: '10.5px', fontWeight: islamic60sStoryMode === m.id ? 700 : 500,
+                                    textAlign: 'center', transition: 'all 0.15s ease'
+                                  }}
+                                >
+                                  {m.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
                         {/* ── Customization Accordion ── */}
                         <div style={{ marginTop: 'auto' }}>
                           <button
@@ -2513,6 +2775,8 @@ export default function TemplatesPage({
                                   ? 'Customize Topic, Gender & Photo (Optional)'
                                   : isIslamicStories
                                   ? 'Customize Story Mode, Voice & Photo (Optional)'
+                                  : isIslamicStories60s
+                                  ? 'Customize Story Mode, Audio, Subtitles & Photo'
                                   : 'Customize Topic, Voice & Speed'}
                               </span>
                             </span>
@@ -2527,7 +2791,7 @@ export default function TemplatesPage({
                               display: 'flex', flexDirection: 'column', gap: '10px'
                             }}>
                               {/* Custom Topic Input (For standard narration templates only) */}
-                              {!isNativeAudio && !isIslamicStories && (
+                              {!isNativeAudio && !isIslamicStories && !isIslamicStories60s && (
                                 <div>
                                   <label style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px', marginBottom: '4px', textTransform: 'uppercase' }}>
                                     <Type size={11} /> Specific Topic (Optional)
@@ -2696,6 +2960,290 @@ export default function TemplatesPage({
                                   }}>
                                     ✨ 100% Devanagari Hindi narration, authentic Quran & Sahih Hadith sources, and luminous white-light rule for sacred figures.
                                   </div>
+                                </div>
+                              )}
+
+                              {isIslamicStories60s && (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                                  {/* 1. STORY MODE SELECTION (Festive Season hidden until season stories exist) */}
+                                  <div>
+                                    <label style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px', marginBottom: '6px', textTransform: 'uppercase' }}>
+                                      <span>🕌</span> 60s Story Mode
+                                    </label>
+                                    <div style={{ display: 'grid', gridTemplateColumns: islamic60sSeasons.length > 0 ? '1fr 1fr' : '1fr', gap: '6px' }}>
+                                      {[
+                                        { id: 'random', label: '🎲 Random Library', sub: 'Anti-Repeat 60s Library' },
+                                        { id: 'series', label: '📖 Multi-Part Series', sub: islamic60sSeriesList.length > 0 ? `${islamic60sSeriesList.length} 60s Series` : '60s Series Sheet' },
+                                        { id: 'custom', label: '✍️ Custom Topic', sub: 'Your Own 60s Story Idea' },
+                                        ...(islamic60sSeasons.length > 0 ? [{ id: 'season', label: '🌙 Festive Season', sub: 'Seasonal 60s Library' }] : [])
+                                      ].map(m => (
+                                        <button
+                                          key={m.id}
+                                          type="button"
+                                          onClick={() => {
+                                            if (typeof audioEngine !== 'undefined') audioEngine.playSfx('click');
+                                            setIslamic60sStoryMode(m.id);
+                                          }}
+                                          style={{
+                                            padding: '8px 10px', borderRadius: '8px', cursor: 'pointer',
+                                            background: islamic60sStoryMode === m.id ? 'rgba(13, 148, 136, 0.15)' : 'var(--bg-card)',
+                                            border: islamic60sStoryMode === m.id ? '1.5px solid #0d9488' : '1px solid var(--border-subtle)',
+                                            color: islamic60sStoryMode === m.id ? '#14b8a6' : 'var(--text-secondary)',
+                                            fontSize: '11px', fontWeight: islamic60sStoryMode === m.id ? 700 : 500,
+                                            display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '2px',
+                                            transition: 'all 0.15s ease'
+                                          }}
+                                        >
+                                          <span>{m.label}</span>
+                                          <span style={{ fontSize: '9px', opacity: 0.8 }}>{m.sub}</span>
+                                        </button>
+                                      ))}
+                                    </div>
+                                  </div>
+
+                                  {/* 2. MODE SPECIFIC CONTROLS */}
+                                  {islamic60sStoryMode === 'series' && (
+                                    <div>
+                                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' }}>
+                                        <label style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                                          📖 60s Multi-Part Series
+                                        </label>
+                                        <button
+                                          type="button"
+                                          onClick={() => fetchIslamic60sMeta(true)}
+                                          style={{ background: 'none', border: 'none', color: '#14b8a6', fontSize: '10px', fontWeight: 700, cursor: 'pointer', padding: 0 }}
+                                        >
+                                          {islamic60sMetaLoading ? 'Refreshing...' : '↻ Refresh Series'}
+                                        </button>
+                                      </div>
+
+                                      {islamic60sSeriesList.length === 0 ? (
+                                        <div style={{
+                                          padding: '10px 12px', borderRadius: '8px',
+                                          background: 'var(--bg-card)', border: '1px dashed rgba(13, 148, 136, 0.4)',
+                                          display: 'flex', flexDirection: 'column', gap: '6px'
+                                        }}>
+                                          <div style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--text-primary)' }}>
+                                            No 60s Multi-Part Series published yet
+                                          </div>
+                                          <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', lineHeight: 1.45 }}>
+                                            The 60s series arcs are being authored and will appear automatically from the 60s Series tab once available.
+                                          </div>
+                                          <div style={{ display: 'flex', gap: '6px', marginTop: '2px' }}>
+                                            <button
+                                              type="button"
+                                              onClick={() => setIslamic60sStoryMode('random')}
+                                              style={{ padding: '4px 8px', borderRadius: '6px', background: 'rgba(13, 148, 136, 0.14)', border: '1px solid rgba(13, 148, 136, 0.35)', color: '#14b8a6', fontSize: '10.5px', fontWeight: 700, cursor: 'pointer' }}
+                                            >
+                                              Use Random Library
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => setIslamic60sStoryMode('custom')}
+                                              style={{ padding: '4px 8px', borderRadius: '6px', background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)', color: 'var(--text-secondary)', fontSize: '10.5px', fontWeight: 600, cursor: 'pointer' }}
+                                            >
+                                              Use Custom Topic
+                                            </button>
+                                          </div>
+                                        </div>
+                                      ) : (
+                                        <>
+                                          <select
+                                            value={islamic60sSeriesId}
+                                            onChange={e => setIslamic60sSeriesId(e.target.value)}
+                                            style={{
+                                              width: '100%', padding: '8px 10px', borderRadius: '8px',
+                                              background: 'var(--bg-card)', color: 'var(--text-primary)',
+                                              border: '1px solid var(--border-subtle)', fontSize: '12px', outline: 'none'
+                                            }}
+                                          >
+                                            {islamic60sSeriesList.map(s => (
+                                              <option key={s.seriesId} value={s.seriesId}>
+                                                {s.title}{s.titleHi && s.titleHi !== s.title ? ` — ${s.titleHi}` : ''}{s.totalParts ? ` (${s.totalParts} Parts)` : ''}
+                                              </option>
+                                            ))}
+                                          </select>
+                                          <span style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: '4px', display: 'block' }}>
+                                            ⚡ Workflow automatically picks the next uncompleted part in this series for your account.
+                                          </span>
+                                        </>
+                                      )}
+                                    </div>
+                                  )}
+
+                                  {islamic60sStoryMode === 'season' && islamic60sSeasons.length > 0 && (
+                                    <div>
+                                      <label style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)', display: 'block', marginBottom: '4px', textTransform: 'uppercase' }}>
+                                        🌙 Select Festive Season
+                                      </label>
+                                      <select
+                                        value={islamic60sSeasonTag || islamic60sSeasons[0]}
+                                        onChange={e => setIslamic60sSeasonTag(e.target.value)}
+                                        style={{
+                                          width: '100%', padding: '8px 10px', borderRadius: '8px',
+                                          background: 'var(--bg-card)', color: 'var(--text-primary)',
+                                          border: '1px solid var(--border-subtle)', fontSize: '12px', outline: 'none'
+                                        }}
+                                      >
+                                        {islamic60sSeasons.map(tag => (
+                                          <option key={tag} value={tag}>{tag}</option>
+                                        ))}
+                                      </select>
+                                    </div>
+                                  )}
+
+                                  {islamic60sStoryMode === 'custom' && (
+                                    <div>
+                                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
+                                        <label style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                                          ✍️ Custom 60s Story Topic
+                                        </label>
+                                        <span style={{ fontSize: '10px', color: islamic60sCustomTopic.length > 1400 ? '#ef4444' : 'var(--text-muted)', fontWeight: islamic60sCustomTopic.length > 1400 ? 700 : 400 }}>
+                                          {islamic60sCustomTopic.length}/1500
+                                        </span>
+                                      </div>
+                                      <textarea
+                                        value={islamic60sCustomTopic}
+                                        onChange={e => setIslamic60sCustomTopic(e.target.value.slice(0, 1500))}
+                                        maxLength={1500}
+                                        rows={4}
+                                        placeholder="e.g. हज़रत यूनुस अलैहिस्सलाम की दुआ, या कोई 60 सेकंड का मुक़द्दस वाक़िया..."
+                                        style={{
+                                          width: '100%', padding: '8px 10px', borderRadius: '8px',
+                                          border: islamic60sCustomTopic.trim() ? '1.5px solid #0d9488' : '1px solid var(--border-subtle)',
+                                          background: 'var(--bg-card)', color: 'var(--text-primary)',
+                                          fontSize: '12px', outline: 'none', resize: 'vertical', boxSizing: 'border-box'
+                                        }}
+                                      />
+                                    </div>
+                                  )}
+
+                                  {/* Optional Character Photo */}
+                                  <div>
+                                    <label style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px', marginBottom: '4px', textTransform: 'uppercase' }}>
+                                      <span>🖼️</span> Custom Character Photo (Optional URL)
+                                    </label>
+                                    <input
+                                      type="text"
+                                      value={islamic60sCharImageUrl}
+                                      onChange={e => setIslamic60sCharImageUrl(e.target.value)}
+                                      placeholder="https://example.com/character.jpg (optional)"
+                                      style={{
+                                        width: '100%', padding: '8px 10px', borderRadius: '8px',
+                                        background: 'var(--bg-card)', color: 'var(--text-primary)',
+                                        border: '1px solid var(--border-subtle)', fontSize: '12px', boxSizing: 'border-box', outline: 'none'
+                                      }}
+                                    />
+                                  </div>
+
+                                  {/* Voice Volume */}
+                                  <div>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '3px' }}>
+                                      <span style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>🔊 Voice Volume</span>
+                                      <span style={{ fontSize: '10px', fontWeight: 700, color: '#14b8a6' }}>{Math.round(Number(islamic60sVoiceVolume ?? 1.0) * 100)}%</span>
+                                    </div>
+                                    <input
+                                      type="range" min={0} max={2} step={0.1}
+                                      value={islamic60sVoiceVolume}
+                                      onChange={e => setIslamic60sVoiceVolume(parseFloat(e.target.value))}
+                                      style={{ width: '100%', accentColor: '#0d9488', cursor: 'pointer' }}
+                                    />
+                                  </div>
+
+                                  {/* Background Music & Music Volume */}
+                                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                                    <div>
+                                      <label style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', display: 'block', marginBottom: '3px', textTransform: 'uppercase' }}>
+                                        🎵 Background Music
+                                      </label>
+                                      <select
+                                        value={islamic60sMusicId !== null ? islamic60sMusicId : (videoSettings?.musicId || 'none')}
+                                        onChange={e => setIslamic60sMusicId(e.target.value)}
+                                        style={{
+                                          width: '100%', padding: '6px 8px', borderRadius: '7px',
+                                          background: 'var(--bg-card)', color: 'var(--text-primary)',
+                                          border: '1px solid var(--border-subtle)', fontSize: '11px', outline: 'none'
+                                        }}
+                                      >
+                                        {MUSIC_TRACKS.map(track => (
+                                          <option key={track.id} value={track.id}>{track.name}</option>
+                                        ))}
+                                      </select>
+                                    </div>
+                                    <div>
+                                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '3px' }}>
+                                        <span style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Music Vol</span>
+                                        <span style={{ fontSize: '10px', fontWeight: 700, color: '#14b8a6' }}>
+                                          {Math.round(Number(islamic60sMusicVolume !== null ? islamic60sMusicVolume : (videoSettings?.musicVolume ?? 0.08)) * 100)}%
+                                        </span>
+                                      </div>
+                                      <input
+                                        type="range" min={0} max={0.4} step={0.02}
+                                        value={islamic60sMusicVolume !== null ? islamic60sMusicVolume : (videoSettings?.musicVolume ?? 0.08)}
+                                        onChange={e => setIslamic60sMusicVolume(parseFloat(e.target.value))}
+                                        style={{ width: '100%', accentColor: '#0d9488', cursor: 'pointer', marginTop: '6px' }}
+                                      />
+                                    </div>
+                                  </div>
+
+                                  {/* Subtitle Style & YouTube Privacy */}
+                                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                                    <div>
+                                      <label style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', display: 'block', marginBottom: '3px', textTransform: 'uppercase' }}>
+                                        💬 Subtitle Style
+                                      </label>
+                                      <select
+                                        value={islamic60sSubtitleStyle || videoSettings?.subtitleSettings?.style || 'classic-progressive'}
+                                        onChange={e => setIslamic60sSubtitleStyle(e.target.value)}
+                                        style={{
+                                          width: '100%', padding: '6px 8px', borderRadius: '7px',
+                                          background: 'var(--bg-card)', color: 'var(--text-primary)',
+                                          border: '1px solid var(--border-subtle)', fontSize: '11px', outline: 'none'
+                                        }}
+                                      >
+                                        {J2V_SUBTITLE_STYLES.map(st => (
+                                          <option key={st} value={st}>{st}</option>
+                                        ))}
+                                      </select>
+                                    </div>
+                                    <div>
+                                      <label style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', display: 'block', marginBottom: '3px', textTransform: 'uppercase' }}>
+                                        🔒 YouTube Privacy
+                                      </label>
+                                      <select
+                                        value={islamic60sPrivacyStatus || videoSettings?.privacyStatus || 'public'}
+                                        onChange={e => setIslamic60sPrivacyStatus(e.target.value)}
+                                        style={{
+                                          width: '100%', padding: '6px 8px', borderRadius: '7px',
+                                          background: 'var(--bg-card)', color: 'var(--text-primary)',
+                                          border: '1px solid var(--border-subtle)', fontSize: '11px', outline: 'none'
+                                        }}
+                                      >
+                                        <option value="public">Public</option>
+                                        <option value="unlisted">Unlisted</option>
+                                        <option value="private">Private</option>
+                                      </select>
+                                    </div>
+                                  </div>
+
+                                  {/* Auto-upload to YouTube toggle */}
+                                  <label style={{
+                                    display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                                    padding: '7px 10px', borderRadius: '8px',
+                                    background: 'var(--bg-card)', border: '1px solid var(--border-subtle)',
+                                    cursor: 'pointer'
+                                  }}>
+                                    <span style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                      <YouTubeIcon size={13} />
+                                      <span>Auto-Upload to YouTube Shorts</span>
+                                    </span>
+                                    <input
+                                      type="checkbox"
+                                      checked={islamic60sAutoUpload}
+                                      onChange={e => setIslamic60sAutoUpload(e.target.checked)}
+                                      style={{ accentColor: '#0d9488', width: '15px', height: '15px', cursor: 'pointer' }}
+                                    />
+                                  </label>
                                 </div>
                               )}
                               
@@ -3634,15 +4182,21 @@ export default function TemplatesPage({
                                       islamicSeriesId: islamicSeriesId || prev.islamicSeriesId || 'ISL-SER-001',
                                       islamicCustomTopic: islamicCustomTopic || prev.islamicCustomTopic || '',
                                       islamicCharImageUrl: islamicCharImageUrl || prev.islamicCharImageUrl || ''
+                                    } : {}),
+                                    ...(tpl.id === 'islamic-stories-60s' ? {
+                                      islamic60sStoryMode: islamic60sStoryMode || prev.islamic60sStoryMode || 'random',
+                                      islamic60sSeriesId: islamic60sSeriesId || prev.islamic60sSeriesId || '',
+                                      islamic60sCustomTopic: islamic60sCustomTopic || prev.islamic60sCustomTopic || '',
+                                      islamic60sCharImageUrl: islamic60sCharImageUrl || prev.islamic60sCharImageUrl || ''
                                     } : {})
                                   }));
                                   setShowAutomateModal(true);
                                 }}
                                 style={{
                                   padding: '10px 12px', borderRadius: '10px',
-                                  border: tpl.id === 'islamic-stories-hindi' ? '1px solid rgba(5, 150, 105, 0.4)' : '1px solid rgba(255, 79, 0, 0.35)',
-                                  background: tpl.id === 'islamic-stories-hindi' ? 'rgba(5, 150, 105, 0.1)' : 'rgba(255, 79, 0, 0.08)',
-                                  color: tpl.id === 'islamic-stories-hindi' ? '#059669' : 'var(--accent-primary, #ff4f00)',
+                                  border: tpl.id === 'islamic-stories-hindi' ? '1px solid rgba(5, 150, 105, 0.4)' : (tpl.id === 'islamic-stories-60s' ? '1px solid rgba(13, 148, 136, 0.4)' : '1px solid rgba(255, 79, 0, 0.35)'),
+                                  background: tpl.id === 'islamic-stories-hindi' ? 'rgba(5, 150, 105, 0.1)' : (tpl.id === 'islamic-stories-60s' ? 'rgba(13, 148, 136, 0.1)' : 'rgba(255, 79, 0, 0.08)'),
+                                  color: tpl.id === 'islamic-stories-hindi' ? '#059669' : (tpl.id === 'islamic-stories-60s' ? '#0d9488' : 'var(--accent-primary, #ff4f00)'),
                                   cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px'
                                 }}
                                 title={`Automate 24h Autopilot for ${tpl.title}`}
@@ -4443,7 +4997,8 @@ export default function TemplatesPage({
                   { id: '3am-horror', emoji: '👻', title: '3-AM Horror' },
                   { id: 'time-travel-influencer', emoji: '⏳', title: 'Time Travel' },
                   { id: 'family-micro-drama', emoji: '🎭', title: 'Ghar Ki Kahani' },
-                  { id: 'islamic-stories-hindi', emoji: '🕌', title: 'Islamic Stories' }
+                  { id: 'islamic-stories-hindi', emoji: '🕌', title: 'Islamic Stories' },
+                  { id: 'islamic-stories-60s', emoji: '🕌', title: 'Islamic Stories 60s' }
                 ].map(t => {
                   const isSelected = automationConfig.templateId === t.id;
                   return (
@@ -4453,8 +5008,8 @@ export default function TemplatesPage({
                       onClick={() => setAutomationConfig(prev => ({ ...prev, templateId: t.id }))}
                       style={{
                         padding: '10px 12px', borderRadius: '10px', cursor: 'pointer',
-                        background: isSelected ? (t.id === 'islamic-stories-hindi' ? 'rgba(5, 150, 105, 0.12)' : 'rgba(255, 79, 0, 0.08)') : 'var(--bg-elevated)',
-                        border: isSelected ? (t.id === 'islamic-stories-hindi' ? '1.5px solid #059669' : '1.5px solid var(--accent-primary, #ff4f00)') : '1px solid var(--border-subtle)',
+                        background: isSelected ? (t.id === 'islamic-stories-hindi' ? 'rgba(5, 150, 105, 0.12)' : (t.id === 'islamic-stories-60s' ? 'rgba(13, 148, 136, 0.12)' : 'rgba(255, 79, 0, 0.08)')) : 'var(--bg-elevated)',
+                        border: isSelected ? (t.id === 'islamic-stories-hindi' ? '1.5px solid #059669' : (t.id === 'islamic-stories-60s' ? '1.5px solid #0d9488' : '1.5px solid var(--accent-primary, #ff4f00)')) : '1px solid var(--border-subtle)',
                         color: isSelected ? 'var(--text-primary)' : 'var(--text-secondary)',
                         textAlign: 'left', display: 'flex', alignItems: 'center', gap: '8px',
                         transition: 'all 0.15s ease'
@@ -4493,7 +5048,120 @@ export default function TemplatesPage({
             </div>
 
             {/* Template Specific Customization & Topic Section */}
-            {automationConfig.templateId === 'islamic-stories-hindi' ? (
+            {automationConfig.templateId === 'islamic-stories-60s' ? (
+              <div style={{
+                padding: '14px', borderRadius: '12px',
+                background: 'rgba(13, 148, 136, 0.04)', border: '1px solid rgba(13, 148, 136, 0.25)',
+                display: 'flex', flexDirection: 'column', gap: '12px'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <span style={{ fontSize: '12px', fontWeight: 800, color: '#14b8a6', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <span>🕌</span> Islamic Stories 60s Autopilot Customizations
+                  </span>
+                  <span style={{ fontSize: '10px', fontWeight: 700, color: '#14b8a6', background: 'rgba(13, 148, 136, 0.12)', padding: '2px 8px', borderRadius: '99px', border: '1px solid rgba(13, 148, 136, 0.3)' }}>
+                    60s · 4 Scenes · 1080p
+                  </span>
+                </div>
+
+                <div>
+                  <label style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px', marginBottom: '6px', textTransform: 'uppercase' }}>
+                    <span>🕌</span> 60s Story Mode
+                  </label>
+                  <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(3, 1fr)', gap: '6px' }}>
+                    {[
+                      { id: 'random', label: '🎲 Random Library', sub: 'Anti-Repeat 60s Library' },
+                      { id: 'series', label: '📖 Multi-Part Series', sub: islamic60sSeriesList.length > 0 ? `${islamic60sSeriesList.length} 60s Series` : 'From 60s Series Sheet' },
+                      { id: 'custom', label: '✍️ Custom Topic', sub: 'Your Own Story Idea' }
+                    ].map(m => {
+                      const isModeSel = (automationConfig.islamic60sStoryMode || 'random') === m.id;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => {
+                            if (typeof audioEngine !== 'undefined') audioEngine.playSfx('click');
+                            setAutomationConfig(prev => ({ ...prev, islamic60sStoryMode: m.id }));
+                          }}
+                          style={{
+                            padding: '8px 10px', borderRadius: '8px', cursor: 'pointer',
+                            background: isModeSel ? 'rgba(13, 148, 136, 0.15)' : 'var(--bg-elevated)',
+                            border: isModeSel ? '1.5px solid #0d9488' : '1px solid var(--border-subtle)',
+                            color: isModeSel ? '#14b8a6' : 'var(--text-secondary)',
+                            fontSize: '11px', fontWeight: isModeSel ? 700 : 500,
+                            display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '2px',
+                            transition: 'all 0.15s ease', textAlign: 'center'
+                          }}
+                        >
+                          <span>{m.label}</span>
+                          <span style={{ fontSize: '9px', opacity: 0.8 }}>{m.sub}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {automationConfig.islamic60sStoryMode === 'series' && (
+                  <div>
+                    <label style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)', display: 'block', marginBottom: '4px', textTransform: 'uppercase' }}>
+                      📖 60s Multi-Part Series
+                    </label>
+                    {islamic60sSeriesList.length === 0 ? (
+                      <div style={{ padding: '10px 12px', borderRadius: '8px', background: 'var(--bg-elevated)', border: '1px dashed rgba(13, 148, 136, 0.4)', fontSize: '11.5px', color: 'var(--text-muted)' }}>
+                        No 60s series found in the 60s Series tab yet. Series are currently being authored.
+                      </div>
+                    ) : (
+                      <select
+                        value={automationConfig.islamic60sSeriesId || islamic60sSeriesList[0]?.seriesId || ''}
+                        onChange={e => setAutomationConfig(prev => ({ ...prev, islamic60sSeriesId: e.target.value }))}
+                        style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', background: 'var(--bg-input)', color: 'var(--text-primary)', border: '1px solid var(--border-medium)', fontSize: '12px', outline: 'none' }}
+                      >
+                        {islamic60sSeriesList.map(s => (
+                          <option key={s.seriesId} value={s.seriesId}>{s.title}</option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                )}
+
+                {automationConfig.islamic60sStoryMode === 'custom' && (
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
+                      <label style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                        ✍️ Custom 60s Episode Topic
+                      </label>
+                      <span style={{ fontSize: '10px', color: (automationConfig.islamic60sCustomTopic || '').length > 1400 ? '#ef4444' : 'var(--text-muted)' }}>
+                        {(automationConfig.islamic60sCustomTopic || '').length}/1500
+                      </span>
+                    </div>
+                    <textarea
+                      value={automationConfig.islamic60sCustomTopic || ''}
+                      onChange={e => setAutomationConfig(prev => ({ ...prev, islamic60sCustomTopic: e.target.value.slice(0, 1500) }))}
+                      maxLength={1500}
+                      rows={3}
+                      placeholder="Enter custom 60s Islamic story idea..."
+                      style={{
+                        width: '100%', padding: '8px 10px', borderRadius: '8px',
+                        border: (automationConfig.islamic60sCustomTopic || '').trim() ? '1.5px solid #0d9488' : '1px solid var(--border-medium)',
+                        background: 'var(--bg-input)', color: 'var(--text-primary)', fontSize: '12px', outline: 'none', resize: 'vertical', boxSizing: 'border-box'
+                      }}
+                    />
+                  </div>
+                )}
+
+                <div>
+                  <label style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)', display: 'block', marginBottom: '4px', textTransform: 'uppercase' }}>
+                    🖼️ Custom Character Photo (Optional URL)
+                  </label>
+                  <input
+                    type="text"
+                    value={automationConfig.islamic60sCharImageUrl || ''}
+                    onChange={e => setAutomationConfig(prev => ({ ...prev, islamic60sCharImageUrl: e.target.value }))}
+                    placeholder="https://example.com/character.jpg (optional)"
+                    style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', background: 'var(--bg-input)', color: 'var(--text-primary)', border: '1px solid var(--border-medium)', fontSize: '12px', outline: 'none', boxSizing: 'border-box' }}
+                  />
+                </div>
+              </div>
+            ) : automationConfig.templateId === 'islamic-stories-hindi' ? (
               <div style={{
                 padding: '14px', borderRadius: '12px',
                 background: 'rgba(5, 150, 105, 0.04)', border: '1px solid rgba(5, 150, 105, 0.25)',

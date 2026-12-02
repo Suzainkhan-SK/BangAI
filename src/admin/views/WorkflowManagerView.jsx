@@ -123,7 +123,7 @@ export default function WorkflowManagerView() {
       return;
     }
 
-    const wfDesc = wfTarget === 'all' ? 'ALL 7 Flagship Workflows' : `Workflow ${wfTarget}`;
+    const wfDesc = wfTarget === 'all' ? `ALL ${flagshipWorkflows.length} Flagship Workflows` : `Workflow ${wfTarget}`;
     const confirmed = window.confirm(
       `⚠️ CONFIRM KEY PURGE:\n\n` +
       `Are you sure you want to permanently delete ${list.length} API key(s) from ${wfDesc} and MongoDB Atlas?\n\n` +
@@ -228,7 +228,7 @@ export default function WorkflowManagerView() {
       ? 'COMMENT OUT (FORCE FAILOVER)'
       : (isUncomment ? 'UNCOMMENT (RESTORE)' : 'TOGGLE COMMENT STATE');
 
-    const wfDesc = failoverWorkflow === 'all' ? 'ALL 7 Flagship Workflows' : `Workflow ${failoverWorkflow}`;
+    const wfDesc = failoverWorkflow === 'all' ? `ALL ${flagshipWorkflows.length} Flagship Workflows` : `Workflow ${failoverWorkflow}`;
     const svcDesc = targetService === 'all' ? 'All Providers' : targetService.toUpperCase();
 
     const confirmMsg =
@@ -3293,7 +3293,7 @@ export default function WorkflowManagerView() {
                   className="admin-input"
                   style={{ minWidth: '220px', padding: '6px 10px', fontSize: '12px', fontWeight: 600 }}
                 >
-                  <option value="all">🌐 ALL 7 Flagship Workflows (Universal)</option>
+                  <option value="all">🌐 ALL {flagshipWorkflows.length || 8} Flagship Workflows (Universal)</option>
                   {flagshipWorkflows.map(wf => (
                     <option key={wf.id} value={wf.id}>
                       {wf.name.length > 40 ? wf.name.slice(0, 37) + '...' : wf.name}
@@ -4120,7 +4120,7 @@ export default function WorkflowManagerView() {
                 <div style={{ fontSize: '11px', color: '#10b981', marginTop: '6px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px' }}>
                   <span>⚡ Dynamic Node Scanner:</span>
                   <span style={{ color: 'var(--admin-text-sub)' }}>
-                    Automatically detects key configuration arrays across all 7 Flagship Workflows. Even if you swap or add a new service later, it will be automatically discovered and controlled here.
+                    Automatically detects key configuration arrays across all {flagshipWorkflows.length || 8} Flagship Workflows. Even if you swap or add a new service later, it will be automatically discovered and controlled here.
                   </span>
                 </div>
               </div>
@@ -4169,7 +4169,7 @@ export default function WorkflowManagerView() {
                   className="admin-input"
                   style={{ minWidth: '220px', padding: '6px 10px', fontSize: '12px', fontWeight: 600 }}
                 >
-                  <option value="all">🌐 ALL 7 Flagship Workflows (Universal)</option>
+                  <option value="all">🌐 ALL {flagshipWorkflows.length || 8} Flagship Workflows (Universal)</option>
                   {flagshipWorkflows.map(wf => (
                     <option key={wf.id} value={wf.id}>
                       {wf.name.length > 40 ? wf.name.slice(0, 37) + '...' : wf.name}

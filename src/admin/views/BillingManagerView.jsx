@@ -7,7 +7,8 @@ const TEMPLATE_KEYS = [
   '3am-horror',
   'time-travel-influencer',
   'family-micro-drama',
-  'islamic-stories-hindi'
+  'islamic-stories-hindi',
+  'islamic-stories-60s'
 ];
 
 const API_SCOPE_OPTIONS = [
@@ -1514,6 +1515,7 @@ export default function BillingManagerView() {
                 <option value="template_world-mysteries">template_world-mysteries</option>
                 <option value="template_3am-horror">template_3am-horror</option>
                 <option value="template_islamic-stories-hindi">template_islamic-stories-hindi</option>
+                <option value="template_islamic-stories-60s">template_islamic-stories-60s</option>
                 <option value="template_last-24-hours">template_last-24-hours</option>
                 <option value="template_time-travel-influencer">template_time-travel-influencer</option>
                 <option value="template_family-micro-drama">template_family-micro-drama</option>

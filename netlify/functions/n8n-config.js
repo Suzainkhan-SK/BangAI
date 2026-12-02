@@ -26,6 +26,7 @@ const DEFAULT_CONFIG = {
     timeTravelInfluencer: 'WyTLaDtFXY1bEFsV',
     familyMicroDrama: '3E6YwakGmqrXAmMG',
     islamicStoriesHindi: 'DVNFKAyjUfUvbWTY',
+    islamicStories60s: '5fOYDWSeMbzNNNZg',
     errorHandler: 'j1cODqhIcWmZGbTT'
   },
   webhooks: {
@@ -41,7 +42,9 @@ const DEFAULT_CONFIG = {
     familyMicroDrama: 'https://cmpunktg36.app.n8n.cloud/webhook/ghar-ki-kahani',
     template_islamic_stories: 'https://cmpunktg36.app.n8n.cloud/webhook/islamic-stories-hindi',
     islamicStories: 'https://cmpunktg36.app.n8n.cloud/webhook/islamic-stories-hindi',
-    islamicStoriesHindi: 'https://cmpunktg36.app.n8n.cloud/webhook/islamic-stories-hindi'
+    islamicStoriesHindi: 'https://cmpunktg36.app.n8n.cloud/webhook/islamic-stories-hindi',
+    template_islamic_stories_60s: 'https://cmpunktg36.app.n8n.cloud/webhook/islamic-stories-60s',
+    islamicStories60s: 'https://cmpunktg36.app.n8n.cloud/webhook/islamic-stories-60s'
   }
 };
 

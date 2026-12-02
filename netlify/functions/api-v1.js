@@ -285,7 +285,9 @@ export const handler = async (event) => {
     if (event.httpMethod === 'POST' && route === '/templates/generate') {
       const templateId = String(body.templateId || 'world-mysteries').trim();
       const topic = String(body.topic || body.prompt || '').trim();
-      if (!topic) {
+      const isIslamicTemplate = templateId === 'islamic-stories-hindi' || templateId === 'islamic-stories-60s';
+      const resolvedStoryMode = String(body.storyMode || (isIslamicTemplate ? 'random' : 'single')).trim();
+      if (!topic && (!isIslamicTemplate || resolvedStoryMode === 'custom')) {
         return { statusCode: 400, headers: rateHeaders, body: JSON.stringify({ success: false, error: 'MISSING_TOPIC', message: 'Field "topic" is required.' }) };
       }
 
@@ -294,11 +296,12 @@ export const handler = async (event) => {
         token: auth.internalToken,
         body: {
           templateId,
+          showId: templateId === 'islamic-stories-60s' ? 'ISL-60-001' : (body.showId || undefined),
           topic,
           prompt: topic,
           customEpisodeTopic: String(body.customEpisodeTopic || topic).trim(),
           episodeMode: body.episodeMode || 'next',
-          seasonTag: body.seasonTag || '',
+          seasonTag: templateId === 'islamic-stories-60s' ? '' : (body.seasonTag || ''),
           seriesId: body.seriesId || null,
           characterMode: body.characterMode || (body.characterImageUrl ? 'upload' : 'random'),
           characterImageUrl: body.characterImageUrl || '',
@@ -306,8 +309,9 @@ export const handler = async (event) => {
           selectedChannelId: body.selectedChannelId || '',
           autoUploadToYouTube: Boolean(body.autoUploadToYouTube),
           youtubePrivacy: body.youtubePrivacy || 'public',
+          privacyStatus: body.privacyStatus || body.youtubePrivacy || 'public',
           seriesMode: body.seriesMode || 'auto',
-          storyMode: body.storyMode || 'single'
+          storyMode: resolvedStoryMode
         }
       });
 

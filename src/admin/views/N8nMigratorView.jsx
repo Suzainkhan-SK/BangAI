@@ -276,7 +276,7 @@ export default function N8nMigratorView() {
               className="admin-btn admin-btn-primary"
               style={{ padding: '8px 18px', fontSize: '13px' }}
             >
-              {publishing ? 'Publishing...' : `▶️ Publish All (${migrationResult.checklist?.length || 6}) Flagship Workflows`}
+              {publishing ? 'Publishing...' : `▶️ Publish All (${migrationResult.checklist?.length || 8}) Flagship Workflows`}
             </button>
           </div>
 
@@ -479,6 +479,26 @@ export default function N8nMigratorView() {
               <tr>
                 <td style={{ fontWeight: 700 }}>Template: 3 AM Horror</td>
                 <td><code>https://{cleanActiveHost}/webhook/template-3am-horror</code></td>
+                <td><span className="admin-badge admin-badge-success">● ACTIVE</span></td>
+              </tr>
+              <tr>
+                <td style={{ fontWeight: 700 }}>Template: Time Travel Influencer</td>
+                <td><code>https://{cleanActiveHost}/webhook/template-time-travel-influencer</code></td>
+                <td><span className="admin-badge admin-badge-success">● ACTIVE</span></td>
+              </tr>
+              <tr>
+                <td style={{ fontWeight: 700 }}>Template: Ghar Ki Kahani (Family Drama)</td>
+                <td><code>https://{cleanActiveHost}/webhook/ghar-ki-kahani</code></td>
+                <td><span className="admin-badge admin-badge-success">● ACTIVE</span></td>
+              </tr>
+              <tr>
+                <td style={{ fontWeight: 700 }}>Template: Islamic Stories 75s [Hindi]</td>
+                <td><code>https://{cleanActiveHost}/webhook/islamic-stories-hindi</code></td>
+                <td><span className="admin-badge admin-badge-success">● ACTIVE</span></td>
+              </tr>
+              <tr>
+                <td style={{ fontWeight: 700 }}>Template: Islamic Stories 60s [Hindi]</td>
+                <td><code>https://{cleanActiveHost}/webhook/islamic-stories-60s</code></td>
                 <td><span className="admin-badge admin-badge-success">● ACTIVE</span></td>
               </tr>
             </tbody>

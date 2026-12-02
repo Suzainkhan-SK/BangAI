@@ -125,6 +125,24 @@ export const OFFICIAL_TEMPLATES = [
     status: 'ACTIVE'
   },
   {
+    id: 'islamic-stories-60s',
+    emoji: '🕌',
+    title: 'Islamic Stories 60s [Hindi]',
+    category: 'Historical Stories',
+    desc: 'Autonomous 4-scene Hindi Islamic storytelling for YouTube Shorts. 60 seconds, verified Quranic and Sahih Hadith sources, full honorifics, luminous sacred rule, anti-repeat library.',
+    tagline: '60s · 4 Scenes · 1080p',
+    duration: '60s',
+    scenes: '4 Scenes',
+    resolution: '1080p',
+    videoTitle: '60s Verified Islamic Short (Devanagari Hindi)',
+    aiBrain: 'Mistral Large 2512 & Kie Video',
+    n8nWorkflowId: '5fOYDWSeMbzNNNZg',
+    webhook: 'https://cmpunktg36.app.n8n.cloud/webhook/islamic-stories-60s',
+    demoImage: '/template-islamic-stories.jpg',
+    color: '#0d9488',
+    status: 'ACTIVE'
+  },
+  {
     id: 'ancient-history',
     emoji: '🏛️',
     title: 'Ancient History & Lost Civilizations',
@@ -414,6 +432,11 @@ export default function TemplatesManagerView() {
         islamicSeriesId: d.islamicSeriesId || 'ISL-SER-001',
         islamicCustomTopic: d.islamicCustomTopic || '',
         islamicCharImageUrl: d.islamicCharImageUrl || '',
+        // Islamic Stories 60s
+        islamic60sStoryMode: d.islamic60sStoryMode || 'random',
+        islamic60sSeriesId: d.islamic60sSeriesId || '',
+        islamic60sCustomTopic: d.islamic60sCustomTopic || '',
+        islamic60sCharImageUrl: d.islamic60sCharImageUrl || '',
         // Time Travel Influencer
         timeTravelStoryMode: d.timeTravelStoryMode || 'library',
         timeTravelTopic: d.timeTravelTopic || '',
@@ -2217,7 +2240,8 @@ export default function TemplatesManagerView() {
                           '3am-horror': '👻 3-AM Horror & Paranormal',
                           'time-travel-influencer': '⏳ Time Travel Influencer [Native Voice & Series]',
                           'family-micro-drama': '🎭 Ghar Ki Kahani [Family Drama]',
-                          'islamic-stories-hindi': '🕌 Islamic Stories [Hindi]'
+                          'islamic-stories-hindi': '🕌 Islamic Stories [Hindi]',
+                          'islamic-stories-60s': '🕌 Islamic Stories 60s [Hindi]'
                         };
                         const displayTemplate = templateTitleMap[auto.templateId] || auto.templateId || 'AI Template';
                         const completedDays = Number(auto.completedDays || 0);
@@ -2788,6 +2812,7 @@ export default function TemplatesManagerView() {
                     <option value="time-travel-influencer">⏳ Time Travel Influencer [75s Native Voice & Series]</option>
                     <option value="family-micro-drama">🎭 Ghar Ki Kahani [Family Drama - 75s]</option>
                     <option value="islamic-stories-hindi">🕌 Islamic Stories [Hindi - 75s]</option>
+                    <option value="islamic-stories-60s">🕌 Islamic Stories 60s [Hindi - 60s · 4 Scenes]</option>
                   </select>
                 </div>
 
@@ -3061,6 +3086,102 @@ export default function TemplatesManagerView() {
               </div>
 
               {/* Dynamic Template-Specific Customizations */}
+              {editAutoModal.data.templateId === 'islamic-stories-60s' && (
+                <div style={{
+                  background: 'rgba(13, 148, 136, 0.06)',
+                  border: '1px solid rgba(13, 148, 136, 0.25)',
+                  borderRadius: '8px',
+                  padding: '12px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '10px'
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <span style={{ fontSize: '14px' }}>🕌</span>
+                    <span style={{ fontSize: '11.5px', fontWeight: 800, color: '#14b8a6', textTransform: 'uppercase' }}>
+                      Islamic Stories 60s Pipeline Customizations
+                    </span>
+                  </div>
+
+                  <div className="admin-grid-2">
+                    <div>
+                      <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--admin-text-sub)', marginBottom: '4px' }}>
+                        Story Mode (60s)
+                      </label>
+                      <select
+                        value={editAutoModal.data.islamic60sStoryMode || 'random'}
+                        onChange={(e) => setEditAutoModal(prev => ({
+                          ...prev,
+                          data: { ...prev.data, islamic60sStoryMode: e.target.value }
+                        }))}
+                        className="admin-select"
+                        style={{ fontSize: '12px' }}
+                      >
+                        <option value="random">🎲 Random Library (60s Sheet)</option>
+                        <option value="series">📖 Multi-Part Series (60s Series Tab)</option>
+                        <option value="custom">✍️ Custom Story Topic</option>
+                      </select>
+                    </div>
+
+                    {editAutoModal.data.islamic60sStoryMode === 'series' && (
+                      <div>
+                        <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--admin-text-sub)', marginBottom: '4px' }}>
+                          Series ID (from 60s Series Tab)
+                        </label>
+                        <input
+                          type="text"
+                          value={editAutoModal.data.islamic60sSeriesId || ''}
+                          onChange={(e) => setEditAutoModal(prev => ({
+                            ...prev,
+                            data: { ...prev.data, islamic60sSeriesId: e.target.value }
+                          }))}
+                          placeholder="Leave blank if 60s Series tab is empty"
+                          className="admin-input"
+                          style={{ fontSize: '12px' }}
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  {editAutoModal.data.islamic60sStoryMode === 'custom' && (
+                    <div>
+                      <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--admin-text-sub)', marginBottom: '4px' }}>
+                        Custom 60s Story Topic (max 1500 chars)
+                      </label>
+                      <textarea
+                        rows={3}
+                        maxLength={1500}
+                        value={editAutoModal.data.islamic60sCustomTopic || ''}
+                        onChange={(e) => setEditAutoModal(prev => ({
+                          ...prev,
+                          data: { ...prev.data, islamic60sCustomTopic: e.target.value.slice(0, 1500) }
+                        }))}
+                        placeholder="Enter custom 60s story topic..."
+                        className="admin-input"
+                        style={{ fontSize: '12px', width: '100%', resize: 'vertical' }}
+                      />
+                    </div>
+                  )}
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--admin-text-sub)', marginBottom: '4px' }}>
+                      Custom Character Photo URL (Optional Anchor)
+                    </label>
+                    <input
+                      type="url"
+                      value={editAutoModal.data.islamic60sCharImageUrl || ''}
+                      onChange={(e) => setEditAutoModal(prev => ({
+                        ...prev,
+                        data: { ...prev.data, islamic60sCharImageUrl: e.target.value }
+                      }))}
+                      placeholder="https://example.com/character.jpg"
+                      className="admin-input"
+                      style={{ fontSize: '12px' }}
+                    />
+                  </div>
+                </div>
+              )}
+
               {editAutoModal.data.templateId === 'islamic-stories-hindi' && (
                 <div style={{
                   background: 'rgba(16, 185, 129, 0.05)',
