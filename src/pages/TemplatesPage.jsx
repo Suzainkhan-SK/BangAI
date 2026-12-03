@@ -426,6 +426,43 @@ export default function TemplatesPage({
   const activeVoiceObj = getVoiceById(voiceId) || VOICES.find(v => v.id === voiceId || v.elevenLabsId === voiceId) || VOICES[0];
   const isCustomVoice = !VOICES.some(v => v.id === voiceId || v.elevenLabsId === voiceId);
 
+  // ── YouTube channels (initialized before buildDraftAutomation to avoid TDZ) ──
+  const [channels, setChannels] = useState([]);
+  const [loadingChannels, setLoadingChannels] = useState(true);
+  const [selectedChannelId, setSelectedChannelId] = useState('');
+
+  useEffect(() => {
+    const fetchChannels = async () => {
+      if (!user) { setLoadingChannels(false); return; }
+      try {
+        const token = getAuthToken();
+        const res = await fetch('/.netlify/functions/google-oauth?action=channels', {
+          headers: token ? { Authorization: `Bearer ${token}` } : {}
+        });
+        const data = await res.json();
+        if (data && Array.isArray(data.channels)) {
+          const norm = data.channels.map(normalizeChannel);
+          setChannels(norm);
+          const def = norm.find(c => c.isDefault) || norm[0];
+          if (def?.channelId) {
+            setSelectedChannelId(prev => (prev && norm.some(c => c.channelId === prev && c.channelId !== def.channelId) ? prev : def.channelId));
+          }
+        }
+      } catch (err) {
+        console.error('[TemplatesPage] Error loading channels:', err);
+      } finally {
+        setLoadingChannels(false);
+      }
+    };
+    fetchChannels();
+  }, [user]);
+
+  const selectedChannel = (selectedChannelId && channels.find(c => c.channelId === selectedChannelId))
+    || channels.find(c => c.isDefault)
+    || channels[0]
+    || null;
+  const isChannelTokenExpired = !!(selectedChannel && (selectedChannel.needsReconnect || selectedChannel.isTokenExpired));
+
   // ── Multi-Automation 24-Hour Autopilot State & Handlers ──
   const detectedBrowserTz = (() => {
     try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata'; } catch { return 'Asia/Kolkata'; }
@@ -1038,43 +1075,6 @@ export default function TemplatesPage({
       updateVideoSettings({ voiceSpeed: clamped });
     }
   };
-
-  // ── YouTube channels (same as ProfilePage) ──
-  const [channels, setChannels] = useState([]);
-  const [loadingChannels, setLoadingChannels] = useState(true);
-  const [selectedChannelId, setSelectedChannelId] = useState('');
-
-  useEffect(() => {
-    const fetchChannels = async () => {
-      if (!user) { setLoadingChannels(false); return; }
-      try {
-        const token = getAuthToken();
-        const res = await fetch('/.netlify/functions/google-oauth?action=channels', {
-          headers: token ? { Authorization: `Bearer ${token}` } : {}
-        });
-        const data = await res.json();
-        if (data && Array.isArray(data.channels)) {
-          const norm = data.channels.map(normalizeChannel);
-          setChannels(norm);
-          const def = norm.find(c => c.isDefault) || norm[0];
-          if (def?.channelId) {
-            setSelectedChannelId(prev => (prev && norm.some(c => c.channelId === prev && c.channelId !== def.channelId) ? prev : def.channelId));
-          }
-        }
-      } catch (err) {
-        console.error('[TemplatesPage] Error loading channels:', err);
-      } finally {
-        setLoadingChannels(false);
-      }
-    };
-    fetchChannels();
-  }, [user]);
-
-  const selectedChannel = (selectedChannelId && channels.find(c => c.channelId === selectedChannelId))
-    || channels.find(c => c.isDefault)
-    || channels[0]
-    || null;
-  const isChannelTokenExpired = !!(selectedChannel && (selectedChannel.needsReconnect || selectedChannel.isTokenExpired));
 
   const automationTargetChannel = (automationConfig.selectedChannelId && channels.find(c => c.channelId === automationConfig.selectedChannelId))
     || selectedChannel
