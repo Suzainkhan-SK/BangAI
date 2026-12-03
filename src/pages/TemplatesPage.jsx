@@ -560,6 +560,7 @@ export default function TemplatesPage({
       elevenLabsVoiceId: resolvedElVoiceId,
       musicId: resolvedMusicId,
       musicVolume: resolvedMusicVol,
+      quotaSync: raw.quotaSync || null,
       topicsHistory: Array.isArray(raw.topicsHistory) ? raw.topicsHistory : []
     };
   };
@@ -570,6 +571,7 @@ export default function TemplatesPage({
   const [automationPlanMeta, setAutomationPlanMeta] = useState({
     maxActiveSlots: 1,
     activeSlotsUsed: 0,
+    activeSlotsQuotaConflict: false,
     enforcementMode: 'shadow',
     planName: ''
   });
@@ -583,7 +585,7 @@ export default function TemplatesPage({
   // Fetch all user automations & reconcile recent upload/failure statuses
   const fetchAutomationConfig = async (preferId = null) => {
     if (!user) return;
-    setLoadingAutomation(true);
+    if (preferId !== '__keep__') setLoadingAutomation(true);
     try {
       const token = getAuthToken() || '';
       const res = await fetch('/.netlify/functions/template-automation', {
@@ -600,11 +602,29 @@ export default function TemplatesPage({
           maxActiveSlots: data.maxActiveSlots ?? 1,
           planMaxActiveSlots: data.planMaxActiveSlots ?? 1,
           activeSlotsUsed: data.activeSlotsUsed ?? hydratedList.filter(a => a.status === 'ACTIVE').length,
+          activeSlotsQuotaConflict: Boolean(data.activeSlotsQuotaConflict),
           enforcementMode: data.enforcementMode || 'shadow',
           planName: data.planName || ''
         });
 
-        if (preferId !== '__new__') {
+        if (preferId === '__keep__') {
+          // Silently sync live quotaSync, topicsHistory, nextRunAt without overriding modal form edits
+          setAutomationConfig(prev => {
+            const curId = String(prev.id || prev._id || '');
+            const liveItem = curId ? hydratedList.find(a => String(a.id || a._id) === curId) : null;
+            if (!liveItem) return prev;
+            return {
+              ...prev,
+              nextRunAt: liveItem.nextRunAt,
+              lastRunAt: liveItem.lastRunAt,
+              completedDays: liveItem.completedDays,
+              topicsHistory: liveItem.topicsHistory,
+              quotaDeferred: liveItem.quotaDeferred,
+              maintenanceDeferred: liveItem.maintenanceDeferred,
+              quotaSync: liveItem.quotaSync
+            };
+          });
+        } else if (preferId !== '__new__') {
           const targetId = preferId || activeAutomationId;
           const matched = (targetId && hydratedList.find(a => String(a.id || a._id) === String(targetId)))
             || hydratedList[0]
@@ -624,7 +644,7 @@ export default function TemplatesPage({
     } catch (e) {
       console.warn('[TemplatesPage] fetchAutomation error:', e);
     } finally {
-      setLoadingAutomation(false);
+      if (preferId !== '__keep__') setLoadingAutomation(false);
     }
   };
 
@@ -670,14 +690,20 @@ export default function TemplatesPage({
     fetchAutomationConfig(tplId ? '__new__' : null);
   };
 
-  // Background poller: triggers when ANY active scheduled automation becomes due
+  // Background poller: processes due/unlocked schedules & keeps quota + Admin governance synced in real time
   useEffect(() => {
     if (!user) return;
-    const interval = setInterval(async () => {
-      const hasDueSchedule = automationsList.some(
-        a => a.status === 'ACTIVE' && a.nextRunAt && new Date(a.nextRunAt).getTime() <= Date.now()
+    let tickCount = 0;
+    const syncAll = async () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      tickCount += 1;
+      const hasDueOrUnlocked = automationsList.some(
+        a => a.status === 'ACTIVE' && (
+          (a.nextRunAt && new Date(a.nextRunAt).getTime() <= Date.now() + 60000) ||
+          ((a.quotaDeferred || a.maintenanceDeferred) && !quotaStatus?.isLimitReached && !quotaStatus?.maintenanceMode)
+        )
       );
-      if (hasDueSchedule && !quotaStatus?.isLimitReached) {
+      if (hasDueOrUnlocked) {
         try {
           const token = getAuthToken() || '';
           const res = await fetch('/.netlify/functions/template-automation', {
@@ -689,13 +715,27 @@ export default function TemplatesPage({
             body: JSON.stringify({ action: 'process-due' })
           });
           if (res.ok) {
-            fetchAutomationConfig();
+            fetchAutomationConfig(showAutomateModal ? '__keep__' : null);
+            return;
           }
         } catch (_) {}
       }
-    }, 15000);
-    return () => clearInterval(interval);
-  }, [user, automationsList, quotaStatus?.isLimitReached]);
+      // Every 30s (2 ticks), silently refresh quota & schedule metadata to pick up Admin changes immediately
+      if (tickCount % 2 === 0) {
+        fetchAutomationConfig(showAutomateModal ? '__keep__' : null);
+      }
+    };
+
+    const interval = setInterval(syncAll, 15000);
+    const onFocus = () => {
+      fetchAutomationConfig(showAutomateModal ? '__keep__' : null);
+    };
+    window.addEventListener('focus', onFocus);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [user, automationsList, quotaStatus?.isLimitReached, quotaStatus?.maintenanceMode, showAutomateModal]);
 
   const handleSaveAutomation = async (overrides = {}) => {
     setSavingAutomation(true);
@@ -751,8 +791,12 @@ export default function TemplatesPage({
           setAutomationPlanMeta(prev => ({
             ...prev,
             ...(typeof data.activeSlotsUsed === 'number' ? { activeSlotsUsed: data.activeSlotsUsed } : {}),
-            ...(typeof data.maxActiveSlots === 'number' ? { maxActiveSlots: data.maxActiveSlots } : {})
+            ...(typeof data.maxActiveSlots === 'number' ? { maxActiveSlots: data.maxActiveSlots } : {}),
+            ...(typeof data.activeSlotsQuotaConflict === 'boolean' ? { activeSlotsQuotaConflict: data.activeSlotsQuotaConflict } : {})
           }));
+        }
+        if (data.quota) {
+          setQuotaStatus(data.quota);
         }
         setAutoStatusMessage(data.message || '✅ Automation schedule saved!');
         audioEngine.playSfx('success');
@@ -4100,6 +4144,22 @@ export default function TemplatesPage({
                                 <AlertTriangle size={14} />
                                 <span>Maintenance Active</span>
                               </button>
+                            ) : (Array.isArray(quotaStatus?.disabledTemplates) && quotaStatus.disabledTemplates.includes(tpl.id) && user?.role !== 'admin' && user?.role !== 'master_admin') ? (
+                              <button
+                                disabled
+                                style={{
+                                  flex: 1, padding: '10px 16px', borderRadius: '10px', border: '1px solid rgba(245, 158, 11, 0.35)',
+                                  cursor: 'not-allowed',
+                                  fontSize: '13px', fontWeight: 700, color: '#f59e0b',
+                                  background: 'rgba(245, 158, 11, 0.1)',
+                                  display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '7px',
+                                  opacity: 0.85
+                                }}
+                                title="This template pipeline has been temporarily paused by Admin."
+                              >
+                                <Pause size={14} />
+                                <span>Paused by Admin</span>
+                              </button>
                             ) : quotaStatus.isLimitReached ? (
                               <button
                                 type="button"
@@ -4773,6 +4833,9 @@ export default function TemplatesPage({
                       }}>
                         {item.scheduleTime || '09:00'}
                       </span>
+                      {item.quotaSync?.quotaBlocked && (
+                        <span title={item.quotaSync.quotaBlockReason} style={{ fontSize: '10px', flexShrink: 0 }}>⏳</span>
+                      )}
                     </button>
                   );
                 })}
@@ -4917,12 +4980,14 @@ export default function TemplatesPage({
                 )}
               </div>
 
-              <div style={{ fontSize: '11.5px', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px' }}>
-                <div>
-                  <span style={{ fontWeight: 700, color: automationConfig.status === 'ACTIVE' ? '#10b981' : 'var(--text-muted)' }}>
-                    {automationConfig.status === 'ACTIVE' ? (
-                      automationConfig.nextRunAt ? (() => {
-                        const diffMs = Math.max(0, new Date(automationConfig.nextRunAt) - Date.now());
+              <div style={{ fontSize: '11.5px', color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px' }}>
+                  <div>
+                    <span style={{ fontWeight: 700, color: automationConfig.status === 'ACTIVE' ? (automationConfig.quotaSync?.quotaBlocked ? '#f59e0b' : '#10b981') : 'var(--text-muted)' }}>
+                      {automationConfig.status === 'ACTIVE' ? (() => {
+                        const effIso = automationConfig.quotaSync?.effectiveNextRunAt || automationConfig.nextRunAt;
+                        if (!effIso) return `Scheduled daily at ${automationConfig.scheduleTime || '09:00'}`;
+                        const diffMs = Math.max(0, new Date(effIso).getTime() - Date.now());
                         const hrs = Math.floor(diffMs / 3600000);
                         const mins = Math.floor((diffMs % 3600000) / 60000);
                         let formattedClock = '';
@@ -4930,18 +4995,43 @@ export default function TemplatesPage({
                           formattedClock = new Intl.DateTimeFormat('en-US', {
                             month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
                             timeZone: automationConfig.timezone || detectedBrowserTz
-                          }).format(new Date(automationConfig.nextRunAt));
+                          }).format(new Date(effIso));
                         } catch (_) {
                           formattedClock = automationConfig.scheduleTime || '09:00';
                         }
+                        if (automationConfig.quotaSync?.quotaBlocked) {
+                          return `⏳ Effective trigger: ${formattedClock} (in ${hrs}h ${mins}m · after quota reset)`;
+                        }
                         return `Next trigger: ${formattedClock} (in ${hrs}h ${mins}m)`;
-                      })() : `Scheduled daily at ${automationConfig.scheduleTime || '09:00'}`
-                    ) : `Paused · Configured for ${automationConfig.scheduleTime || '09:00'} (${automationConfig.timezone || detectedBrowserTz})`}
+                      })() : `Paused · Configured for ${automationConfig.scheduleTime || '09:00'} (${automationConfig.timezone || detectedBrowserTz})`}
+                    </span>
+                  </div>
+                  <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 600 }}>
+                    Day {automationConfig.completedDays || 0} {automationConfig.totalDays > 0 ? `of ${automationConfig.totalDays}` : '(Ongoing)'}
                   </span>
                 </div>
-                <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 600 }}>
-                  Day {automationConfig.completedDays || 0} {automationConfig.totalDays > 0 ? `of ${automationConfig.totalDays}` : '(Ongoing)'}
-                </span>
+
+                {automationConfig.status === 'ACTIVE' && automationConfig.quotaSync?.quotaBlocked && (
+                  <div style={{
+                    padding: '6px 9px', borderRadius: '8px',
+                    background: 'rgba(245, 158, 11, 0.1)',
+                    border: '1px solid rgba(245, 158, 11, 0.3)',
+                    color: '#f59e0b', fontSize: '10.5px', fontWeight: 600, lineHeight: 1.35
+                  }}>
+                    {automationConfig.quotaSync.quotaBlockReason} Your clock stays anchored to {automationConfig.scheduleTime || '09:00'} ({automationConfig.timezone || detectedBrowserTz}).
+                  </div>
+                )}
+
+                {automationPlanMeta.activeSlotsQuotaConflict && (
+                  <div style={{
+                    padding: '6px 9px', borderRadius: '8px',
+                    background: 'rgba(245, 158, 11, 0.08)',
+                    border: '1px solid rgba(245, 158, 11, 0.25)',
+                    color: '#fbbf24', fontSize: '10.5px', lineHeight: 1.35
+                  }}>
+                    ⚠️ You have <strong>{automationPlanMeta.activeSlotsUsed}</strong> active schedules sharing a <strong>{quotaStatus?.dailyLimit || 1}/{quotaStatus?.limitWindow === 'calendar' ? 'day (UTC)' : '24h'}</strong> daily quota — slots will rotate automatically as quota unlocks.
+                  </div>
+                )}
               </div>
             </div>
 

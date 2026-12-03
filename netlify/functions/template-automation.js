@@ -7,7 +7,12 @@ import { ObjectId } from 'mongodb';
 import { getDb } from './db.js';
 import { verifyToken, getFreshGoogleToken } from './google-oauth.js';
 import { getN8nConfig } from './n8n-config.js';
-import { getUserTemplateQuota } from './template-quota.js';
+import {
+  getUserTemplateQuota,
+  resolveTemplateGovernance,
+  computeEffectiveNextRun,
+  wakeQuotaDeferredAutomations
+} from './template-quota.js';
 import { getDirectExecutionStatus, getLatestWorkflowExecutions } from './n8n-checker.js';
 import {
   authorizeTemplateGeneration,
@@ -153,7 +158,7 @@ const FAILURE_HISTORY_STATES = new Set(['FAILED', 'failed', 'RENDER_FAILED', 'EX
 const STALL_TIMEOUT_MS = 30 * 60 * 1000;
 
 /** Reconciles topicsHistory statuses against threads, template_generations, n8n execution state, and 30m timeouts. */
-async function reconcileAutomationHistory(db, autoDoc) {
+export async function reconcileAutomationHistory(db, autoDoc) {
   if (!autoDoc || !Array.isArray(autoDoc.topicsHistory) || autoDoc.topicsHistory.length === 0) {
     return autoDoc;
   }
@@ -172,6 +177,7 @@ async function reconcileAutomationHistory(db, autoDoc) {
   const wfExecCache = new Map();
   let probesUsed = 0;
   let needsDbPersist = false;
+  let resolvedAnyRefund = false;
   const nowMs = Date.now();
 
   const updatedHistoryReversed = [];
@@ -227,6 +233,7 @@ async function reconcileAutomationHistory(db, autoDoc) {
             resolvedStatus = matchedExec.status === 'canceled' ? 'CANCELLED' : 'FAILED';
             errorMessage = errorMessage || rawErr;
             if (h.threadId) {
+              resolvedAnyRefund = true;
               await Promise.all([
                 db.collection('threads').updateOne(
                   { threadId: h.threadId },
@@ -250,6 +257,7 @@ async function reconcileAutomationHistory(db, autoDoc) {
         resolvedStatus = 'EXECUTION_TIMEOUT';
         errorMessage = errorMessage || 'Generation did not finish within 30 minutes (timed out or errored before callback).';
         if (h.threadId) {
+          resolvedAnyRefund = true;
           await Promise.all([
             db.collection('threads').updateOne(
               { threadId: h.threadId, status: { $in: ['started', 'GENERATING', 'dispatched'] } },
@@ -292,6 +300,14 @@ async function reconcileAutomationHistory(db, autoDoc) {
       { _id: autoDoc._id },
       { $set: { topicsHistory: updatedHistory } }
     ).catch(() => { });
+  }
+
+  if (resolvedAnyRefund) {
+    await wakeQuotaDeferredAutomations(db, {
+      userId: autoDoc.userId,
+      userEmail: autoDoc.userEmail,
+      reason: 'quota_reconcile_refund_unlocked'
+    });
   }
 
   return {
@@ -374,8 +390,11 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
   const userEmail = String(automation.userEmail || '').toLowerCase();
   const templateId = automation.templateId || 'world-mysteries';
 
-  // 1. Resolve Dynamic n8n Webhook
-  const n8nCfg = await getN8nConfig();
+  // 1. Resolve Dynamic n8n Webhook & Admin Template Governance
+  const [n8nCfg, tplGov] = await Promise.all([
+    getN8nConfig(),
+    resolveTemplateGovernance(db, templateId)
+  ]);
   const dynamicWebhooks = {
     'world-mysteries': n8nCfg.webhooks?.template_world_mysteries || TEMPLATE_WEBHOOKS['world-mysteries'],
     'last-24-hours': n8nCfg.webhooks?.template_last_24_hours || TEMPLATE_WEBHOOKS['last-24-hours'],
@@ -385,7 +404,7 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
     'islamic-stories-hindi': n8nCfg.webhooks?.template_islamic_stories || n8nCfg.webhooks?.islamicStoriesHindi || n8nCfg.webhooks?.islamicStories || TEMPLATE_WEBHOOKS['islamic-stories-hindi'],
     'islamic-stories-60s': n8nCfg.webhooks?.template_islamic_stories_60s || n8nCfg.webhooks?.islamicStories60s || TEMPLATE_WEBHOOKS['islamic-stories-60s']
   };
-  const webhookUrl = dynamicWebhooks[templateId];
+  const webhookUrl = tplGov?.webhook || dynamicWebhooks[templateId];
 
   if (!webhookUrl) {
     throw new Error(`Template "${templateId}" is not configured for autonomous execution.`);
@@ -422,10 +441,69 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
   }
 
   try {
-
-    // 1.5. Enforce 24-Hour Daily Quota Limit from Admin Panel
+    // 1.5. Enforce Admin Governance: Template Pipeline Pause, Maintenance Mode & Daily Quota
     const isAdmin = userDoc.role === 'admin' || userDoc.role === 'master_admin';
     const quota = await getUserTemplateQuota(db, { id: userId, email: userEmail, role: userDoc.role });
+
+    if (tplGov?.paused && !isAdmin) {
+      if (isManualTrigger) {
+        const pErr = new Error(`The "${tplGov.title || templateId}" pipeline is temporarily paused by Admin.`);
+        pErr.code = 'TEMPLATE_PAUSED';
+        pErr.statusCode = 503;
+        throw pErr;
+      }
+      const autoId = automation._id || automation.id;
+      const deferUntil = new Date(Date.now() + 30 * 60 * 1000);
+      if (autoId) {
+        await db.collection('template_automations').updateOne(
+          { _id: autoId },
+          {
+            $set: {
+              nextRunAt: deferUntil,
+              maintenanceDeferred: true,
+              quotaDeferredOriginalRunAt: automation.quotaDeferredOriginalRunAt || automation.nextRunAt || new Date(),
+              updatedAt: new Date()
+            }
+          }
+        );
+      }
+      return { deferred: true, reason: 'TEMPLATE_PAUSED', nextResetTime: deferUntil.toISOString() };
+    }
+
+    if (quota.maintenanceMode && !isAdmin) {
+      if (isManualTrigger) {
+        const mErr = new Error(quota.maintenanceNotice || 'AI Template generation is currently undergoing scheduled maintenance.');
+        mErr.code = 'MAINTENANCE_MODE';
+        mErr.statusCode = 503;
+        throw mErr;
+      }
+      const autoId = automation._id || automation.id;
+      const deferUntil = new Date(Date.now() + 30 * 60 * 1000);
+      if (autoId) {
+        await db.collection('template_automations').updateOne(
+          { _id: autoId },
+          {
+            $set: {
+              nextRunAt: deferUntil,
+              maintenanceDeferred: true,
+              quotaDeferredOriginalRunAt: automation.quotaDeferredOriginalRunAt || automation.nextRunAt || new Date(),
+              updatedAt: new Date()
+            },
+            $push: {
+              executionLogs: {
+                $each: [{
+                  timestamp: new Date(),
+                  status: 'maintenance_deferred',
+                  message: `Paused due to AI Templates Maintenance Mode. Will resume automatically once maintenance finishes.`
+                }],
+                $slice: -30
+              }
+            }
+          }
+        );
+      }
+      return { deferred: true, reason: 'MAINTENANCE_MODE', nextResetTime: deferUntil.toISOString() };
+    }
 
     if (quota.isLimitReached && !isAdmin) {
       if (isManualTrigger) {
@@ -436,17 +514,24 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
       } else {
         console.log(`[template-automation] Schedule due for ${userEmail} but daily limit reached. Deferring run to ${quota.nextResetTime}`);
         const autoId = automation._id || automation.id;
+        const resetDate = quota.nextResetTime ? new Date(quota.nextResetTime) : new Date(Date.now() + 24 * 60 * 60 * 1000);
         if (autoId) {
           await db.collection('template_automations').updateOne(
             { _id: autoId },
             {
-              $set: { nextRunAt: quota.nextResetTime ? new Date(quota.nextResetTime) : new Date(Date.now() + 24 * 60 * 60 * 1000), updatedAt: new Date() },
+              $set: {
+                nextRunAt: resetDate,
+                quotaDeferred: true,
+                maintenanceDeferred: false,
+                quotaDeferredOriginalRunAt: automation.quotaDeferredOriginalRunAt || automation.nextRunAt || new Date(),
+                updatedAt: new Date()
+              },
               $push: {
                 executionLogs: {
                   $each: [{
                     timestamp: new Date(),
                     status: 'quota_deferred',
-                    message: `Daily generation limit reached (${quota.dailyLimit} video per 24 hours). Next run deferred until ${quota.nextResetTime ? new Date(quota.nextResetTime).toLocaleTimeString() : 'tomorrow'}.`
+                    message: `Daily limit reached (${quota.usedToday}/${quota.dailyLimit} in ${quota.limitWindow === 'calendar' ? 'daily UTC' : '24h'}). Queued until ${resetDate.toISOString()} (auto-fires earlier if unlocked/refunded).`
                   }],
                   $slice: -30
                 }
@@ -916,6 +1001,9 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
           lastRunAt: now,
           nextRunAt: isFinished ? null : nextRunAt,
           status: newStatus,
+          quotaDeferred: false,
+          quotaDeferredOriginalRunAt: null,
+          maintenanceDeferred: false,
           updatedAt: now
         },
         $push: {
@@ -1007,52 +1095,32 @@ export const handler = async (event) => {
         })
       ]);
 
-      let autoDocs = await autoCol.find(scopeFilter).sort({ updatedAt: -1, createdAt: -1 }).toArray();
+      let autoDocs = await autoCol.find(scopeFilter).sort({ lastRunAt: 1, updatedAt: -1, createdAt: -1 }).toArray();
 
-      // Auto-trigger any due ACTIVE schedules for this user (with 60s early-cron grace)
+      // Auto-trigger due ACTIVE schedules (or deferred runs whose quota/maintenance lock just cleared)
       const now = new Date();
       const dueWindow = new Date(now.getTime() + 60 * 1000);
+      const isAdminUser = user.role === 'admin' || user.role === 'master_admin';
       let triggeredAny = false;
       for (const item of autoDocs) {
-        if (item.status === 'ACTIVE' && item.nextRunAt && new Date(item.nextRunAt) <= dueWindow) {
-          try {
-            const curQuota = triggeredAny ? await getUserTemplateQuota(db, user) : quota;
-            if (curQuota.isLimitReached && user.role !== 'admin' && user.role !== 'master_admin') {
-              await autoCol.updateOne(
-                { _id: item._id },
-                {
-                  $set: {
-                    nextRunAt: curQuota.nextResetTime
-                      ? new Date(curQuota.nextResetTime)
-                      : computeNextScheduledRun({
-                        scheduleTime: item.scheduleTime,
-                        timezone: item.timezone,
-                        intervalHours: item.intervalHours || 24,
-                        fromDate: now,
-                        advanceNextCycle: true
-                      }),
-                    updatedAt: new Date()
-                  },
-                  $push: {
-                    executionLogs: {
-                      $each: [{
-                        timestamp: new Date(),
-                        status: 'quota_deferred',
-                        message: `Daily generation limit reached (${curQuota.dailyLimit} video per 24 hours). Next run deferred.`
-                      }],
-                      $slice: -30
-                    }
-                  }
-                }
-              );
-              triggeredAny = true;
-            } else {
+        if (item.status !== 'ACTIVE') continue;
+        const isClockDue = item.nextRunAt && new Date(item.nextRunAt) <= dueWindow;
+        const hasPendingDeferral = Boolean(item.quotaDeferred || item.maintenanceDeferred);
+        if (!isClockDue && !hasPendingDeferral) continue;
+
+        try {
+          const curQuota = triggeredAny ? await getUserTemplateQuota(db, user) : quota;
+          if (!isAdminUser && (curQuota.maintenanceMode || curQuota.isLimitReached)) {
+            if (isClockDue) {
               await executeAutonomousRun(db, item, false, hostHeader);
               triggeredAny = true;
             }
-          } catch (autoErr) {
-            console.warn('[template-automation] Auto-run error on GET:', autoErr.message);
+          } else {
+            await executeAutonomousRun(db, item, false, hostHeader);
+            triggeredAny = true;
           }
+        } catch (autoErr) {
+          console.warn('[template-automation] Auto-run error on GET:', autoErr.message);
         }
       }
 
@@ -1060,17 +1128,22 @@ export const handler = async (event) => {
         autoDocs = await autoCol.find(scopeFilter).sort({ updatedAt: -1, createdAt: -1 }).toArray();
       }
 
+      const finalQuota = triggeredAny ? await getUserTemplateQuota(db, user) : quota;
       const channels = (userDoc && userDoc.youtubeChannels) ? userDoc.youtubeChannels : [];
       const primaryChannel = channels.find(c => c.isDefault) || channels[0] || null;
       const planId = resolveUserPlanId(userDoc || {});
       const planMeta = getPlanMeta(billingCfg, planId);
-      const isUnlimited = Boolean(userDoc?.unlimitedCredits) || user.role === 'admin' || user.role === 'master_admin';
+      const isUnlimited = Boolean(userDoc?.unlimitedCredits) || isAdminUser;
       const enforcementMode = billingCfg?.enforcementMode || 'shadow';
       const planMaxActiveSlots = Math.max(0, Number(planMeta?.autopilot?.maxActiveSlots ?? 0));
       const maxActiveSlots = isUnlimited ? 99 : (enforcementMode === 'enforced' ? planMaxActiveSlots : Math.max(5, planMaxActiveSlots));
 
-      // Reconcile histories against threads + n8n executions + 30m timeouts
-      let reconciledList = await Promise.all(autoDocs.map(doc => reconcileAutomationHistory(db, doc)));
+      // Reconcile histories against threads + n8n executions + 30m timeouts + quotaSync
+      const rawReconciled = await Promise.all(autoDocs.map(doc => reconcileAutomationHistory(db, doc)));
+      let reconciledList = rawReconciled.map(doc => ({
+        ...doc,
+        quotaSync: computeEffectiveNextRun(doc, finalQuota)
+      }));
       // Sort ACTIVE schedules before PAUSED/COMPLETED
       reconciledList.sort((a, b) => {
         const aRank = a.status === 'ACTIVE' ? 0 : 1;
@@ -1124,7 +1197,8 @@ export const handler = async (event) => {
           executionLogs: [],
           createdAt: new Date(),
           updatedAt: new Date(),
-          nextRunAt: null
+          nextRunAt: null,
+          quotaSync: { scheduledNextRunAt: null, effectiveNextRunAt: null, quotaBlocked: false, quotaBlockType: null, quotaBlockReason: '' }
         };
       }
 
@@ -1142,9 +1216,10 @@ export const handler = async (event) => {
           maxActiveSlots,
           planMaxActiveSlots,
           activeSlotsUsed,
+          activeSlotsQuotaConflict: Boolean(finalQuota.enforceDailyLimit && finalQuota.dailyLimit > 0 && activeSlotsUsed > finalQuota.dailyLimit),
           enforcementMode,
           planName: planMeta?.name || planId,
-          quota,
+          quota: finalQuota,
           channels: channels.map(c => ({
             channelId: c.channelId,
             channelTitle: c.channelTitle || c.title || 'YouTube Channel',
@@ -1170,14 +1245,15 @@ export const handler = async (event) => {
       const payload = JSON.parse(event.body || '{}');
       const action = payload.action || 'save';
 
-      // ── CRON / BACKGROUND RUNNER: Process all due automations ──────────────
+      // ── CRON / BACKGROUND RUNNER: Process due automations (or user-scoped process-due) ──
       if (action === 'cron-runner' || action === 'process-due') {
         const expectedSecret = process.env.SHORTSAI_WEBHOOK_SECRET || 's-vshorts-sec-9a8b7c6d5e4f3a2b1c0';
         const incomingSecret = event.headers['x-cron-secret'] || event.headers['x-webhook-secret'] || event.headers['X-Cron-Secret'] || '';
         const cronUser = tokenFromHeader ? verifyToken(tokenFromHeader) : null;
-        const isCronAdmin = cronUser && (cronUser.role === 'admin' || cronUser.role === 'master_admin');
+        const isCronAdmin = Boolean(cronUser && (cronUser.role === 'admin' || cronUser.role === 'master_admin'));
+        const hasGlobalCronAuth = Boolean(event._isInternalCron || (incomingSecret && incomingSecret === expectedSecret) || isCronAdmin);
 
-        if (!event._isInternalCron && incomingSecret !== expectedSecret && !isCronAdmin) {
+        if (action === 'cron-runner' && !hasGlobalCronAuth) {
           return {
             statusCode: 401,
             headers: corsHeaders,
@@ -1185,7 +1261,16 @@ export const handler = async (event) => {
           };
         }
 
-        const globalLock = await acquireDistributedLock(db, 'cron_template_runner', 120000);
+        if (action === 'process-due' && !hasGlobalCronAuth && !cronUser) {
+          return {
+            statusCode: 401,
+            headers: corsHeaders,
+            body: JSON.stringify({ success: false, error: 'UNAUTHORIZED', message: 'Sign in required to process due automations.' })
+          };
+        }
+
+        const lockKey = hasGlobalCronAuth ? 'cron_template_runner' : `user_due_${String(cronUser.userId || cronUser.id || cronUser.email)}`;
+        const globalLock = await acquireDistributedLock(db, lockKey, 120000);
         if (!globalLock.acquired) {
           return {
             statusCode: 200,
@@ -1197,21 +1282,47 @@ export const handler = async (event) => {
         try {
           const now = new Date();
           const dueWindow = new Date(now.getTime() + 60 * 1000);
-          const dueAutomations = await autoCol.find({
+          const baseDueQuery = {
             status: 'ACTIVE',
-            nextRunAt: { $lte: dueWindow }
-          }).toArray();
+            $or: [
+              { nextRunAt: { $lte: dueWindow } },
+              { quotaDeferred: true },
+              { maintenanceDeferred: true }
+            ]
+          };
+          const scopedQuery = hasGlobalCronAuth
+            ? baseDueQuery
+            : {
+                $and: [
+                  buildUserScopeFilter(String(cronUser.userId || cronUser.id || ''), String(cronUser.email || '').toLowerCase()),
+                  baseDueQuery
+                ]
+              };
 
-          console.log(`[template-automation] Cron trigger: found ${dueAutomations.length} due automations.`);
+          // Sort by oldest lastRunAt first so multi-schedule users get fair round-robin turns under daily limits
+          const candidateAutomations = await autoCol.find(scopedQuery).sort({ lastRunAt: 1, updatedAt: 1 }).toArray();
           const results = [];
+          let triggeredCount = 0;
 
-          for (const item of dueAutomations) {
+          for (const item of candidateAutomations) {
+            const isClockDue = item.nextRunAt && new Date(item.nextRunAt) <= dueWindow;
+            const isDeferredCheck = Boolean(item.quotaDeferred || item.maintenanceDeferred);
+            if (!isClockDue && !isDeferredCheck) continue;
+
+            // Avoid log spam if deferred and still before reset timestamp AND still quota/maintenance locked
+            if (!isClockDue && isDeferredCheck) {
+              const qCheck = await getUserTemplateQuota(db, { id: item.userId, email: item.userEmail });
+              if (qCheck.isLimitReached || qCheck.maintenanceMode) {
+                continue;
+              }
+            }
+
             try {
               const res = await executeAutonomousRun(db, item, false, hostHeader);
+              triggeredCount++;
               results.push({ id: item._id, email: item.userEmail, success: true, res });
             } catch (itemErr) {
               console.error(`[template-automation] Error processing ${item.userEmail}:`, itemErr.message);
-              // Log failure to doc
               await autoCol.updateOne(
                 { _id: item._id },
                 {
@@ -1236,12 +1347,12 @@ export const handler = async (event) => {
             headers: { ...corsHeaders, 'Content-Type': 'application/json' },
             body: JSON.stringify({
               success: true,
-              processedCount: dueAutomations.length,
+              processedCount: triggeredCount,
               results
             })
           };
         } finally {
-          await releaseDistributedLock(db, 'cron_template_runner', globalLock.ownerId);
+          await releaseDistributedLock(db, lockKey, globalLock.ownerId);
         }
       }
 
@@ -1467,6 +1578,9 @@ export const handler = async (event) => {
           familyCastPhotoUrl,
           status: requestedStatus,
           nextRunAt: requestedStatus === 'ACTIVE' ? nextRunAt : (nextRunAt || null),
+          quotaDeferred: false,
+          quotaDeferredOriginalRunAt: null,
+          maintenanceDeferred: false,
           updatedAt: now
         };
 
@@ -1505,8 +1619,12 @@ export const handler = async (event) => {
           savedId = ins.insertedId;
         }
 
-        const rawUpdatedList = await autoCol.find(scopeFilter).sort({ updatedAt: -1, createdAt: -1 }).toArray();
-        const reconciledList = await Promise.all(rawUpdatedList.map(d => reconcileAutomationHistory(db, d)));
+        const [rawUpdatedList, quota] = await Promise.all([
+          autoCol.find(scopeFilter).sort({ updatedAt: -1, createdAt: -1 }).toArray(),
+          getUserTemplateQuota(db, user)
+        ]);
+        const reconciledListRaw = await Promise.all(rawUpdatedList.map(d => reconcileAutomationHistory(db, d)));
+        const reconciledList = reconciledListRaw.map(d => ({ ...d, quotaSync: computeEffectiveNextRun(d, quota) }));
         const updatedDoc = reconciledList.find(d => String(d._id) === String(savedId)) || reconciledList[0];
         const activeSlotsUsed = reconciledList.filter(a => a.status === 'ACTIVE').length;
 
@@ -1521,7 +1639,9 @@ export const handler = async (event) => {
             automation: updatedDoc,
             automations: reconciledList,
             maxActiveSlots: effectiveMaxActiveSlots,
-            activeSlotsUsed
+            activeSlotsUsed,
+            activeSlotsQuotaConflict: Boolean(quota.enforceDailyLimit && quota.dailyLimit > 0 && activeSlotsUsed > quota.dailyLimit),
+            quota
           })
         };
       }
@@ -1566,6 +1686,9 @@ export const handler = async (event) => {
             $set: {
               status: newStatus,
               nextRunAt: newStatus === 'ACTIVE' ? nextRunAt : autoDoc.nextRunAt,
+              quotaDeferred: false,
+              quotaDeferredOriginalRunAt: null,
+              maintenanceDeferred: false,
               updatedAt: now
             },
             $push: {
@@ -1581,9 +1704,14 @@ export const handler = async (event) => {
           }
         );
 
-        const rawUpdatedList = await autoCol.find(scopeFilter).sort({ updatedAt: -1, createdAt: -1 }).toArray();
-        const reconciledList = await Promise.all(rawUpdatedList.map(d => reconcileAutomationHistory(db, d)));
+        const [rawUpdatedList, quota] = await Promise.all([
+          autoCol.find(scopeFilter).sort({ updatedAt: -1, createdAt: -1 }).toArray(),
+          getUserTemplateQuota(db, user)
+        ]);
+        const reconciledListRaw = await Promise.all(rawUpdatedList.map(d => reconcileAutomationHistory(db, d)));
+        const reconciledList = reconciledListRaw.map(d => ({ ...d, quotaSync: computeEffectiveNextRun(d, quota) }));
         const updatedDoc = reconciledList.find(d => String(d._id) === String(autoDoc._id)) || autoDoc;
+        const activeSlotsUsed = reconciledList.filter(a => a.status === 'ACTIVE').length;
 
         return {
           statusCode: 200,
@@ -1593,8 +1721,10 @@ export const handler = async (event) => {
             status: newStatus,
             automation: updatedDoc,
             automations: reconciledList,
-            activeSlotsUsed: reconciledList.filter(a => a.status === 'ACTIVE').length,
+            activeSlotsUsed,
+            activeSlotsQuotaConflict: Boolean(quota.enforceDailyLimit && quota.dailyLimit > 0 && activeSlotsUsed > quota.dailyLimit),
             maxActiveSlots: effectiveMaxActiveSlots,
+            quota,
             message: newStatus === 'ACTIVE'
               ? `⚡ Schedule resumed for ${updatedDoc.scheduleTime || '09:00'} (${updatedDoc.timezone || 'Asia/Kolkata'}).`
               : '⏸ Automation schedule paused.'
@@ -1639,7 +1769,35 @@ export const handler = async (event) => {
       // ── ACTION: RUN NOW (INSTANT TRIGGER FOR ONE EPISODE) ──────────────────
       if (action === 'run-now') {
         const isAdmin = user.role === 'admin' || user.role === 'master_admin';
-        const quota = await getUserTemplateQuota(db, user);
+        const runTemplateId = payload.templateId || autoDoc?.templateId || 'world-mysteries';
+        const [quota, tplGov] = await Promise.all([
+          getUserTemplateQuota(db, user),
+          resolveTemplateGovernance(db, runTemplateId)
+        ]);
+
+        if (tplGov?.paused && !isAdmin) {
+          return {
+            statusCode: 503,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              success: false,
+              error: 'TEMPLATE_PAUSED',
+              message: `The "${tplGov.title || runTemplateId}" pipeline is temporarily paused by Admin.`
+            })
+          };
+        }
+
+        if (quota.maintenanceMode && !isAdmin) {
+          return {
+            statusCode: 503,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              success: false,
+              error: 'MAINTENANCE_MODE',
+              message: quota.maintenanceNotice || 'AI Template generation is currently undergoing scheduled maintenance.'
+            })
+          };
+        }
 
         if (quota.isLimitReached && !isAdmin) {
           console.warn(`[template-automation] User ${userEmail} attempted run-now but daily limit is reached.`);
@@ -1659,7 +1817,6 @@ export const handler = async (event) => {
           };
         }
 
-        const runTemplateId = payload.templateId || autoDoc?.templateId || 'world-mysteries';
         const recentPending = await db.collection('template_generations').findOne({
           $or: [{ userId }, { userEmail }],
           templateId: runTemplateId,

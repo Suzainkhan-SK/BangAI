@@ -249,12 +249,15 @@ export default function TemplatesManagerView() {
 
   // ── 24-Hour Autonomous Automations State ──
   const [automations, setAutomations] = useState([]);
-  const [automationsStats, setAutomationsStats] = useState({ total: 0, active: 0, paused: 0, completed: 0, totalQueuedTopics: 0, totalAutomatedUploads: 0 });
+  const [automationsStats, setAutomationsStats] = useState({ total: 0, active: 0, paused: 0, completed: 0, quotaBlocked: 0, totalQueuedTopics: 0, totalAutomatedUploads: 0 });
   const [loadingAutomations, setLoadingAutomations] = useState(false);
   const [autoSearchQuery, setAutoSearchQuery] = useState('');
-  const [autoStatusFilter, setAutoStatusFilter] = useState('ALL'); // 'ALL' | 'ACTIVE' | 'PAUSED' | 'COMPLETED'
+  const [autoStatusFilter, setAutoStatusFilter] = useState('ALL'); // 'ALL' | 'ACTIVE' | 'QUOTA_BLOCKED' | 'PAUSED' | 'COMPLETED'
   const [editAutoModal, setEditAutoModal] = useState({ open: false, data: null });
   const [viewHistoryModal, setViewHistoryModal] = useState({ open: false, data: null });
+  const [islamic60sSeriesList, setIslamic60sSeriesList] = useState([]);
+  const [loading60sMeta, setLoading60sMeta] = useState(false);
+  const [editingTemplateModal, setEditingTemplateModal] = useState({ open: false, data: null });
 
   // New Template Wizard State
   const [newTemplate, setNewTemplate] = useState({
@@ -273,17 +276,36 @@ export default function TemplatesManagerView() {
     setTimeout(() => setToastMsg(''), 4000);
   };
 
-  const fetchTemplatesData = async () => {
-    setLoading(true);
+  const fetchIslamic60sSeriesAdmin = async (forceRefresh = false) => {
+    setLoading60sMeta(true);
+    try {
+      const res = await fetch(`/.netlify/functions/generate-template?action=islamic-60s-meta${forceRefresh ? '&refresh=true' : ''}&_t=${Date.now()}`);
+      if (res.ok) {
+        const meta = await res.json();
+        setIslamic60sSeriesList(Array.isArray(meta?.series) ? meta.series : []);
+      }
+    } catch (e) {
+      console.warn('[TemplatesManagerView] fetchIslamic60sSeriesAdmin error:', e.message);
+    } finally {
+      setLoading60sMeta(false);
+    }
+  };
+
+  const fetchTemplatesData = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const res = await adminService.getTemplates();
       if (res && res.success && res.data) {
         const d = res.data;
         if (Array.isArray(d.templates) && d.templates.length > 0) {
-          const merged = OFFICIAL_TEMPLATES.map(orig => {
-            const remote = d.templates.find(r => r.id === orig.id);
-            return remote ? { ...orig, ...remote } : orig;
-          });
+          const remoteExtras = d.templates.filter(r => r && !OFFICIAL_TEMPLATES.some(o => o.id === r.id));
+          const merged = [
+            ...OFFICIAL_TEMPLATES.map(orig => {
+              const remote = d.templates.find(r => r.id === orig.id);
+              return remote ? { ...orig, ...remote } : orig;
+            }),
+            ...remoteExtras
+          ];
           setTemplates(merged);
         }
         if (d.blocklist !== undefined) setBlocklist(d.blocklist);
@@ -294,12 +316,13 @@ export default function TemplatesManagerView() {
         if (d.maintenanceNotice !== undefined) setMaintenanceNotice(d.maintenanceNotice);
         if (d.userUsageList) setUserUsageList(d.userUsageList);
         if (d.stats) setStats(d.stats);
+        setLastRefreshedAt(new Date());
       }
     } catch (e) {
       console.warn('[TemplatesManagerView] Failed to fetch templates data:', e.message);
-      showToast(`Error fetching data: ${e.message}`);
+      if (!silent) showToast(`Error fetching data: ${e.message}`);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -308,8 +331,17 @@ export default function TemplatesManagerView() {
     try {
       const res = await adminService.getAllTemplateAutomations();
       if (res && res.success) {
-        setAutomations(res.automations || []);
+        const nextAutos = res.automations || [];
+        setAutomations(nextAutos);
         if (res.stats) setAutomationsStats(res.stats);
+        // Keep open History Modal live-synced without disturbing Edit inputs
+        setViewHistoryModal(prev => {
+          if (!prev.open || !prev.data) return prev;
+          const prevId = String(prev.data.id || prev.data._id || '');
+          const updated = nextAutos.find(a => String(a.id || a._id) === prevId);
+          return updated ? { ...prev, data: updated } : prev;
+        });
+        setLastRefreshedAt(new Date());
       }
     } catch (e) {
       console.warn('[TemplatesManagerView] Failed to fetch automations:', e.message);
@@ -411,17 +443,22 @@ export default function TemplatesManagerView() {
       : (d.upcomingTopics || []);
 
     try {
-      const res = await adminService.adminUpdateAutomation(autoId, {
+      const updatesPayload = {
+        name: d.name || undefined,
         templateId: d.templateId,
         totalDays: Number(d.totalDays ?? 7),
         completedDays: Number(d.completedDays ?? 0),
         voiceId: d.voiceId || 'adam',
+        elevenLabsVoiceId: d.elevenLabsVoiceId || '',
         voiceSpeed: Number(d.voiceSpeed || 1.20),
         musicId: d.musicId || 'none',
         musicVolume: d.musicId === 'none' ? 0 : (d.musicVolume !== undefined ? Number(d.musicVolume) : 0.08),
         status: d.status || 'ACTIVE',
         intervalHours: Number(d.intervalHours || 24),
-        nextRunAt: d.nextRunAt || null,
+        scheduleTime: d.scheduleTime || '09:00',
+        timezone: d.timezone || 'Asia/Kolkata',
+        recalculateFromClock: d.recalculateFromClock !== false,
+        ...(d.nextRunAtOverride ? { nextRunAt: d.nextRunAt || null, nextRunAtOverride: true } : {}),
         topic: d.topic || '',
         autoUploadToYouTube: d.autoUploadToYouTube !== false,
         selectedChannelId: d.selectedChannelId || '',
@@ -449,9 +486,10 @@ export default function TemplatesManagerView() {
         familyEpisodeMode: d.familyEpisodeMode || 'next',
         familyCustomTopic: d.familyCustomTopic || '',
         familyCastPhotoUrl: d.familyCastPhotoUrl || ''
-      });
+      };
+      const res = await adminService.adminUpdateAutomation(autoId, updatesPayload);
       if (res && res.success) {
-        showToast('✅ Automation parameters & timing updated!');
+        showToast('✅ Automation parameters & schedule timing synced!');
         setEditAutoModal({ open: false, data: null });
         fetchAutomations(true);
       } else {
@@ -466,31 +504,24 @@ export default function TemplatesManagerView() {
     fetchTemplatesData();
     handleLoadLogs(true);
     fetchAutomations(true);
+    fetchIslamic60sSeriesAdmin(false);
   }, []);
 
   useEffect(() => {
     if (!autoRefreshInterval || autoRefreshInterval <= 0) return;
     const interval = setInterval(() => {
+      fetchTemplatesData(true);
       handleLoadLogs(true);
       fetchAutomations(true);
     }, autoRefreshInterval * 1000);
     return () => clearInterval(interval);
   }, [autoRefreshInterval]);
 
-  // Active poller for automations tab: auto-checks and executes due schedules every 15s
-  useEffect(() => {
-    if (activeTab !== 'automations') return;
-    const interval = setInterval(() => {
-      fetchAutomations(true);
-    }, 15000);
-    return () => clearInterval(interval);
-  }, [activeTab]);
-
   const handleSaveGovernance = async () => {
     setSaving(true);
     try {
       const res = await adminService.saveTemplateGovernance({
-        dailyLimit: Number(dailyLimit) || 1,
+        dailyLimit: Math.max(0, Number(dailyLimit)),
         limitWindow,
         enforceDailyLimit,
         maintenanceMode,
@@ -498,8 +529,9 @@ export default function TemplatesManagerView() {
         blocklist
       });
       if (res.success) {
-        showToast('✅ Template Governance & Daily Limits successfully saved to MongoDB Atlas!');
-        fetchTemplatesData();
+        showToast('✅ Template Governance & Daily Limits synced to MongoDB Atlas (user UI & automations updated)!');
+        fetchTemplatesData(true);
+        fetchAutomations(true);
       } else {
         showToast(`❌ Error: ${res.error || 'Failed to save settings'}`);
       }
@@ -511,14 +543,15 @@ export default function TemplatesManagerView() {
   };
 
   const handleResetUserLimit = async (userEmail, userId) => {
-    if (!window.confirm(`Reset 24h template limit for ${userEmail}? This user will be immediately able to generate again.`)) {
+    if (!window.confirm(`Reset daily template limit for ${userEmail}? This immediately unlocks manual generation & wakes any quota-deferred automations.`)) {
       return;
     }
     try {
       const res = await adminService.resetUserTemplateLimit(userEmail, userId);
       if (res.success) {
-        showToast(`✅ Limit reset for ${userEmail}!`);
-        fetchTemplatesData();
+        showToast(`✅ ${res.message || `Limit reset for ${userEmail}!`}`);
+        fetchTemplatesData(true);
+        fetchAutomations(true);
       } else {
         showToast(`❌ Failed to reset limit: ${res.error}`);
       }
@@ -538,8 +571,9 @@ export default function TemplatesManagerView() {
     try {
       const res = await adminService.resetAllTemplateLimits();
       if (res.success) {
-        showToast('✅ ALL users daily template limits have been reset!');
-        fetchTemplatesData();
+        showToast(`✅ ${res.message || 'ALL users daily template limits reset!'}`);
+        fetchTemplatesData(true);
+        fetchAutomations(true);
       } else {
         showToast(`❌ Failed: ${res.error}`);
       }
@@ -555,9 +589,10 @@ export default function TemplatesManagerView() {
     try {
       const res = await adminService.setUserTemplateOverride(overrideModal.userEmail, overrideModal.limit);
       if (res.success) {
-        showToast(`✅ Custom limit applied for ${overrideModal.userEmail}!`);
+        showToast(`✅ ${res.message || `Custom limit applied for ${overrideModal.userEmail}!`}`);
         setOverrideModal({ open: false, userEmail: '', limit: 1 });
-        fetchTemplatesData();
+        fetchTemplatesData(true);
+        fetchAutomations(true);
       } else {
         showToast(`❌ Failed: ${res.error}`);
       }
@@ -567,13 +602,42 @@ export default function TemplatesManagerView() {
   };
 
   const handleToggleActive = async (template) => {
-    const updated = { ...template, status: template.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE' };
+    const newStatus = template.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE';
+    const updated = { ...template, status: newStatus, active: newStatus === 'ACTIVE' };
     setTemplates(prev => prev.map(t => t.id === template.id ? updated : t));
     try {
       await adminService.saveTemplate(updated);
-      showToast(`Template "${template.title}" status changed to ${updated.status}!`);
+      showToast(`Template "${template.title}" set to ${updated.status} (live on AI Templates page)!`);
+      fetchTemplatesData(true);
     } catch (e) {
       showToast(`Error updating template: ${e.message}`);
+    }
+  };
+
+  const handleSaveEditedTemplate = async (e) => {
+    e.preventDefault();
+    if (!editingTemplateModal.data?.id) return;
+    setSaving(true);
+    try {
+      const t = editingTemplateModal.data;
+      const updated = {
+        ...t,
+        active: t.status === 'ACTIVE',
+        tagline: `${t.duration || '75s+'} · ${t.scenes || '5 Scenes'} · ${t.resolution || '1080p'}`
+      };
+      const res = await adminService.saveTemplate(updated);
+      if (res?.success) {
+        setTemplates(prev => prev.map(x => x.id === updated.id ? { ...x, ...updated } : x));
+        setEditingTemplateModal({ open: false, data: null });
+        showToast(`✅ Pipeline "${updated.title}" saved & synced live!`);
+        fetchTemplatesData(true);
+      } else {
+        showToast(`❌ Save failed: ${res?.error || 'Unknown error'}`);
+      }
+    } catch (err) {
+      showToast(`❌ Error: ${err.message}`);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -781,16 +845,38 @@ export default function TemplatesManagerView() {
             Full master control over the <strong>AI Templates page</strong>: enforce per-user 24-hour video limits, live user quota resets, emergency maintenance, and n8n webhook pipeline routing.
           </p>
         </div>
-        <div style={{ display: 'flex', gap: '10px' }}>
+        <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '4px 10px', borderRadius: '8px', background: 'var(--admin-bg-elevated)', border: '1px solid var(--admin-border-glass)', fontSize: '11.5px' }}>
+            <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: autoRefreshInterval > 0 ? 'var(--admin-accent-green)' : 'var(--admin-text-sub)' }} />
+            <span style={{ color: 'var(--admin-text-sub)' }}>Sync:</span>
+            <select
+              value={autoRefreshInterval}
+              onChange={(e) => setAutoRefreshInterval(Number(e.target.value))}
+              className="admin-select"
+              style={{ fontSize: '11.5px', padding: '2px 6px', height: '24px' }}
+            >
+              <option value={5}>5s Live</option>
+              <option value={10}>10s Optimal</option>
+              <option value={30}>30s</option>
+              <option value={0}>Paused</option>
+            </select>
+            <span style={{ fontSize: '10.5px', color: 'var(--admin-text-sub)', fontFamily: 'monospace' }}>
+              {lastRefreshedAt.toLocaleTimeString()}
+            </span>
+          </div>
           <button
             type="button"
-            onClick={fetchTemplatesData}
+            onClick={() => {
+              fetchTemplatesData(false);
+              fetchAutomations(false);
+              handleLoadLogs(false);
+            }}
             disabled={loading}
             className="admin-btn admin-btn-secondary"
             style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
           >
             <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
-            Refresh
+            Refresh All
           </button>
           <button
             type="button"
@@ -831,10 +917,12 @@ export default function TemplatesManagerView() {
             <Shield size={16} color="var(--admin-accent-cyan)" />
           </div>
           <div style={{ fontSize: '22px', fontWeight: 800, color: 'var(--admin-text-main)' }}>
-            {enforceDailyLimit ? `${dailyLimit} Video / 24h` : 'Unlimited'}
+            {(!enforceDailyLimit || dailyLimit <= 0) ? 'Unlimited' : `${dailyLimit} Video / ${limitWindow === 'calendar' ? 'UTC Day' : '24h'}`}
           </div>
-          <span style={{ fontSize: '11px', color: enforceDailyLimit ? 'var(--admin-accent-green)' : 'var(--admin-text-sub)', fontWeight: 600 }}>
-            ● {enforceDailyLimit ? 'Enforced on All Users' : 'Daily Limits Bypassed'}
+          <span style={{ fontSize: '11px', color: (enforceDailyLimit && dailyLimit > 0) ? 'var(--admin-accent-green)' : 'var(--admin-text-sub)', fontWeight: 600 }}>
+            ● {(enforceDailyLimit && dailyLimit > 0)
+              ? `Enforced (${limitWindow === 'calendar' ? '00:00 UTC Reset' : 'Rolling 24h'})`
+              : 'Daily Limits Bypassed'}
           </span>
         </div>
 
@@ -983,19 +1071,19 @@ export default function TemplatesManagerView() {
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                   <input
                     type="number"
-                    min="1"
+                    min="0"
                     max="100"
                     value={dailyLimit}
-                    onChange={(e) => setDailyLimit(Math.max(1, parseInt(e.target.value) || 1))}
+                    onChange={(e) => setDailyLimit(Math.max(0, parseInt(e.target.value, 10) || 0))}
                     className="admin-input"
                     style={{ width: '90px', fontSize: '16px', fontWeight: 800, textAlign: 'center' }}
                   />
                   <span style={{ fontSize: '12px', color: 'var(--admin-text-sub)' }}>
-                    video(s) / user / day (Default: 1)
+                    {dailyLimit === 0 ? 'Unlimited (0 = off)' : 'video(s) / user / day (Default: 1)'}
                   </span>
                 </div>
                 <p style={{ fontSize: '11px', color: 'var(--admin-text-sub)', margin: '8px 0 0 0' }}>
-                  Enforced server-side in <code>generate-template.js</code>. Rejects excess requests with HTTP 429.
+                  Enforced server-side across manual runs &amp; 24h Automations. When quota unlocks after a user&apos;s clock time, queued runs auto-fire immediately on unlock/reset.
                 </p>
               </div>
 
@@ -1014,7 +1102,7 @@ export default function TemplatesManagerView() {
                   <option value="calendar">Calendar Day (Resets at 00:00 UTC)</option>
                 </select>
                 <p style={{ fontSize: '11px', color: 'var(--admin-text-sub)', margin: '8px 0 0 0' }}>
-                  Rolling 24h is recommended to prevent burst generations right before midnight.
+                  Rolling 24h prevents bursts before midnight; Calendar Day keeps fixed morning automations cleanly on-time.
                 </p>
               </div>
 
@@ -1030,7 +1118,7 @@ export default function TemplatesManagerView() {
                     className={`admin-btn ${enforceDailyLimit ? 'admin-btn-primary' : 'admin-btn-secondary'}`}
                     style={{ padding: '6px 14px', fontSize: '12px' }}
                   >
-                    {enforceDailyLimit ? '🔒 Limits Active (1/day)' : '🔓 Limits Disabled (Free)'}
+                    {enforceDailyLimit ? `🔒 Limits Active (${dailyLimit === 0 ? 'Unlimited' : `${dailyLimit}/day`})` : '🔓 Limits Disabled (Free)'}
                   </button>
                   <span style={{ fontSize: '11.5px', color: enforceDailyLimit ? 'var(--admin-accent-green)' : 'var(--admin-accent-amber)', fontWeight: 600 }}>
                     {enforceDailyLimit ? 'Protected' : 'Unlimited Mode'}
@@ -1038,6 +1126,33 @@ export default function TemplatesManagerView() {
                 </div>
               </div>
             </div>
+
+            {automationsStats.quotaBlocked > 0 && (
+              <div style={{
+                padding: '12px 14px',
+                borderRadius: '10px',
+                background: 'rgba(245, 158, 11, 0.08)',
+                border: '1px solid rgba(245, 158, 11, 0.3)',
+                marginBottom: '16px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '12px',
+                flexWrap: 'wrap'
+              }}>
+                <span style={{ fontSize: '12px', color: 'var(--admin-accent-amber)', fontWeight: 700 }}>
+                  ⚠️ {automationsStats.quotaBlocked} active schedule(s) are currently waiting on Daily Quota Reset or Maintenance. Resetting quota or raising limits wakes them automatically.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('automations')}
+                  className="admin-btn admin-btn-secondary"
+                  style={{ fontSize: '11.5px', padding: '5px 12px' }}
+                >
+                  Inspect Schedules →
+                </button>
+              </div>
+            )}
 
             {/* Platform Emergency Maintenance Switch */}
             <div style={{
@@ -1672,7 +1787,7 @@ export default function TemplatesManagerView() {
         <div>
           {/* Category Filter Tabs */}
           <div style={{ display: 'flex', gap: '8px', marginBottom: '18px', flexWrap: 'wrap' }}>
-            {['All', 'World Mysteries', 'True Stories', 'Horror & Paranormal', 'POV Vlogger', 'Serial Drama', 'Space & Tech'].map(cat => (
+            {['All', 'World Mysteries', 'True Stories', 'Horror & Paranormal', 'POV Vlogger', 'Serial Drama', 'Historical Stories', 'Space & Tech'].map(cat => (
               <button
                 key={cat}
                 type="button"
@@ -1770,15 +1885,27 @@ export default function TemplatesManagerView() {
                   </div>
                 </div>
 
-                <div style={{ marginTop: '14px', paddingTop: '12px', borderTop: '1px solid var(--admin-border-glass)', display: 'flex', justifyContent: 'space-between' }}>
-                  <button
-                    type="button"
-                    onClick={() => handleToggleActive(t)}
-                    className={`admin-btn ${t.status === 'ACTIVE' ? 'admin-btn-secondary' : 'admin-btn-primary'}`}
-                    style={{ padding: '5px 12px', fontSize: '12px' }}
-                  >
-                    {t.status === 'ACTIVE' ? 'Pause Pipeline' : 'Activate Pipeline'}
-                  </button>
+                <div style={{ marginTop: '14px', paddingTop: '12px', borderTop: '1px solid var(--admin-border-glass)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', gap: '6px' }}>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleActive(t)}
+                      className={`admin-btn ${t.status === 'ACTIVE' ? 'admin-btn-secondary' : 'admin-btn-primary'}`}
+                      style={{ padding: '5px 12px', fontSize: '12px' }}
+                    >
+                      {t.status === 'ACTIVE' ? 'Pause Pipeline' : 'Activate Pipeline'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingTemplateModal({ open: true, data: { ...t } })}
+                      className="admin-btn admin-btn-secondary"
+                      style={{ padding: '5px 10px', fontSize: '12px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                      title="Edit template webhook, description, status or metadata"
+                    >
+                      <Edit3 size={12} />
+                      Edit
+                    </button>
+                  </div>
 
                   {t.youtubeUrl && (
                     <a
@@ -1939,6 +2066,10 @@ export default function TemplatesManagerView() {
                   {filteredLogs.map((log, idx) => {
                     const hasVideo = !!log.videoUrl;
                     const hasYt = !!log.youtubeUrl;
+                    const stUp = String(log.status || '').toUpperCase();
+                    const isFailed = ['FAILED', 'RENDER_FAILED', 'ERROR'].includes(stUp);
+                    const isTimeout = stUp === 'EXECUTION_TIMEOUT' || stUp === 'TIMEOUT';
+                    const isCancelled = stUp === 'CANCELLED';
                     return (
                       <tr key={log._id || log.id || idx}>
                         <td style={{ fontFamily: 'var(--admin-font-mono)', fontSize: '11px', whiteSpace: 'nowrap' }}>
@@ -1958,8 +2089,15 @@ export default function TemplatesManagerView() {
                         <td>
                           <span style={{ fontWeight: 600 }}>{log.templateTitle || log.templateId}</span>
                         </td>
-                        <td style={{ maxWidth: '240px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={log.prompt}>
-                          {log.prompt || <em style={{ color: 'var(--admin-text-sub)' }}>Autonomous Brainstorm</em>}
+                        <td style={{ maxWidth: '240px' }} title={log.errorMessage || log.prompt}>
+                          <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {log.prompt || <em style={{ color: 'var(--admin-text-sub)' }}>Autonomous Brainstorm</em>}
+                          </div>
+                          {(isFailed || isTimeout) && log.errorMessage && (
+                            <div style={{ fontSize: '10px', color: isTimeout ? 'var(--admin-accent-amber)' : 'var(--admin-accent-red)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginTop: '2px' }}>
+                              {log.failedNode ? `[${log.failedNode}] ` : ''}{log.errorMessage}
+                            </div>
+                          )}
                         </td>
                         <td>
                           {log.channelTitle ? (
@@ -1997,6 +2135,10 @@ export default function TemplatesManagerView() {
                                   <Download size={10} />
                                 </a>
                               </>
+                            ) : (isFailed || isTimeout || isCancelled) ? (
+                              <span style={{ fontSize: '10.5px', color: isFailed ? 'var(--admin-accent-red)' : 'var(--admin-text-sub)' }}>
+                                {log.refunded ? '💸 Refunded' : '— No output'}
+                              </span>
                             ) : (
                               <span style={{ fontSize: '10.5px', color: 'var(--admin-accent-amber)' }}>
                                 ⏳ Rendering
@@ -2022,7 +2164,14 @@ export default function TemplatesManagerView() {
                           </div>
                         </td>
                         <td>
-                          <span className={`admin-badge ${hasVideo || hasYt || log.status === 'COMPLETED' ? 'admin-badge-success' : 'admin-badge-warning'}`}>
+                          <span
+                            className={`admin-badge ${
+                              (hasVideo || hasYt || stUp === 'COMPLETED') && !isFailed && !isTimeout
+                                ? 'admin-badge-success'
+                                : 'admin-badge-warning'
+                            }`}
+                            style={isFailed ? { background: 'rgba(239, 68, 68, 0.16)', color: '#ef4444' } : undefined}
+                          >
                             ● {log.status || (hasVideo ? 'COMPLETED' : 'dispatched')}
                           </span>
                         </td>
@@ -2044,15 +2193,20 @@ export default function TemplatesManagerView() {
             <div className="admin-card" style={{ padding: '16px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                 <span style={{ fontSize: '11.5px', color: 'var(--admin-text-sub)', fontWeight: 700, textTransform: 'uppercase' }}>
-                  Active 24h Autopilots
+                  Active Autopilots
                 </span>
                 <Clock size={16} color="var(--admin-accent-green)" />
               </div>
               <div style={{ fontSize: '24px', fontWeight: 800, color: 'var(--admin-accent-green)' }}>
                 {automationsStats.active || 0}
+                {automationsStats.quotaBlocked > 0 && (
+                  <span style={{ fontSize: '12px', color: 'var(--admin-accent-amber)', marginLeft: '8px' }}>
+                    ({automationsStats.quotaBlocked} quota-deferred)
+                  </span>
+                )}
               </div>
               <span style={{ fontSize: '11px', color: 'var(--admin-text-sub)' }}>
-                Auto-generating & uploading every 24h
+                Daily trigger-clock synced with quota engine
               </span>
             </div>
 
@@ -2070,14 +2224,14 @@ export default function TemplatesManagerView() {
                 </span>
               </div>
               <span style={{ fontSize: '11px', color: 'var(--admin-text-sub)' }}>
-                {automationsStats.total || 0} total registered schedules
+                {automationsStats.total || 0} total scheduled slots
               </span>
             </div>
 
             <div className="admin-card" style={{ padding: '16px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                 <span style={{ fontSize: '11.5px', color: 'var(--admin-text-sub)', fontWeight: 700, textTransform: 'uppercase' }}>
-                  Automated Video Uploads
+                  Automated Runs Executed
                 </span>
                 <Film size={16} color="var(--admin-accent-cyan)" />
               </div>
@@ -2085,7 +2239,7 @@ export default function TemplatesManagerView() {
                 {automationsStats.totalAutomatedUploads || 0}
               </div>
               <span style={{ fontSize: '11px', color: 'var(--admin-text-sub)' }}>
-                Hands-free published YouTube Shorts
+                Tracked across scheduled slots
               </span>
             </div>
 
@@ -2110,10 +2264,10 @@ export default function TemplatesManagerView() {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '12px' }}>
               <div>
                 <h3 style={{ fontSize: '16px', fontWeight: 800, margin: '0 0 4px 0', color: 'var(--admin-text-main)' }}>
-                  User 24-Hour Autonomous Schedules ({automations.length})
+                  User Autonomous Schedules &amp; Real-Time Quota Sync ({automations.length})
                 </h3>
                 <p style={{ fontSize: '12.5px', color: 'var(--admin-text-sub)', margin: 0 }}>
-                  Live overview of every user's 24h video autopilot: pause/resume execution, trigger instant test runs, edit duration & topics queue, or inspect generation history.
+                  Live 2-way synchronized view of every user&apos;s schedules, trigger clocks, template sub-modes, audio settings, and effective quota-aligned runtimes.
                 </p>
               </div>
 
@@ -2123,33 +2277,39 @@ export default function TemplatesManagerView() {
                   <Search size={14} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--admin-text-sub)' }} />
                   <input
                     type="text"
-                    placeholder="Search user email or channel..."
+                    placeholder="Search email, schedule name, channel..."
                     value={autoSearchQuery}
                     onChange={(e) => setAutoSearchQuery(e.target.value)}
                     className="admin-input"
-                    style={{ paddingLeft: '32px', width: '220px', height: '32px', fontSize: '12px' }}
+                    style={{ paddingLeft: '32px', width: '230px', height: '32px', fontSize: '12px' }}
                   />
                 </div>
 
                 {/* Status Filter */}
-                <div style={{ display: 'flex', gap: '4px', background: 'var(--admin-bg-dark)', padding: '2px', borderRadius: '8px', border: '1px solid var(--admin-border-glass)' }}>
-                  {['ALL', 'ACTIVE', 'PAUSED', 'COMPLETED'].map(st => (
+                <div style={{ display: 'flex', gap: '4px', background: 'var(--admin-bg-dark)', padding: '2px', borderRadius: '8px', border: '1px solid var(--admin-border-glass)', flexWrap: 'wrap' }}>
+                  {[
+                    { id: 'ALL', label: 'ALL' },
+                    { id: 'ACTIVE', label: 'ACTIVE' },
+                    { id: 'QUOTA_BLOCKED', label: 'QUOTA BLOCKED' },
+                    { id: 'PAUSED', label: 'PAUSED' },
+                    { id: 'COMPLETED', label: 'COMPLETED' }
+                  ].map(st => (
                     <button
-                      key={st}
+                      key={st.id}
                       type="button"
-                      onClick={() => setAutoStatusFilter(st)}
+                      onClick={() => setAutoStatusFilter(st.id)}
                       style={{
                         padding: '4px 10px',
                         borderRadius: '6px',
                         border: 'none',
-                        background: autoStatusFilter === st ? 'var(--admin-accent-cyan)' : 'transparent',
-                        color: autoStatusFilter === st ? '#000' : 'var(--admin-text-sub)',
+                        background: autoStatusFilter === st.id ? 'var(--admin-accent-cyan)' : 'transparent',
+                        color: autoStatusFilter === st.id ? '#000' : 'var(--admin-text-sub)',
                         fontSize: '11px',
                         fontWeight: 700,
                         cursor: 'pointer'
                       }}
                     >
-                      {st}
+                      {st.label}
                     </button>
                   ))}
                 </div>
@@ -2171,10 +2331,10 @@ export default function TemplatesManagerView() {
                     color: '#000',
                     fontWeight: 700
                   }}
-                  title="Scan and immediately execute all automations whose schedule is due (nextRunAt <= now)"
+                  title="Scan and execute all due or newly unlocked schedules now"
                 >
                   <Zap size={13} className={triggeringCron ? 'animate-spin' : ''} />
-                  {triggeringCron ? 'Processing Due...' : '⚡ Run Due Schedules'}
+                  {triggeringCron ? 'Processing Due...' : '⚡ Run Due / Unlocked'}
                 </button>
 
                 {/* Refresh */}
@@ -2195,14 +2355,14 @@ export default function TemplatesManagerView() {
             {loadingAutomations && automations.length === 0 ? (
               <div style={{ padding: '40px', textAlign: 'center', color: 'var(--admin-text-sub)' }}>
                 <RefreshCw size={24} className="animate-spin" style={{ margin: '0 auto 12px auto', display: 'block' }} />
-                <span>Loading autonomous 24h user schedules from MongoDB Atlas...</span>
+                <span>Loading autonomous user schedules &amp; quota telemetry from MongoDB Atlas...</span>
               </div>
             ) : automations.length === 0 ? (
               <div style={{ padding: '40px', textAlign: 'center', color: 'var(--admin-text-sub)' }}>
                 <Clock size={32} style={{ margin: '0 auto 12px auto', opacity: 0.4, display: 'block' }} />
                 <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--admin-text-main)' }}>No Automations Configured Yet</div>
                 <div style={{ fontSize: '12px', marginTop: '4px' }}>
-                  Users can enable the "⚡ Automate" feature on the AI Templates page to auto-upload videos every 24 hours.
+                  Users can add schedules via the AI Templates page to auto-generate and publish daily.
                 </div>
               </div>
             ) : (
@@ -2210,60 +2370,97 @@ export default function TemplatesManagerView() {
                 <table className="admin-table">
                   <thead>
                     <tr>
-                      <th>User & Target YouTube</th>
-                      <th>Template Pipeline</th>
-                      <th>Duration / Progress</th>
-                      <th>Voice & Speed</th>
-                      <th>Upcoming Topics Queue</th>
+                      <th>User, Plan &amp; YouTube</th>
+                      <th>Schedule &amp; Mode Settings</th>
+                      <th>Progress &amp; Daily Quota</th>
+                      <th>Audio &amp; Delivery</th>
                       <th>Status</th>
-                      <th>Next Run / Schedule</th>
+                      <th>Trigger Clock &amp; Effective Run</th>
                       <th style={{ textAlign: 'right' }}>Master Controls</th>
                     </tr>
                   </thead>
                   <tbody>
                     {automations
                       .filter(item => {
-                        if (autoStatusFilter !== 'ALL' && item.status !== autoStatusFilter) return false;
+                        if (autoStatusFilter === 'QUOTA_BLOCKED') {
+                          if (!item.quotaSync?.quotaBlocked) return false;
+                        } else if (autoStatusFilter !== 'ALL' && item.status !== autoStatusFilter) {
+                          return false;
+                        }
                         if (autoSearchQuery) {
                           const q = autoSearchQuery.toLowerCase();
-                          const matchesEmail = (item.userEmail || '').toLowerCase().includes(q);
-                          const matchesChannel = (item.channelTitle || '').toLowerCase().includes(q);
-                          const matchesTemplate = (item.templateId || '').toLowerCase().includes(q);
-                          return matchesEmail || matchesChannel || matchesTemplate;
+                          return (
+                            (item.userEmail || '').toLowerCase().includes(q) ||
+                            (item.channelTitle || '').toLowerCase().includes(q) ||
+                            (item.templateId || '').toLowerCase().includes(q) ||
+                            (item.name || '').toLowerCase().includes(q)
+                          );
                         }
                         return true;
                       })
                       .map(auto => {
-                        const templateTitleMap = {
-                          'world-mysteries': '🛸 World Mysteries & Paranormal',
-                          'last-24-hours': '⏳ Last 24 Hours [True Stories]',
-                          '3am-horror': '👻 3-AM Horror & Paranormal',
-                          'time-travel-influencer': '⏳ Time Travel Influencer [Native Voice & Series]',
-                          'family-micro-drama': '🎭 Ghar Ki Kahani [Family Drama]',
-                          'islamic-stories-hindi': '🕌 Islamic Stories [Hindi]',
-                          'islamic-stories-60s': '🕌 Islamic Stories 60s [Hindi]'
-                        };
-                        const displayTemplate = templateTitleMap[auto.templateId] || auto.templateId || 'AI Template';
+                        const tplMeta = OFFICIAL_TEMPLATES.find(t => t.id === auto.templateId);
+                        const displayTemplate = tplMeta ? `${tplMeta.emoji} ${tplMeta.title}` : (auto.templateId || 'AI Template');
+                        const displaySpecs = tplMeta?.tagline || '75s+ · 5 Scenes · 1080p';
                         const completedDays = Number(auto.completedDays || 0);
                         const totalDays = Number(auto.totalDays || 0);
                         const isInfinite = totalDays <= 0;
                         const pct = isInfinite ? 100 : Math.min(100, Math.round((completedDays / totalDays) * 100));
                         const queuedTopics = Array.isArray(auto.upcomingTopics) ? auto.upcomingTopics : [];
 
-                        // Next Run calculation
-                        let nextRunText = 'Not Scheduled';
-                        let isDue = false;
-                        if (auto.nextRunAt) {
-                          const diff = new Date(auto.nextRunAt).getTime() - Date.now();
-                          if (diff <= 0) {
-                            nextRunText = 'Due Now';
-                            isDue = true;
-                          } else {
-                            const hours = Math.floor(diff / (1000 * 60 * 60));
-                            const mins = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
-                            nextRunText = `In ${hours}h ${mins}m`;
-                          }
+                        const uQuota = auto.userQuota || {};
+                        const qSync = auto.quotaSync || {};
+                        const quotaBlocked = Boolean(qSync.quotaBlocked);
+                        const effIso = qSync.effectiveNextRunAt || auto.nextRunAt;
+
+                        const formatNextBadge = (isoStr) => {
+                          if (!isoStr) return { text: 'Not Scheduled', due: false };
+                          const diff = new Date(isoStr).getTime() - Date.now();
+                          if (diff <= 0) return { text: 'Due Now', due: true };
+                          const hours = Math.floor(diff / 3600000);
+                          const mins = Math.floor((diff % 3600000) / 60000);
+                          return { text: `In ${hours}h ${mins}m`, due: false };
+                        };
+
+                        const schedBadge = formatNextBadge(auto.nextRunAt);
+                        const effBadge = formatNextBadge(effIso);
+                        let effClockFormatted = '';
+                        if (effIso) {
+                          try {
+                            effClockFormatted = new Intl.DateTimeFormat('en-US', {
+                              month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
+                              timeZone: auto.timezone || 'Asia/Kolkata'
+                            }).format(new Date(effIso));
+                          } catch (_) {}
                         }
+
+                        // Resolve exact sub-mode summary matching user's selection
+                        let subModeSummary = '🧠 AI Auto-Brainstorm';
+                        if (auto.templateId === 'islamic-stories-60s') {
+                          if (auto.islamic60sStoryMode === 'series') subModeSummary = `📖 60s Series: ${auto.islamic60sSeriesId || 'Next Part'}`;
+                          else if (auto.islamic60sStoryMode === 'custom') subModeSummary = `✍️ Custom: "${(auto.islamic60sCustomTopic || '').slice(0, 32)}"`;
+                          else subModeSummary = '🎲 Random 60s Library';
+                        } else if (auto.templateId === 'islamic-stories-hindi') {
+                          if (auto.islamicStoryMode === 'series') subModeSummary = `📖 Series: ${auto.islamicSeriesId || 'ISL-SER-001'}`;
+                          else if (auto.islamicStoryMode === 'season') subModeSummary = `🌙 Season: ${auto.islamicSeasonTag || 'ramadan'}`;
+                          else if (auto.islamicStoryMode === 'custom') subModeSummary = `✍️ Custom: "${(auto.islamicCustomTopic || '').slice(0, 32)}"`;
+                          else subModeSummary = '🎲 Random Hadith/Quran Library';
+                        } else if (auto.templateId === 'time-travel-influencer') {
+                          subModeSummary = auto.timeTravelStoryMode === 'custom'
+                            ? `✍️ Custom: "${(auto.timeTravelTopic || '').slice(0, 32)}"`
+                            : `⏳ ${auto.timeTravelSeriesMode === 'continue' ? `Continue ${auto.timeTravelSeriesId || 'Series'}` : 'Master Library'}`;
+                        } else if (auto.templateId === 'family-micro-drama') {
+                          subModeSummary = auto.familyEpisodeMode === 'custom'
+                            ? `✍️ Custom Drama: "${(auto.familyCustomTopic || '').slice(0, 32)}"`
+                            : '🎭 Sequential Season 1 Ep';
+                        } else if (queuedTopics.length > 0) {
+                          subModeSummary = `📋 ${queuedTopics.length} Topic(s): "${queuedTopics[0].slice(0, 28)}"`;
+                        } else if (auto.topic) {
+                          subModeSummary = `🎯 Topic: "${auto.topic.slice(0, 30)}"`;
+                        }
+
+                        const voiceObj = VOICES.find(v => v.id === auto.voiceId || v.elevenLabsId === auto.voiceId);
+                        const hasMultiSlotConflict = (uQuota.enforceDailyLimit !== false) && uQuota.dailyLimit > 0 && (auto.userActiveSlots || 0) > uQuota.dailyLimit;
 
                         return (
                           <tr key={auto.id || auto._id}>
@@ -2283,20 +2480,30 @@ export default function TemplatesManagerView() {
                                   )}
                                 </div>
                                 <div style={{ minWidth: 0 }}>
-                                  <div style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--admin-text-main)' }}>
-                                    {auto.channelTitle || 'No Channel Connected'}
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
+                                    <span style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--admin-text-main)' }}>
+                                      {auto.channelTitle || 'No Channel Connected'}
+                                    </span>
+                                    <span style={{ fontSize: '9.5px', padding: '1px 6px', borderRadius: '99px', background: 'rgba(99,102,241,0.16)', color: '#a5b4fc', fontWeight: 700, textTransform: 'uppercase' }}>
+                                      {auto.userPlanName || auto.userPlan || 'Starter'} · {auto.userActiveSlots || 0}/{auto.maxActiveSlots || 1} slots
+                                    </span>
                                   </div>
                                   <div style={{ fontSize: '11px', color: 'var(--admin-text-sub)' }}>
                                     {auto.userEmail}
                                   </div>
-                                  <div style={{ marginTop: '2px' }}>
+                                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginTop: '2px', flexWrap: 'wrap' }}>
                                     {auto.hasChannel && auto.tokenValid ? (
                                       <span style={{ fontSize: '9.5px', color: 'var(--admin-accent-green)', fontWeight: 700 }}>
-                                        ● YT OAuth Token Valid
+                                        ● YT OAuth Valid
                                       </span>
                                     ) : (
                                       <span style={{ fontSize: '9.5px', color: 'var(--admin-accent-red)', fontWeight: 700 }}>
                                         ● Token Re-auth Needed
+                                      </span>
+                                    )}
+                                    {hasMultiSlotConflict && (
+                                      <span style={{ fontSize: '9.5px', color: 'var(--admin-accent-amber)', fontWeight: 700 }} title="User has more ACTIVE schedule slots than their daily limit permits.">
+                                        ⚠ {auto.userActiveSlots} active &gt; {uQuota.dailyLimit}/day cap
                                       </span>
                                     )}
                                   </div>
@@ -2304,21 +2511,31 @@ export default function TemplatesManagerView() {
                               </div>
                             </td>
 
-                            <td>
-                              <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--admin-text-main)' }}>
+                            <td style={{ maxWidth: '240px' }}>
+                              <div style={{ fontSize: '12px', fontWeight: 800, color: 'var(--admin-accent-cyan)' }}>
+                                {auto.name || 'Scheduled Autopilot'}
+                              </div>
+                              <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--admin-text-main)', marginTop: '1px' }}>
                                 {displayTemplate}
                               </div>
-                              <span style={{ fontSize: '10.5px', color: 'var(--admin-text-sub)' }}>
-                                75s+ Direct Video Workflow
-                              </span>
+                              <div style={{ fontSize: '10px', color: 'var(--admin-text-sub)' }}>
+                                {displaySpecs}
+                              </div>
+                              <div style={{
+                                marginTop: '4px', display: 'inline-block', padding: '2px 7px', borderRadius: '5px',
+                                background: 'rgba(139, 92, 246, 0.14)', border: '1px solid rgba(139, 92, 246, 0.25)',
+                                color: '#c4b5fd', fontSize: '10px', fontWeight: 600, maxWidth: '220px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
+                              }} title={subModeSummary}>
+                                {subModeSummary}
+                              </div>
                             </td>
 
-                            <td style={{ minWidth: '130px' }}>
+                            <td style={{ minWidth: '145px' }}>
                               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11.5px', fontWeight: 700, marginBottom: '3px' }}>
                                 <span style={{ color: 'var(--admin-accent-cyan)' }}>Day {completedDays}</span>
                                 <span style={{ color: 'var(--admin-text-sub)' }}>{isInfinite ? 'Ongoing (∞)' : `of ${totalDays} Days`}</span>
                               </div>
-                              <div style={{ width: '100%', height: '5px', background: 'rgba(255,255,255,0.08)', borderRadius: '99px', overflow: 'hidden' }}>
+                              <div style={{ width: '100%', height: '5px', background: 'rgba(255,255,255,0.08)', borderRadius: '99px', overflow: 'hidden', marginBottom: '6px' }}>
                                 <div style={{
                                   width: `${pct}%`,
                                   height: '100%',
@@ -2328,44 +2545,55 @@ export default function TemplatesManagerView() {
                                   borderRadius: '99px'
                                 }} />
                               </div>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
+                                <button
+                                  type="button"
+                                  onClick={() => setOverrideModal({ open: true, userEmail: auto.userEmail, limit: uQuota.dailyLimit ?? 1 })}
+                                  title="Click to customize this user's daily quota limit"
+                                  style={{
+                                    padding: '2px 6px', borderRadius: '5px', cursor: 'pointer',
+                                    background: uQuota.isLimitReached ? 'rgba(239,68,68,0.16)' : 'rgba(16,185,129,0.14)',
+                                    border: `1px solid ${uQuota.isLimitReached ? 'rgba(239,68,68,0.35)' : 'rgba(16,185,129,0.35)'}`,
+                                    color: uQuota.isLimitReached ? '#ef4444' : '#10b981',
+                                    fontSize: '10px', fontWeight: 700
+                                  }}
+                                >
+                                  Quota: {uQuota.usedToday || 0}/{uQuota.dailyLimit === 0 ? '∞' : (uQuota.dailyLimit ?? 1)} ({uQuota.limitWindow === 'calendar' ? 'UTC' : '24h'})
+                                </button>
+                                {uQuota.isLimitReached && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleResetUserLimit(auto.userEmail, auto.userId)}
+                                    title="Reset this user's daily quota & wake any deferred schedule immediately"
+                                    style={{
+                                      padding: '2px 6px', borderRadius: '5px', cursor: 'pointer',
+                                      background: 'rgba(245,158,11,0.16)', border: '1px solid rgba(245,158,11,0.4)',
+                                      color: 'var(--admin-accent-amber)', fontSize: '10px', fontWeight: 700
+                                    }}
+                                  >
+                                    ↺ Reset
+                                  </button>
+                                )}
+                              </div>
                             </td>
 
                             <td>
-                              <span style={{
-                                display: 'inline-flex', alignItems: 'center', gap: '4px',
-                                padding: '3px 8px', borderRadius: '6px',
-                                background: 'var(--admin-bg-dark)', border: '1px solid var(--admin-border-glass)',
-                                fontSize: '11px', fontWeight: 700, color: 'var(--admin-text-main)'
-                              }}>
-                                🎙️ {auto.voiceId || 'adam'} · {auto.voiceSpeed || 1.20}x
-                              </span>
-                            </td>
-
-                            <td>
-                              {queuedTopics.length > 0 ? (
-                                <div>
-                                  <span style={{
-                                    display: 'inline-flex', alignItems: 'center', gap: '4px',
-                                    padding: '2px 7px', borderRadius: '4px',
-                                    background: 'rgba(139, 92, 246, 0.15)', border: '1px solid rgba(139, 92, 246, 0.3)',
-                                    color: '#c084fc', fontSize: '11px', fontWeight: 700
-                                  }}>
-                                    {queuedTopics.length} Custom Topic{queuedTopics.length > 1 ? 's' : ''} Queued
-                                  </span>
-                                  <div style={{ fontSize: '10.5px', color: 'var(--admin-text-sub)', marginTop: '2px', maxWidth: '160px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                    Next: "{queuedTopics[0]}"
-                                  </div>
-                                </div>
-                              ) : (
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontSize: '10.5px' }}>
                                 <span style={{
                                   display: 'inline-flex', alignItems: 'center', gap: '4px',
-                                  padding: '2px 7px', borderRadius: '4px',
-                                  background: 'rgba(6, 182, 212, 0.12)', border: '1px solid rgba(6, 182, 212, 0.25)',
-                                  color: 'var(--admin-accent-cyan)', fontSize: '11px', fontWeight: 600
+                                  padding: '2px 7px', borderRadius: '6px',
+                                  background: 'var(--admin-bg-dark)', border: '1px solid var(--admin-border-glass)',
+                                  fontWeight: 700, color: 'var(--admin-text-main)', width: 'fit-content'
                                 }}>
-                                  🧠 AI Auto-Brainstorm
+                                  🎙️ {voiceObj?.name || auto.voiceId || 'adam'} · {auto.voiceSpeed || 1.20}x
                                 </span>
-                              )}
+                                <span style={{ color: 'var(--admin-text-sub)' }}>
+                                  🎵 {auto.musicId && auto.musicId !== 'none' ? `${auto.musicId} (${Math.round((auto.musicVolume ?? 0.08) * 100)}%)` : 'Voiceover Only'}
+                                </span>
+                                <span style={{ color: auto.autoUploadToYouTube !== false ? 'var(--admin-accent-green)' : 'var(--admin-text-sub)', fontWeight: 600 }}>
+                                  {auto.autoUploadToYouTube !== false ? '📺 Auto-Upload: ON' : '📥 Download Only'}
+                                </span>
+                              </div>
                             </td>
 
                             <td>
@@ -2378,25 +2606,40 @@ export default function TemplatesManagerView() {
                               }`}>
                                 ● {auto.status || 'PAUSED'}
                               </span>
+                              {quotaBlocked && (
+                                <div style={{ fontSize: '10px', color: qSync.quotaBlockType === 'MAINTENANCE' ? '#ef4444' : 'var(--admin-accent-amber)', fontWeight: 700, marginTop: '4px' }}>
+                                  ⏳ {qSync.quotaBlockType === 'MAINTENANCE' ? 'Maintenance Deferred' : 'Quota Deferred'}
+                                </div>
+                              )}
                             </td>
 
-                            <td>
-                              <div style={{ fontSize: '11.5px', fontWeight: 700, color: isDue ? 'var(--admin-accent-green)' : 'var(--admin-text-main)' }}>
-                                {nextRunText}
+                            <td style={{ minWidth: '165px' }}>
+                              <div style={{ fontSize: '11.5px', fontWeight: 800, color: 'var(--admin-text-main)' }}>
+                                ⏰ {auto.scheduleTime || '09:00'} <span style={{ fontSize: '10px', color: 'var(--admin-text-sub)', fontWeight: 500 }}>({auto.timezone || 'UTC'})</span>
                               </div>
-                              <div style={{ fontSize: '10.5px', color: 'var(--admin-accent-cyan)', fontWeight: 600 }}>
-                                ↻ Every {auto.intervalHours || 24}h
-                              </div>
+                              {quotaBlocked ? (
+                                <>
+                                  <div style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--admin-accent-amber)', marginTop: '2px' }} title={qSync.quotaBlockReason}>
+                                    Effective: {effClockFormatted || effBadge.text} ({effBadge.text})
+                                  </div>
+                                  <div style={{ fontSize: '9.5px', color: 'var(--admin-text-sub)' }}>
+                                    Clock target: {schedBadge.text}
+                                  </div>
+                                </>
+                              ) : (
+                                <div style={{ fontSize: '11px', fontWeight: 700, color: schedBadge.due ? 'var(--admin-accent-green)' : 'var(--admin-accent-cyan)', marginTop: '2px' }}>
+                                  Next: {effClockFormatted ? `${effClockFormatted} (${schedBadge.text})` : schedBadge.text}
+                                </div>
+                              )}
                               {auto.lastRunAt && (
-                                <div style={{ fontSize: '10px', color: 'var(--admin-text-sub)' }}>
-                                  Last: {formatTimeAgo(auto.lastRunAt)}
+                                <div style={{ fontSize: '10px', color: 'var(--admin-text-sub)', marginTop: '1px' }}>
+                                  Last run: {formatTimeAgo(auto.lastRunAt)}
                                 </div>
                               )}
                             </td>
 
                             <td style={{ textAlign: 'right' }}>
                               <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                                {/* Pause / Resume Toggle */}
                                 <button
                                   type="button"
                                   onClick={() => handleAdminToggleAutomation(auto.id || auto._id, auto.status)}
@@ -2412,19 +2655,17 @@ export default function TemplatesManagerView() {
                                   {auto.status === 'ACTIVE' ? 'Pause' : 'Resume'}
                                 </button>
 
-                                {/* Trigger Run Now (Test) */}
                                 <button
                                   type="button"
                                   onClick={() => handleAdminRunNow(auto.id || auto._id, auto.userEmail)}
                                   className="admin-btn admin-btn-primary"
-                                  title="Immediately trigger today's video generation and upload"
+                                  title="Admin Instant Run (bypasses daily quota lock)"
                                   style={{ padding: '5px 8px', fontSize: '11px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
                                 >
                                   <Zap size={11} />
                                   Run Now
                                 </button>
 
-                                {/* Edit Button */}
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -2432,29 +2673,31 @@ export default function TemplatesManagerView() {
                                       open: true,
                                       data: {
                                         ...auto,
+                                        scheduleTime: auto.scheduleTime || '09:00',
+                                        timezone: auto.timezone || 'Asia/Kolkata',
+                                        recalculateFromClock: true,
+                                        nextRunAtOverride: false,
                                         upcomingTopicsText: (auto.upcomingTopics || []).join('\n')
                                       }
                                     });
                                   }}
                                   className="admin-btn admin-btn-secondary"
-                                  title="Edit automation parameters"
+                                  title="Edit automation schedule clock, template modes, audio & topics"
                                   style={{ padding: '5px 7px' }}
                                 >
                                   <Edit3 size={12} />
                                 </button>
 
-                                {/* History Button */}
                                 <button
                                   type="button"
                                   onClick={() => setViewHistoryModal({ open: true, data: auto })}
                                   className="admin-btn admin-btn-secondary"
-                                  title="View generation history & uploaded video links"
+                                  title="View reconciled generation history & error logs"
                                   style={{ padding: '5px 7px' }}
                                 >
                                   <Film size={12} />
                                 </button>
 
-                                {/* Delete Button */}
                                 <button
                                   type="button"
                                   onClick={() => handleAdminDeleteAutomation(auto.id || auto._id, auto.userEmail)}
@@ -2775,10 +3018,18 @@ export default function TemplatesManagerView() {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
               <div>
                 <h3 style={{ fontSize: '16px', fontWeight: 800, margin: '0 0 2px 0', color: 'var(--admin-text-main)' }}>
-                  Edit 24h Autonomous Schedule
+                  Edit Autonomous Schedule &amp; User Settings
                 </h3>
                 <span style={{ fontSize: '12px', color: 'var(--admin-text-sub)' }}>
                   User: <strong>{editAutoModal.data.userEmail}</strong>
+                  {editAutoModal.data.userQuota && (
+                    <>
+                      {' '}· Quota:{' '}
+                      <strong style={{ color: editAutoModal.data.userQuota.isLimitReached ? '#ef4444' : '#10b981' }}>
+                        {editAutoModal.data.userQuota.usedToday || 0}/{editAutoModal.data.userQuota.dailyLimit === 0 ? '∞' : (editAutoModal.data.userQuota.dailyLimit ?? 1)}
+                      </strong>
+                    </>
+                  )}
                 </span>
               </div>
               <button
@@ -2792,6 +3043,23 @@ export default function TemplatesManagerView() {
             </div>
 
             <form onSubmit={handleSaveEditAutomation} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              {/* Schedule Name */}
+              <div>
+                <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 700, color: 'var(--admin-text-sub)', marginBottom: '4px' }}>
+                  Schedule Name (Synced with User&apos;s Slot Switcher)
+                </label>
+                <input
+                  type="text"
+                  value={editAutoModal.data.name || ''}
+                  onChange={(e) => setEditAutoModal(prev => ({
+                    ...prev,
+                    data: { ...prev.data, name: e.target.value }
+                  }))}
+                  placeholder="e.g. Morning Islamic Shorts"
+                  className="admin-input"
+                />
+              </div>
+
               {/* Template & Status */}
               <div className="admin-grid-2">
                 <div>
@@ -2849,12 +3117,74 @@ export default function TemplatesManagerView() {
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                     <Clock size={14} color="var(--admin-accent-cyan)" />
                     <span style={{ fontSize: '11.5px', fontWeight: 800, color: 'var(--admin-accent-cyan)', textTransform: 'uppercase' }}>
-                      Master Timing & Schedule Controls
+                      Trigger Clock, Timezone &amp; Schedule Controls
                     </span>
                   </div>
                   <span style={{ fontSize: '10.5px', color: 'var(--admin-text-sub)' }}>
-                    Triggering Engine: MongoDB / n8n
+                    Anchored Clock Sync
                   </span>
+                </div>
+
+                {/* User's Clock Time & Timezone */}
+                <div className="admin-grid-2">
+                  <div>
+                    <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--admin-text-sub)', marginBottom: '4px' }}>
+                      Daily Trigger Time (24h Clock)
+                    </label>
+                    <input
+                      type="time"
+                      value={editAutoModal.data.scheduleTime || '09:00'}
+                      onChange={(e) => setEditAutoModal(prev => ({
+                        ...prev,
+                        data: {
+                          ...prev.data,
+                          scheduleTime: e.target.value || '09:00',
+                          recalculateFromClock: true,
+                          nextRunAtOverride: false
+                        }
+                      }))}
+                      className="admin-input"
+                      style={{ fontSize: '12px', fontWeight: 700 }}
+                    />
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--admin-text-sub)', marginBottom: '4px' }}>
+                      Schedule Timezone
+                    </label>
+                    <select
+                      value={editAutoModal.data.timezone || 'Asia/Kolkata'}
+                      onChange={(e) => setEditAutoModal(prev => ({
+                        ...prev,
+                        data: {
+                          ...prev.data,
+                          timezone: e.target.value,
+                          recalculateFromClock: true,
+                          nextRunAtOverride: false
+                        }
+                      }))}
+                      className="admin-select"
+                      style={{ fontSize: '12px' }}
+                    >
+                      {Array.from(new Set([
+                        editAutoModal.data.timezone,
+                        'Asia/Kolkata',
+                        'Asia/Calcutta',
+                        'Asia/Karachi',
+                        'Asia/Dubai',
+                        'Asia/Dhaka',
+                        'Asia/Singapore',
+                        'Europe/London',
+                        'Europe/Berlin',
+                        'America/New_York',
+                        'America/Chicago',
+                        'America/Los_Angeles',
+                        'UTC'
+                      ].filter(Boolean))).map(tz => (
+                        <option key={tz} value={tz}>{tz}</option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
 
                 <div className="admin-grid-2">
@@ -2866,12 +3196,12 @@ export default function TemplatesManagerView() {
                       value={editAutoModal.data.intervalHours || 24}
                       onChange={(e) => setEditAutoModal(prev => ({
                         ...prev,
-                        data: { ...prev.data, intervalHours: parseInt(e.target.value) || 24 }
+                        data: { ...prev.data, intervalHours: parseInt(e.target.value, 10) || 24, recalculateFromClock: true, nextRunAtOverride: false }
                       }))}
                       className="admin-select"
                       style={{ fontSize: '12px' }}
                     >
-                      <option value={24}>Every 24 Hours (Once Daily - Standard)</option>
+                      <option value={24}>Every 24 Hours (Once Daily - Anchored)</option>
                       <option value={12}>Every 12 Hours (Twice Daily)</option>
                       <option value={6}>Every 6 Hours (4x Daily)</option>
                       <option value={2}>Every 2 Hours (High Frequency)</option>
@@ -2881,7 +3211,7 @@ export default function TemplatesManagerView() {
 
                   <div>
                     <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--admin-text-sub)', marginBottom: '4px' }}>
-                      Next Scheduled Run Time (Local)
+                      Exact Next Run Override (Optional)
                     </label>
                     <input
                       type="datetime-local"
@@ -2890,7 +3220,9 @@ export default function TemplatesManagerView() {
                         ...prev,
                         data: {
                           ...prev.data,
-                          nextRunAt: e.target.value ? new Date(e.target.value).toISOString() : null
+                          nextRunAt: e.target.value ? new Date(e.target.value).toISOString() : null,
+                          recalculateFromClock: false,
+                          nextRunAtOverride: true
                         }
                       }))}
                       className="admin-input"
@@ -2900,33 +3232,57 @@ export default function TemplatesManagerView() {
                 </div>
 
                 {/* Quick Schedule Trigger */}
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '2px' }}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditAutoModal(prev => ({
-                        ...prev,
-                        data: {
-                          ...prev.data,
-                          nextRunAt: new Date(Date.now() - 60000).toISOString()
-                        }
-                      }));
-                    }}
-                    style={{
-                      padding: '4px 10px',
-                      borderRadius: '6px',
-                      border: '1px solid rgba(16, 185, 129, 0.4)',
-                      background: 'rgba(16, 185, 129, 0.1)',
-                      color: 'var(--admin-accent-green)',
-                      fontSize: '11px',
-                      fontWeight: 700,
-                      cursor: 'pointer'
-                    }}
-                  >
-                    ⚡ Set Due Now
-                  </button>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '2px', flexWrap: 'wrap', gap: '8px' }}>
+                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditAutoModal(prev => ({
+                          ...prev,
+                          data: {
+                            ...prev.data,
+                            nextRunAt: new Date(Date.now() - 60000).toISOString(),
+                            recalculateFromClock: false,
+                            nextRunAtOverride: true
+                          }
+                        }));
+                      }}
+                      style={{
+                        padding: '4px 10px',
+                        borderRadius: '6px',
+                        border: '1px solid rgba(16, 185, 129, 0.4)',
+                        background: 'rgba(16, 185, 129, 0.1)',
+                        color: 'var(--admin-accent-green)',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        cursor: 'pointer'
+                      }}
+                    >
+                      ⚡ Set Due Now
+                    </button>
+                    {editAutoModal.data.userQuota?.isLimitReached && (
+                      <button
+                        type="button"
+                        onClick={() => handleResetUserLimit(editAutoModal.data.userEmail, editAutoModal.data.userId)}
+                        style={{
+                          padding: '4px 10px',
+                          borderRadius: '6px',
+                          border: '1px solid rgba(245, 158, 11, 0.4)',
+                          background: 'rgba(245, 158, 11, 0.12)',
+                          color: 'var(--admin-accent-amber)',
+                          fontSize: '11px',
+                          fontWeight: 700,
+                          cursor: 'pointer'
+                        }}
+                      >
+                        ↺ Unlock User Quota
+                      </button>
+                    )}
+                  </div>
                   <span style={{ fontSize: '10.5px', color: 'var(--admin-text-sub)' }}>
-                    Sets nextRunAt to current time for immediate trigger
+                    {editAutoModal.data.nextRunAtOverride
+                      ? 'Using manual Next Run override on save'
+                      : 'Recalculates next trigger cleanly from Daily Clock'}
                   </span>
                 </div>
               </div>
@@ -3125,20 +3481,48 @@ export default function TemplatesManagerView() {
 
                     {editAutoModal.data.islamic60sStoryMode === 'series' && (
                       <div>
-                        <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--admin-text-sub)', marginBottom: '4px' }}>
-                          Series ID (from 60s Series Tab)
-                        </label>
-                        <input
-                          type="text"
-                          value={editAutoModal.data.islamic60sSeriesId || ''}
-                          onChange={(e) => setEditAutoModal(prev => ({
-                            ...prev,
-                            data: { ...prev.data, islamic60sSeriesId: e.target.value }
-                          }))}
-                          placeholder="Leave blank if 60s Series tab is empty"
-                          className="admin-input"
-                          style={{ fontSize: '12px' }}
-                        />
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                          <label style={{ fontSize: '11px', fontWeight: 700, color: 'var(--admin-text-sub)' }}>
+                            Multi-Part Series (60s Series Tab)
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => fetchIslamic60sSeriesAdmin(true)}
+                            disabled={loading60sMeta}
+                            style={{ background: 'transparent', border: 'none', color: '#14b8a6', fontSize: '10.5px', fontWeight: 700, cursor: 'pointer', padding: 0 }}
+                          >
+                            {loading60sMeta ? 'Syncing...' : '↻ Sync 60s Sheet'}
+                          </button>
+                        </div>
+                        {islamic60sSeriesList.length > 0 ? (
+                          <select
+                            value={editAutoModal.data.islamic60sSeriesId || islamic60sSeriesList[0]?.seriesId || ''}
+                            onChange={(e) => setEditAutoModal(prev => ({
+                              ...prev,
+                              data: { ...prev.data, islamic60sSeriesId: e.target.value }
+                            }))}
+                            className="admin-select"
+                            style={{ fontSize: '12px' }}
+                          >
+                            {islamic60sSeriesList.map(s => (
+                              <option key={s.seriesId} value={s.seriesId}>
+                                {s.title} ({s.readyParts ?? s.totalParts ?? 0}/{s.totalParts ?? '?'} Parts Ready)
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <input
+                            type="text"
+                            value={editAutoModal.data.islamic60sSeriesId || ''}
+                            onChange={(e) => setEditAutoModal(prev => ({
+                              ...prev,
+                              data: { ...prev.data, islamic60sSeriesId: e.target.value }
+                            }))}
+                            placeholder="Enter 60s Series ID (e.g. ISL60-SER-001)"
+                            className="admin-input"
+                            style={{ fontSize: '12px' }}
+                          />
+                        )}
                       </div>
                     )}
                   </div>
@@ -3730,69 +4114,103 @@ export default function TemplatesManagerView() {
                     </tr>
                   </thead>
                   <tbody>
-                    {viewHistoryModal.data.topicsHistory.map((item, idx) => (
-                      <tr key={idx}>
-                        <td style={{ fontWeight: 800, color: 'var(--admin-accent-cyan)' }}>
-                          Day {item.day}
-                        </td>
-                        <td style={{ maxWidth: '200px' }}>
-                          <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--admin-text-main)' }}>
-                            {item.topic}
-                          </div>
-                          {item.threadId && (
-                            <span style={{ fontSize: '9.5px', color: 'var(--admin-text-sub)', fontFamily: 'monospace' }}>
-                              {item.threadId}
-                            </span>
-                          )}
-                        </td>
-                        <td style={{ fontSize: '11px', color: 'var(--admin-text-sub)' }}>
-                          {formatTimeAgo(item.executedAt)}
-                        </td>
-                        <td style={{ fontSize: '11.5px' }}>
-                          {item.channelTitle || 'YouTube'}
-                        </td>
-                        <td>
-                          <div style={{ display: 'flex', gap: '6px' }}>
-                            {item.videoUrl && (
-                              <button
-                                type="button"
-                                onClick={() => setPreviewVideo({
-                                  videoUrl: item.videoUrl,
-                                  youtubeUrl: item.youtubeUrl,
-                                  title: item.topic,
-                                  userEmail: viewHistoryModal.data.userEmail
-                                })}
-                                className="admin-btn admin-btn-secondary"
-                                style={{ padding: '3px 8px', fontSize: '11px', color: 'var(--admin-accent-cyan)' }}
+                    {viewHistoryModal.data.topicsHistory.slice().reverse().map((item, idx) => {
+                      const stUp = String(item.status || '').toUpperCase();
+                      const upUp = String(item.uploadStatus || '').toUpperCase();
+                      const isUploadFailed = upUp === 'FAILED' || stUp === 'UPLOAD_FAILED';
+                      const isTimeout = stUp === 'EXECUTION_TIMEOUT' || stUp === 'TIMEOUT';
+                      const isFailed = !isUploadFailed && ['FAILED', 'RENDER_FAILED', 'ERROR'].includes(stUp);
+                      const isCancelled = stUp === 'CANCELLED';
+                      const isPending = ['GENERATING', 'STARTED', 'DISPATCHED', 'PROCESSING', 'UPLOAD_PENDING'].includes(stUp);
+                      const isCompleted = (stUp === 'COMPLETED' || Boolean(item.videoUrl || item.youtubeUrl)) && !isFailed && !isTimeout && !isUploadFailed && !isCancelled;
+
+                      return (
+                        <tr key={item.threadId || `${item.day}-${idx}`}>
+                          <td style={{ fontWeight: 800, color: isFailed ? '#ef4444' : isTimeout ? '#f59e0b' : 'var(--admin-accent-cyan)' }}>
+                            Day {item.day}
+                          </td>
+                          <td style={{ maxWidth: '220px' }}>
+                            <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--admin-text-main)' }}>
+                              {item.topic}
+                            </div>
+                            {item.threadId && (
+                              <div style={{ fontSize: '9.5px', color: 'var(--admin-text-sub)', fontFamily: 'monospace' }}>
+                                {item.threadId}
+                              </div>
+                            )}
+                            {(isFailed || isTimeout || isUploadFailed) && item.errorMessage && (
+                              <div
+                                title={item.errorMessage}
+                                style={{
+                                  fontSize: '10.5px',
+                                  color: isTimeout ? 'var(--admin-accent-amber)' : '#ef4444',
+                                  marginTop: '3px',
+                                  lineHeight: 1.35
+                                }}
                               >
-                                Play MP4
-                              </button>
+                                {item.failedNode ? `[${item.failedNode}] ` : ''}{item.errorMessage}
+                              </div>
                             )}
-                            {item.youtubeUrl && (
-                              <a
-                                href={item.youtubeUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="admin-btn admin-btn-secondary"
-                                style={{ padding: '3px 8px', fontSize: '11px', color: 'var(--admin-accent-red)', textDecoration: 'none' }}
-                              >
-                                YouTube ↗
-                              </a>
+                          </td>
+                          <td style={{ fontSize: '11px', color: 'var(--admin-text-sub)' }}>
+                            {formatTimeAgo(item.executedAt)}
+                          </td>
+                          <td style={{ fontSize: '11.5px' }}>
+                            {item.channelTitle || 'YouTube'}
+                          </td>
+                          <td>
+                            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                              {item.videoUrl && (
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewVideo({
+                                    videoUrl: item.videoUrl,
+                                    youtubeUrl: item.youtubeUrl,
+                                    title: item.topic,
+                                    userEmail: viewHistoryModal.data.userEmail
+                                  })}
+                                  className="admin-btn admin-btn-secondary"
+                                  style={{ padding: '3px 8px', fontSize: '11px', color: 'var(--admin-accent-cyan)' }}
+                                >
+                                  Play MP4
+                                </button>
+                              )}
+                              {item.youtubeUrl && !isUploadFailed && !isFailed && !isTimeout && (
+                                <a
+                                  href={item.youtubeUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="admin-btn admin-btn-secondary"
+                                  style={{ padding: '3px 8px', fontSize: '11px', color: 'var(--admin-accent-red)', textDecoration: 'none' }}
+                                >
+                                  YouTube ↗
+                                </a>
+                              )}
+                              {!item.videoUrl && !item.youtubeUrl && (
+                                <span style={{ fontSize: '11px', color: isFailed ? '#ef4444' : isTimeout ? 'var(--admin-accent-amber)' : 'var(--admin-text-sub)' }}>
+                                  {isFailed ? 'Failed before output' : isTimeout ? 'Timed out (>30m)' : isCancelled ? 'Cancelled' : isPending ? 'Processing in n8n...' : 'No file link'}
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td>
+                            {isUploadFailed ? (
+                              <span className="admin-badge admin-badge-warning">● Upload Failed</span>
+                            ) : isFailed ? (
+                              <span className="admin-badge admin-badge-warning" style={{ background: 'rgba(239,68,68,0.16)', color: '#ef4444' }}>● Failed</span>
+                            ) : isTimeout ? (
+                              <span className="admin-badge admin-badge-warning">● Timed Out</span>
+                            ) : isCancelled ? (
+                              <span className="admin-badge admin-badge-secondary">● Cancelled</span>
+                            ) : isCompleted ? (
+                              <span className="admin-badge admin-badge-success">● Completed</span>
+                            ) : (
+                              <span className="admin-badge admin-badge-info">● {item.status || 'Generating'}</span>
                             )}
-                            {!item.videoUrl && !item.youtubeUrl && (
-                              <span style={{ fontSize: '11px', color: 'var(--admin-text-sub)' }}>
-                                Processing in n8n...
-                              </span>
-                            )}
-                          </div>
-                        </td>
-                        <td>
-                          <span className={`admin-badge ${item.videoUrl || item.youtubeUrl ? 'admin-badge-success' : 'admin-badge-warning'}`}>
-                            ● {item.videoUrl || item.youtubeUrl ? 'COMPLETED' : item.status || 'dispatched'}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               )}
@@ -3808,6 +4226,111 @@ export default function TemplatesManagerView() {
                 Close History
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Template Pipeline & Webhook Modal */}
+      {editingTemplateModal.open && editingTemplateModal.data && (
+        <div style={{
+          position: 'fixed',
+          top: 0, left: 0, right: 0, bottom: 0,
+          background: 'rgba(0,0,0,0.8)',
+          backdropFilter: 'blur(6px)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          zIndex: 99999, padding: '20px'
+        }}>
+          <div className="admin-card" style={{ width: '100%', maxWidth: '520px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+              <h3 style={{ fontSize: '16px', fontWeight: 800, margin: 0 }}>
+                {editingTemplateModal.data.emoji} Edit Pipeline Settings
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingTemplateModal({ open: false, data: null })}
+                className="admin-btn admin-btn-secondary"
+                style={{ padding: '4px 8px', borderRadius: '50%' }}
+              >
+                <X size={15} />
+              </button>
+            </div>
+            <form onSubmit={handleSaveEditedTemplate} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 700, color: 'var(--admin-text-sub)', marginBottom: '4px' }}>
+                  Template Title
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editingTemplateModal.data.title || ''}
+                  onChange={(e) => setEditingTemplateModal(prev => ({ ...prev, data: { ...prev.data, title: e.target.value } }))}
+                  className="admin-input"
+                />
+              </div>
+              <div className="admin-grid-2">
+                <div>
+                  <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 700, color: 'var(--admin-text-sub)', marginBottom: '4px' }}>
+                    Pipeline Status
+                  </label>
+                  <select
+                    value={editingTemplateModal.data.status || 'ACTIVE'}
+                    onChange={(e) => setEditingTemplateModal(prev => ({ ...prev, data: { ...prev.data, status: e.target.value } }))}
+                    className="admin-select"
+                  >
+                    <option value="ACTIVE">ACTIVE (Live for Users)</option>
+                    <option value="PAUSED">PAUSED (Maintenance / Blocked)</option>
+                  </select>
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 700, color: 'var(--admin-text-sub)', marginBottom: '4px' }}>
+                    n8n Workflow ID
+                  </label>
+                  <input
+                    type="text"
+                    value={editingTemplateModal.data.n8nWorkflowId || ''}
+                    onChange={(e) => setEditingTemplateModal(prev => ({ ...prev, data: { ...prev.data, n8nWorkflowId: e.target.value.trim() } }))}
+                    className="admin-input"
+                    style={{ fontFamily: 'monospace', fontSize: '12px' }}
+                  />
+                </div>
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 700, color: 'var(--admin-text-sub)', marginBottom: '4px' }}>
+                  n8n Webhook Endpoint (Enforced Realtime by Backend)
+                </label>
+                <input
+                  type="url"
+                  required
+                  value={editingTemplateModal.data.webhook || ''}
+                  onChange={(e) => setEditingTemplateModal(prev => ({ ...prev, data: { ...prev.data, webhook: e.target.value.trim() } }))}
+                  className="admin-input"
+                  style={{ fontFamily: 'monospace', fontSize: '11.5px' }}
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 700, color: 'var(--admin-text-sub)', marginBottom: '4px' }}>
+                  Description
+                </label>
+                <textarea
+                  rows={3}
+                  value={editingTemplateModal.data.desc || ''}
+                  onChange={(e) => setEditingTemplateModal(prev => ({ ...prev, data: { ...prev.data, desc: e.target.value } }))}
+                  className="admin-textarea"
+                />
+              </div>
+              <div style={{ display: 'flex', gap: '10px', marginTop: '6px' }}>
+                <button type="submit" disabled={saving} className="admin-btn admin-btn-primary" style={{ flex: 1 }}>
+                  {saving ? 'Saving...' : 'Save & Sync Live'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditingTemplateModal({ open: false, data: null })}
+                  className="admin-btn admin-btn-secondary"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

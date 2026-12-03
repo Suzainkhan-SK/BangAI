@@ -8,6 +8,7 @@ import { verifyToken } from './google-oauth.js';
 import { getN8nConfig } from './n8n-config.js';
 import { getDirectExecutionStatus, getLatestWorkflowExecutions } from './n8n-checker.js';
 import { reconcileGenerationRefund, deliverDeveloperWebhook } from './lib/billing-engine.js';
+import { wakeQuotaDeferredAutomations } from './template-quota.js';
 
 const N8N_API_URL = 'https://cmpunktg36.app.n8n.cloud/api/v1';
 const N8N_API_KEY = process.env.N8N_API_KEY || 'n8n_api_d07ac84c49c0e4b37d0025c7d8cb5c6d773a14f0';
@@ -226,6 +227,11 @@ export const handler = async (event, context) => {
                 threadId,
                 reason: `Universal probe detected execution failure (${execInfo.status})`
               }).catch(e => console.warn('[story-approval] Probe refund warning:', e.message));
+              await wakeQuotaDeferredAutomations(db, {
+                userId: latest?.userId,
+                userEmail: latest?.userEmail,
+                reason: 'quota_refund_unlocked'
+              });
             }
             console.log(`[story-approval] Universal probe detected execution ${execInfo.id} failure (${execInfo.status}) for thread ${threadId}`);
           }
@@ -255,6 +261,11 @@ export const handler = async (event, context) => {
                 threadId,
                 reason: 'Execution stall timeout auto-refund'
               }).catch(e => console.warn('[story-approval] Stall refund warning:', e.message));
+              await wakeQuotaDeferredAutomations(db, {
+                userId: latest?.userId,
+                userEmail: latest?.userEmail,
+                reason: 'quota_timeout_refund_unlocked'
+              });
             }
             console.log(`[story-approval] Detected stalled execution for thread ${threadId} (${latest.status}) — ${Math.round(timeSinceUpdate / 60000)}m with no update`);
           } else {
@@ -454,6 +465,11 @@ export const handler = async (event, context) => {
           await reconcileGenerationRefund(db, {
             threadId,
             reason: `Workflow callback ${status}: ${data.errorMessage || 'Pipeline error'}`
+          });
+          await wakeQuotaDeferredAutomations(db, {
+            userId: existing?.userId || data.userId,
+            userEmail: existing?.userEmail || data.userEmail,
+            reason: 'quota_callback_refund_unlocked'
           });
         } catch (_) {}
       }

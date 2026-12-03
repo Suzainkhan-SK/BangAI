@@ -10,7 +10,8 @@ import { getDb } from './db.js';
 import { getFreshGoogleToken } from './google-oauth.js';
 import { getN8nConfig } from './n8n-config.js';
 import { executeStockStudioAutonomousRun } from './stock-studio-automation.js';
-import { executeAutonomousRun, computeNextScheduledRun } from './template-automation.js';
+import { executeAutonomousRun, computeNextScheduledRun, reconcileAutomationHistory, normalizeScheduleTime, normalizeTimezone } from './template-automation.js';
+import { getUserTemplateQuota, computeEffectiveNextRun, wakeQuotaDeferredAutomations } from './template-quota.js';
 import {
   DEFAULT_BILLING_CONFIG,
   PLAN_ORDER,
@@ -8290,22 +8291,54 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
           }
         }
 
-        // Live Statistics & Usage Quotas
+        // Live Statistics & Usage Quotas (matches template-quota.js rules 100%)
         const genCol = db.collection('template_generations');
         const userCol = db.collection('users');
+        const limitWindow = tplDoc.limitWindow || '24h';
+        const globalResetAt = tplDoc.globalResetAt ? new Date(tplDoc.globalResetAt) : null;
+        const baseWindowStart = limitWindow === 'calendar'
+          ? new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate()))
+          : new Date(Date.now() - 24 * 60 * 60 * 1000);
+        const windowQueryStart = (globalResetAt && globalResetAt > baseWindowStart) ? globalResetAt : baseWindowStart;
 
-        const [totalAllTime, totalLast24h, activeGens, customLimitUsers, allTimeAggr] = await Promise.all([
+        const [totalAllTime, totalLast24h, activeGens, customLimitUsers, autoUsers, allTimeAggr] = await Promise.all([
           genCol.countDocuments({}),
-          genCol.countDocuments({ createdAt: { $gte: new Date(Date.now() - 24 * 60 * 60 * 1000) } }),
-          genCol.find({ createdAt: { $gte: new Date(Date.now() - 24 * 60 * 60 * 1000) } })
+          genCol.countDocuments({
+            createdAt: { $gte: windowQueryStart },
+            resetByAdmin: { $ne: true },
+            status: { $nin: ['failed', 'FAILED', 'RENDER_FAILED', 'EXECUTION_TIMEOUT'] },
+            refunded: { $ne: true }
+          }),
+          genCol.find({
+            createdAt: { $gte: windowQueryStart },
+            resetByAdmin: { $ne: true },
+            status: { $nin: ['failed', 'FAILED', 'RENDER_FAILED', 'EXECUTION_TIMEOUT'] },
+            refunded: { $ne: true }
+          })
             .sort({ createdAt: -1 })
-            .limit(500)
+            .limit(1000)
             .toArray(),
-          userCol.find({ templateDailyLimit: { $exists: true } }).toArray(),
+          userCol.find({ templateDailyLimit: { $exists: true, $ne: null } }).toArray(),
+          db.collection('template_automations').distinct('userEmail').catch(() => []),
           genCol.aggregate([
             { $group: { _id: { $toLower: "$userEmail" }, total: { $sum: 1 }, lastGen: { $max: "$createdAt" } } }
           ]).toArray().catch(() => [])
         ]);
+
+        // Preload user reset timestamps & custom limits for any active user
+        const knownEmails = Array.from(new Set([
+          ...allTimeAggr.map(a => String(a._id || '').toLowerCase()),
+          ...activeGens.map(g => String(g.userEmail || '').toLowerCase()),
+          ...customLimitUsers.map(u => String(u.email || '').toLowerCase()),
+          ...(autoUsers || []).map(e => String(e || '').toLowerCase())
+        ].filter(Boolean)));
+        const knownUsersDocs = knownEmails.length > 0
+          ? await userCol.find({ email: { $in: knownEmails } }, { projection: { id: 1, _id: 1, email: 1, templateDailyLimit: 1, templateLimitResetAt: 1 } }).toArray()
+          : [];
+        const userMetaByEmail = new Map();
+        for (const ud of knownUsersDocs) {
+          userMetaByEmail.set(String(ud.email || '').toLowerCase(), ud);
+        }
 
         const allTimeMap = new Map();
         for (const item of (allTimeAggr || [])) {
@@ -8315,40 +8348,36 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
         // Aggregate User Usage
         const userMap = new Map();
 
-        // Include any user with all-time generation history
-        for (const item of (allTimeAggr || [])) {
-          const email = String(item._id || '').toLowerCase();
-          if (!email) continue;
+        for (const email of knownEmails) {
+          const ud = userMetaByEmail.get(email);
           userMap.set(email, {
-            userId: '',
+            userId: ud?.id || (ud?._id ? String(ud._id) : ''),
             userEmail: email,
             usedIn24h: 0,
-            totalAllTime: item.total || 0,
+            totalAllTime: allTimeMap.get(email) || 0,
             activeGens: [],
-            lastGeneratedAt: item.lastGen,
+            lastGeneratedAt: null,
             lastTemplateId: null,
-            lastTemplateTitle: null
+            lastTemplateTitle: null,
+            ...(ud && ud.templateDailyLimit !== undefined && ud.templateDailyLimit !== null ? { customLimit: ud.templateDailyLimit } : {}),
+            userResetAt: ud?.templateLimitResetAt ? new Date(ud.templateLimitResetAt) : null
           });
+        }
+
+        for (const item of (allTimeAggr || [])) {
+          const email = String(item._id || '').toLowerCase();
+          if (!email || !userMap.has(email)) continue;
+          const u = userMap.get(email);
+          u.lastGeneratedAt = item.lastGen;
         }
 
         for (const g of activeGens) {
           const email = (g.userEmail || '').toLowerCase();
-          if (!email) continue;
-          if (!userMap.has(email)) {
-            userMap.set(email, {
-              userId: g.userId,
-              userEmail: email,
-              usedIn24h: 0,
-              totalAllTime: allTimeMap.get(email) || 1,
-              activeGens: [],
-              lastGeneratedAt: g.createdAt,
-              lastTemplateId: g.templateId,
-              lastTemplateTitle: g.templateTitle
-            });
-          }
+          if (!email || !userMap.has(email)) continue;
           const entry = userMap.get(email);
           if (g.userId && !entry.userId) entry.userId = g.userId;
-          if (g.resetByAdmin !== true) {
+          // Respect per-user templateLimitResetAt just like template-quota.js
+          if (!entry.userResetAt || new Date(g.createdAt) >= entry.userResetAt) {
             entry.usedIn24h += 1;
             entry.activeGens.push(g);
           }
@@ -8356,39 +8385,26 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
           if (g.templateId && !entry.lastTemplateId) entry.lastTemplateId = g.templateId;
         }
 
-        // Attach custom limit users
-        for (const cu of customLimitUsers) {
-          const email = (cu.email || '').toLowerCase();
-          if (!email) continue;
-          if (!userMap.has(email)) {
-            userMap.set(email, {
-              userId: cu.id || cu._id,
-              userEmail: email,
-              usedIn24h: 0,
-              totalAllTime: allTimeMap.get(email) || 0,
-              activeGens: [],
-              lastGeneratedAt: null,
-              lastTemplateId: null,
-              lastTemplateTitle: null,
-              customLimit: cu.templateDailyLimit
-            });
-          } else {
-            userMap.get(email).customLimit = cu.templateDailyLimit;
-          }
-        }
-
         const userUsageList = Array.from(userMap.values()).map(u => {
-          const limit = u.customLimit !== undefined ? Number(u.customLimit) : Number(tplDoc.dailyLimit || 1);
+          const globalLim = tplDoc.dailyLimit !== undefined && tplDoc.dailyLimit !== null ? Math.max(0, Number(tplDoc.dailyLimit)) : 1;
+          const limit = u.customLimit !== undefined && u.customLimit !== null ? Math.max(0, Number(u.customLimit)) : globalLim;
           const isUnlimited = limit <= 0;
           const isLimitReached = !isUnlimited && (tplDoc.enforceDailyLimit !== false) && (u.usedIn24h >= limit);
 
           let nextResetTime = null;
           let resetCountdownMs = 0;
 
-          if (isLimitReached && u.activeGens.length > 0) {
-            const oldest = u.activeGens[u.activeGens.length - 1];
-            nextResetTime = new Date(new Date(oldest.createdAt).getTime() + 24 * 60 * 60 * 1000).toISOString();
-            resetCountdownMs = Math.max(0, new Date(nextResetTime).getTime() - Date.now());
+          if (isLimitReached) {
+            if (limitWindow === 'calendar') {
+              const nowD = new Date();
+              nextResetTime = new Date(Date.UTC(nowD.getUTCFullYear(), nowD.getUTCMonth(), nowD.getUTCDate() + 1)).toISOString();
+            } else if (u.activeGens.length > 0) {
+              const oldest = u.activeGens[u.activeGens.length - 1];
+              nextResetTime = new Date(new Date(oldest.createdAt).getTime() + 24 * 60 * 60 * 1000).toISOString();
+            }
+            if (nextResetTime) {
+              resetCountdownMs = Math.max(0, new Date(nextResetTime).getTime() - Date.now());
+            }
           }
 
           return {
@@ -8397,8 +8413,9 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
             usedIn24h: u.usedIn24h,
             totalAllTime: u.totalAllTime || allTimeMap.get(u.userEmail) || u.usedIn24h,
             dailyLimit: limit,
-            isCustomLimit: u.customLimit !== undefined,
+            isCustomLimit: u.customLimit !== undefined && u.customLimit !== null,
             isLimitReached,
+            limitWindow,
             lastGeneratedAt: u.lastGeneratedAt,
             lastTemplateId: u.lastTemplateId,
             lastTemplateTitle: u.lastTemplateTitle,
@@ -8461,11 +8478,14 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
       case 'save-template-governance': {
         const { dailyLimit, limitWindow, enforceDailyLimit, maintenanceMode, maintenanceNotice, blocklist } = body;
         const sysCol = db.collection('system_config');
+        const prevDoc = await sysCol.findOne({ _id: 'templates_configuration' }) || {};
         const patch = {
           updatedAt: new Date().toISOString()
         };
 
-        if (dailyLimit !== undefined) patch.dailyLimit = Math.max(0, Number(dailyLimit) || 1);
+        if (dailyLimit !== undefined && dailyLimit !== '' && !Number.isNaN(Number(dailyLimit))) {
+          patch.dailyLimit = Math.max(0, Number(dailyLimit));
+        }
         if (limitWindow !== undefined) patch.limitWindow = limitWindow;
         if (enforceDailyLimit !== undefined) patch.enforceDailyLimit = !!enforceDailyLimit;
         if (maintenanceMode !== undefined) patch.maintenanceMode = !!maintenanceMode;
@@ -8477,6 +8497,15 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
           { $set: patch },
           { upsert: true }
         );
+
+        const prevLimit = prevDoc.dailyLimit !== undefined ? Number(prevDoc.dailyLimit) : 1;
+        const limitRelaxed =
+          (patch.dailyLimit !== undefined && (patch.dailyLimit === 0 || patch.dailyLimit > prevLimit)) ||
+          patch.enforceDailyLimit === false ||
+          (prevDoc.maintenanceMode && patch.maintenanceMode === false);
+        if (limitRelaxed) {
+          await wakeQuotaDeferredAutomations(db, { allUsers: true, reason: 'admin_governance_unlocked' });
+        }
 
         await logAdminAction(db, 'TEMPLATE_GOVERNANCE_SAVED', patch, clientIp);
 
@@ -8501,27 +8530,43 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
         const userCol = db.collection('users');
         const nowIso = new Date().toISOString();
 
-        const queryOr = [];
-        if (userEmail) queryOr.push({ email: userEmail.toLowerCase() }, { userEmail: userEmail.toLowerCase() });
-        if (userId) queryOr.push({ id: userId }, { _id: userId }, { userId });
+        const userFilterOr = [];
+        if (userEmail) userFilterOr.push({ email: userEmail.toLowerCase() });
+        if (userId) userFilterOr.push({ id: userId }, { _id: userId }, { userId });
+
+        const genFilterOr = [];
+        if (userEmail) genFilterOr.push({ userEmail: userEmail.toLowerCase() });
+        if (userId) genFilterOr.push({ userId });
 
         await Promise.all([
           userCol.updateOne(
-            { $or: [{ email: (userEmail || '').toLowerCase() }, { id: userId }] },
+            { $or: userFilterOr },
             { $set: { templateLimitResetAt: nowIso } }
           ),
           genCol.updateMany(
-            { $or: [{ userEmail: (userEmail || '').toLowerCase() }, { userId }] },
+            { $or: genFilterOr },
             { $set: { resetByAdmin: true } }
           )
         ]);
 
-        await logAdminAction(db, 'USER_TEMPLATE_LIMIT_RESET', { userEmail, userId }, clientIp);
+        const wokeCount = await wakeQuotaDeferredAutomations(db, {
+          userId,
+          userEmail,
+          reason: 'admin_user_quota_reset'
+        });
+
+        await logAdminAction(db, 'USER_TEMPLATE_LIMIT_RESET', { userEmail, userId, wokeAutomations: wokeCount }, clientIp);
 
         return {
           statusCode: 200,
           headers: corsHeaders,
-          body: JSON.stringify({ success: true, message: `Daily template limit reset for user: ${userEmail || userId}` })
+          body: JSON.stringify({
+            success: true,
+            wokeAutomations: wokeCount,
+            message: wokeCount > 0
+              ? `Daily template limit reset for ${userEmail || userId} (${wokeCount} queued automation(s) awakened).`
+              : `Daily template limit reset for user: ${userEmail || userId}`
+          })
         };
       }
 
@@ -8541,12 +8586,18 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
           )
         ]);
 
-        await logAdminAction(db, 'ALL_TEMPLATE_LIMITS_RESET', { timestamp: nowIso }, clientIp);
+        const wokeCount = await wakeQuotaDeferredAutomations(db, { allUsers: true, reason: 'admin_global_quota_reset' });
+
+        await logAdminAction(db, 'ALL_TEMPLATE_LIMITS_RESET', { timestamp: nowIso, wokeAutomations: wokeCount }, clientIp);
 
         return {
           statusCode: 200,
           headers: corsHeaders,
-          body: JSON.stringify({ success: true, message: 'All users daily template limits have been successfully reset.' })
+          body: JSON.stringify({
+            success: true,
+            wokeAutomations: wokeCount,
+            message: `All users daily template limits reset${wokeCount > 0 ? ` (${wokeCount} queued automation(s) awakened)` : ''}.`
+          })
         };
       }
 
@@ -8561,7 +8612,7 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
         }
 
         const userCol = db.collection('users');
-        const limitVal = customLimit === null || customLimit === undefined ? undefined : Number(customLimit);
+        const limitVal = customLimit === null || customLimit === undefined || customLimit === '' ? undefined : Math.max(0, Number(customLimit));
 
         if (limitVal === undefined) {
           await userCol.updateOne(
@@ -8575,12 +8626,21 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
           );
         }
 
-        await logAdminAction(db, 'USER_TEMPLATE_OVERRIDE_SET', { userEmail, customLimit: limitVal }, clientIp);
+        const wokeCount = await wakeQuotaDeferredAutomations(db, {
+          userEmail,
+          reason: 'admin_override_limit_updated'
+        });
+
+        await logAdminAction(db, 'USER_TEMPLATE_OVERRIDE_SET', { userEmail, customLimit: limitVal, wokeAutomations: wokeCount }, clientIp);
 
         return {
           statusCode: 200,
           headers: corsHeaders,
-          body: JSON.stringify({ success: true, message: `Custom daily limit ${limitVal !== undefined ? limitVal : 'removed'} for ${userEmail}` })
+          body: JSON.stringify({
+            success: true,
+            wokeAutomations: wokeCount,
+            message: `Custom daily limit ${limitVal !== undefined ? (limitVal === 0 ? 'Unlimited' : limitVal) : 'removed'} for ${userEmail}`
+          })
         };
       }
 
@@ -8676,6 +8736,9 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
             videoId,
             status,
             duration,
+            errorMessage: t?.errorMessage || log.errorMessage || null,
+            failedNode: t?.failedNode || null,
+            refunded: Boolean(log.refunded),
             createdAt: log.createdAt || t?.createdAt || new Date(),
             updatedAt: log.updatedAt || t?.updatedAt || log.createdAt
           };
@@ -8821,37 +8884,101 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
 
         let automations = await autoCol.find({}).sort({ updatedAt: -1, createdAt: -1 }).toArray();
 
-        // Background auto-trigger for any due 24h template automations
+        // Background auto-trigger for due or unlocked deferred automations (oldest-run first)
         const now = new Date();
-        const dueAutomations = automations.filter(a => a.status === 'ACTIVE' && a.nextRunAt && new Date(a.nextRunAt) <= now);
-        if (dueAutomations.length > 0) {
-          const { executeAutonomousRun } = await import('./template-automation.js');
+        const dueWindow = new Date(now.getTime() + 60 * 1000);
+        const dueCandidates = automations
+          .filter(a => a.status === 'ACTIVE' && ((a.nextRunAt && new Date(a.nextRunAt) <= dueWindow) || a.quotaDeferred || a.maintenanceDeferred))
+          .sort((a, b) => new Date(a.lastRunAt || 0).getTime() - new Date(b.lastRunAt || 0).getTime());
+
+        if (dueCandidates.length > 0) {
           const host = event.headers.host || 'bangai.netlify.app';
-          for (const item of dueAutomations) {
+          let triggeredAnyDue = false;
+          for (const item of dueCandidates) {
+            const isClockDue = item.nextRunAt && new Date(item.nextRunAt) <= dueWindow;
+            if (!isClockDue && (item.quotaDeferred || item.maintenanceDeferred)) {
+              const qCheck = await getUserTemplateQuota(db, { id: item.userId, email: item.userEmail });
+              if (qCheck.isLimitReached || qCheck.maintenanceMode) continue;
+            }
             try {
               await executeAutonomousRun(db, item, false, host);
+              triggeredAnyDue = true;
             } catch (dueErr) {
               console.error('[admin.js] Auto-trigger due automation error:', dueErr.message);
             }
           }
-          // Reload updated automations
-          automations = await autoCol.find({}).sort({ updatedAt: -1, createdAt: -1 }).toArray();
+          if (triggeredAnyDue) {
+            automations = await autoCol.find({}).sort({ updatedAt: -1, createdAt: -1 }).toArray();
+          }
         }
 
-        // Enrich with user information & connected YouTube channel details
-        const userEmails = [...new Set(automations.map(a => a.userEmail).filter(Boolean))];
-        const userDocs = await usersCol.find({ email: { $in: userEmails } }).toArray();
+        // Reconcile run histories + enrich with user profile, plan, YouTube channels, real daily quota & effective next run
+        const [reconciledAutomations, billingCfg, govDoc] = await Promise.all([
+          Promise.all(automations.map(doc => reconcileAutomationHistory(db, doc))),
+          getBillingConfig(db),
+          db.collection('system_config').findOne({ _id: 'templates_configuration' })
+        ]);
+
+        const userEmails = [...new Set(reconciledAutomations.map(a => String(a.userEmail || '').toLowerCase()).filter(Boolean))];
+        const userDocs = userEmails.length > 0
+          ? await usersCol.find({ email: { $in: userEmails } }).toArray()
+          : [];
         const userMap = new Map();
         userDocs.forEach(u => userMap.set(String(u.email).toLowerCase(), u));
 
-        const enriched = automations.map(a => {
-          const u = userMap.get(String(a.userEmail || '').toLowerCase());
+        const quotaByEmail = new Map();
+        await Promise.all(userEmails.map(async (em) => {
+          const u = userMap.get(em);
+          const q = await getUserTemplateQuota(db, {
+            id: u?.id || (u?._id ? String(u._id) : ''),
+            email: em,
+            role: u?.role || 'user'
+          });
+          quotaByEmail.set(em, q);
+        }));
+
+        const activeSlotsCountByEmail = new Map();
+        reconciledAutomations.forEach(a => {
+          if (a.status === 'ACTIVE') {
+            const em = String(a.userEmail || '').toLowerCase();
+            activeSlotsCountByEmail.set(em, (activeSlotsCountByEmail.get(em) || 0) + 1);
+          }
+        });
+
+        const enriched = reconciledAutomations.map(a => {
+          const emailKey = String(a.userEmail || '').toLowerCase();
+          const u = userMap.get(emailKey);
           const channels = u?.youtubeChannels || [];
           const targetChannel = (a.selectedChannelId && channels.find(c => c.channelId === a.selectedChannelId)) || channels.find(c => c.isDefault) || channels[0] || null;
+          const userQuota = quotaByEmail.get(emailKey) || {
+            dailyLimit: Number(govDoc?.dailyLimit ?? 1),
+            usedToday: 0,
+            remaining: Number(govDoc?.dailyLimit ?? 1),
+            isLimitReached: false,
+            isCustomLimit: false,
+            enforceDailyLimit: govDoc?.enforceDailyLimit !== false,
+            maintenanceMode: !!govDoc?.maintenanceMode,
+            limitWindow: govDoc?.limitWindow || '24h',
+            nextResetTime: null,
+            resetCountdownMs: 0
+          };
+          const quotaSync = computeEffectiveNextRun(a, userQuota);
+          const planId = resolveUserPlanId(u || {});
+          const planMeta = getPlanMeta(billingCfg, planId);
+          const planMaxActiveSlots = Math.max(0, Number(planMeta?.autopilot?.maxActiveSlots ?? 0));
+          const userActiveSlots = activeSlotsCountByEmail.get(emailKey) || 0;
+
           return {
             ...a,
             id: String(a._id),
             userDisplayName: u?.name || u?.email?.split('@')[0] || 'User',
+            userRole: u?.role || 'user',
+            userPlan: planId,
+            userPlanName: planMeta?.name || planId,
+            maxActiveSlots: (u?.unlimitedCredits || u?.role === 'admin' || u?.role === 'master_admin') ? 99 : planMaxActiveSlots,
+            userActiveSlots,
+            userQuota,
+            quotaSync,
             channelTitle: targetChannel?.channelTitle || targetChannel?.title || a.channelTitle || 'No YouTube Connected',
             channelId: targetChannel?.channelId || a.selectedChannelId || null,
             channelAvatar: targetChannel?.avatarUrl || targetChannel?.thumbnailUrl || null,
@@ -8863,6 +8990,7 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
         const activeCount = enriched.filter(a => a.status === 'ACTIVE').length;
         const pausedCount = enriched.filter(a => a.status === 'PAUSED').length;
         const completedCount = enriched.filter(a => a.status === 'COMPLETED').length;
+        const quotaBlockedCount = enriched.filter(a => a.quotaSync?.quotaBlocked).length;
         const totalQueuedTopics = enriched.reduce((sum, a) => sum + (Array.isArray(a.upcomingTopics) ? a.upcomingTopics.length : 0), 0);
         const totalAutomatedUploads = enriched.reduce((sum, a) => sum + Number(a.completedDays || 0), 0);
 
@@ -8872,11 +9000,19 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
           body: JSON.stringify({
             success: true,
             automations: enriched,
+            governance: {
+              dailyLimit: govDoc?.dailyLimit ?? 1,
+              limitWindow: govDoc?.limitWindow || '24h',
+              enforceDailyLimit: govDoc?.enforceDailyLimit !== false,
+              maintenanceMode: !!govDoc?.maintenanceMode,
+              maintenanceNotice: govDoc?.maintenanceNotice || ''
+            },
             stats: {
               total: enriched.length,
               active: activeCount,
               paused: pausedCount,
               completed: completedCount,
+              quotaBlocked: quotaBlockedCount,
               totalQueuedTopics,
               totalAutomatedUploads
             }
@@ -8922,6 +9058,9 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
           $set: {
             status: newStatus,
             nextRunAt: newStatus === 'ACTIVE' ? nextRunAt : current.nextRunAt,
+            quotaDeferred: false,
+            quotaDeferredOriginalRunAt: null,
+            maintenanceDeferred: false,
             updatedAt: now
           },
           $push: {
@@ -9020,8 +9159,17 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
           query = { $or: [{ _id: automationId }, { userEmail: String(automationId).toLowerCase() }] };
         }
 
+        const currentDoc = await autoCol.findOne(query);
+        if (!currentDoc) {
+          return {
+            statusCode: 404,
+            headers: corsHeaders,
+            body: JSON.stringify({ success: false, error: 'Automation document not found.' })
+          };
+        }
+
         const validFields = [
-          'name', 'templateId', 'totalDays', 'completedDays', 'voiceId', 'voiceSpeed', 'musicId', 'musicVolume',
+          'name', 'templateId', 'totalDays', 'completedDays', 'voiceId', 'elevenLabsVoiceId', 'voiceSpeed', 'musicId', 'musicVolume',
           'status', 'upcomingTopics', 'topic', 'intervalHours', 'scheduleTime', 'timezone', 'selectedChannelId', 'autoUploadToYouTube',
           // Islamic Stories
           'islamicStoryMode', 'islamicSeasonTag', 'islamicSeriesId', 'islamicCustomTopic', 'islamicCharImageUrl',
@@ -9036,9 +9184,34 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
         for (const k of validFields) {
           if (updates && updates[k] !== undefined) sanitized[k] = updates[k];
         }
-        if (updates && updates.nextRunAt !== undefined) {
+        if (sanitized.scheduleTime !== undefined) {
+          sanitized.scheduleTime = normalizeScheduleTime(sanitized.scheduleTime);
+        }
+        if (sanitized.timezone !== undefined) {
+          sanitized.timezone = normalizeTimezone(sanitized.timezone);
+        }
+
+        const clockChanged =
+          (sanitized.scheduleTime !== undefined && sanitized.scheduleTime !== normalizeScheduleTime(currentDoc.scheduleTime)) ||
+          (sanitized.timezone !== undefined && sanitized.timezone !== normalizeTimezone(currentDoc.timezone)) ||
+          (sanitized.intervalHours !== undefined && Number(sanitized.intervalHours) !== Number(currentDoc.intervalHours || 24));
+
+        if (updates && (updates.recalculateFromClock || (clockChanged && !updates.nextRunAtOverride))) {
+          sanitized.nextRunAt = computeNextScheduledRun({
+            scheduleTime: sanitized.scheduleTime || currentDoc.scheduleTime || '09:00',
+            timezone: sanitized.timezone || currentDoc.timezone || 'Asia/Kolkata',
+            intervalHours: Number(sanitized.intervalHours || currentDoc.intervalHours || 24),
+            fromDate: new Date(),
+            advanceNextCycle: false
+          });
+        } else if (updates && updates.nextRunAt !== undefined && (!clockChanged || updates.nextRunAtOverride)) {
           sanitized.nextRunAt = updates.nextRunAt ? new Date(updates.nextRunAt) : null;
         }
+
+        sanitized.quotaDeferred = false;
+        sanitized.quotaDeferredOriginalRunAt = null;
+        sanitized.maintenanceDeferred = false;
+
         if (sanitized.musicId === 'none' || sanitized.musicVolume === 0) {
           sanitized.musicId = 'none';
           sanitized.musicVolume = 0;
@@ -9053,7 +9226,7 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
               $each: [{
                 timestamp: new Date(),
                 status: 'admin_action',
-                message: `Master Admin updated automation parameters & schedule timings.`
+                message: `Master Admin updated automation parameters (${sanitized.scheduleTime || currentDoc.scheduleTime || '09:00'} ${sanitized.timezone || currentDoc.timezone || 'UTC'}).`
               }],
               $slice: -30
             }
@@ -9065,7 +9238,7 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
         return {
           statusCode: 200,
           headers: corsHeaders,
-          body: JSON.stringify({ success: true, message: 'Automation settings updated successfully.' })
+          body: JSON.stringify({ success: true, nextRunAt: sanitized.nextRunAt || currentDoc.nextRunAt, message: 'Automation settings updated successfully.' })
         };
       }
 
@@ -9073,8 +9246,12 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
         const autoCol = db.collection('template_automations');
         const stockAutoCol = db.collection('stock_studio_automations');
         const now = new Date();
+        const dueWindow = new Date(now.getTime() + 60 * 1000);
         const [dueAutomations, dueStockAutomations] = await Promise.all([
-          autoCol.find({ status: 'ACTIVE', nextRunAt: { $lte: now } }).toArray(),
+          autoCol.find({
+            status: 'ACTIVE',
+            $or: [{ nextRunAt: { $lte: dueWindow } }, { quotaDeferred: true }, { maintenanceDeferred: true }]
+          }).sort({ lastRunAt: 1, updatedAt: 1 }).toArray(),
           stockAutoCol.find({ status: 'ACTIVE', nextRunAt: { $lte: now } }).toArray()
         ]);
 
@@ -9082,6 +9259,11 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
         const results = [];
 
         for (const item of dueAutomations) {
+          const isClockDue = item.nextRunAt && new Date(item.nextRunAt) <= dueWindow;
+          if (!isClockDue && (item.quotaDeferred || item.maintenanceDeferred)) {
+            const qCheck = await getUserTemplateQuota(db, { id: item.userId, email: item.userEmail });
+            if (qCheck.isLimitReached || qCheck.maintenanceMode) continue;
+          }
           try {
             const res = await executeAutonomousRun(db, item, false, host);
             results.push({ kind: 'template', id: item._id, email: item.userEmail, success: true, res });

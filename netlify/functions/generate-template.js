@@ -8,7 +8,7 @@ import { verifyToken, getFreshGoogleToken } from './google-oauth.js';
 import { getN8nConfig } from './n8n-config.js';
 import { authorizeTemplateGeneration, reconcileGenerationRefund, findUserByIdentity, assertUserActive } from './lib/billing-engine.js';
 import { verifySeriesOwnership, getIslamic60sSheetMeta } from './template-series.js';
-import { getUserTemplateQuota } from './template-quota.js';
+import { getUserTemplateQuota, resolveTemplateGovernance } from './template-quota.js';
 export { getUserTemplateQuota };
 
 // Webhook endpoints for autonomous template workflows on n8n Cloud
@@ -156,6 +156,8 @@ export const handler = async (event) => {
     const payload = JSON.parse(event.body || '{}');
     const templateId = payload.templateId || 'world-mysteries';
     const n8nCfg = await getN8nConfig();
+    const db = await getDb();
+    const tplGov = await resolveTemplateGovernance(db, templateId);
     const dynamicWebhooks = {
       'world-mysteries':        n8nCfg.webhooks?.template_world_mysteries || TEMPLATE_WEBHOOKS['world-mysteries'],
       'last-24-hours':          n8nCfg.webhooks?.template_last_24_hours   || TEMPLATE_WEBHOOKS['last-24-hours'],
@@ -165,7 +167,7 @@ export const handler = async (event) => {
       'islamic-stories-hindi':  n8nCfg.webhooks?.template_islamic_stories || n8nCfg.webhooks?.islamicStoriesHindi || n8nCfg.webhooks?.islamicStories || TEMPLATE_WEBHOOKS['islamic-stories-hindi'],
       'islamic-stories-60s':    n8nCfg.webhooks?.template_islamic_stories_60s || n8nCfg.webhooks?.islamicStories60s || TEMPLATE_WEBHOOKS['islamic-stories-60s']
     };
-    const webhookUrl = dynamicWebhooks[templateId];
+    const webhookUrl = tplGov.webhook || dynamicWebhooks[templateId];
 
     if (!webhookUrl) {
       return {
@@ -194,7 +196,17 @@ export const handler = async (event) => {
     const userEmail = String(user.email || '').toLowerCase();
     const isAdmin = user.role === 'admin' || user.role === 'master_admin';
 
-    const db = await getDb();
+    if (tplGov.paused && !isAdmin) {
+      return {
+        statusCode: 503,
+        headers: corsHeaders,
+        body: JSON.stringify({
+          success: false,
+          error: 'TEMPLATE_PAUSED',
+          message: `The "${tplGov.title || templateId}" pipeline is temporarily paused by Admin for updates.`
+        })
+      };
+    }
 
     if (db && typeof db.collection === 'function') {
       const userCheckDoc = await findUserByIdentity(db, { userId, email: userEmail });
