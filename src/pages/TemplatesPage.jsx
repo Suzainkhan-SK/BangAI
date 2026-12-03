@@ -426,57 +426,125 @@ export default function TemplatesPage({
   const activeVoiceObj = getVoiceById(voiceId) || VOICES.find(v => v.id === voiceId || v.elevenLabsId === voiceId) || VOICES[0];
   const isCustomVoice = !VOICES.some(v => v.id === voiceId || v.elevenLabsId === voiceId);
 
-  // ── 24-Hour Autonomous Autopilot State & Handlers ──
+  // ── Multi-Automation 24-Hour Autopilot State & Handlers ──
+  const detectedBrowserTz = (() => {
+    try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata'; } catch { return 'Asia/Kolkata'; }
+  })();
+
+  const buildDraftAutomation = (tplId = 'world-mysteries', overrides = {}) => {
+    const tplObj = ACTIVE_TEMPLATES.find(t => t.id === tplId);
+    const defaultVoice = videoSettings?.voiceId || 'adam';
+    const defaultMusicId = videoSettings?.musicId || 'none';
+    const defaultMusicVol = defaultMusicId === 'none' ? 0 : (videoSettings?.musicVolume ?? 0.08);
+    return {
+      id: null,
+      _id: null,
+      name: overrides.name || tplObj?.title || 'Daily Autopilot',
+      status: 'PAUSED',
+      templateId: tplId,
+      totalDays: 7,
+      completedDays: 0,
+      topic: '',
+      upcomingTopics: [],
+      scheduleTime: '09:00',
+      timezone: detectedBrowserTz,
+      intervalHours: 24,
+      voiceId: defaultVoice,
+      elevenLabsVoiceId: videoSettings?.elevenLabsVoiceId || '',
+      voiceSpeed: 1.20,
+      musicId: defaultMusicId,
+      musicVolume: defaultMusicVol,
+      selectedChannelId: selectedChannel?.channelId || '',
+      autoUploadToYouTube: true,
+      // Islamic Stories
+      islamicStoryMode: 'random',
+      islamicSeasonTag: 'ramadan',
+      islamicSeriesId: 'ISL-SER-001',
+      islamicCustomTopic: '',
+      islamicCharImageUrl: '',
+      // Islamic Stories 60s
+      islamic60sStoryMode: 'random',
+      islamic60sSeriesId: islamic60sSeriesList[0]?.seriesId || '',
+      islamic60sCustomTopic: '',
+      islamic60sCharImageUrl: '',
+      // Time Travel Influencer
+      timeTravelStoryMode: 'library',
+      timeTravelTopic: '',
+      timeTravelSeriesMode: 'new',
+      timeTravelSeriesId: '',
+      timeTravelCharacterMode: 'random',
+      timeTravelCharImageUrl: '',
+      timeTravelGender: 'auto',
+      // Ghar Ki Kahani (Family Drama)
+      familyEpisodeMode: 'next',
+      familyCustomTopic: '',
+      familyCastPhotoUrl: '',
+      nextRunAt: null,
+      lastRunAt: null,
+      topicsHistory: [],
+      ...overrides
+    };
+  };
+
+  const hydrateAutomationItem = (raw) => {
+    const resolvedVoiceId = videoSettings?.voiceId || raw.voiceId || 'adam';
+    const resolvedElVoiceId = videoSettings?.elevenLabsVoiceId || raw.elevenLabsVoiceId || '';
+    const resolvedMusicId = videoSettings?.musicId || raw.musicId || 'none';
+    const resolvedMusicVol = resolvedMusicId === 'none' ? 0 : (videoSettings?.musicVolume ?? raw.musicVolume ?? 0.08);
+    const tplObj = ACTIVE_TEMPLATES.find(t => t.id === (raw.templateId || 'world-mysteries'));
+    return {
+      ...raw,
+      id: raw.id || (raw._id ? String(raw._id) : null),
+      name: raw.name || tplObj?.title || 'Daily Autopilot',
+      scheduleTime: raw.scheduleTime || '09:00',
+      timezone: raw.timezone || detectedBrowserTz,
+      topic: raw.topic || '',
+      intervalHours: raw.intervalHours || 24,
+      islamicStoryMode: raw.islamicStoryMode || 'random',
+      islamicSeasonTag: raw.islamicSeasonTag || 'ramadan',
+      islamicSeriesId: raw.islamicSeriesId || 'ISL-SER-001',
+      islamicCustomTopic: raw.islamicCustomTopic || '',
+      islamicCharImageUrl: raw.islamicCharImageUrl || '',
+      islamic60sStoryMode: raw.islamic60sStoryMode || 'random',
+      islamic60sSeriesId: raw.islamic60sSeriesId || islamic60sSeriesList[0]?.seriesId || '',
+      islamic60sCustomTopic: raw.islamic60sCustomTopic || '',
+      islamic60sCharImageUrl: raw.islamic60sCharImageUrl || '',
+      timeTravelStoryMode: raw.timeTravelStoryMode || 'library',
+      timeTravelTopic: raw.timeTravelTopic || '',
+      timeTravelSeriesMode: raw.timeTravelSeriesMode || 'new',
+      timeTravelSeriesId: raw.timeTravelSeriesId || '',
+      timeTravelCharacterMode: raw.timeTravelCharacterMode || 'random',
+      timeTravelCharImageUrl: raw.timeTravelCharImageUrl || '',
+      timeTravelGender: raw.timeTravelGender || 'auto',
+      familyEpisodeMode: raw.familyEpisodeMode || 'next',
+      familyCustomTopic: raw.familyCustomTopic || '',
+      familyCastPhotoUrl: raw.familyCastPhotoUrl || '',
+      voiceId: resolvedVoiceId,
+      elevenLabsVoiceId: resolvedElVoiceId,
+      musicId: resolvedMusicId,
+      musicVolume: resolvedMusicVol,
+      topicsHistory: Array.isArray(raw.topicsHistory) ? raw.topicsHistory : []
+    };
+  };
+
   const [showAutomateModal, setShowAutomateModal] = useState(false);
-  const [automationConfig, setAutomationConfig] = useState({
-    status: 'PAUSED',
-    templateId: 'world-mysteries',
-    totalDays: 7,
-    completedDays: 0,
-    topic: '',
-    upcomingTopics: [],
-    voiceId: voiceId,
-    elevenLabsVoiceId: videoSettings?.elevenLabsVoiceId || '',
-    voiceSpeed: 1.20,
-    musicId: videoSettings?.musicId || 'none',
-    musicVolume: videoSettings?.musicId === 'none' ? 0 : (videoSettings?.musicVolume ?? 0.08),
-    selectedChannelId: '',
-    autoUploadToYouTube: true,
-    intervalHours: 24,
-    // Islamic Stories
-    islamicStoryMode: 'random',
-    islamicSeasonTag: 'ramadan',
-    islamicSeriesId: 'ISL-SER-001',
-    islamicCustomTopic: '',
-    islamicCharImageUrl: '',
-    // Islamic Stories 60s
-    islamic60sStoryMode: 'random',
-    islamic60sSeriesId: '',
-    islamic60sCustomTopic: '',
-    islamic60sCharImageUrl: '',
-    // Time Travel Influencer
-    timeTravelStoryMode: 'library',
-    timeTravelTopic: '',
-    timeTravelSeriesMode: 'new',
-    timeTravelSeriesId: '',
-    timeTravelCharacterMode: 'random',
-    timeTravelCharImageUrl: '',
-    timeTravelGender: 'auto',
-    // Ghar Ki Kahani (Family Drama)
-    familyEpisodeMode: 'next',
-    familyCustomTopic: '',
-    familyCastPhotoUrl: '',
-    nextRunAt: null,
-    lastRunAt: null,
-    topicsHistory: []
+  const [automationsList, setAutomationsList] = useState([]);
+  const [activeAutomationId, setActiveAutomationId] = useState(null);
+  const [automationPlanMeta, setAutomationPlanMeta] = useState({
+    maxActiveSlots: 1,
+    activeSlotsUsed: 0,
+    enforcementMode: 'shadow',
+    planName: ''
   });
+  const [automationConfig, setAutomationConfig] = useState(() => buildDraftAutomation());
   const [loadingAutomation, setLoadingAutomation] = useState(false);
   const [savingAutomation, setSavingAutomation] = useState(false);
+  const [deletingAutomationId, setDeletingAutomationId] = useState(null);
   const [triggeringRunNow, setTriggeringRunNow] = useState(false);
   const [autoStatusMessage, setAutoStatusMessage] = useState('');
 
-  // Fetch user automation config
-  const fetchAutomationConfig = async () => {
+  // Fetch all user automations & reconcile recent upload/failure statuses
+  const fetchAutomationConfig = async (preferId = null) => {
     if (!user) return;
     setLoadingAutomation(true);
     try {
@@ -486,47 +554,34 @@ export default function TemplatesPage({
       });
       if (res.ok) {
         const data = await res.json();
-        if (data.success && data.automation) {
-          // Keep voice & background music synchronized with the user's active studio settings (videoSettings)
-          const resolvedVoiceId = videoSettings?.voiceId || data.automation.voiceId || 'adam';
-          const resolvedElVoiceId = videoSettings?.elevenLabsVoiceId || data.automation.elevenLabsVoiceId || '';
-          const resolvedMusicId = videoSettings?.musicId || data.automation.musicId || 'none';
-          const resolvedMusicVol = resolvedMusicId === 'none' ? 0 : (videoSettings?.musicVolume ?? data.automation.musicVolume ?? 0.08);
-          setAutomationConfig({
-            ...data.automation,
-            topic: data.automation.topic || '',
-            intervalHours: data.automation.intervalHours || 24,
-            islamicStoryMode: data.automation.islamicStoryMode || 'random',
-            islamicSeasonTag: data.automation.islamicSeasonTag || 'ramadan',
-            islamicSeriesId: data.automation.islamicSeriesId || 'ISL-SER-001',
-            islamicCustomTopic: data.automation.islamicCustomTopic || '',
-            islamicCharImageUrl: data.automation.islamicCharImageUrl || '',
-            islamic60sStoryMode: data.automation.islamic60sStoryMode || 'random',
-            islamic60sSeriesId: data.automation.islamic60sSeriesId || '',
-            islamic60sCustomTopic: data.automation.islamic60sCustomTopic || '',
-            islamic60sCharImageUrl: data.automation.islamic60sCharImageUrl || '',
-            timeTravelStoryMode: data.automation.timeTravelStoryMode || 'library',
-            timeTravelTopic: data.automation.timeTravelTopic || '',
-            timeTravelSeriesMode: data.automation.timeTravelSeriesMode || 'new',
-            timeTravelSeriesId: data.automation.timeTravelSeriesId || '',
-            timeTravelCharacterMode: data.automation.timeTravelCharacterMode || 'random',
-            timeTravelCharImageUrl: data.automation.timeTravelCharImageUrl || '',
-            timeTravelGender: data.automation.timeTravelGender || 'auto',
-            familyEpisodeMode: data.automation.familyEpisodeMode || 'next',
-            familyCustomTopic: data.automation.familyCustomTopic || '',
-            familyCastPhotoUrl: data.automation.familyCastPhotoUrl || '',
-            voiceId: resolvedVoiceId,
-            elevenLabsVoiceId: resolvedElVoiceId,
-            musicId: resolvedMusicId,
-            musicVolume: resolvedMusicVol
-          });
-          if (data.quota) {
-            setQuotaStatus(data.quota);
-          }
-          if (Array.isArray(data.channels) && data.channels.length > 0) {
-            const norm = data.channels.map(normalizeChannel);
-            setChannels(prev => (prev && prev.length > 0 ? prev : norm));
-          }
+        const rawList = Array.isArray(data.automations)
+          ? data.automations
+          : (data.automation && (data.automation._id || data.automation.id) ? [data.automation] : []);
+        const hydratedList = rawList.map(hydrateAutomationItem);
+        setAutomationsList(hydratedList);
+        setAutomationPlanMeta({
+          maxActiveSlots: data.maxActiveSlots ?? 1,
+          planMaxActiveSlots: data.planMaxActiveSlots ?? 1,
+          activeSlotsUsed: data.activeSlotsUsed ?? hydratedList.filter(a => a.status === 'ACTIVE').length,
+          enforcementMode: data.enforcementMode || 'shadow',
+          planName: data.planName || ''
+        });
+
+        if (preferId !== '__new__') {
+          const targetId = preferId || activeAutomationId;
+          const matched = (targetId && hydratedList.find(a => String(a.id || a._id) === String(targetId)))
+            || hydratedList[0]
+            || (data.automation ? hydrateAutomationItem(data.automation) : buildDraftAutomation());
+          setActiveAutomationId(matched?.id || null);
+          setAutomationConfig(matched);
+        }
+
+        if (data.quota) {
+          setQuotaStatus(data.quota);
+        }
+        if (Array.isArray(data.channels) && data.channels.length > 0) {
+          const norm = data.channels.map(normalizeChannel);
+          setChannels(prev => (prev && prev.length > 0 ? prev : norm));
         }
       }
     } catch (e) {
@@ -542,32 +597,65 @@ export default function TemplatesPage({
     }
   }, [user]);
 
-  // Background poller: automatically triggers execution when due time arrives
+  const handleSelectAutomationSlot = (item) => {
+    audioEngine.playSfx('click');
+    setAutoStatusMessage('');
+    const h = hydrateAutomationItem(item);
+    setActiveAutomationId(h.id || null);
+    setAutomationConfig(h);
+  };
+
+  const handleStartNewAutomation = (tplId = 'world-mysteries', overrides = {}) => {
+    audioEngine.playSfx('click');
+    setAutoStatusMessage('');
+    setActiveAutomationId('__new__');
+    setAutomationConfig(buildDraftAutomation(tplId, overrides));
+  };
+
+  const openAutomateModalForTemplate = (tplId = null, cardOverrides = {}) => {
+    audioEngine.playSfx('click');
+    setAutoStatusMessage('');
+    if (tplId) {
+      const existingForTpl = automationsList.find(a => a.templateId === tplId);
+      if (existingForTpl) {
+        const merged = hydrateAutomationItem({ ...existingForTpl, ...cardOverrides });
+        setActiveAutomationId(merged.id || null);
+        setAutomationConfig(merged);
+      } else {
+        setActiveAutomationId('__new__');
+        setAutomationConfig(buildDraftAutomation(tplId, cardOverrides));
+      }
+    }
+    setShowAutomateModal(true);
+    fetchAutomationConfig(tplId ? '__new__' : null);
+  };
+
+  // Background poller: triggers when ANY active scheduled automation becomes due
   useEffect(() => {
     if (!user) return;
     const interval = setInterval(async () => {
-      if (automationConfig.status === 'ACTIVE' && automationConfig.nextRunAt && !quotaStatus?.isLimitReached) {
-        const diff = new Date(automationConfig.nextRunAt).getTime() - Date.now();
-        if (diff <= 0) {
-          try {
-            const token = localStorage.getItem('token') || '';
-            const res = await fetch('/.netlify/functions/template-automation', {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                ...(token ? { Authorization: `Bearer ${token}` } : {})
-              },
-              body: JSON.stringify({ action: 'process-due' })
-            });
-            if (res.ok) {
-              fetchAutomationConfig();
-            }
-          } catch (_) {}
-        }
+      const hasDueSchedule = automationsList.some(
+        a => a.status === 'ACTIVE' && a.nextRunAt && new Date(a.nextRunAt).getTime() <= Date.now()
+      );
+      if (hasDueSchedule && !quotaStatus?.isLimitReached) {
+        try {
+          const token = getAuthToken() || '';
+          const res = await fetch('/.netlify/functions/template-automation', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(token ? { Authorization: `Bearer ${token}` } : {})
+            },
+            body: JSON.stringify({ action: 'process-due' })
+          });
+          if (res.ok) {
+            fetchAutomationConfig();
+          }
+        } catch (_) {}
       }
     }, 15000);
     return () => clearInterval(interval);
-  }, [user, automationConfig.status, automationConfig.nextRunAt]);
+  }, [user, automationsList, quotaStatus?.isLimitReached]);
 
   const handleSaveAutomation = async (overrides = {}) => {
     setSavingAutomation(true);
@@ -581,10 +669,17 @@ export default function TemplatesPage({
       const isNoMusic = chosenMusicId === 'none';
       const chosenMusicVol = isNoMusic ? 0 : (overrides.musicVolume ?? videoSettings?.musicVolume ?? automationConfig.musicVolume ?? 0.08);
       const chosenMusicTrackUrl = isNoMusic ? '' : (overrides.musicTrackUrl || videoSettings?.musicTrackUrl || '');
+      const slotId = automationConfig.id || automationConfig._id || null;
+      const isNewDraft = activeAutomationId === '__new__' || !slotId;
+
       const payload = {
         action: 'save',
         ...automationConfig,
         ...overrides,
+        automationId: isNewDraft ? undefined : slotId,
+        createNew: isNewDraft,
+        scheduleTime: automationConfig.scheduleTime || '09:00',
+        timezone: automationConfig.timezone || detectedBrowserTz,
         selectedChannelId: targetChId,
         voiceId: chosenVoiceId,
         elevenLabsVoiceId: chosenElVoiceId,
@@ -602,11 +697,25 @@ export default function TemplatesPage({
       });
       const data = await res.json();
       if (data.success) {
-        setAutomationConfig(data.automation || { ...automationConfig, ...payload });
-        setAutoStatusMessage(data.message || '✅ Automation settings saved!');
+        const saved = hydrateAutomationItem(data.automation || { ...automationConfig, ...payload });
+        setAutomationConfig(saved);
+        setActiveAutomationId(saved.id || null);
+        if (Array.isArray(data.automations)) {
+          setAutomationsList(data.automations.map(hydrateAutomationItem));
+        } else {
+          fetchAutomationConfig(saved.id);
+        }
+        if (typeof data.activeSlotsUsed === 'number' || typeof data.maxActiveSlots === 'number') {
+          setAutomationPlanMeta(prev => ({
+            ...prev,
+            ...(typeof data.activeSlotsUsed === 'number' ? { activeSlotsUsed: data.activeSlotsUsed } : {}),
+            ...(typeof data.maxActiveSlots === 'number' ? { maxActiveSlots: data.maxActiveSlots } : {})
+          }));
+        }
+        setAutoStatusMessage(data.message || '✅ Automation schedule saved!');
         audioEngine.playSfx('success');
       } else {
-        setAutoStatusMessage(`❌ Error: ${data.error || 'Failed to save settings'}`);
+        setAutoStatusMessage(`❌ ${data.message || data.error || 'Failed to save schedule'}`);
       }
     } catch (err) {
       setAutoStatusMessage(`❌ Error: ${err.message}`);
@@ -615,7 +724,12 @@ export default function TemplatesPage({
     }
   };
 
-  const handleToggleAutomation = async () => {
+  const handleToggleAutomation = async (targetId = null) => {
+    const resolvedId = targetId || automationConfig.id || automationConfig._id;
+    if (!resolvedId || activeAutomationId === '__new__') {
+      await handleSaveAutomation({ status: automationConfig.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE' });
+      return;
+    }
     setSavingAutomation(true);
     setAutoStatusMessage('');
     try {
@@ -626,21 +740,71 @@ export default function TemplatesPage({
           'Content-Type': 'application/json',
           ...(token ? { Authorization: `Bearer ${token}` } : {})
         },
-        body: JSON.stringify({ action: 'toggle' })
+        body: JSON.stringify({ action: 'toggle', automationId: resolvedId })
       });
       const data = await res.json();
       if (data.success) {
-        setAutomationConfig(prev => ({ ...prev, status: data.status }));
+        if (data.automation) {
+          setAutomationConfig(hydrateAutomationItem(data.automation));
+        } else {
+          setAutomationConfig(prev => ({ ...prev, status: data.status }));
+        }
+        if (Array.isArray(data.automations)) {
+          setAutomationsList(data.automations.map(hydrateAutomationItem));
+        }
+        if (typeof data.activeSlotsUsed === 'number') {
+          setAutomationPlanMeta(prev => ({ ...prev, activeSlotsUsed: data.activeSlotsUsed }));
+        }
         setAutoStatusMessage(data.message);
         audioEngine.playSfx('click');
-        fetchAutomationConfig();
       } else {
-        setAutoStatusMessage(`❌ Error: ${data.error}`);
+        setAutoStatusMessage(`❌ ${data.message || data.error || 'Failed to toggle status'}`);
       }
     } catch (err) {
       setAutoStatusMessage(`❌ Error: ${err.message}`);
     } finally {
       setSavingAutomation(false);
+    }
+  };
+
+  const handleDeleteAutomation = async (targetId) => {
+    if (!targetId) return;
+    if (!window.confirm('Delete this scheduled automation and its local run log?')) return;
+    setDeletingAutomationId(targetId);
+    setAutoStatusMessage('');
+    try {
+      const token = getAuthToken() || '';
+      const res = await fetch('/.netlify/functions/template-automation', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({ action: 'delete', automationId: targetId })
+      });
+      const data = await res.json();
+      if (data.success) {
+        const nextList = Array.isArray(data.automations) ? data.automations.map(hydrateAutomationItem) : [];
+        setAutomationsList(nextList);
+        if (nextList.length > 0) {
+          setActiveAutomationId(nextList[0].id);
+          setAutomationConfig(nextList[0]);
+        } else {
+          setActiveAutomationId('__new__');
+          setAutomationConfig(buildDraftAutomation());
+        }
+        if (typeof data.activeSlotsUsed === 'number') {
+          setAutomationPlanMeta(prev => ({ ...prev, activeSlotsUsed: data.activeSlotsUsed }));
+        }
+        setAutoStatusMessage('🗑️ Scheduled automation deleted.');
+        audioEngine.playSfx('click');
+      } else {
+        setAutoStatusMessage(`❌ ${data.error || data.message || 'Delete failed'}`);
+      }
+    } catch (err) {
+      setAutoStatusMessage(`❌ Error: ${err.message}`);
+    } finally {
+      setDeletingAutomationId(null);
     }
   };
 
@@ -653,7 +817,7 @@ export default function TemplatesPage({
       return;
     }
     setTriggeringRunNow(true);
-    setAutoStatusMessage("⏳ Launching today's autonomous video generation & YouTube auto-upload...");
+    setAutoStatusMessage("⏳ Launching single video run & YouTube auto-upload now...");
     audioEngine.playSfx('shimmer');
     try {
       const token = getAuthToken() || '';
@@ -679,6 +843,7 @@ export default function TemplatesPage({
         runTopic = automationConfig.familyCustomTopic || automationConfig.topic || '';
       }
 
+      const slotId = (activeAutomationId && activeAutomationId !== '__new__') ? (automationConfig.id || automationConfig._id || activeAutomationId) : undefined;
       const res = await fetch('/.netlify/functions/template-automation', {
         method: 'POST',
         headers: {
@@ -687,6 +852,11 @@ export default function TemplatesPage({
         },
         body: JSON.stringify({
           action: 'run-now',
+          ...(slotId ? { automationId: slotId } : {}),
+          name: automationConfig.name || undefined,
+          scheduleTime: automationConfig.scheduleTime || '09:00',
+          timezone: automationConfig.timezone || detectedBrowserTz,
+          totalDays: automationConfig.totalDays,
           templateId: automationConfig.templateId,
           topic: runTopic,
           prompt: runTopic,
@@ -699,7 +869,7 @@ export default function TemplatesPage({
           islamicCharImageUrl: automationConfig.islamicCharImageUrl || '',
           // Islamic Stories 60s
           islamic60sStoryMode: automationConfig.islamic60sStoryMode || 'random',
-          islamic60sSeriesId: automationConfig.islamic60sSeriesId || '',
+          islamic60sSeriesId: automationConfig.islamic60sSeriesId || islamic60sSeriesList[0]?.seriesId || '',
           islamic60sCustomTopic: automationConfig.islamic60sCustomTopic || '',
           islamic60sCharImageUrl: automationConfig.islamic60sCharImageUrl || '',
           // Time Travel Influencer
@@ -716,6 +886,7 @@ export default function TemplatesPage({
           familyCastPhotoUrl: automationConfig.familyCastPhotoUrl || '',
           voiceId: chosenVoiceId,
           elevenLabsVoiceId: chosenElVoiceId,
+          voiceSpeed: automationConfig.voiceSpeed || 1.20,
           musicId: runMusicId,
           musicTrackUrl: runMusicTrackUrl,
           musicVolume: runMusicVol,
@@ -746,9 +917,18 @@ export default function TemplatesPage({
         updateStoredUserBilling(data.billing);
       }
       if (data.success) {
-        setAutoStatusMessage(`🚀 Video successfully dispatched! Autonomous rendering in progress.`);
+        setAutoStatusMessage(data.message || `🚀 Video dispatched! Rendering in progress.`);
         audioEngine.playSfx('success');
-        fetchAutomationConfig();
+        if (data.automation) {
+          const updated = hydrateAutomationItem(data.automation);
+          setAutomationConfig(updated);
+          setActiveAutomationId(updated.id || null);
+        }
+        if (Array.isArray(data.automations)) {
+          setAutomationsList(data.automations.map(hydrateAutomationItem));
+        } else {
+          fetchAutomationConfig();
+        }
         fetchQuotaStatus();
       } else {
         setAutoStatusMessage(`❌ Run failed: ${data.message || data.error || 'Unknown error'}`);
@@ -1777,38 +1957,43 @@ export default function TemplatesPage({
                       )}
                     </button>
                     {/* Automate Chip on Mobile */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        audioEngine.playSfx('click');
-                        setShowAutomateModal(true);
-                      }}
-                      style={{
-                        gridColumn: '1 / -1',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '7px',
-                        padding: '7px 12px',
-                        borderRadius: '10px',
-                        background: automationConfig.status === 'ACTIVE'
-                          ? 'linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(6, 182, 212, 0.14))'
-                          : 'linear-gradient(135deg, rgba(255, 79, 0, 0.14), rgba(139, 92, 246, 0.12))',
-                        border: automationConfig.status === 'ACTIVE'
-                          ? '1px solid rgba(16, 185, 129, 0.5)'
-                          : '1px solid rgba(255, 79, 0, 0.35)',
-                        color: automationConfig.status === 'ACTIVE' ? '#10b981' : 'var(--text-primary)',
-                        fontSize: '11.5px',
-                        fontWeight: 700,
-                        cursor: 'pointer'
-                      }}
-                    >
-                      <span style={{
-                        width: '6px', height: '6px', borderRadius: '50%',
-                        background: automationConfig.status === 'ACTIVE' ? '#10b981' : '#ff4f00'
-                      }} />
-                      <span>⚡ 24h Autopilot: {automationConfig.status === 'ACTIVE' ? `Active (Day ${Number(automationConfig.completedDays || 0) + 1}/${automationConfig.totalDays || '∞'})` : 'Automate Videos'}</span>
-                    </button>
+                    {(() => {
+                      const activeAutos = automationsList.filter(a => a.status === 'ACTIVE');
+                      const hasActiveAuto = activeAutos.length > 0;
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => openAutomateModalForTemplate(null)}
+                          style={{
+                            gridColumn: '1 / -1',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: '7px',
+                            padding: '7px 12px',
+                            borderRadius: '10px',
+                            background: hasActiveAuto
+                              ? 'linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(6, 182, 212, 0.14))'
+                              : 'linear-gradient(135deg, rgba(255, 79, 0, 0.14), rgba(139, 92, 246, 0.12))',
+                            border: hasActiveAuto
+                              ? '1px solid rgba(16, 185, 129, 0.5)'
+                              : '1px solid rgba(255, 79, 0, 0.35)',
+                            color: hasActiveAuto ? '#10b981' : 'var(--text-primary)',
+                            fontSize: '11.5px',
+                            fontWeight: 700,
+                            cursor: 'pointer'
+                          }}
+                        >
+                          <span style={{
+                            width: '6px', height: '6px', borderRadius: '50%',
+                            background: hasActiveAuto ? '#10b981' : '#ff4f00'
+                          }} />
+                          <span>
+                            ⚡ Automations: {hasActiveAuto ? `${activeAutos.length} Active` : (automationsList.length > 0 ? `${automationsList.length} Paused` : 'Schedule Videos')}
+                          </span>
+                        </button>
+                      );
+                    })()}
                   </div>
                 )}
               </div>
@@ -1952,56 +2137,57 @@ export default function TemplatesPage({
                   )}
 
                   {/* ⚡ Automate Section in Top Right Corner */}
-                  {user && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        audioEngine.playSfx('click');
-                        setShowAutomateModal(true);
-                      }}
-                      title="Autonomous 24-Hour Video Autopilot Engine"
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '7px',
-                        padding: '5px 14px',
-                        borderRadius: '99px',
-                        background: automationConfig.status === 'ACTIVE'
-                          ? 'linear-gradient(135deg, rgba(16, 185, 129, 0.18), rgba(6, 182, 212, 0.15))'
-                          : 'linear-gradient(135deg, rgba(255, 79, 0, 0.15), rgba(139, 92, 246, 0.12))',
-                        border: automationConfig.status === 'ACTIVE'
-                          ? '1px solid rgba(16, 185, 129, 0.5)'
-                          : '1px solid rgba(255, 79, 0, 0.4)',
-                        color: automationConfig.status === 'ACTIVE' ? '#10b981' : 'var(--text-primary)',
-                        fontSize: '12px',
-                        fontWeight: 700,
-                        cursor: 'pointer',
-                        boxShadow: automationConfig.status === 'ACTIVE' ? '0 0 16px rgba(16, 185, 129, 0.2)' : 'none',
-                        transition: 'all 0.2s ease'
-                      }}
-                    >
-                      <span style={{
-                        width: '7px',
-                        height: '7px',
-                        borderRadius: '50%',
-                        background: automationConfig.status === 'ACTIVE' ? '#10b981' : '#ff4f00',
-                        boxShadow: automationConfig.status === 'ACTIVE' ? '0 0 8px #10b981' : 'none'
-                      }} />
-                      <span>⚡ Automate</span>
-                      <span style={{
-                        padding: '1px 7px',
-                        borderRadius: '6px',
-                        fontSize: '10px',
-                        fontWeight: 800,
-                        background: automationConfig.status === 'ACTIVE' ? 'rgba(16,185,129,0.2)' : 'rgba(255,79,0,0.15)',
-                        color: automationConfig.status === 'ACTIVE' ? '#10b981' : '#ff4f00'
-                      }}>
-                        {automationConfig.status === 'ACTIVE'
-                          ? `Day ${Number(automationConfig.completedDays || 0) + 1}/${automationConfig.totalDays || '∞'}`
-                          : '24h Autopilot'}
-                      </span>
-                    </button>
-                  )}
+                  {user && (() => {
+                    const activeAutos = automationsList.filter(a => a.status === 'ACTIVE');
+                    const hasActiveAuto = activeAutos.length > 0;
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => openAutomateModalForTemplate(null)}
+                        title="Manage Multiple Autonomous Video Schedules"
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '7px',
+                          padding: '5px 14px',
+                          borderRadius: '99px',
+                          background: hasActiveAuto
+                            ? 'linear-gradient(135deg, rgba(16, 185, 129, 0.18), rgba(6, 182, 212, 0.15))'
+                            : 'linear-gradient(135deg, rgba(255, 79, 0, 0.15), rgba(139, 92, 246, 0.12))',
+                          border: hasActiveAuto
+                            ? '1px solid rgba(16, 185, 129, 0.5)'
+                            : '1px solid rgba(255, 79, 0, 0.4)',
+                          color: hasActiveAuto ? '#10b981' : 'var(--text-primary)',
+                          fontSize: '12px',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          boxShadow: hasActiveAuto ? '0 0 16px rgba(16, 185, 129, 0.2)' : 'none',
+                          transition: 'all 0.2s ease'
+                        }}
+                      >
+                        <span style={{
+                          width: '7px',
+                          height: '7px',
+                          borderRadius: '50%',
+                          background: hasActiveAuto ? '#10b981' : '#ff4f00',
+                          boxShadow: hasActiveAuto ? '0 0 8px #10b981' : 'none'
+                        }} />
+                        <span>⚡ Automate</span>
+                        <span style={{
+                          padding: '1px 7px',
+                          borderRadius: '6px',
+                          fontSize: '10px',
+                          fontWeight: 800,
+                          background: hasActiveAuto ? 'rgba(16,185,129,0.2)' : 'rgba(255,79,0,0.15)',
+                          color: hasActiveAuto ? '#10b981' : '#ff4f00'
+                        }}>
+                          {hasActiveAuto
+                            ? `${activeAutos.length} Active`
+                            : (automationsList.length > 0 ? `${automationsList.length} Saved` : 'Schedule')}
+                        </span>
+                      </button>
+                    );
+                  })()}
                 </div>
               </div>
             )}
@@ -2972,7 +3158,7 @@ export default function TemplatesPage({
                                           >
                                             {islamic60sSeriesList.map(s => (
                                               <option key={s.seriesId} value={s.seriesId}>
-                                                {s.title}{s.titleHi && s.titleHi !== s.title ? ` — ${s.titleHi}` : ''}{s.totalParts ? ` (${s.totalParts} Parts)` : ''}
+                                                {s.title}{s.titleHi && s.titleHi !== s.title ? ` — ${s.titleHi}` : ''}{s.readyParts ? ` (${s.readyParts}${s.totalParts ? '/' + s.totalParts : ''} Parts Ready)` : (s.totalParts ? ` (${s.totalParts} Parts)` : '')}
                                               </option>
                                             ))}
                                           </select>
@@ -3987,25 +4173,22 @@ export default function TemplatesPage({
                               <button
                                 type="button"
                                 onClick={() => {
-                                  audioEngine.playSfx('click');
-                                  setAutomationConfig(prev => ({
-                                    ...prev,
-                                    templateId: tpl.id,
+                                  openAutomateModalForTemplate(tpl.id, {
+                                    name: tpl.title,
                                     ...(tpl.id === 'islamic-stories-hindi' ? {
-                                      islamicStoryMode: islamicStoryMode || prev.islamicStoryMode || 'random',
-                                      islamicSeasonTag: islamicSeasonTag || prev.islamicSeasonTag || 'ramadan',
-                                      islamicSeriesId: islamicSeriesId || prev.islamicSeriesId || 'ISL-SER-001',
-                                      islamicCustomTopic: islamicCustomTopic || prev.islamicCustomTopic || '',
-                                      islamicCharImageUrl: islamicCharImageUrl || prev.islamicCharImageUrl || ''
+                                      islamicStoryMode: islamicStoryMode || 'random',
+                                      islamicSeasonTag: islamicSeasonTag || 'ramadan',
+                                      islamicSeriesId: islamicSeriesId || 'ISL-SER-001',
+                                      islamicCustomTopic: islamicCustomTopic || '',
+                                      islamicCharImageUrl: islamicCharImageUrl || ''
                                     } : {}),
                                     ...(tpl.id === 'islamic-stories-60s' ? {
-                                      islamic60sStoryMode: islamic60sStoryMode || prev.islamic60sStoryMode || 'random',
-                                      islamic60sSeriesId: islamic60sSeriesId || prev.islamic60sSeriesId || '',
-                                      islamic60sCustomTopic: islamic60sCustomTopic || prev.islamic60sCustomTopic || '',
-                                      islamic60sCharImageUrl: islamic60sCharImageUrl || prev.islamic60sCharImageUrl || ''
+                                      islamic60sStoryMode: islamic60sStoryMode || 'random',
+                                      islamic60sSeriesId: islamic60sSeriesId || islamic60sSeriesList[0]?.seriesId || '',
+                                      islamic60sCustomTopic: islamic60sCustomTopic || '',
+                                      islamic60sCharImageUrl: islamic60sCharImageUrl || ''
                                     } : {})
-                                  }));
-                                  setShowAutomateModal(true);
+                                  });
                                 }}
                                 style={{
                                   padding: '10px 12px', borderRadius: '10px',
@@ -4457,7 +4640,7 @@ export default function TemplatesPage({
         </div>
       )}
 
-      {/* ═══ ⚡ AUTONOMOUS 24-HOUR VIDEO AUTOPILOT MODAL ═══ */}
+      {/* ═══ ⚡ AUTONOMOUS MULTI-SCHEDULE VIDEO AUTOPILOT MODAL ═══ */}
       {showAutomateModal && (
         <div style={{
           position: 'fixed', inset: 0, zIndex: 99999,
@@ -4466,17 +4649,17 @@ export default function TemplatesPage({
           padding: isMobile ? '12px' : '24px'
         }}>
           <div style={{
-            width: '100%', maxWidth: '640px', maxHeight: '90vh',
+            width: '100%', maxWidth: '680px', maxHeight: '90vh',
             background: 'var(--bg-card)',
             border: '1px solid var(--border-subtle)',
             borderRadius: '20px',
             boxShadow: '0 20px 60px rgba(0, 0, 0, 0.5)',
             padding: isMobile ? '18px 16px' : '24px 24px',
-            display: 'flex', flexDirection: 'column', gap: '18px',
+            display: 'flex', flexDirection: 'column', gap: '16px',
             overflowY: 'auto'
           }}>
-            {/* Minimal Header */}
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
+            {/* Multi-Automation Header */}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                 <div style={{
                   width: '36px', height: '36px', borderRadius: '10px',
@@ -4489,37 +4672,120 @@ export default function TemplatesPage({
                   <Zap size={18} />
                 </div>
                 <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                     <h2 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: 'var(--text-primary)' }}>
-                      Template Automation
+                      Scheduled Automations
                     </h2>
                     <span style={{
-                      padding: '2px 7px', borderRadius: '99px',
-                      background: automationConfig.status === 'ACTIVE' ? 'rgba(16,185,129,0.15)' : 'rgba(156,163,175,0.15)',
-                      color: automationConfig.status === 'ACTIVE' ? '#10b981' : 'var(--text-muted)',
+                      padding: '2px 8px', borderRadius: '99px',
+                      background: automationPlanMeta.activeSlotsUsed >= (automationPlanMeta.maxActiveSlots || 1)
+                        ? 'rgba(245, 158, 11, 0.15)'
+                        : 'rgba(16, 185, 129, 0.15)',
+                      color: automationPlanMeta.activeSlotsUsed >= (automationPlanMeta.maxActiveSlots || 1)
+                        ? '#f59e0b'
+                        : '#10b981',
                       fontSize: '10.5px', fontWeight: 700
                     }}>
-                      ● {automationConfig.status === 'ACTIVE' ? 'Active' : 'Paused'}
+                      {automationPlanMeta.activeSlotsUsed || 0}/{automationPlanMeta.maxActiveSlots || 1} Active
                     </span>
                   </div>
                   <p style={{ margin: '1px 0 0', fontSize: '11.5px', color: 'var(--text-muted)' }}>
-                    Auto-generates and publishes every 24 hours to your channel.
+                    Run multiple independent AI templates daily at exact trigger times.
                   </p>
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setShowAutomateModal(false)}
-                style={{
-                  background: 'transparent', border: 'none',
-                  color: 'var(--text-muted)', width: '28px', height: '28px', borderRadius: '8px',
-                  cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0
-                }}
-              >
-                <X size={16} />
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginLeft: 'auto' }}>
+                <button
+                  type="button"
+                  onClick={() => handleStartNewAutomation(automationConfig.templateId || 'world-mysteries')}
+                  style={{
+                    padding: '6px 11px', borderRadius: '9px',
+                    background: 'rgba(255, 79, 0, 0.12)',
+                    border: '1px solid rgba(255, 79, 0, 0.35)',
+                    color: 'var(--accent-primary, #ff4f00)',
+                    fontSize: '11.5px', fontWeight: 700, cursor: 'pointer',
+                    display: 'flex', alignItems: 'center', gap: '5px'
+                  }}
+                >
+                  <Plus size={13} />
+                  <span>New Schedule</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowAutomateModal(false)}
+                  style={{
+                    background: 'transparent', border: 'none',
+                    color: 'var(--text-muted)', width: '28px', height: '28px', borderRadius: '8px',
+                    cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0
+                  }}
+                >
+                  <X size={16} />
+                </button>
+              </div>
             </div>
+
+            {/* Saved Automations Slot Switcher */}
+            {(automationsList.length > 0 || activeAutomationId === '__new__') && (
+              <div style={{
+                display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap',
+                padding: '8px 10px', borderRadius: '12px',
+                background: 'var(--bg-elevated)',
+                border: '1px solid var(--border-subtle)'
+              }}>
+                {automationsList.map(item => {
+                  const itemId = String(item.id || item._id || '');
+                  const currentId = String(automationConfig.id || automationConfig._id || activeAutomationId || '');
+                  const isSel = activeAutomationId !== '__new__' && itemId && itemId === currentId;
+                  const tplMeta = ACTIVE_TEMPLATES.find(t => t.id === item.templateId);
+                  const isAct = item.status === 'ACTIVE';
+                  return (
+                    <button
+                      key={itemId || item.name}
+                      type="button"
+                      onClick={() => handleSelectAutomationSlot(item)}
+                      style={{
+                        padding: '5px 10px', borderRadius: '8px', cursor: 'pointer',
+                        background: isSel ? 'rgba(255, 79, 0, 0.14)' : 'var(--bg-card)',
+                        border: isSel ? '1.5px solid var(--accent-primary, #ff4f00)' : '1px solid var(--border-subtle)',
+                        color: isSel ? 'var(--text-primary)' : 'var(--text-secondary)',
+                        fontSize: '11px', fontWeight: isSel ? 700 : 500,
+                        display: 'inline-flex', alignItems: 'center', gap: '6px',
+                        maxWidth: '240px'
+                      }}
+                    >
+                      <span style={{
+                        width: '7px', height: '7px', borderRadius: '50%', flexShrink: 0,
+                        background: isAct ? '#10b981' : 'var(--text-muted)'
+                      }} />
+                      <span>{tplMeta?.emoji || '⚡'}</span>
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {item.name || tplMeta?.title || 'Schedule'}
+                      </span>
+                      <span style={{
+                        fontSize: '10px', fontWeight: 700, padding: '1px 5px', borderRadius: '5px',
+                        background: 'var(--bg-elevated)', color: 'var(--text-muted)', flexShrink: 0
+                      }}>
+                        {item.scheduleTime || '09:00'}
+                      </span>
+                    </button>
+                  );
+                })}
+                {activeAutomationId === '__new__' && (
+                  <span style={{
+                    padding: '5px 10px', borderRadius: '8px',
+                    background: 'rgba(255, 79, 0, 0.14)',
+                    border: '1.5px dashed var(--accent-primary, #ff4f00)',
+                    color: 'var(--accent-primary, #ff4f00)',
+                    fontSize: '11px', fontWeight: 700,
+                    display: 'inline-flex', alignItems: 'center', gap: '5px'
+                  }}>
+                    <Plus size={11} />
+                    <span>New Draft ({automationConfig.scheduleTime || '09:00'})</span>
+                  </span>
+                )}
+              </div>
+            )}
 
             {/* Status Toast Message */}
             {autoStatusMessage && (
@@ -4569,88 +4835,108 @@ export default function TemplatesPage({
               </div>
             )}
 
-            {/* Cycle Status & Quick Controls */}
+            {/* Schedule Identity, Quick Status & Slot Actions */}
             <div style={{
               background: 'var(--bg-elevated)',
               border: '1px solid var(--border-subtle)',
               borderRadius: '12px',
-              padding: '10px 14px',
-              display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-              flexWrap: 'wrap', gap: '10px'
+              padding: '12px 14px',
+              display: 'flex', flexDirection: 'column', gap: '10px'
             }}>
-              <div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
-                <span style={{ fontWeight: 700, color: automationConfig.status === 'ACTIVE' ? '#10b981' : 'var(--text-muted)' }}>
-                  {automationConfig.status === 'ACTIVE' ? (
-                    automationConfig.nextRunAt ? (
-                      `Next video in ${Math.max(0, Math.floor((new Date(automationConfig.nextRunAt) - Date.now()) / 3600000))}h ${Math.max(0, Math.floor(((new Date(automationConfig.nextRunAt) - Date.now()) % 3600000) / 60000))}m`
-                    ) : 'Scheduled daily'
-                  ) : 'Autopilot paused'}
-                </span>
-                <span style={{ margin: '0 6px', color: 'var(--text-muted)' }}>·</span>
-                <span>Day {automationConfig.completedDays || 0} {automationConfig.totalDays > 0 ? `of ${automationConfig.totalDays}` : '(Ongoing)'}</span>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 1, minWidth: '210px' }}>
+                  <input
+                    type="text"
+                    value={automationConfig.name || ''}
+                    onChange={e => setAutomationConfig(prev => ({ ...prev, name: e.target.value }))}
+                    placeholder="Schedule Name (e.g. Morning Shorts)"
+                    style={{
+                      flex: 1, minWidth: '140px',
+                      padding: '6px 10px', borderRadius: '8px',
+                      background: 'var(--bg-input)',
+                      border: '1px solid var(--border-subtle)',
+                      color: 'var(--text-primary)',
+                      fontSize: '12.5px', fontWeight: 700, outline: 'none'
+                    }}
+                  />
+                  <span style={{
+                    padding: '3px 8px', borderRadius: '99px', flexShrink: 0,
+                    background: automationConfig.status === 'ACTIVE' ? 'rgba(16,185,129,0.15)' : 'rgba(156,163,175,0.15)',
+                    color: automationConfig.status === 'ACTIVE' ? '#10b981' : 'var(--text-muted)',
+                    fontSize: '10.5px', fontWeight: 700
+                  }}>
+                    {automationConfig.status === 'ACTIVE' ? '● Active' : '⏸ Paused'}
+                  </span>
+                </div>
+
+                {Boolean(automationConfig.id || automationConfig._id) && activeAutomationId !== '__new__' && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleAutomation()}
+                      disabled={savingAutomation || Boolean(deletingAutomationId)}
+                      title={automationConfig.status === 'ACTIVE' ? 'Pause this schedule without deleting it' : 'Resume this schedule at its configured daily time'}
+                      style={{
+                        padding: '6px 11px', borderRadius: '8px',
+                        background: 'var(--bg-input)',
+                        border: '1px solid var(--border-subtle)',
+                        color: 'var(--text-secondary)',
+                        fontSize: '11.5px', fontWeight: 600, cursor: 'pointer',
+                        display: 'flex', alignItems: 'center', gap: '4px'
+                      }}
+                    >
+                      {automationConfig.status === 'ACTIVE' ? <Pause size={12} /> : <Play size={12} />}
+                      <span>{automationConfig.status === 'ACTIVE' ? 'Pause' : 'Resume'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteAutomation(automationConfig.id || automationConfig._id)}
+                      disabled={savingAutomation || deletingAutomationId === (automationConfig.id || automationConfig._id)}
+                      title="Delete this schedule"
+                      style={{
+                        padding: '6px 10px', borderRadius: '8px',
+                        background: 'rgba(239, 68, 68, 0.08)',
+                        border: '1px solid rgba(239, 68, 68, 0.25)',
+                        color: '#ef4444',
+                        fontSize: '11.5px', fontWeight: 600, cursor: 'pointer',
+                        display: 'flex', alignItems: 'center', gap: '4px'
+                      }}
+                    >
+                      {deletingAutomationId === (automationConfig.id || automationConfig._id)
+                        ? <Loader2 size={12} className="animate-spin" />
+                        : <Trash2 size={12} />}
+                      <span>Delete</span>
+                    </button>
+                  </div>
+                )}
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <button
-                  type="button"
-                  onClick={handleToggleAutomation}
-                  disabled={savingAutomation}
-                  style={{
-                    padding: '6px 11px', borderRadius: '8px',
-                    background: 'var(--bg-input)',
-                    border: '1px solid var(--border-subtle)',
-                    color: 'var(--text-secondary)',
-                    fontSize: '11.5px', fontWeight: 600, cursor: 'pointer',
-                    display: 'flex', alignItems: 'center', gap: '4px'
-                  }}
-                >
-                  {automationConfig.status === 'ACTIVE' ? <Pause size={12} /> : <Play size={12} />}
-                  <span>{automationConfig.status === 'ACTIVE' ? 'Pause' : 'Resume'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (quotaStatus?.isLimitReached && user?.role !== 'admin' && user?.role !== 'master_admin') {
-                      audioEngine.playSfx('warning');
-                      setShowLimitModal(true);
-                    } else {
-                      handleTriggerRunNow();
-                    }
-                  }}
-                  disabled={triggeringRunNow || savingAutomation}
-                  title={quotaStatus?.isLimitReached && user?.role !== 'admin' && user?.role !== 'master_admin' ? `Daily Limit Reached (${quotaStatus.dailyLimit || 1} video per 24 hours)` : "Run today's autonomous video generation immediately"}
-                  style={{
-                    padding: '6px 12px', borderRadius: '8px',
-                    background: quotaStatus?.isLimitReached && user?.role !== 'admin' && user?.role !== 'master_admin'
-                      ? 'rgba(239, 68, 68, 0.15)'
-                      : 'var(--accent-primary, #ff4f00)',
-                    border: quotaStatus?.isLimitReached && user?.role !== 'admin' && user?.role !== 'master_admin'
-                      ? '1px solid rgba(239, 68, 68, 0.35)'
-                      : 'none',
-                    color: quotaStatus?.isLimitReached && user?.role !== 'admin' && user?.role !== 'master_admin'
-                      ? '#ef4444'
-                      : '#ffffff',
-                    fontSize: '11.5px', fontWeight: 700, cursor: 'pointer',
-                    display: 'flex', alignItems: 'center', gap: '4px',
-                    transition: 'all 0.15s ease'
-                  }}
-                >
-                  {triggeringRunNow ? (
-                    <Loader2 size={12} className="animate-spin" />
-                  ) : quotaStatus?.isLimitReached && user?.role !== 'admin' && user?.role !== 'master_admin' ? (
-                    <Clock size={12} />
-                  ) : (
-                    <Zap size={12} />
-                  )}
-                  <span>
-                    {triggeringRunNow
-                      ? 'Running...'
-                      : quotaStatus?.isLimitReached && user?.role !== 'admin' && user?.role !== 'master_admin'
-                      ? `Limit Reached (${countdownText || '24h'})`
-                      : 'Run Now'}
+              <div style={{ fontSize: '11.5px', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px' }}>
+                <div>
+                  <span style={{ fontWeight: 700, color: automationConfig.status === 'ACTIVE' ? '#10b981' : 'var(--text-muted)' }}>
+                    {automationConfig.status === 'ACTIVE' ? (
+                      automationConfig.nextRunAt ? (() => {
+                        const diffMs = Math.max(0, new Date(automationConfig.nextRunAt) - Date.now());
+                        const hrs = Math.floor(diffMs / 3600000);
+                        const mins = Math.floor((diffMs % 3600000) / 60000);
+                        let formattedClock = '';
+                        try {
+                          formattedClock = new Intl.DateTimeFormat('en-US', {
+                            month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
+                            timeZone: automationConfig.timezone || detectedBrowserTz
+                          }).format(new Date(automationConfig.nextRunAt));
+                        } catch (_) {
+                          formattedClock = automationConfig.scheduleTime || '09:00';
+                        }
+                        return `Next trigger: ${formattedClock} (in ${hrs}h ${mins}m)`;
+                      })() : `Scheduled daily at ${automationConfig.scheduleTime || '09:00'}`
+                    ) : `Paused · Configured for ${automationConfig.scheduleTime || '09:00'} (${automationConfig.timezone || detectedBrowserTz})`}
                   </span>
-                </button>
+                </div>
+                <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 600 }}>
+                  Day {automationConfig.completedDays || 0} {automationConfig.totalDays > 0 ? `of ${automationConfig.totalDays}` : '(Ongoing)'}
+                </span>
               </div>
             </div>
 
@@ -4895,7 +5181,13 @@ export default function TemplatesPage({
                           type="button"
                           onClick={() => {
                             if (typeof audioEngine !== 'undefined') audioEngine.playSfx('click');
-                            setAutomationConfig(prev => ({ ...prev, islamic60sStoryMode: m.id }));
+                            setAutomationConfig(prev => ({
+                              ...prev,
+                              islamic60sStoryMode: m.id,
+                              islamic60sSeriesId: m.id === 'series'
+                                ? (prev.islamic60sSeriesId || islamic60sSeriesList[0]?.seriesId || '')
+                                : prev.islamic60sSeriesId
+                            }));
                           }}
                           style={{
                             padding: '8px 10px', borderRadius: '8px', cursor: 'pointer',
@@ -4917,12 +5209,25 @@ export default function TemplatesPage({
 
                 {automationConfig.islamic60sStoryMode === 'series' && (
                   <div>
-                    <label style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)', display: 'block', marginBottom: '4px', textTransform: 'uppercase' }}>
-                      📖 60s Multi-Part Series
-                    </label>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' }}>
+                      <label style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                        📖 60s Multi-Part Series
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => fetchIslamic60sMeta(true)}
+                        disabled={islamic60sMetaLoading}
+                        style={{
+                          background: 'transparent', border: 'none', color: '#14b8a6',
+                          fontSize: '10.5px', fontWeight: 700, cursor: 'pointer', padding: 0
+                        }}
+                      >
+                        {islamic60sMetaLoading ? 'Refreshing...' : '↻ Refresh'}
+                      </button>
+                    </div>
                     {islamic60sSeriesList.length === 0 ? (
                       <div style={{ padding: '10px 12px', borderRadius: '8px', background: 'var(--bg-elevated)', border: '1px dashed rgba(13, 148, 136, 0.4)', fontSize: '11.5px', color: 'var(--text-muted)' }}>
-                        No 60s series found in the 60s Series tab yet. Series are currently being authored.
+                        No 60s series found in the 60s Series tab yet. Click Refresh once series are added.
                       </div>
                     ) : (
                       <select
@@ -4931,7 +5236,9 @@ export default function TemplatesPage({
                         style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', background: 'var(--bg-input)', color: 'var(--text-primary)', border: '1px solid var(--border-medium)', fontSize: '12px', outline: 'none' }}
                       >
                         {islamic60sSeriesList.map(s => (
-                          <option key={s.seriesId} value={s.seriesId}>{s.title}</option>
+                          <option key={s.seriesId} value={s.seriesId}>
+                            {s.title} ({s.readyParts ?? s.totalParts ?? 0}/{s.totalParts ?? '?'} Parts Ready)
+                          </option>
                         ))}
                       </select>
                     )}
@@ -5524,6 +5831,114 @@ export default function TemplatesPage({
               </div>
             )}
 
+            {/* Daily Trigger Time & Timezone */}
+            <div style={{
+              background: 'var(--bg-elevated)',
+              border: '1px solid var(--border-subtle)',
+              borderRadius: '12px',
+              padding: '12px 14px',
+              display: 'flex', flexDirection: 'column', gap: '10px'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px' }}>
+                <label style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', display: 'flex', alignItems: 'center', gap: '5px' }}>
+                  <Clock size={12} /> Daily Trigger Time &amp; Schedule
+                </label>
+                <span style={{ fontSize: '10.5px', fontWeight: 600, color: '#10b981' }}>
+                  Triggers once daily at {automationConfig.scheduleTime || '09:00'}
+                </span>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1.25fr', gap: '10px' }}>
+                <div>
+                  <span style={{ display: 'block', fontSize: '10.5px', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '4px' }}>
+                    Trigger Time (24h Clock)
+                  </span>
+                  <input
+                    type="time"
+                    value={automationConfig.scheduleTime || '09:00'}
+                    onChange={e => setAutomationConfig(prev => ({ ...prev, scheduleTime: e.target.value || '09:00' }))}
+                    style={{
+                      width: '100%', padding: '8px 10px', borderRadius: '8px',
+                      background: 'var(--bg-input)',
+                      border: '1px solid var(--border-subtle)',
+                      color: 'var(--text-primary)',
+                      fontSize: '12.5px', fontWeight: 700, outline: 'none'
+                    }}
+                  />
+                </div>
+
+                <div>
+                  <span style={{ display: 'block', fontSize: '10.5px', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '4px' }}>
+                    Timezone
+                  </span>
+                  <select
+                    value={automationConfig.timezone || detectedBrowserTz}
+                    onChange={e => setAutomationConfig(prev => ({ ...prev, timezone: e.target.value }))}
+                    style={{
+                      width: '100%', padding: '8px 10px', borderRadius: '8px',
+                      background: 'var(--bg-input)',
+                      border: '1px solid var(--border-subtle)',
+                      color: 'var(--text-primary)',
+                      fontSize: '12px', fontWeight: 600, outline: 'none'
+                    }}
+                  >
+                    {Array.from(new Set([
+                      detectedBrowserTz,
+                      automationConfig.timezone,
+                      'Asia/Kolkata',
+                      'Asia/Karachi',
+                      'Asia/Dubai',
+                      'Asia/Dhaka',
+                      'Asia/Singapore',
+                      'Europe/London',
+                      'Europe/Berlin',
+                      'America/New_York',
+                      'America/Chicago',
+                      'America/Los_Angeles',
+                      'UTC'
+                    ].filter(Boolean))).map(tz => (
+                      <option key={tz} value={tz}>
+                        {tz === detectedBrowserTz ? `${tz} (Local)` : tz}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '10px', fontWeight: 600, color: 'var(--text-muted)', marginRight: '2px' }}>Presets:</span>
+                {[
+                  { time: '07:00', label: '07:00 AM' },
+                  { time: '09:00', label: '09:00 AM' },
+                  { time: '13:00', label: '01:00 PM' },
+                  { time: '18:00', label: '06:00 PM' },
+                  { time: '21:00', label: '09:00 PM' }
+                ].map(p => {
+                  const isTimeSel = (automationConfig.scheduleTime || '09:00') === p.time;
+                  return (
+                    <button
+                      key={p.time}
+                      type="button"
+                      onClick={() => setAutomationConfig(prev => ({ ...prev, scheduleTime: p.time }))}
+                      style={{
+                        padding: '4px 9px', borderRadius: '7px', cursor: 'pointer',
+                        background: isTimeSel ? 'rgba(255, 79, 0, 0.14)' : 'var(--bg-card)',
+                        border: isTimeSel ? '1px solid var(--accent-primary, #ff4f00)' : '1px solid var(--border-subtle)',
+                        color: isTimeSel ? 'var(--accent-primary, #ff4f00)' : 'var(--text-secondary)',
+                        fontSize: '10.5px', fontWeight: isTimeSel ? 700 : 500
+                      }}
+                    >
+                      {p.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', lineHeight: 1.4 }}>
+                Scheduler checks every 15 min &amp; triggers cleanly at {automationConfig.scheduleTime || '09:00'} ({automationConfig.timezone || detectedBrowserTz}) without daily drift.
+              </div>
+            </div>
+
             {/* Duration (Pills) */}
             <div>
               <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '6px' }}>
@@ -5734,85 +6149,239 @@ export default function TemplatesPage({
             </div>
 
 
-            {/* Execution History (Only if history exists) */}
+            {/* Execution History & Accurate Run Statuses */}
             {automationConfig.topicsHistory && automationConfig.topicsHistory.length > 0 && (
               <div>
-                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '6px' }}>
-                  Recent Uploads
-                </label>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+                  <label style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                    Recent Runs &amp; Upload Status
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => fetchAutomationConfig(activeAutomationId)}
+                    disabled={loadingAutomation}
+                    style={{
+                      background: 'transparent', border: 'none', color: 'var(--accent-primary, #ff4f00)',
+                      fontSize: '10.5px', fontWeight: 700, cursor: 'pointer', padding: 0,
+                      display: 'inline-flex', alignItems: 'center', gap: '4px'
+                    }}
+                  >
+                    <RefreshCw size={10} className={loadingAutomation ? 'animate-spin' : ''} />
+                    <span>{loadingAutomation ? 'Checking...' : 'Refresh Status'}</span>
+                  </button>
+                </div>
                 <div style={{
-                  maxHeight: '130px', overflowY: 'auto',
+                  maxHeight: '175px', overflowY: 'auto',
                   borderRadius: '10px', border: '1px solid var(--border-subtle)',
                   background: 'var(--bg-elevated)'
                 }}>
                   <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px' }}>
                     <tbody>
-                      {automationConfig.topicsHistory.slice(-5).reverse().map((item, idx) => (
-                        <tr key={idx} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
-                          <td style={{ padding: '6px 10px', fontWeight: 700, color: '#10b981' }}>Day {item.day}</td>
-                          <td style={{ padding: '6px 10px', color: 'var(--text-primary)', maxWidth: '240px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.topic}</td>
-                          <td style={{ padding: '6px 10px', textAlign: 'right' }}>
-                            {item.youtubeUrl ? (
-                              <a href={item.youtubeUrl} target="_blank" rel="noreferrer" style={{ color: '#ef4444', fontWeight: 600, textDecoration: 'none' }}>
-                                YouTube ↗
-                              </a>
-                            ) : (
-                              <span style={{ color: 'var(--text-muted)' }}>Uploaded</span>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
+                      {automationConfig.topicsHistory.slice(-10).reverse().map((item, idx) => {
+                        const st = String(item.status || '').toUpperCase();
+                        const upSt = String(item.uploadStatus || '').toUpperCase();
+                        const isUploadFailed = upSt === 'FAILED' || st === 'UPLOAD_FAILED';
+                        const isTimeout = st === 'EXECUTION_TIMEOUT' || st === 'TIMEOUT';
+                        const isFailed = !isUploadFailed && ['FAILED', 'RENDER_FAILED', 'ERROR'].includes(st);
+                        const isCancelled = st === 'CANCELLED';
+                        const isPending = ['GENERATING', 'STARTED', 'DISPATCHED', 'PROCESSING', 'UPLOAD_PENDING'].includes(st);
+                        const isCompleted = st === 'COMPLETED' && !isUploadFailed && !isFailed && !isTimeout;
+                        const dayColor = (isFailed || isUploadFailed)
+                          ? '#ef4444'
+                          : isTimeout
+                            ? '#f59e0b'
+                            : isPending
+                              ? '#38bdf8'
+                              : isCancelled
+                                ? 'var(--text-muted)'
+                                : '#10b981';
+
+                        return (
+                          <tr key={item.threadId || `${item.day}-${idx}`} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+                            <td style={{ padding: '7px 10px', fontWeight: 700, color: dayColor, whiteSpace: 'nowrap', verticalAlign: 'top' }}>
+                              Day {item.day}
+                            </td>
+                            <td style={{ padding: '7px 10px', color: 'var(--text-primary)', maxWidth: '280px' }}>
+                              <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 500 }}>
+                                {item.topic}
+                              </div>
+                              {(isFailed || isTimeout || isUploadFailed) && item.errorMessage && (
+                                <div
+                                  title={item.errorMessage}
+                                  style={{
+                                    fontSize: '10px', color: isTimeout ? '#f59e0b' : '#ef4444',
+                                    marginTop: '2px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
+                                  }}
+                                >
+                                  {item.errorMessage}
+                                </div>
+                              )}
+                            </td>
+                            <td style={{ padding: '7px 10px', textAlign: 'right', whiteSpace: 'nowrap', verticalAlign: 'top' }}>
+                              {item.youtubeUrl && !isFailed && !isTimeout && !isUploadFailed ? (
+                                <a href={item.youtubeUrl} target="_blank" rel="noreferrer" style={{ color: '#ef4444', fontWeight: 700, textDecoration: 'none' }}>
+                                  YouTube ↗
+                                </a>
+                              ) : isUploadFailed ? (
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                                  <span style={{ padding: '2px 6px', borderRadius: '5px', background: 'rgba(245, 158, 11, 0.14)', color: '#f59e0b', fontSize: '10px', fontWeight: 700 }}>
+                                    Upload Failed
+                                  </span>
+                                  {item.videoUrl && (
+                                    <a href={item.videoUrl} target="_blank" rel="noreferrer" style={{ color: '#10b981', fontWeight: 700, textDecoration: 'none' }}>
+                                      Video ↗
+                                    </a>
+                                  )}
+                                </span>
+                              ) : isFailed ? (
+                                <span style={{ padding: '2px 6px', borderRadius: '5px', background: 'rgba(239, 68, 68, 0.14)', color: '#ef4444', fontSize: '10px', fontWeight: 700 }}>
+                                  Failed
+                                </span>
+                              ) : isTimeout ? (
+                                <span style={{ padding: '2px 6px', borderRadius: '5px', background: 'rgba(245, 158, 11, 0.14)', color: '#f59e0b', fontSize: '10px', fontWeight: 700 }}>
+                                  Timed Out
+                                </span>
+                              ) : isCancelled ? (
+                                <span style={{ padding: '2px 6px', borderRadius: '5px', background: 'rgba(156, 163, 175, 0.14)', color: 'var(--text-muted)', fontSize: '10px', fontWeight: 700 }}>
+                                  Cancelled
+                                </span>
+                              ) : isPending ? (
+                                <span style={{ padding: '2px 6px', borderRadius: '5px', background: 'rgba(56, 189, 248, 0.14)', color: '#38bdf8', fontSize: '10px', fontWeight: 700 }}>
+                                  {upSt === 'UPLOAD_PENDING' ? 'Uploading...' : 'Generating...'}
+                                </span>
+                              ) : isCompleted && item.videoUrl ? (
+                                <a href={item.videoUrl} target="_blank" rel="noreferrer" style={{ color: '#10b981', fontWeight: 700, textDecoration: 'none' }}>
+                                  Video Ready ↗
+                                </a>
+                              ) : isCompleted ? (
+                                <span style={{ color: '#10b981', fontWeight: 700 }}>Completed ✓</span>
+                              ) : (
+                                <span style={{ color: 'var(--text-muted)' }}>{item.status || 'Unknown'}</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
               </div>
             )}
 
-            {/* Minimal Action Footer */}
-            <div style={{ display: 'flex', gap: '8px', marginTop: '4px', flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                onClick={() => handleSaveAutomation({ status: 'ACTIVE' })}
-                disabled={savingAutomation}
-                style={{
-                  flex: 1, minWidth: '160px',
-                  padding: '10px 16px', borderRadius: '10px',
-                  background: 'var(--accent-primary, #ff4f00)',
-                  border: 'none', color: '#ffffff',
-                  fontSize: '12.5px', fontWeight: 700, cursor: 'pointer',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px'
-                }}
-              >
-                {savingAutomation ? <Loader2 size={13} className="animate-spin" /> : <Zap size={13} />}
-                <span>Activate Autopilot</span>
-              </button>
+            {/* Organized Action Footer: Schedule Activation vs Manual Run */}
+            <div style={{
+              marginTop: '4px', paddingTop: '12px',
+              borderTop: '1px solid var(--border-subtle)',
+              display: 'flex', flexDirection: 'column', gap: '8px'
+            }}>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  onClick={() => handleSaveAutomation({ status: 'ACTIVE' })}
+                  disabled={savingAutomation || Boolean(deletingAutomationId)}
+                  style={{
+                    flex: 1, minWidth: '185px',
+                    padding: '10px 16px', borderRadius: '10px',
+                    background: 'var(--accent-primary, #ff4f00)',
+                    border: 'none', color: '#ffffff',
+                    fontSize: '12.5px', fontWeight: 700, cursor: 'pointer',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px'
+                  }}
+                >
+                  {savingAutomation ? <Loader2 size={13} className="animate-spin" /> : <Zap size={13} />}
+                  <span>
+                    {automationConfig.status === 'ACTIVE' && activeAutomationId !== '__new__'
+                      ? 'Save & Update Active Schedule'
+                      : 'Save & Activate Schedule'}
+                  </span>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => handleSaveAutomation({ status: 'PAUSED' })}
-                disabled={savingAutomation}
-                style={{
-                  padding: '10px 14px', borderRadius: '10px',
-                  background: 'var(--bg-input)', border: '1px solid var(--border-subtle)',
-                  color: 'var(--text-secondary)',
-                  fontSize: '12px', fontWeight: 600, cursor: 'pointer'
-                }}
-              >
-                Save as Paused
-              </button>
+                <button
+                  type="button"
+                  onClick={() => handleSaveAutomation({ status: 'PAUSED' })}
+                  disabled={savingAutomation || Boolean(deletingAutomationId)}
+                  style={{
+                    padding: '10px 14px', borderRadius: '10px',
+                    background: 'var(--bg-input)', border: '1px solid var(--border-subtle)',
+                    color: 'var(--text-secondary)',
+                    fontSize: '12px', fontWeight: 600, cursor: 'pointer',
+                    display: 'flex', alignItems: 'center', gap: '5px'
+                  }}
+                >
+                  <Pause size={12} />
+                  <span>{automationConfig.status === 'ACTIVE' ? 'Save & Pause' : 'Save Draft'}</span>
+                </button>
+              </div>
 
-              <button
-                type="button"
-                onClick={() => setShowAutomateModal(false)}
-                style={{
-                  padding: '10px 14px', borderRadius: '10px',
-                  background: 'transparent', border: '1px solid var(--border-subtle)',
-                  color: 'var(--text-muted)',
-                  fontSize: '12px', fontWeight: 500, cursor: 'pointer'
-                }}
-              >
-                Close
-              </button>
+              <div style={{
+                display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                gap: '8px', flexWrap: 'wrap',
+                padding: '8px 10px', borderRadius: '10px',
+                background: 'var(--bg-elevated)',
+                border: '1px solid var(--border-subtle)'
+              }}>
+                <span style={{ fontSize: '10.5px', color: 'var(--text-muted)', lineHeight: 1.35 }}>
+                  Want to test immediately without waiting for {automationConfig.scheduleTime || '09:00'}?
+                </span>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginLeft: 'auto' }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (quotaStatus?.isLimitReached && user?.role !== 'admin' && user?.role !== 'master_admin') {
+                        audioEngine.playSfx('warning');
+                        setShowLimitModal(true);
+                      } else {
+                        handleTriggerRunNow();
+                      }
+                    }}
+                    disabled={triggeringRunNow || savingAutomation}
+                    title={quotaStatus?.isLimitReached && user?.role !== 'admin' && user?.role !== 'master_admin' ? `Daily Limit Reached (${quotaStatus.dailyLimit || 1} video per 24 hours)` : 'Save changes if any and trigger 1 immediate run right now'}
+                    style={{
+                      padding: '7px 12px', borderRadius: '8px',
+                      background: quotaStatus?.isLimitReached && user?.role !== 'admin' && user?.role !== 'master_admin'
+                        ? 'rgba(239, 68, 68, 0.14)'
+                        : 'rgba(16, 185, 129, 0.14)',
+                      border: quotaStatus?.isLimitReached && user?.role !== 'admin' && user?.role !== 'master_admin'
+                        ? '1px solid rgba(239, 68, 68, 0.35)'
+                        : '1px solid rgba(16, 185, 129, 0.35)',
+                      color: quotaStatus?.isLimitReached && user?.role !== 'admin' && user?.role !== 'master_admin'
+                        ? '#ef4444'
+                        : '#10b981',
+                      fontSize: '11.5px', fontWeight: 700, cursor: 'pointer',
+                      display: 'inline-flex', alignItems: 'center', gap: '5px'
+                    }}
+                  >
+                    {triggeringRunNow ? (
+                      <Loader2 size={12} className="animate-spin" />
+                    ) : quotaStatus?.isLimitReached && user?.role !== 'admin' && user?.role !== 'master_admin' ? (
+                      <Clock size={12} />
+                    ) : (
+                      <Play size={12} />
+                    )}
+                    <span>
+                      {triggeringRunNow
+                        ? 'Triggering...'
+                        : quotaStatus?.isLimitReached && user?.role !== 'admin' && user?.role !== 'master_admin'
+                          ? `Limit Reached (${countdownText || '24h'})`
+                          : 'Run Once Now'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowAutomateModal(false)}
+                    style={{
+                      padding: '7px 12px', borderRadius: '8px',
+                      background: 'transparent', border: '1px solid var(--border-subtle)',
+                      color: 'var(--text-muted)',
+                      fontSize: '11.5px', fontWeight: 500, cursor: 'pointer'
+                    }}
+                  >
+                    Close
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         </div>

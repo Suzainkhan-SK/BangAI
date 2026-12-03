@@ -10,7 +10,7 @@ import { getDb } from './db.js';
 import { getFreshGoogleToken } from './google-oauth.js';
 import { getN8nConfig } from './n8n-config.js';
 import { executeStockStudioAutonomousRun } from './stock-studio-automation.js';
-import { executeAutonomousRun } from './template-automation.js';
+import { executeAutonomousRun, computeNextScheduledRun } from './template-automation.js';
 import {
   DEFAULT_BILLING_CONFIG,
   PLAN_ORDER,
@@ -8908,7 +8908,14 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
         const now = new Date();
         let nextRunAt = current.nextRunAt;
         if (newStatus === 'ACTIVE' && (!nextRunAt || new Date(nextRunAt) <= now)) {
-          nextRunAt = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+          nextRunAt = current.scheduleTime
+            ? computeNextScheduledRun({
+                scheduleTime: current.scheduleTime,
+                timezone: current.timezone || 'UTC',
+                intervalHours: Number(current.intervalHours || 24),
+                fromDate: now
+              })
+            : new Date(now.getTime() + 24 * 60 * 60 * 1000);
         }
 
         await autoCol.updateOne(query, {
@@ -9014,8 +9021,8 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
         }
 
         const validFields = [
-          'templateId', 'totalDays', 'completedDays', 'voiceId', 'voiceSpeed', 'musicId', 'musicVolume',
-          'status', 'upcomingTopics', 'topic', 'intervalHours', 'selectedChannelId', 'autoUploadToYouTube',
+          'name', 'templateId', 'totalDays', 'completedDays', 'voiceId', 'voiceSpeed', 'musicId', 'musicVolume',
+          'status', 'upcomingTopics', 'topic', 'intervalHours', 'scheduleTime', 'timezone', 'selectedChannelId', 'autoUploadToYouTube',
           // Islamic Stories
           'islamicStoryMode', 'islamicSeasonTag', 'islamicSeriesId', 'islamicCustomTopic', 'islamicCharImageUrl',
           // Islamic Stories 60s

@@ -3,10 +3,12 @@
 // Bang AI — Fully Autonomous 24-Hour AI Template Video & YouTube Autopilot Engine
 // Handles: Scheduled 24h cron execution, user automation configuration, topic queueing, pause/resume, and instant runs.
 
+import { ObjectId } from 'mongodb';
 import { getDb } from './db.js';
 import { verifyToken, getFreshGoogleToken } from './google-oauth.js';
 import { getN8nConfig } from './n8n-config.js';
 import { getUserTemplateQuota } from './template-quota.js';
+import { getDirectExecutionStatus, getLatestWorkflowExecutions } from './n8n-checker.js';
 import {
   authorizeTemplateGeneration,
   reconcileGenerationRefund,
@@ -18,6 +20,288 @@ import {
   getPlanMeta,
   getBillingConfig
 } from './lib/billing-engine.js';
+
+function resolveWorkflowId(n8nCfg, templateId) {
+  const pw = n8nCfg?.productionWorkflows || {};
+  const map = {
+    'world-mysteries':        pw.worldMysteries        || 'pZ6Kz20E9pR987QV',
+    'last-24-hours':          pw.last24Hours          || 'RsPaEiz5bi1Q2w8z',
+    '3am-horror':             pw.horror3am            || 'AtjlnH3GuFelvkou',
+    'time-travel-influencer': pw.timeTravelInfluencer || 'WyTLaDtFXY1bEFsV',
+    'family-micro-drama':     pw.familyMicroDrama     || '3E6YwakGmqrXAmMG',
+    'islamic-stories-hindi':  pw.islamicStoriesHindi  || 'DVNFKAyjUfUvbWTY',
+    'islamic-stories-60s':    pw.islamicStories60s    || '5fOYDWSeMbzNNNZg'
+  };
+  return map[templateId] || null;
+}
+
+export function normalizeScheduleTime(raw) {
+  const s = String(raw || '').trim();
+  const m = s.match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return '09:00';
+  const h = Math.min(23, Math.max(0, Number(m[1])));
+  const min = Math.min(59, Math.max(0, Number(m[2])));
+  return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+}
+
+export function normalizeTimezone(raw) {
+  const tz = String(raw || '').trim() || 'Asia/Kolkata';
+  try {
+    Intl.DateTimeFormat('en-US', { timeZone: tz }).format(new Date());
+    return tz;
+  } catch {
+    return 'UTC';
+  }
+}
+
+function getZonedParts(date, timeZone) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false
+  }).formatToParts(date);
+  const map = {};
+  for (const p of parts) map[p.type] = Number(p.value);
+  return {
+    year: map.year,
+    month: map.month,
+    day: map.day,
+    hour: map.hour === 24 ? 0 : map.hour,
+    minute: map.minute,
+    second: map.second
+  };
+}
+
+function zonedWallTimeToUtc(year, month, day, hour, minute, timeZone) {
+  const utcGuess = Date.UTC(year, month - 1, day, hour, minute, 0, 0);
+  const p = getZonedParts(new Date(utcGuess), timeZone);
+  const asUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, 0, 0);
+  const offsetMs = asUtc - utcGuess;
+  let candidate = utcGuess - offsetMs;
+  // Refine once around DST transitions
+  const p2 = getZonedParts(new Date(candidate), timeZone);
+  const asUtc2 = Date.UTC(p2.year, p2.month - 1, p2.day, p2.hour, p2.minute, 0, 0);
+  const diff = Date.UTC(year, month - 1, day, hour, minute, 0, 0) - asUtc2;
+  return new Date(candidate + diff);
+}
+
+/**
+ * Computes an anchored UTC nextRunAt timestamp for a user's selected daily time & timezone.
+ * Prevents cumulative cron drift across days.
+ */
+export function computeNextScheduledRun({
+  scheduleTime = '09:00',
+  timezone = 'Asia/Kolkata',
+  intervalHours = 24,
+  fromDate = new Date(),
+  advanceNextCycle = false
+} = {}) {
+  const now = fromDate instanceof Date ? fromDate : new Date(fromDate);
+  const hrs = Number(intervalHours) || 24;
+  const tz = normalizeTimezone(timezone);
+  const cleanTime = normalizeScheduleTime(scheduleTime);
+  const [targetHour, targetMin] = cleanTime.split(':').map(Number);
+
+  if (hrs < 24) {
+    return new Date(now.getTime() + hrs * 60 * 60 * 1000);
+  }
+
+  const localNow = getZonedParts(now, tz);
+  const todayTarget = zonedWallTimeToUtc(localNow.year, localNow.month, localNow.day, targetHour, targetMin, tz);
+  const dayStep = Math.max(1, Math.round(hrs / 24));
+
+  if (advanceNextCycle) {
+    // Anchor next day cleanly to scheduleTime in user's timezone (even if triggered slightly early via cron grace)
+    const daysToAdd = todayTarget.getTime() > now.getTime() + 12 * 60 * 60 * 1000 ? 0 : dayStep;
+    const baseUtc = Date.UTC(localNow.year, localNow.month - 1, localNow.day + daysToAdd);
+    const dNext = new Date(baseUtc);
+    return zonedWallTimeToUtc(dNext.getUTCFullYear(), dNext.getUTCMonth() + 1, dNext.getUTCDate(), targetHour, targetMin, tz);
+  }
+
+  // Initial activation / resume: run today if target time is still >60s away, otherwise tomorrow
+  if (todayTarget.getTime() > now.getTime() + 60 * 1000) {
+    return todayTarget;
+  }
+  const dTomorrow = new Date(Date.UTC(localNow.year, localNow.month - 1, localNow.day + dayStep));
+  return zonedWallTimeToUtc(dTomorrow.getUTCFullYear(), dTomorrow.getUTCMonth() + 1, dTomorrow.getUTCDate(), targetHour, targetMin, tz);
+}
+
+function buildUserScopeFilter(userId, userEmail) {
+  const ors = [];
+  if (userId) ors.push({ userId: String(userId) });
+  if (userEmail) ors.push({ userEmail: String(userEmail).toLowerCase() });
+  return ors.length > 0 ? { $or: ors } : { userEmail: '__none__' };
+}
+
+function buildOwnedAutomationFilter(automationId, userId, userEmail) {
+  const scope = buildUserScopeFilter(userId, userEmail);
+  try {
+    const oid = new ObjectId(String(automationId));
+    return { _id: oid, ...scope };
+  } catch {
+    return { _id: String(automationId), ...scope };
+  }
+}
+
+const PENDING_HISTORY_STATES = new Set(['dispatched', 'started', 'GENERATING', 'UPLOADING_YOUTUBE', 'processing', '']);
+const FAILURE_HISTORY_STATES = new Set(['FAILED', 'failed', 'RENDER_FAILED', 'EXECUTION_TIMEOUT', 'UPLOAD_FAILED', 'error']);
+const STALL_TIMEOUT_MS = 30 * 60 * 1000;
+
+/** Reconciles topicsHistory statuses against threads, template_generations, n8n execution state, and 30m timeouts. */
+async function reconcileAutomationHistory(db, autoDoc) {
+  if (!autoDoc || !Array.isArray(autoDoc.topicsHistory) || autoDoc.topicsHistory.length === 0) {
+    return autoDoc;
+  }
+
+  const threadIds = autoDoc.topicsHistory.map(h => h?.threadId).filter(Boolean);
+  if (threadIds.length === 0) return autoDoc;
+
+  const [threads, gens, n8nCfg] = await Promise.all([
+    db.collection('threads').find({ threadId: { $in: threadIds } }).toArray().catch(() => []),
+    db.collection('template_generations').find({ threadId: { $in: threadIds } }).toArray().catch(() => []),
+    getN8nConfig().catch(() => ({}))
+  ]);
+
+  const threadMap = new Map(threads.map(t => [t.threadId, t]));
+  const genMap = new Map(gens.map(g => [g.threadId, g]));
+  const wfExecCache = new Map();
+  let probesUsed = 0;
+  let needsDbPersist = false;
+  const nowMs = Date.now();
+
+  const updatedHistoryReversed = [];
+  for (let idx = autoDoc.topicsHistory.length - 1; idx >= 0; idx--) {
+    const h = autoDoc.topicsHistory[idx];
+    const thr = h.threadId ? threadMap.get(h.threadId) : null;
+    const gen = h.threadId ? genMap.get(h.threadId) : null;
+
+    let resolvedStatus = h.status || 'dispatched';
+    if (thr?.status && (!PENDING_HISTORY_STATES.has(thr.status) || PENDING_HISTORY_STATES.has(resolvedStatus))) {
+      resolvedStatus = thr.status;
+    }
+    if (gen?.status && ['failed', 'FAILED', 'EXECUTION_TIMEOUT'].includes(gen.status) && PENDING_HISTORY_STATES.has(resolvedStatus)) {
+      resolvedStatus = 'FAILED';
+    }
+    if (thr?.uploadStatus === 'FAILED' || gen?.uploadStatus === 'FAILED') {
+      resolvedStatus = 'UPLOAD_FAILED';
+    }
+
+    let videoUrl = thr?.videoUrl || thr?.story?.videoUrl || gen?.videoUrl || h.videoUrl || null;
+    let youtubeUrl = thr?.youtubeUrl || thr?.story?.youtubeUrl || gen?.youtubeUrl || h.youtubeUrl || null;
+    let errorMessage = thr?.errorMessage || thr?.detailedError || thr?.youtubeError || gen?.errorMessage || h.errorMessage || null;
+    let uploadStatus = thr?.uploadStatus || gen?.uploadStatus || h.uploadStatus || (youtubeUrl ? 'UPLOADED' : null);
+
+    if (youtubeUrl && !FAILURE_HISTORY_STATES.has(resolvedStatus) && uploadStatus !== 'FAILED') {
+      resolvedStatus = 'COMPLETED';
+      uploadStatus = 'UPLOADED';
+    }
+
+    const executedAtMs = h.executedAt ? new Date(h.executedAt).getTime() : 0;
+    const ageMs = executedAtMs > 0 ? Math.max(0, nowMs - executedAtMs) : 0;
+
+    // Active n8n failure & timeout detection for recent pending runs without output
+    if (!youtubeUrl && !videoUrl && PENDING_HISTORY_STATES.has(resolvedStatus) && ageMs > 20 * 1000) {
+      const wfId = h.workflowId || thr?.workflowId || resolveWorkflowId(n8nCfg, h.templateId || autoDoc.templateId);
+
+      // Probe n8n directly for latest few unresolved runs within 48h
+      if (wfId && probesUsed < 3 && ageMs < 48 * 60 * 60 * 1000) {
+        probesUsed++;
+        try {
+          let recentExecs = wfExecCache.get(wfId);
+          if (!recentExecs) {
+            recentExecs = await getLatestWorkflowExecutions(wfId, 10);
+            wfExecCache.set(wfId, recentExecs || []);
+          }
+          const matchedExec = (recentExecs || []).find(ex => {
+            const stMs = new Date(ex.startedAt).getTime();
+            return Math.abs(stMs - executedAtMs) < 120 * 1000;
+          });
+          if (matchedExec && ['error', 'crashed', 'canceled'].includes(String(matchedExec.status || '').toLowerCase())) {
+            const execDetail = await getDirectExecutionStatus(matchedExec.id).catch(() => null);
+            const rawErr = execDetail?.error?.message || `n8n workflow execution ${matchedExec.id} ${matchedExec.status}`;
+            resolvedStatus = matchedExec.status === 'canceled' ? 'CANCELLED' : 'FAILED';
+            errorMessage = errorMessage || rawErr;
+            if (h.threadId) {
+              await Promise.all([
+                db.collection('threads').updateOne(
+                  { threadId: h.threadId },
+                  { $set: { status: resolvedStatus, errorMessage, detailedError: rawErr, executionId: matchedExec.id, updatedAt: new Date() } }
+                ).catch(() => {}),
+                db.collection('template_generations').updateMany(
+                  { threadId: h.threadId },
+                  { $set: { status: 'failed', errorMessage, refunded: true, updatedAt: new Date() } }
+                ).catch(() => {}),
+                reconcileGenerationRefund(db, { threadId: h.threadId, reason: `Autopilot n8n error reconciliation: ${rawErr}` }).catch(() => {})
+              ]);
+            }
+          }
+        } catch (probeErr) {
+          console.warn('[template-automation] History n8n probe notice:', probeErr.message);
+        }
+      }
+
+      // 30-minute stall guard when n8n never completed or called back
+      if (PENDING_HISTORY_STATES.has(resolvedStatus) && ageMs > STALL_TIMEOUT_MS) {
+        resolvedStatus = 'EXECUTION_TIMEOUT';
+        errorMessage = errorMessage || 'Generation did not finish within 30 minutes (timed out or errored before callback).';
+        if (h.threadId) {
+          await Promise.all([
+            db.collection('threads').updateOne(
+              { threadId: h.threadId, status: { $in: ['started', 'GENERATING', 'dispatched'] } },
+              { $set: { status: 'EXECUTION_TIMEOUT', errorMessage, updatedAt: new Date() } }
+            ).catch(() => {}),
+            db.collection('template_generations').updateMany(
+              { threadId: h.threadId, status: { $nin: ['COMPLETED', 'failed', 'FAILED'] } },
+              { $set: { status: 'failed', errorMessage, refunded: true, updatedAt: new Date() } }
+            ).catch(() => {}),
+            reconcileGenerationRefund(db, { threadId: h.threadId, reason: 'Autopilot 30m stall timeout auto-refund' }).catch(() => {})
+          ]);
+        }
+      }
+    }
+
+    const enriched = {
+      ...h,
+      videoUrl,
+      youtubeUrl,
+      status: resolvedStatus,
+      uploadStatus,
+      ...(errorMessage ? { errorMessage } : {})
+    };
+    if (
+      enriched.status !== h.status ||
+      enriched.youtubeUrl !== h.youtubeUrl ||
+      enriched.videoUrl !== h.videoUrl ||
+      enriched.errorMessage !== h.errorMessage ||
+      enriched.uploadStatus !== h.uploadStatus
+    ) {
+      needsDbPersist = true;
+    }
+    updatedHistoryReversed.push(enriched);
+  }
+
+  const updatedHistory = updatedHistoryReversed.reverse();
+
+  if (needsDbPersist && autoDoc._id) {
+    await db.collection('template_automations').updateOne(
+      { _id: autoDoc._id },
+      { $set: { topicsHistory: updatedHistory } }
+    ).catch(() => {});
+  }
+
+  return {
+    ...autoDoc,
+    id: autoDoc._id ? String(autoDoc._id) : autoDoc.id,
+    scheduleTime: normalizeScheduleTime(autoDoc.scheduleTime),
+    timezone: normalizeTimezone(autoDoc.timezone),
+    topicsHistory: updatedHistory
+  };
+}
 
 // Default n8n Cloud Webhook endpoints for autonomous templates
 const TEMPLATE_WEBHOOKS = {
@@ -462,6 +746,7 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
   }
 
   // 5. Log execution in threads so dashboard / templates live tracking picks it up instantly
+  const workflowId = resolveWorkflowId(n8nCfg, templateId);
   try {
     await db.collection('threads').updateOne(
       { threadId },
@@ -472,7 +757,8 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
           userEmail: String(userEmail || '').toLowerCase(),
           title: `${meta.title} (Day ${completedDays})`,
           templateId,
-          status: 'started',
+          ...(workflowId ? { workflowId } : {}),
+          status: 'GENERATING',
           isAutonomousDaily: true,
           creditTxRef: autoRefId,
           creditCost: autoAuthz.creditCost,
@@ -483,7 +769,7 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
           messages: [
             {
               role: 'system',
-              content: `Autonomous 24h Video Engine dispatched for Day ${completedDays}/${totalDays || '∞'}. Topic: ${nextTopic ? `"${nextTopic}"` : 'AI Auto-Brainstorm'}. Target Channel: ${userYouTubeChannelTitle || 'None'}. Voice: ${chosenVoiceId}.`,
+              content: `Autonomous 24h Video Engine dispatched for Day ${completedDays}/${totalDays || '∞'}. Topic: ${displayPrompt || nextTopic || 'AI Auto-Brainstorm'}. Target Channel: ${userYouTubeChannelTitle || 'None'}. Voice: ${chosenVoiceId}.`,
               timestamp: new Date().toISOString()
             }
           ]
@@ -497,13 +783,14 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
       userId,
       userEmail: String(userEmail || '').toLowerCase(),
       templateId,
+      ...(workflowId ? { workflowId } : {}),
       templateTitle: meta.title,
       threadId,
-      prompt: nextTopic,
+      prompt: displayPrompt || nextTopic,
       channelTitle: userYouTubeChannelTitle || null,
       channelId: userYouTubeChannelId || null,
       createdAt: new Date(),
-      status: 'dispatched',
+      status: 'GENERATING',
       isAutonomousDaily: true,
       creditTxRef: autoRefId,
       creditCost: autoAuthz.creditCost,
@@ -515,6 +802,60 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
 
   // 6. Call n8n Webhook
   console.log(`[template-automation] Dispatching Day ${completedDays} to n8n webhook: ${webhookUrl}`);
+  const recordDispatchFailure = async (errMsg) => {
+    const failTime = new Date();
+    const failedHist = {
+      day: completedDays,
+      topic: displayPrompt || nextTopic || '(AI Auto-Brainstorm)',
+      threadId,
+      templateId,
+      ...(workflowId ? { workflowId } : {}),
+      channelTitle: userYouTubeChannelTitle || 'Auto-Upload',
+      executedAt: failTime,
+      status: 'FAILED',
+      errorMessage: errMsg,
+      creditCost: autoAuthz.creditCost,
+      isManualTrigger
+    };
+    await Promise.all([
+      db.collection('threads').updateOne(
+        { threadId },
+        { $set: { status: 'FAILED', errorMessage: errMsg, detailedError: errMsg, updatedAt: failTime } }
+      ).catch(() => {}),
+      db.collection('template_generations').updateMany(
+        { threadId },
+        { $set: { status: 'failed', errorMessage: errMsg, refunded: true, updatedAt: failTime } }
+      ).catch(() => {}),
+      reconcileGenerationRefund(db, {
+        referenceId: autoRefId,
+        reason: errMsg
+      }).catch(() => {}),
+      automation._id ? db.collection('template_automations').updateOne(
+        { _id: automation._id },
+        {
+          $set: {
+            lastRunAt: failTime,
+            nextRunAt: computeNextScheduledRun({
+              scheduleTime: automation.scheduleTime,
+              timezone: automation.timezone,
+              intervalHours: Number(automation.intervalHours) || 24,
+              fromDate: failTime,
+              advanceNextCycle: !isManualTrigger
+            }),
+            updatedAt: failTime
+          },
+          $push: {
+            topicsHistory: { $each: [failedHist], $slice: -50 },
+            executionLogs: {
+              $each: [{ timestamp: failTime, status: 'failed', day: completedDays, threadId, message: errMsg }],
+              $slice: -30
+            }
+          }
+        }
+      ).catch(() => {}) : Promise.resolve()
+    ]);
+  };
+
   let res;
   let respText = '';
   try {
@@ -528,44 +869,39 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
     });
     respText = await res.text();
   } catch (dispatchErr) {
-    await reconcileGenerationRefund(db, {
-      referenceId: autoRefId,
-      reason: `Autopilot webhook network failure: ${dispatchErr.message}`
-    }).catch(() => {});
-    await db.collection('template_generations').updateMany(
-      { threadId },
-      { $set: { status: 'failed', refunded: true, updatedAt: new Date() } }
-    ).catch(() => {});
+    await recordDispatchFailure(`Autopilot webhook network failure: ${dispatchErr.message}`);
     throw dispatchErr;
   }
 
   console.log(`[template-automation] n8n response: ${res.status} ${respText.slice(0, 100)}`);
   if (!res.ok) {
-    await reconcileGenerationRefund(db, {
-      referenceId: autoRefId,
-      reason: `Autopilot n8n HTTP ${res.status}`
-    }).catch(() => {});
-    await db.collection('template_generations').updateMany(
-      { threadId },
-      { $set: { status: 'failed', refunded: true, updatedAt: new Date() } }
-    ).catch(() => {});
+    await recordDispatchFailure(`n8n webhook returned HTTP ${res.status}: ${respText.slice(0, 120)}`);
     throw new Error(`n8n webhook returned HTTP ${res.status}`);
   }
 
-  // 7. Calculate Next Run (respects custom intervalHours or default 24h)
+  // 7. Calculate Next Run (anchored to user's selected scheduleTime & timezone)
   const now = new Date();
   const intervalHours = Number(automation.intervalHours) || 24;
-  const nextRunAt = new Date(now.getTime() + intervalHours * 60 * 60 * 1000);
+  const nextRunAt = computeNextScheduledRun({
+    scheduleTime: automation.scheduleTime,
+    timezone: automation.timezone,
+    intervalHours,
+    fromDate: now,
+    advanceNextCycle: !isManualTrigger || !automation.nextRunAt || new Date(automation.nextRunAt) <= now
+  });
   const isFinished = totalDays > 0 && completedDays >= totalDays;
   const newStatus = isFinished ? 'COMPLETED' : automation.status;
 
   const historyItem = {
     day: completedDays,
-    topic: nextTopic || '(AI Auto-Brainstorm)',
+    topic: displayPrompt || nextTopic || '(AI Auto-Brainstorm)',
     threadId,
+    templateId,
+    ...(workflowId ? { workflowId } : {}),
     channelTitle: userYouTubeChannelTitle || 'Auto-Upload',
     executedAt: now,
-    status: 'dispatched',
+    status: 'GENERATING',
+    uploadStatus: autoUploadToYouTube ? 'PENDING' : 'SKIPPED',
     creditCost: autoAuthz.creditCost,
     isManualTrigger
   };
@@ -648,7 +984,7 @@ export const handler = async (event) => {
     const autoCol = db.collection('template_automations');
 
     // =========================================================================
-    // GET: Fetch User's 24h Automation Configuration & Status
+    // GET: Fetch User's Autonomous Schedule(s), History Reconciliation & Status
     // =========================================================================
     if (event.httpMethod === 'GET') {
       const user = verifyToken(tokenFromHeader);
@@ -662,71 +998,102 @@ export const handler = async (event) => {
 
       const userId = String(user.userId || user.id || '');
       const userEmail = String(user.email || '').toLowerCase();
-      const quota = await getUserTemplateQuota(db, user);
+      const scopeFilter = buildUserScopeFilter(userId, userEmail);
+      const [quota, billingCfg, userDoc] = await Promise.all([
+        getUserTemplateQuota(db, user),
+        getBillingConfig(db),
+        db.collection('users').findOne({
+          $or: [{ id: userId }, { _id: userId }, { userId }, { email: userEmail }]
+        })
+      ]);
 
-      // Find user's automation doc
-      let autoDoc = await autoCol.findOne({
-        $or: [
-          { userId },
-          { userEmail }
-        ]
-      });
+      let autoDocs = await autoCol.find(scopeFilter).sort({ updatedAt: -1, createdAt: -1 }).toArray();
 
-      // Auto-trigger if this user's schedule is active and due right now
+      // Auto-trigger any due ACTIVE schedules for this user (with 60s early-cron grace)
       const now = new Date();
-      if (autoDoc && autoDoc.status === 'ACTIVE' && autoDoc.nextRunAt && new Date(autoDoc.nextRunAt) <= now) {
-        try {
-          if (quota.isLimitReached && user.role !== 'admin' && user.role !== 'master_admin') {
-            console.log(`[template-automation] Schedule due on GET for ${userEmail} but daily limit reached. Deferring to ${quota.nextResetTime}`);
-            await autoCol.updateOne(
-              { _id: autoDoc._id },
-              {
-                $set: { nextRunAt: quota.nextResetTime ? new Date(quota.nextResetTime) : new Date(Date.now() + 24 * 60 * 60 * 1000), updatedAt: new Date() },
-                $push: {
-                  executionLogs: {
-                    $each: [{
-                      timestamp: new Date(),
-                      status: 'quota_deferred',
-                      message: `Daily generation limit reached (${quota.dailyLimit} video per 24 hours). Next run deferred until ${quota.nextResetTime ? new Date(quota.nextResetTime).toLocaleTimeString() : 'tomorrow'}.`
-                    }],
-                    $slice: -30
+      const dueWindow = new Date(now.getTime() + 60 * 1000);
+      let triggeredAny = false;
+      for (const item of autoDocs) {
+        if (item.status === 'ACTIVE' && item.nextRunAt && new Date(item.nextRunAt) <= dueWindow) {
+          try {
+            const curQuota = triggeredAny ? await getUserTemplateQuota(db, user) : quota;
+            if (curQuota.isLimitReached && user.role !== 'admin' && user.role !== 'master_admin') {
+              await autoCol.updateOne(
+                { _id: item._id },
+                {
+                  $set: {
+                    nextRunAt: curQuota.nextResetTime
+                      ? new Date(curQuota.nextResetTime)
+                      : computeNextScheduledRun({
+                          scheduleTime: item.scheduleTime,
+                          timezone: item.timezone,
+                          intervalHours: item.intervalHours || 24,
+                          fromDate: now,
+                          advanceNextCycle: true
+                        }),
+                    updatedAt: new Date()
+                  },
+                  $push: {
+                    executionLogs: {
+                      $each: [{
+                        timestamp: new Date(),
+                        status: 'quota_deferred',
+                        message: `Daily generation limit reached (${curQuota.dailyLimit} video per 24 hours). Next run deferred.`
+                      }],
+                      $slice: -30
+                    }
                   }
                 }
-              }
-            );
-            autoDoc = await autoCol.findOne({ _id: autoDoc._id });
-          } else {
-            await executeAutonomousRun(db, autoDoc, false, hostHeader);
-            autoDoc = await autoCol.findOne({ _id: autoDoc._id });
+              );
+              triggeredAny = true;
+            } else {
+              await executeAutonomousRun(db, item, false, hostHeader);
+              triggeredAny = true;
+            }
+          } catch (autoErr) {
+            console.warn('[template-automation] Auto-run error on GET:', autoErr.message);
           }
-        } catch (autoErr) {
-          console.warn('[template-automation] Auto-run error on GET:', autoErr.message);
         }
       }
 
-      // Find user channels
-      const userDoc = await db.collection('users').findOne({
-        $or: [
-          { id: userId },
-          { _id: userId },
-          { userId },
-          { email: userEmail }
-        ]
-      });
+      if (triggeredAny) {
+        autoDocs = await autoCol.find(scopeFilter).sort({ updatedAt: -1, createdAt: -1 }).toArray();
+      }
 
       const channels = (userDoc && userDoc.youtubeChannels) ? userDoc.youtubeChannels : [];
       const primaryChannel = channels.find(c => c.isDefault) || channels[0] || null;
+      const planId = resolveUserPlanId(userDoc || {});
+      const planMeta = getPlanMeta(billingCfg, planId);
+      const isUnlimited = Boolean(userDoc?.unlimitedCredits) || user.role === 'admin' || user.role === 'master_admin';
+      const enforcementMode = billingCfg?.enforcementMode || 'shadow';
+      const planMaxActiveSlots = Math.max(0, Number(planMeta?.autopilot?.maxActiveSlots ?? 0));
+      const maxActiveSlots = isUnlimited ? 99 : (enforcementMode === 'enforced' ? planMaxActiveSlots : Math.max(5, planMaxActiveSlots));
 
-      // Default template automation schema if none exists
-      if (!autoDoc) {
-        autoDoc = {
+      // Reconcile histories against threads + n8n executions + 30m timeouts
+      let reconciledList = await Promise.all(autoDocs.map(doc => reconcileAutomationHistory(db, doc)));
+      // Sort ACTIVE schedules before PAUSED/COMPLETED
+      reconciledList.sort((a, b) => {
+        const aRank = a.status === 'ACTIVE' ? 0 : 1;
+        const bRank = b.status === 'ACTIVE' ? 0 : 1;
+        if (aRank !== bRank) return aRank - bRank;
+        return new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime();
+      });
+
+      const requestedId = event.queryStringParameters?.automationId || '';
+      let selectedAuto = (requestedId && reconciledList.find(a => String(a._id || a.id) === String(requestedId))) || reconciledList[0] || null;
+
+      if (!selectedAuto) {
+        selectedAuto = {
           userId,
           userEmail,
-          status: 'PAUSED', // starts paused until user enables
+          name: 'Daily Autopilot #1',
+          status: 'PAUSED',
           templateId: 'world-mysteries',
           totalDays: 7,
           completedDays: 0,
           upcomingTopics: [],
+          scheduleTime: '09:00',
+          timezone: 'Asia/Kolkata',
           voiceId: 'adam',
           voiceSpeed: 1.20,
           musicId: 'none',
@@ -734,18 +1101,15 @@ export const handler = async (event) => {
           selectedChannelId: primaryChannel?.channelId || '',
           autoUploadToYouTube: true,
           intervalHours: 24,
-          // Islamic Stories
           islamicStoryMode: 'random',
           islamicSeasonTag: 'ramadan',
           islamicSeriesId: 'ISL-SER-001',
           islamicCustomTopic: '',
           islamicCharImageUrl: '',
-          // Islamic Stories 60s
           islamic60sStoryMode: 'random',
           islamic60sSeriesId: '',
           islamic60sCustomTopic: '',
           islamic60sCharImageUrl: '',
-          // Time Travel Influencer
           timeTravelStoryMode: 'library',
           timeTravelTopic: '',
           timeTravelSeriesMode: 'new',
@@ -753,7 +1117,6 @@ export const handler = async (event) => {
           timeTravelCharacterMode: 'random',
           timeTravelCharImageUrl: '',
           timeTravelGender: 'auto',
-          // Ghar Ki Kahani (Family Drama)
           familyEpisodeMode: 'next',
           familyCustomTopic: '',
           familyCastPhotoUrl: '',
@@ -765,40 +1128,22 @@ export const handler = async (event) => {
         };
       }
 
-      // Check if user has active channel and token status
+      const activeSlotsUsed = reconciledList.filter(a => a.status === 'ACTIVE').length;
       const hasChannel = channels.length > 0;
       const channelTokenValid = primaryChannel ? !!(primaryChannel.tokens?.accessToken || primaryChannel.tokens?.access_token || primaryChannel.tokens?.refreshToken) && !primaryChannel.tokens?.needsReconnect : false;
-
-      // Enrich history with latest thread status/videoUrl if available
-      if (autoDoc.topicsHistory && autoDoc.topicsHistory.length > 0) {
-        const recentThreadIds = autoDoc.topicsHistory.map(h => h.threadId).filter(Boolean);
-        if (recentThreadIds.length > 0) {
-          const threads = await db.collection('threads')
-            .find({ threadId: { $in: recentThreadIds } })
-            .toArray()
-            .catch(() => []);
-
-          const threadMap = new Map();
-          threads.forEach(t => threadMap.set(t.threadId, t));
-
-          autoDoc.topicsHistory = autoDoc.topicsHistory.map(h => {
-            const t = threadMap.get(h.threadId);
-            return {
-              ...h,
-              videoUrl: t?.videoUrl || t?.story?.videoUrl || h.videoUrl || null,
-              youtubeUrl: t?.youtubeUrl || t?.story?.youtubeUrl || h.youtubeUrl || null,
-              status: t?.status || h.status || 'dispatched'
-            };
-          });
-        }
-      }
 
       return {
         statusCode: 200,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           success: true,
-          automation: autoDoc,
+          automation: selectedAuto,
+          automations: reconciledList,
+          maxActiveSlots,
+          planMaxActiveSlots,
+          activeSlotsUsed,
+          enforcementMode,
+          planName: planMeta?.name || planId,
           quota,
           channels: channels.map(c => ({
             channelId: c.channelId,
@@ -851,9 +1196,10 @@ export const handler = async (event) => {
 
         try {
           const now = new Date();
+          const dueWindow = new Date(now.getTime() + 60 * 1000);
           const dueAutomations = await autoCol.find({
             status: 'ACTIVE',
-            nextRunAt: { $lte: now }
+            nextRunAt: { $lte: dueWindow }
           }).toArray();
 
           console.log(`[template-automation] Cron trigger: found ${dueAutomations.length} due automations.`);
@@ -924,14 +1270,67 @@ export const handler = async (event) => {
         }
       }
 
-      // Find or init doc
-      let autoDoc = await autoCol.findOne({
-        $or: [{ userId }, { userEmail }]
-      });
+      const scopeFilter = buildUserScopeFilter(userId, userEmail);
+      const requestedAutoId = payload.automationId || payload.id || '';
+      const createNew = Boolean(payload.createNew);
 
-      // ── ACTION: SAVE SETTINGS ──────────────────────────────────────────────
+      // Resolve target automation doc (owned by user)
+      let autoDoc = null;
+      if (requestedAutoId) {
+        autoDoc = await autoCol.findOne(buildOwnedAutomationFilter(requestedAutoId, userId, userEmail));
+        if (!autoDoc && action !== 'save' && action !== 'run-now') {
+          return {
+            statusCode: 404,
+            headers: corsHeaders,
+            body: JSON.stringify({ success: false, error: 'NOT_FOUND', message: 'Automation schedule not found.' })
+          };
+        }
+      } else if (!createNew) {
+        autoDoc = await autoCol.findOne(scopeFilter);
+      }
+
+      const billingCfg = await getBillingConfig(db);
+      const pMeta = getPlanMeta(billingCfg, resolveUserPlanId(authUserDoc || {}));
+      const isUnlimited = Boolean(authUserDoc?.unlimitedCredits) || user.role === 'admin' || user.role === 'master_admin';
+      const enforcementMode = billingCfg?.enforcementMode || 'shadow';
+      const planMaxActiveSlots = Math.max(0, Number(pMeta?.autopilot?.maxActiveSlots ?? 0));
+      const effectiveMaxActiveSlots = isUnlimited ? 99 : (enforcementMode === 'enforced' ? planMaxActiveSlots : Math.max(5, planMaxActiveSlots));
+
+      const checkActiveSlotLimit = async (excludeDocId = null) => {
+        if (isUnlimited || enforcementMode !== 'enforced') return { ok: true };
+        if (planMaxActiveSlots <= 0) {
+          return {
+            ok: false,
+            error: 'TIER_UPGRADE_REQUIRED',
+            requiredPlan: 'starter',
+            message: 'Autonomous 24-Hour Autopilot unlocks on the Starter plan and above.'
+          };
+        }
+        const activeFilter = {
+          ...scopeFilter,
+          status: 'ACTIVE',
+          ...(excludeDocId ? { _id: { $ne: excludeDocId } } : {})
+        };
+        const activeCount = await autoCol.countDocuments(activeFilter);
+        if (activeCount >= planMaxActiveSlots) {
+          const nextPlan = planMaxActiveSlots < 3 ? 'pro' : 'agency';
+          return {
+            ok: false,
+            error: 'AUTOPILOT_SLOT_LIMIT_REACHED',
+            requiredPlan: nextPlan,
+            maxActiveSlots: planMaxActiveSlots,
+            activeSlotsUsed: activeCount,
+            message: `Your ${pMeta.name} plan allows ${planMaxActiveSlots} active automation slot${planMaxActiveSlots > 1 ? 's' : ''} (${activeCount} already active). Pause an active slot or upgrade for more.`
+          };
+        }
+        return { ok: true };
+      };
+
+      // ── ACTION: SAVE SETTINGS (SUPPORTS MULTI-AUTOMATION & EXACT TRIGGER TIME) ──
       if (action === 'save') {
         const templateId = payload.templateId || autoDoc?.templateId || 'world-mysteries';
+        const defaultName = TEMPLATE_META[templateId]?.title?.replace(/\s*\[Autopilot\]/i, '') || 'Scheduled Automation';
+        const name = String(payload.name !== undefined ? payload.name : (autoDoc?.name || defaultName)).trim().slice(0, 60) || defaultName;
         const totalDays = payload.totalDays !== undefined ? Number(payload.totalDays) : (autoDoc?.totalDays ?? 7);
         const upcomingTopics = Array.isArray(payload.upcomingTopics)
           ? payload.upcomingTopics.map(t => String(t || '').trim()).filter(Boolean)
@@ -949,22 +1348,14 @@ export const handler = async (event) => {
         const autoUploadToYouTube = payload.autoUploadToYouTube !== false;
         const requestedStatus = payload.status || autoDoc?.status || 'ACTIVE';
 
-        if (requestedStatus === 'ACTIVE' && authUserDoc && !authUserDoc.unlimitedCredits) {
-          const cfg = await getBillingConfig(db);
-          if (cfg.enforcementMode === 'enforced') {
-            const pMeta = getPlanMeta(cfg, resolveUserPlanId(authUserDoc));
-            if (Number(pMeta.autopilot?.maxActiveSlots ?? 0) <= 0) {
-              return {
-                statusCode: 403,
-                headers: corsHeaders,
-                body: JSON.stringify({
-                  success: false,
-                  error: 'TIER_UPGRADE_REQUIRED',
-                  requiredPlan: 'starter',
-                  message: 'Autonomous 24-Hour Autopilot unlocks on the Starter plan and above.'
-                })
-              };
-            }
+        if (requestedStatus === 'ACTIVE') {
+          const slotCheck = await checkActiveSlotLimit(autoDoc?._id || null);
+          if (!slotCheck.ok) {
+            return {
+              statusCode: 403,
+              headers: corsHeaders,
+              body: JSON.stringify({ success: false, ...slotCheck })
+            };
           }
         }
 
@@ -999,29 +1390,46 @@ export const handler = async (event) => {
         const familyCustomTopic = payload.familyCustomTopic !== undefined ? String(payload.familyCustomTopic || '') : (autoDoc?.familyCustomTopic || '');
         const familyCastPhotoUrl = payload.familyCastPhotoUrl !== undefined ? String(payload.familyCastPhotoUrl || '') : (autoDoc?.familyCastPhotoUrl || '');
 
-        // Schedule Timing & Frequency
+        // Schedule Timing, Exact Daily Time & Timezone
         const intervalHours = Number(payload.intervalHours || autoDoc?.intervalHours || 24);
+        const scheduleTime = normalizeScheduleTime(payload.scheduleTime !== undefined ? payload.scheduleTime : (autoDoc?.scheduleTime || '09:00'));
+        const timezone = normalizeTimezone(payload.timezone !== undefined ? payload.timezone : (autoDoc?.timezone || 'Asia/Kolkata'));
+
+        const timingChanged = !autoDoc
+          || normalizeScheduleTime(autoDoc.scheduleTime) !== scheduleTime
+          || normalizeTimezone(autoDoc.timezone) !== timezone
+          || Number(autoDoc.intervalHours || 24) !== intervalHours;
 
         const now = new Date();
-        let nextRunAt = autoDoc?.nextRunAt;
+        let nextRunAt = autoDoc?.nextRunAt || null;
 
         if (payload.nextRunAt) {
           nextRunAt = new Date(payload.nextRunAt);
-        } else if (requestedStatus === 'ACTIVE' && (!nextRunAt || new Date(nextRunAt) <= now)) {
+        } else if (requestedStatus === 'ACTIVE') {
           if (payload.scheduleImmediate) {
             nextRunAt = now;
-          } else {
-            nextRunAt = new Date(now.getTime() + intervalHours * 60 * 60 * 1000);
+          } else if (timingChanged || !nextRunAt || new Date(nextRunAt) <= now) {
+            nextRunAt = computeNextScheduledRun({
+              scheduleTime,
+              timezone,
+              intervalHours,
+              fromDate: now,
+              advanceNextCycle: false
+            });
           }
         }
 
         const updateData = {
           userId,
           userEmail,
+          name,
           templateId,
           totalDays,
           topic,
           upcomingTopics,
+          scheduleTime,
+          timezone,
+          intervalHours,
           voiceId,
           elevenLabsVoiceId,
           voiceSpeed,
@@ -1030,7 +1438,6 @@ export const handler = async (event) => {
           musicTrackUrl,
           selectedChannelId,
           autoUploadToYouTube,
-          intervalHours,
           islamicStoryMode,
           islamicSeasonTag,
           islamicSeriesId,
@@ -1051,29 +1458,49 @@ export const handler = async (event) => {
           familyCustomTopic,
           familyCastPhotoUrl,
           status: requestedStatus,
-          nextRunAt: requestedStatus === 'ACTIVE' ? nextRunAt : (autoDoc?.nextRunAt || null),
+          nextRunAt: requestedStatus === 'ACTIVE' ? nextRunAt : (nextRunAt || null),
           updatedAt: now
         };
 
-        await autoCol.updateOne(
-          { $or: [{ userId }, { userEmail }] },
-          {
-            $set: updateData,
-            $setOnInsert: {
-              completedDays: 0,
-              topicsHistory: [],
-              executionLogs: [{
-                timestamp: now,
-                status: 'info',
-                message: 'Autonomous 24h Automation created & configured.'
-              }],
-              createdAt: now
+        let savedId;
+        if (autoDoc && !createNew) {
+          await autoCol.updateOne(
+            { _id: autoDoc._id },
+            {
+              $set: updateData,
+              $push: {
+                executionLogs: {
+                  $each: [{
+                    timestamp: now,
+                    status: 'info',
+                    message: `Schedule updated (${scheduleTime} ${timezone}) — ${requestedStatus}.`
+                  }],
+                  $slice: -30
+                }
+              }
             }
-          },
-          { upsert: true }
-        );
+          );
+          savedId = autoDoc._id;
+        } else {
+          const newDoc = {
+            ...updateData,
+            completedDays: 0,
+            topicsHistory: [],
+            executionLogs: [{
+              timestamp: now,
+              status: 'info',
+              message: `Automation schedule created (${scheduleTime} ${timezone}) — ${requestedStatus}.`
+            }],
+            createdAt: now
+          };
+          const ins = await autoCol.insertOne(newDoc);
+          savedId = ins.insertedId;
+        }
 
-        const updatedDoc = await autoCol.findOne({ $or: [{ userId }, { userEmail }] });
+        const rawUpdatedList = await autoCol.find(scopeFilter).sort({ updatedAt: -1, createdAt: -1 }).toArray();
+        const reconciledList = await Promise.all(rawUpdatedList.map(d => reconcileAutomationHistory(db, d)));
+        const updatedDoc = reconciledList.find(d => String(d._id) === String(savedId)) || reconciledList[0];
+        const activeSlotsUsed = reconciledList.filter(a => a.status === 'ACTIVE').length;
 
         return {
           statusCode: 200,
@@ -1081,9 +1508,12 @@ export const handler = async (event) => {
           body: JSON.stringify({
             success: true,
             message: requestedStatus === 'ACTIVE'
-              ? '⚡ Autonomous 24-Hour Automation is ACTIVE! Videos will auto-upload to your YouTube channel every 24h.'
-              : 'Automation settings saved (PAUSED).',
-            automation: updatedDoc
+              ? `⚡ "${name}" scheduled daily at ${scheduleTime} (${timezone})!`
+              : `⏸ "${name}" saved as paused.`,
+            automation: updatedDoc,
+            automations: reconciledList,
+            maxActiveSlots: effectiveMaxActiveSlots,
+            activeSlotsUsed
           })
         };
       }
@@ -1094,37 +1524,32 @@ export const handler = async (event) => {
           return {
             statusCode: 404,
             headers: corsHeaders,
-            body: JSON.stringify({ error: 'Automation is not configured yet. Please configure it first.' })
+            body: JSON.stringify({ error: 'Automation is not configured yet. Please save it first.' })
           };
         }
 
         const newStatus = autoDoc.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE';
-        if (newStatus === 'ACTIVE' && authUserDoc && !authUserDoc.unlimitedCredits) {
-          const cfg = await getBillingConfig(db);
-          if (cfg.enforcementMode === 'enforced') {
-            const pMeta = getPlanMeta(cfg, resolveUserPlanId(authUserDoc));
-            if (Number(pMeta.autopilot?.maxActiveSlots ?? 0) <= 0) {
-              return {
-                statusCode: 403,
-                headers: corsHeaders,
-                body: JSON.stringify({
-                  success: false,
-                  error: 'TIER_UPGRADE_REQUIRED',
-                  requiredPlan: 'starter',
-                  message: 'Autonomous 24-Hour Autopilot unlocks on the Starter plan and above.'
-                })
-              };
-            }
+        if (newStatus === 'ACTIVE') {
+          const slotCheck = await checkActiveSlotLimit(autoDoc._id);
+          if (!slotCheck.ok) {
+            return {
+              statusCode: 403,
+              headers: corsHeaders,
+              body: JSON.stringify({ success: false, ...slotCheck })
+            };
           }
         }
         const now = new Date();
         let nextRunAt = autoDoc.nextRunAt;
 
         if (newStatus === 'ACTIVE') {
-          // If resumed, ensure nextRunAt is in the future
-          if (!nextRunAt || new Date(nextRunAt) <= now) {
-            nextRunAt = new Date(now.getTime() + 24 * 60 * 60 * 1000);
-          }
+          nextRunAt = computeNextScheduledRun({
+            scheduleTime: autoDoc.scheduleTime || '09:00',
+            timezone: autoDoc.timezone || 'Asia/Kolkata',
+            intervalHours: autoDoc.intervalHours || 24,
+            fromDate: now,
+            advanceNextCycle: false
+          });
         }
 
         await autoCol.updateOne(
@@ -1140,7 +1565,7 @@ export const handler = async (event) => {
                 $each: [{
                   timestamp: now,
                   status: 'info',
-                  message: `User ${newStatus === 'ACTIVE' ? 'resumed' : 'paused'} 24h automation.`
+                  message: `User ${newStatus === 'ACTIVE' ? 'resumed' : 'paused'} automation.`
                 }],
                 $slice: -30
               }
@@ -1148,20 +1573,63 @@ export const handler = async (event) => {
           }
         );
 
+        const rawUpdatedList = await autoCol.find(scopeFilter).sort({ updatedAt: -1, createdAt: -1 }).toArray();
+        const reconciledList = await Promise.all(rawUpdatedList.map(d => reconcileAutomationHistory(db, d)));
+        const updatedDoc = reconciledList.find(d => String(d._id) === String(autoDoc._id)) || autoDoc;
+
         return {
           statusCode: 200,
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },
           body: JSON.stringify({
             success: true,
             status: newStatus,
-            message: newStatus === 'ACTIVE' ? '⚡ Automation Resumed and Running.' : '⏸ Automation Paused.'
+            automation: updatedDoc,
+            automations: reconciledList,
+            activeSlotsUsed: reconciledList.filter(a => a.status === 'ACTIVE').length,
+            maxActiveSlots: effectiveMaxActiveSlots,
+            message: newStatus === 'ACTIVE'
+              ? `⚡ Schedule resumed for ${updatedDoc.scheduleTime || '09:00'} (${updatedDoc.timezone || 'Asia/Kolkata'}).`
+              : '⏸ Automation schedule paused.'
           })
         };
       }
 
-      // ── ACTION: RUN NOW (INSTANT TRIGGER FOR TODAY) ────────────────────────
+      // ── ACTION: DELETE AUTOMATION SCHEDULE ─────────────────────────────────
+      if (action === 'delete') {
+        if (!requestedAutoId) {
+          return {
+            statusCode: 400,
+            headers: corsHeaders,
+            body: JSON.stringify({ success: false, error: 'automationId is required to delete a schedule.' })
+          };
+        }
+        const delRes = await autoCol.deleteOne(buildOwnedAutomationFilter(requestedAutoId, userId, userEmail));
+        if (!delRes.deletedCount) {
+          return {
+            statusCode: 404,
+            headers: corsHeaders,
+            body: JSON.stringify({ success: false, error: 'Automation schedule not found.' })
+          };
+        }
+        const rawRemaining = await autoCol.find(scopeFilter).sort({ updatedAt: -1, createdAt: -1 }).toArray();
+        const reconciledList = await Promise.all(rawRemaining.map(d => reconcileAutomationHistory(db, d)));
+        return {
+          statusCode: 200,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            success: true,
+            deletedId: String(requestedAutoId),
+            automations: reconciledList,
+            automation: reconciledList[0] || null,
+            activeSlotsUsed: reconciledList.filter(a => a.status === 'ACTIVE').length,
+            maxActiveSlots: effectiveMaxActiveSlots,
+            message: 'Automation schedule deleted.'
+          })
+        };
+      }
+
+      // ── ACTION: RUN NOW (INSTANT TRIGGER FOR ONE EPISODE) ──────────────────
       if (action === 'run-now') {
-        // 1. Quota & Governance Verification (Airtight 24h Daily Limit Enforcement)
         const isAdmin = user.role === 'admin' || user.role === 'master_admin';
         const quota = await getUserTemplateQuota(db, user);
 
@@ -1183,10 +1651,11 @@ export const handler = async (event) => {
           };
         }
 
-        // 2. Debounce: Prevent rapid duplicate clicks from launching multiple runs
+        const runTemplateId = payload.templateId || autoDoc?.templateId || 'world-mysteries';
         const recentPending = await db.collection('template_generations').findOne({
           $or: [{ userId }, { userEmail }],
-          createdAt: { $gte: new Date(Date.now() - 30 * 1000) },
+          templateId: runTemplateId,
+          createdAt: { $gte: new Date(Date.now() - 20 * 1000) },
           status: { $in: ['dispatched', 'started', 'GENERATING'] }
         });
         if (recentPending && !isAdmin) {
@@ -1196,56 +1665,62 @@ export const handler = async (event) => {
             body: JSON.stringify({
               success: false,
               error: 'GENERATION_IN_PROGRESS',
-              message: 'A video generation is already currently launching. Please wait a moment.'
+              message: 'A video generation for this template is already launching. Please wait a moment.'
             })
           };
         }
 
+        const now = new Date();
         if (!autoDoc) {
           const userDocForInit = await db.collection('users').findOne({
-            $or: [
-              { id: userId },
-              { _id: userId },
-              { userId },
-              { email: String(userEmail || '').toLowerCase() },
-              { email: userEmail }
-            ]
+            $or: [{ id: userId }, { _id: userId }, { userId }, { email: userEmail }]
           });
           const userChannels = userDocForInit?.youtubeChannels || [];
           const primaryChannel = userChannels.find(c => c.isDefault) || userChannels[0] || null;
+          const scheduleTime = normalizeScheduleTime(payload.scheduleTime || '09:00');
+          const timezone = normalizeTimezone(payload.timezone || 'Asia/Kolkata');
 
           autoDoc = {
             userId,
             userEmail,
-            status: 'ACTIVE',
-            templateId: 'world-mysteries',
-            totalDays: 7,
+            name: String(payload.name || TEMPLATE_META[runTemplateId]?.title?.replace(/\s*\[Autopilot\]/i, '') || 'Manual Automation').trim(),
+            status: 'PAUSED',
+            templateId: runTemplateId,
+            totalDays: payload.totalDays !== undefined ? Number(payload.totalDays) : 7,
             completedDays: 0,
-            upcomingTopics: [],
-            voiceId: 'adam',
-            voiceSpeed: 1.20,
-            musicId: 'none',
-            musicVolume: 0,
-            selectedChannelId: primaryChannel?.channelId || '',
-            autoUploadToYouTube: true,
+            upcomingTopics: Array.isArray(payload.upcomingTopics) ? payload.upcomingTopics : [],
+            scheduleTime,
+            timezone,
+            intervalHours: Number(payload.intervalHours || 24),
+            voiceId: payload.voiceId || 'adam',
+            elevenLabsVoiceId: payload.elevenLabsVoiceId || '',
+            voiceSpeed: payload.voiceSpeed !== undefined ? Number(payload.voiceSpeed) : 1.20,
+            musicId: payload.musicId || 'none',
+            musicTrackUrl: payload.musicTrackUrl || '',
+            musicVolume: payload.musicVolume !== undefined ? Number(payload.musicVolume) : 0,
+            selectedChannelId: payload.selectedChannelId || primaryChannel?.channelId || '',
+            autoUploadToYouTube: payload.autoUploadToYouTube !== false,
             topicsHistory: [],
             executionLogs: [{
               timestamp: now,
               status: 'info',
-              message: 'Autonomous 24h Automation created via instant trigger.'
+              message: 'Automation created via Run Once Now trigger.'
             }],
             createdAt: now,
             updatedAt: now,
-            nextRunAt: new Date(now.getTime() + 24 * 60 * 60 * 1000)
+            nextRunAt: computeNextScheduledRun({ scheduleTime, timezone, intervalHours: 24, fromDate: now, advanceNextCycle: false })
           };
           const insertRes = await autoCol.insertOne(autoDoc);
           autoDoc._id = insertRes.insertedId;
         }
 
-        console.log(`[template-automation] User ${userEmail} triggered immediate run.`);
+        console.log(`[template-automation] User ${userEmail} triggered immediate run on slot ${autoDoc._id}.`);
         const runDoc = {
           ...autoDoc,
-          templateId: payload.templateId || autoDoc.templateId,
+          name: payload.name || autoDoc.name,
+          templateId: runTemplateId,
+          scheduleTime: normalizeScheduleTime(payload.scheduleTime || autoDoc.scheduleTime),
+          timezone: normalizeTimezone(payload.timezone || autoDoc.timezone),
           topic: payload.topic !== undefined ? payload.topic : (payload.prompt || autoDoc.topic || ''),
           islamicStoryMode: payload.islamicStoryMode || autoDoc.islamicStoryMode || 'random',
           islamicSeasonTag: payload.islamicSeasonTag || autoDoc.islamicSeasonTag || 'ramadan',
@@ -1256,7 +1731,6 @@ export const handler = async (event) => {
           islamic60sSeriesId: payload.islamic60sSeriesId !== undefined ? payload.islamic60sSeriesId : (autoDoc.islamic60sSeriesId || ''),
           islamic60sCustomTopic: payload.islamic60sCustomTopic !== undefined ? payload.islamic60sCustomTopic : (autoDoc.islamic60sCustomTopic || ''),
           islamic60sCharImageUrl: payload.islamic60sCharImageUrl !== undefined ? payload.islamic60sCharImageUrl : (autoDoc.islamic60sCharImageUrl || ''),
-          // Time Travel Influencer
           timeTravelStoryMode: payload.timeTravelStoryMode || autoDoc.timeTravelStoryMode || 'library',
           timeTravelTopic: payload.timeTravelTopic !== undefined ? payload.timeTravelTopic : (autoDoc.timeTravelTopic || ''),
           timeTravelSeriesMode: payload.timeTravelSeriesMode || autoDoc.timeTravelSeriesMode || 'new',
@@ -1264,12 +1738,12 @@ export const handler = async (event) => {
           timeTravelCharacterMode: payload.timeTravelCharacterMode || autoDoc.timeTravelCharacterMode || 'random',
           timeTravelCharImageUrl: payload.timeTravelCharImageUrl !== undefined ? payload.timeTravelCharImageUrl : (autoDoc.timeTravelCharImageUrl || ''),
           timeTravelGender: payload.timeTravelGender || autoDoc.timeTravelGender || 'auto',
-          // Ghar Ki Kahani
           familyEpisodeMode: payload.familyEpisodeMode || autoDoc.familyEpisodeMode || 'next',
           familyCustomTopic: payload.familyCustomTopic !== undefined ? payload.familyCustomTopic : (autoDoc.familyCustomTopic || ''),
           familyCastPhotoUrl: payload.familyCastPhotoUrl !== undefined ? payload.familyCastPhotoUrl : (autoDoc.familyCastPhotoUrl || ''),
           voiceId: payload.voiceId || autoDoc.voiceId,
           elevenLabsVoiceId: payload.elevenLabsVoiceId || autoDoc.elevenLabsVoiceId,
+          voiceSpeed: payload.voiceSpeed !== undefined ? Number(payload.voiceSpeed) : (autoDoc.voiceSpeed ?? 1.20),
           musicId: payload.musicId !== undefined ? payload.musicId : (autoDoc.musicId || 'none'),
           musicTrackUrl: payload.musicTrackUrl !== undefined ? payload.musicTrackUrl : (autoDoc.musicTrackUrl || ''),
           musicVolume: payload.musicVolume !== undefined ? Number(payload.musicVolume) : (autoDoc.musicVolume ?? 0),
@@ -1323,13 +1797,19 @@ export const handler = async (event) => {
           };
         }
 
+        const rawAfterRun = await autoCol.find(scopeFilter).sort({ updatedAt: -1, createdAt: -1 }).toArray();
+        const reconciledAfterRun = await Promise.all(rawAfterRun.map(d => reconcileAutomationHistory(db, d)));
+        const updatedAuto = reconciledAfterRun.find(d => String(d._id) === String(autoDoc._id)) || reconciledAfterRun[0];
+
         return {
           statusCode: 200,
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },
           body: JSON.stringify({
             success: true,
-            message: `⚡ Day ${runResult.dayNumber} video dispatched! Autonomous rendering and direct YouTube upload started.`,
+            message: `⚡ Day ${runResult.dayNumber} video dispatched! Rendering & upload pipeline started.`,
             billing: runResult.billing || null,
+            automation: updatedAuto,
+            automations: reconciledAfterRun,
             runResult
           })
         };

@@ -552,7 +552,7 @@ export const handler = async (event, context) => {
         { upsert: true }
       );
 
-      // Also sync to template_generations collection for real-time admin template tracking
+      // Also sync to template_generations & template_automations history for real-time tracking
       try {
         const genPatch = {
           status,
@@ -562,13 +562,32 @@ export const handler = async (event, context) => {
         if (data.youtubeUrl) genPatch.youtubeUrl = data.youtubeUrl;
         if (data.videoId) genPatch.videoId = data.videoId;
         if (data.title || data.suggestedTitle) genPatch.title = data.title || data.suggestedTitle;
-        if (data.errorMessage) genPatch.errorMessage = data.errorMessage;
+        if (updateDoc.errorMessage || data.errorMessage) genPatch.errorMessage = updateDoc.errorMessage || data.errorMessage;
+        if (updateDoc.uploadStatus) genPatch.uploadStatus = updateDoc.uploadStatus;
         await db.collection('template_generations').updateMany(
           { threadId },
           { $set: genPatch }
         );
+
+        const autoHistStatus = (updateDoc.uploadStatus === 'FAILED' || data.status === 'YOUTUBE_UPLOAD_FAILED')
+          ? 'UPLOAD_FAILED'
+          : status;
+        const autoHistPatch = {
+          'topicsHistory.$.status': autoHistStatus,
+          'topicsHistory.$.updatedAt': now
+        };
+        if (data.videoUrl) autoHistPatch['topicsHistory.$.videoUrl'] = data.videoUrl;
+        if (data.youtubeUrl) autoHistPatch['topicsHistory.$.youtubeUrl'] = data.youtubeUrl;
+        if (updateDoc.uploadStatus) autoHistPatch['topicsHistory.$.uploadStatus'] = updateDoc.uploadStatus;
+        if (updateDoc.errorMessage || data.errorMessage || data.uploadError) {
+          autoHistPatch['topicsHistory.$.errorMessage'] = updateDoc.errorMessage || data.errorMessage || data.uploadError;
+        }
+        await db.collection('template_automations').updateMany(
+          { 'topicsHistory.threadId': threadId },
+          { $set: autoHistPatch }
+        );
       } catch (genSyncErr) {
-        console.warn('[story-approval] Error syncing to template_generations:', genSyncErr.message);
+        console.warn('[story-approval] Error syncing to template_generations / automations:', genSyncErr.message);
       }
 
       // Sync & fire Developer API Webhook if this thread originated via /api/v1
