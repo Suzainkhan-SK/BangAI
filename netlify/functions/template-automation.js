@@ -24,13 +24,13 @@ import {
 function resolveWorkflowId(n8nCfg, templateId) {
   const pw = n8nCfg?.productionWorkflows || {};
   const map = {
-    'world-mysteries':        pw.worldMysteries        || 'pZ6Kz20E9pR987QV',
-    'last-24-hours':          pw.last24Hours          || 'RsPaEiz5bi1Q2w8z',
-    '3am-horror':             pw.horror3am            || 'AtjlnH3GuFelvkou',
+    'world-mysteries': pw.worldMysteries || 'pZ6Kz20E9pR987QV',
+    'last-24-hours': pw.last24Hours || 'RsPaEiz5bi1Q2w8z',
+    '3am-horror': pw.horror3am || 'AtjlnH3GuFelvkou',
     'time-travel-influencer': pw.timeTravelInfluencer || 'WyTLaDtFXY1bEFsV',
-    'family-micro-drama':     pw.familyMicroDrama     || '3E6YwakGmqrXAmMG',
-    'islamic-stories-hindi':  pw.islamicStoriesHindi  || 'DVNFKAyjUfUvbWTY',
-    'islamic-stories-60s':    pw.islamicStories60s    || '5fOYDWSeMbzNNNZg'
+    'family-micro-drama': pw.familyMicroDrama || '3E6YwakGmqrXAmMG',
+    'islamic-stories-hindi': pw.islamicStoriesHindi || 'DVNFKAyjUfUvbWTY',
+    'islamic-stories-60s': pw.islamicStories60s || '5fOYDWSeMbzNNNZg'
   };
   return map[templateId] || null;
 }
@@ -231,12 +231,12 @@ async function reconcileAutomationHistory(db, autoDoc) {
                 db.collection('threads').updateOne(
                   { threadId: h.threadId },
                   { $set: { status: resolvedStatus, errorMessage, detailedError: rawErr, executionId: matchedExec.id, updatedAt: new Date() } }
-                ).catch(() => {}),
+                ).catch(() => { }),
                 db.collection('template_generations').updateMany(
                   { threadId: h.threadId },
                   { $set: { status: 'failed', errorMessage, refunded: true, updatedAt: new Date() } }
-                ).catch(() => {}),
-                reconcileGenerationRefund(db, { threadId: h.threadId, reason: `Autopilot n8n error reconciliation: ${rawErr}` }).catch(() => {})
+                ).catch(() => { }),
+                reconcileGenerationRefund(db, { threadId: h.threadId, reason: `Autopilot n8n error reconciliation: ${rawErr}` }).catch(() => { })
               ]);
             }
           }
@@ -254,12 +254,12 @@ async function reconcileAutomationHistory(db, autoDoc) {
             db.collection('threads').updateOne(
               { threadId: h.threadId, status: { $in: ['started', 'GENERATING', 'dispatched'] } },
               { $set: { status: 'EXECUTION_TIMEOUT', errorMessage, updatedAt: new Date() } }
-            ).catch(() => {}),
+            ).catch(() => { }),
             db.collection('template_generations').updateMany(
               { threadId: h.threadId, status: { $nin: ['COMPLETED', 'failed', 'FAILED'] } },
               { $set: { status: 'failed', errorMessage, refunded: true, updatedAt: new Date() } }
-            ).catch(() => {}),
-            reconcileGenerationRefund(db, { threadId: h.threadId, reason: 'Autopilot 30m stall timeout auto-refund' }).catch(() => {})
+            ).catch(() => { }),
+            reconcileGenerationRefund(db, { threadId: h.threadId, reason: 'Autopilot 30m stall timeout auto-refund' }).catch(() => { })
           ]);
         }
       }
@@ -291,7 +291,7 @@ async function reconcileAutomationHistory(db, autoDoc) {
     await db.collection('template_automations').updateOne(
       { _id: autoDoc._id },
       { $set: { topicsHistory: updatedHistory } }
-    ).catch(() => {});
+    ).catch(() => { });
   }
 
   return {
@@ -306,8 +306,8 @@ async function reconcileAutomationHistory(db, autoDoc) {
 // Default n8n Cloud Webhook endpoints for autonomous templates
 const TEMPLATE_WEBHOOKS = {
   'world-mysteries': 'https://cmpunktg36.app.n8n.cloud/webhook/template-world-mysteries',
-  'last-24-hours':   'https://cmpunktg36.app.n8n.cloud/webhook/template-last-24-hours',
-  '3am-horror':      'https://cmpunktg36.app.n8n.cloud/webhook/template-3am-horror',
+  'last-24-hours': 'https://cmpunktg36.app.n8n.cloud/webhook/template-last-24-hours',
+  '3am-horror': 'https://cmpunktg36.app.n8n.cloud/webhook/template-3am-horror',
   'time-travel-influencer': 'https://cmpunktg36.app.n8n.cloud/webhook/template-time-travel-influencer',
   'family-micro-drama': 'https://cmpunktg36.app.n8n.cloud/webhook/ghar-ki-kahani',
   'islamic-stories-hindi': 'https://cmpunktg36.app.n8n.cloud/webhook/islamic-stories-hindi',
@@ -378,8 +378,8 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
   const n8nCfg = await getN8nConfig();
   const dynamicWebhooks = {
     'world-mysteries': n8nCfg.webhooks?.template_world_mysteries || TEMPLATE_WEBHOOKS['world-mysteries'],
-    'last-24-hours':   n8nCfg.webhooks?.template_last_24_hours   || TEMPLATE_WEBHOOKS['last-24-hours'],
-    '3am-horror':      n8nCfg.webhooks?.template_3am_horror      || TEMPLATE_WEBHOOKS['3am-horror'],
+    'last-24-hours': n8nCfg.webhooks?.template_last_24_hours || TEMPLATE_WEBHOOKS['last-24-hours'],
+    '3am-horror': n8nCfg.webhooks?.template_3am_horror || TEMPLATE_WEBHOOKS['3am-horror'],
     'time-travel-influencer': n8nCfg.webhooks?.template_time_travel_influencer || n8nCfg.webhooks?.timeTravelInfluencer || TEMPLATE_WEBHOOKS['time-travel-influencer'],
     'family-micro-drama': n8nCfg.webhooks?.template_family_micro_drama || n8nCfg.webhooks?.familyMicroDrama || TEMPLATE_WEBHOOKS['family-micro-drama'],
     'islamic-stories-hindi': n8nCfg.webhooks?.template_islamic_stories || n8nCfg.webhooks?.islamicStoriesHindi || n8nCfg.webhooks?.islamicStories || TEMPLATE_WEBHOOKS['islamic-stories-hindi'],
@@ -423,534 +423,534 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
 
   try {
 
-  // 1.5. Enforce 24-Hour Daily Quota Limit from Admin Panel
-  const isAdmin = userDoc.role === 'admin' || userDoc.role === 'master_admin';
-  const quota = await getUserTemplateQuota(db, { id: userId, email: userEmail, role: userDoc.role });
+    // 1.5. Enforce 24-Hour Daily Quota Limit from Admin Panel
+    const isAdmin = userDoc.role === 'admin' || userDoc.role === 'master_admin';
+    const quota = await getUserTemplateQuota(db, { id: userId, email: userEmail, role: userDoc.role });
 
-  if (quota.isLimitReached && !isAdmin) {
-    if (isManualTrigger) {
-      const qErr = new Error(`Daily generation limit reached. You can generate up to ${quota.dailyLimit} video per 24 hours.`);
-      qErr.code = 'DAILY_LIMIT_REACHED';
-      qErr.quota = quota;
-      throw qErr;
-    } else {
-      console.log(`[template-automation] Schedule due for ${userEmail} but daily limit reached. Deferring run to ${quota.nextResetTime}`);
-      const autoId = automation._id || automation.id;
-      if (autoId) {
-        await db.collection('template_automations').updateOne(
-          { _id: autoId },
-          {
-            $set: { nextRunAt: quota.nextResetTime ? new Date(quota.nextResetTime) : new Date(Date.now() + 24 * 60 * 60 * 1000), updatedAt: new Date() },
-            $push: {
-              executionLogs: {
-                $each: [{
-                  timestamp: new Date(),
-                  status: 'quota_deferred',
-                  message: `Daily generation limit reached (${quota.dailyLimit} video per 24 hours). Next run deferred until ${quota.nextResetTime ? new Date(quota.nextResetTime).toLocaleTimeString() : 'tomorrow'}.`
-                }],
-                $slice: -30
+    if (quota.isLimitReached && !isAdmin) {
+      if (isManualTrigger) {
+        const qErr = new Error(`Daily generation limit reached. You can generate up to ${quota.dailyLimit} video per 24 hours.`);
+        qErr.code = 'DAILY_LIMIT_REACHED';
+        qErr.quota = quota;
+        throw qErr;
+      } else {
+        console.log(`[template-automation] Schedule due for ${userEmail} but daily limit reached. Deferring run to ${quota.nextResetTime}`);
+        const autoId = automation._id || automation.id;
+        if (autoId) {
+          await db.collection('template_automations').updateOne(
+            { _id: autoId },
+            {
+              $set: { nextRunAt: quota.nextResetTime ? new Date(quota.nextResetTime) : new Date(Date.now() + 24 * 60 * 60 * 1000), updatedAt: new Date() },
+              $push: {
+                executionLogs: {
+                  $each: [{
+                    timestamp: new Date(),
+                    status: 'quota_deferred',
+                    message: `Daily generation limit reached (${quota.dailyLimit} video per 24 hours). Next run deferred until ${quota.nextResetTime ? new Date(quota.nextResetTime).toLocaleTimeString() : 'tomorrow'}.`
+                  }],
+                  $slice: -30
+                }
               }
             }
-          }
-        );
+          );
+        }
+        return { deferred: true, reason: 'DAILY_LIMIT_REACHED', nextResetTime: quota.nextResetTime };
       }
-      return { deferred: true, reason: 'DAILY_LIMIT_REACHED', nextResetTime: quota.nextResetTime };
     }
-  }
 
-  const channels = userDoc.youtubeChannels || [];
-  let targetChannel = null;
-  if (automation.selectedChannelId) {
-    targetChannel = channels.find(c => c.channelId === automation.selectedChannelId);
-  }
-  if (!targetChannel) {
-    targetChannel = channels.find(c => c.isDefault) || channels[0] || null;
-  }
-
-  let userYouTubeAccessToken = '';
-  let userYouTubeChannelTitle = '';
-  let userYouTubeChannelId = '';
-
-  if (targetChannel && targetChannel.tokens) {
-    try {
-      userYouTubeAccessToken = await getFreshGoogleToken(targetChannel, 'youtubeChannels') || '';
-      userYouTubeChannelTitle = targetChannel.channelTitle || targetChannel.title || '';
-      userYouTubeChannelId = targetChannel.channelId || '';
-    } catch (tokenErr) {
-      console.warn(`[template-automation] Token refresh error for ${userEmail}:`, tokenErr.message);
+    const channels = userDoc.youtubeChannels || [];
+    let targetChannel = null;
+    if (automation.selectedChannelId) {
+      targetChannel = channels.find(c => c.channelId === automation.selectedChannelId);
     }
-  }
+    if (!targetChannel) {
+      targetChannel = channels.find(c => c.isDefault) || channels[0] || null;
+    }
 
-  // Resolve Target Google Sheet (same as generate-template.js)
-  let userSheetAccessToken = '';
-  let userSpreadsheetId = '';
-  let userSheetName = 'Production Log';
-  let targetSheet = null;
-  if (userDoc.googleSheets && userDoc.googleSheets.length > 0) {
-    targetSheet = userDoc.googleSheets.find(s => s.isDefault) || userDoc.googleSheets[0];
-  } else if (userDoc.sheets && userDoc.sheets.length > 0) {
-    targetSheet = userDoc.sheets.find(s => s.isDefault) || userDoc.sheets[0];
-  }
-  if (targetSheet) {
-    const sheetTokenContainer = targetSheet.tokens ? targetSheet : targetChannel;
-    if (sheetTokenContainer) {
+    let userYouTubeAccessToken = '';
+    let userYouTubeChannelTitle = '';
+    let userYouTubeChannelId = '';
+
+    if (targetChannel && targetChannel.tokens) {
       try {
-        userSheetAccessToken = await getFreshGoogleToken(sheetTokenContainer, 'youtubeChannels') || '';
-      } catch (_) {}
+        userYouTubeAccessToken = await getFreshGoogleToken(targetChannel, 'youtubeChannels') || '';
+        userYouTubeChannelTitle = targetChannel.channelTitle || targetChannel.title || '';
+        userYouTubeChannelId = targetChannel.channelId || '';
+      } catch (tokenErr) {
+        console.warn(`[template-automation] Token refresh error for ${userEmail}:`, tokenErr.message);
+      }
     }
-    userSpreadsheetId = targetSheet.spreadsheetId || '';
-    userSheetName = targetSheet.sheetName || 'Production Log';
-  }
-  const autoLogToSheet = !!userSpreadsheetId;
 
-  const autoUploadToYouTube = automation.autoUploadToYouTube !== false && !!userYouTubeAccessToken;
-
-  // Resolve voice and ElevenLabs voice ID
-  const NATIVE_ELEVENLABS_VOICE_MAP = {
-    adam: 'pNInz6obpgDQGcFmaJgB',
-    marcus: 'AZnzlk1XvdvUeBnXmlld',
-    sarah: 'EXAVITQu4vr4xnSDxMaL',
-    liam: 'TX3LPaxmHKxFdv7VOQHJ',
-    george: 'JBFqnCBsd6RMkjVDRZzb',
-    charlie: 'IKne3meq5aSn9XLyUdCD',
-    callum: 'N2lVS1w4EtoT3dr4eOWO',
-    river: 'SAz9YHcvj6GT2YYXdXww',
-    harry: 'SOYHLrjzK2X1ezoPC6cr',
-    will: 'bIHbv24MWmeRgasZH58o',
-    eric: 'cjVigY5qzO86Huf0OWal',
-    chris: 'iP95p4xoKVk53GoZ742B',
-    brian: 'nPczCjzI2devNBz1zQrb',
-    daniel: 'onwK4e9ZLuTAKqWW03F9',
-    bill: 'pqHfZKP75CvOlQylNhV4',
-    alice: 'Xb7hH8MSUJpSbSDYk0k2',
-    jessica: 'cgSgspJ2msm6clMCkdW9',
-    matilda: 'XrExE9yKIg1WjnnlVkGX',
-    lily: 'pFZP5JQG7iQjIWhC4Od5',
-    charlotte: 'XB0fDUnXU5powFXDhCwa',
-    rachel: '21m00Tcm4TlvDq8ikWAM'
-  };
-
-  const chosenVoiceId = automation.voiceId || 'adam';
-  const chosenElevenLabsVoiceId = automation.elevenLabsVoiceId || NATIVE_ELEVENLABS_VOICE_MAP[chosenVoiceId] || chosenVoiceId;
-
-  // 3. Pick Next Topic & Resolve Mode-Specific Prompts
-  let nextTopic = '';
-  let updatedUpcomingTopics = [...(automation.upcomingTopics || [])];
-
-  if (updatedUpcomingTopics.length > 0) {
-    nextTopic = updatedUpcomingTopics.shift().trim();
-  } else if (automation.topic && String(automation.topic).trim()) {
-    nextTopic = String(automation.topic).trim();
-  }
-
-  const isIslamic = templateId === 'islamic-stories-hindi';
-  const isIslamic60s = templateId === 'islamic-stories-60s';
-  const islamicStoryMode = isIslamic60s
-    ? (['random', 'series', 'custom'].includes(automation.islamic60sStoryMode || automation.islamicStoryMode)
-      ? (automation.islamic60sStoryMode || automation.islamicStoryMode)
-      : 'random')
-    : (['random', 'season', 'series', 'custom'].includes(automation.islamicStoryMode)
-      ? automation.islamicStoryMode
-      : 'random');
-  const islamicSeasonTag = isIslamic60s ? '' : (automation.islamicSeasonTag ? String(automation.islamicSeasonTag).trim().toLowerCase() : 'ramadan');
-  const islamicSeriesId = isIslamic60s
-    ? String(automation.islamic60sSeriesId || automation.islamicSeriesId || '').trim()
-    : (automation.islamicSeriesId ? String(automation.islamicSeriesId).trim() : 'ISL-SER-001');
-  const rawIslamicCustom = isIslamic60s
-    ? (automation.islamic60sCustomTopic ?? automation.islamicCustomTopic)
-    : automation.islamicCustomTopic;
-  const islamicCustomTopic = typeof rawIslamicCustom === 'string' && rawIslamicCustom.trim()
-    ? rawIslamicCustom.trim()
-    : (nextTopic || '');
-
-  let displayPrompt = nextTopic;
-  if (isIslamic || isIslamic60s) {
-    if (islamicStoryMode === 'custom' && islamicCustomTopic) {
-      displayPrompt = islamicCustomTopic;
-    } else if (islamicStoryMode === 'season' && islamicSeasonTag) {
-      displayPrompt = `Season: ${islamicSeasonTag}`;
-    } else if (islamicStoryMode === 'series' && islamicSeriesId) {
-      displayPrompt = `Series: ${islamicSeriesId}`;
-    } else {
-      displayPrompt = nextTopic || 'Random Islamic Story (Curated Library)';
+    // Resolve Target Google Sheet (same as generate-template.js)
+    let userSheetAccessToken = '';
+    let userSpreadsheetId = '';
+    let userSheetName = 'Production Log';
+    let targetSheet = null;
+    if (userDoc.googleSheets && userDoc.googleSheets.length > 0) {
+      targetSheet = userDoc.googleSheets.find(s => s.isDefault) || userDoc.googleSheets[0];
+    } else if (userDoc.sheets && userDoc.sheets.length > 0) {
+      targetSheet = userDoc.sheets.find(s => s.isDefault) || userDoc.sheets[0];
     }
-  }
-
-  const completedDays = Number(automation.completedDays || 0) + 1;
-  const totalDays = Number(automation.totalDays || 0);
-
-  // 4. Construct Dispatch Payload (matches generate-template.js workflow contract exactly)
-  const threadId = `thread-auto-${templateId}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-  const sessionId = `session-auto-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-  const webhookSecret = process.env.SHORTSAI_WEBHOOK_SECRET || 's-vshorts-sec-9a8b7c6d5e4f3a2b1c0';
-  const callbackUrl = `https://${hostHeader}/.netlify/functions/story-approval`;
-  const meta = TEMPLATE_META[templateId] || TEMPLATE_META['world-mysteries'];
-
-  const isNoMusic = automation.musicId === 'none' || Number(automation.musicVolume) === 0;
-  const chosenMusicId = isNoMusic ? 'none' : (automation.musicId || meta.musicId || 'cinematic');
-  const chosenMusicVol = isNoMusic ? 0 : (automation.musicVolume !== undefined ? Number(automation.musicVolume) : 0.08);
-  const chosenMusicTrackUrl = isNoMusic ? '' : (automation.musicTrackUrl || '');
-
-  let postPayload = {
-    templateId,
-    templateName: meta.name,
-    prompt: displayPrompt,
-    callbackUrl,
-    threadId,
-    sessionId,
-    userId: userId || 'anonymous',
-    userEmail: String(userEmail || '').toLowerCase(),
-    webhookSecret,
-    // Dynamic YouTube Settings
-    autoUploadToYouTube,
-    userYouTubeAccessToken,
-    userYouTubeChannelTitle,
-    userYouTubeChannelId,
-    // Dynamic Google Sheet Settings
-    autoLogToSheet,
-    userSheetAccessToken,
-    userSpreadsheetId,
-    userSheetName,
-    // Voice & Visual Settings
-    voiceId: chosenVoiceId,
-    elevenLabsVoiceId: chosenElevenLabsVoiceId,
-    voiceSpeed: automation.voiceSpeed !== undefined ? Number(automation.voiceSpeed) : 1.20,
-    voiceVolume: 1.0,
-    visualStyle: meta.visualStyle,
-    language: meta.language,
-    aspectRatio: '9:16',
-    subtitleSettings: null,
-    subtitleStyle: 'hormozi',
-    musicId: chosenMusicId,
-    musicTrackUrl: chosenMusicTrackUrl,
-    musicVolume: chosenMusicVol,
-    // Automation metadata
-    isAutomatedDailyRun: true,
-    dayNumber: completedDays,
-    timestamp: new Date().toISOString()
-  };
-
-  if (isIslamic) {
-    const characterImages = automation.islamicCharImageUrl && String(automation.islamicCharImageUrl).trim()
-      ? { custom: String(automation.islamicCharImageUrl).trim() }
-      : {};
-
-    postPayload = {
-      ...postPayload,
-      showId: 'ISL-001',
-      storyMode: islamicStoryMode,
-      seasonTag: islamicSeasonTag,
-      seriesId: islamicSeriesId,
-      customEpisodeTopic: islamicCustomTopic,
-      rawUserInput: displayPrompt,
-      characterImages,
-      characterImageUrl: automation.islamicCharImageUrl ? String(automation.islamicCharImageUrl).trim() : '',
-      privacyStatus: 'public'
-    };
-  } else if (isIslamic60s) {
-    const rawChar60s = automation.islamic60sCharImageUrl || automation.islamicCharImageUrl || '';
-    const characterImages = rawChar60s && String(rawChar60s).trim()
-      ? { custom: String(rawChar60s).trim() }
-      : {};
-
-    postPayload = {
-      ...postPayload,
-      templateId: 'islamic-stories-60s',
-      templateName: 'Islamic Stories 60s [Hindi]',
-      showId: 'ISL-60-001',
-      storyMode: islamicStoryMode,
-      seasonTag: '',
-      ...(islamicStoryMode === 'series' && islamicSeriesId ? { seriesId: islamicSeriesId } : {}),
-      ...(islamicStoryMode === 'custom' ? { customEpisodeTopic: islamicCustomTopic, prompt: islamicCustomTopic } : {}),
-      rawUserInput: displayPrompt,
-      characterImages,
-      privacyStatus: 'public'
-    };
-    if (islamicStoryMode !== 'custom') {
-      delete postPayload.prompt;
+    if (targetSheet) {
+      const sheetTokenContainer = targetSheet.tokens ? targetSheet : targetChannel;
+      if (sheetTokenContainer) {
+        try {
+          userSheetAccessToken = await getFreshGoogleToken(sheetTokenContainer, 'youtubeChannels') || '';
+        } catch (_) { }
+      }
+      userSpreadsheetId = targetSheet.spreadsheetId || '';
+      userSheetName = targetSheet.sheetName || 'Production Log';
     }
-  } else if (templateId === 'time-travel-influencer') {
-    const isCustomStory = automation.timeTravelStoryMode === 'custom' && (automation.timeTravelTopic || nextTopic);
-    const storyPrompt = isCustomStory ? (automation.timeTravelTopic || nextTopic) : '';
-    postPayload = {
-      ...postPayload,
-      storyMode: isCustomStory ? 'custom' : 'library',
-      prompt: storyPrompt,
-      rawUserInput: storyPrompt || 'Random Time Travel Adventure',
-      seriesMode: automation.timeTravelSeriesMode || 'new',
-      seriesId: automation.timeTravelSeriesId || null,
-      characterMode: automation.timeTravelCharacterMode || (automation.timeTravelCharImageUrl ? 'upload' : 'random'),
-      characterImageUrl: automation.timeTravelCharImageUrl ? String(automation.timeTravelCharImageUrl).trim() : '',
-      influencerGender: automation.timeTravelGender || 'auto'
+    const autoLogToSheet = !!userSpreadsheetId;
+
+    const autoUploadToYouTube = automation.autoUploadToYouTube !== false && !!userYouTubeAccessToken;
+
+    // Resolve voice and ElevenLabs voice ID
+    const NATIVE_ELEVENLABS_VOICE_MAP = {
+      adam: 'pNInz6obpgDQGcFmaJgB',
+      marcus: 'AZnzlk1XvdvUeBnXmlld',
+      sarah: 'EXAVITQu4vr4xnSDxMaL',
+      liam: 'TX3LPaxmHKxFdv7VOQHJ',
+      george: 'JBFqnCBsd6RMkjVDRZzb',
+      charlie: 'IKne3meq5aSn9XLyUdCD',
+      callum: 'N2lVS1w4EtoT3dr4eOWO',
+      river: 'SAz9YHcvj6GT2YYXdXww',
+      harry: 'SOYHLrjzK2X1ezoPC6cr',
+      will: 'bIHbv24MWmeRgasZH58o',
+      eric: 'cjVigY5qzO86Huf0OWal',
+      chris: 'iP95p4xoKVk53GoZ742B',
+      brian: 'nPczCjzI2devNBz1zQrb',
+      daniel: 'onwK4e9ZLuTAKqWW03F9',
+      bill: 'pqHfZKP75CvOlQylNhV4',
+      alice: 'Xb7hH8MSUJpSbSDYk0k2',
+      jessica: 'cgSgspJ2msm6clMCkdW9',
+      matilda: 'XrExE9yKIg1WjnnlVkGX',
+      lily: 'pFZP5JQG7iQjIWhC4Od5',
+      charlotte: 'XB0fDUnXU5powFXDhCwa',
+      rachel: '21m00Tcm4TlvDq8ikWAM'
     };
-  } else if (templateId === 'family-micro-drama') {
-    const isCustomEpisode = automation.familyEpisodeMode === 'custom' && (automation.familyCustomTopic || nextTopic);
-    const episodePrompt = isCustomEpisode ? (automation.familyCustomTopic || nextTopic) : (nextTopic || 'Ghar Ki Kahani - Family Drama Episode');
-    postPayload = {
-      ...postPayload,
-      showId: 'GKK-001',
-      episodeMode: automation.familyEpisodeMode || 'next',
-      customEpisodeTopic: isCustomEpisode ? episodePrompt : '',
-      prompt: episodePrompt,
-      rawUserInput: episodePrompt,
-      characterImages: automation.familyCastPhotos || (automation.familyCastPhotoUrl ? { custom: String(automation.familyCastPhotoUrl).trim() } : {})
+
+    const chosenVoiceId = automation.voiceId || 'adam';
+    const chosenElevenLabsVoiceId = automation.elevenLabsVoiceId || NATIVE_ELEVENLABS_VOICE_MAP[chosenVoiceId] || chosenVoiceId;
+
+    // 3. Pick Next Topic & Resolve Mode-Specific Prompts
+    let nextTopic = '';
+    let updatedUpcomingTopics = [...(automation.upcomingTopics || [])];
+
+    if (updatedUpcomingTopics.length > 0) {
+      nextTopic = updatedUpcomingTopics.shift().trim();
+    } else if (automation.topic && String(automation.topic).trim()) {
+      nextTopic = String(automation.topic).trim();
+    }
+
+    const isIslamic = templateId === 'islamic-stories-hindi';
+    const isIslamic60s = templateId === 'islamic-stories-60s';
+    const islamicStoryMode = isIslamic60s
+      ? (['random', 'series', 'custom'].includes(automation.islamic60sStoryMode || automation.islamicStoryMode)
+        ? (automation.islamic60sStoryMode || automation.islamicStoryMode)
+        : 'random')
+      : (['random', 'season', 'series', 'custom'].includes(automation.islamicStoryMode)
+        ? automation.islamicStoryMode
+        : 'random');
+    const islamicSeasonTag = isIslamic60s ? '' : (automation.islamicSeasonTag ? String(automation.islamicSeasonTag).trim().toLowerCase() : 'ramadan');
+    const islamicSeriesId = isIslamic60s
+      ? String(automation.islamic60sSeriesId || automation.islamicSeriesId || '').trim()
+      : (automation.islamicSeriesId ? String(automation.islamicSeriesId).trim() : 'ISL-SER-001');
+    const rawIslamicCustom = isIslamic60s
+      ? (automation.islamic60sCustomTopic ?? automation.islamicCustomTopic)
+      : automation.islamicCustomTopic;
+    const islamicCustomTopic = typeof rawIslamicCustom === 'string' && rawIslamicCustom.trim()
+      ? rawIslamicCustom.trim()
+      : (nextTopic || '');
+
+    let displayPrompt = nextTopic;
+    if (isIslamic || isIslamic60s) {
+      if (islamicStoryMode === 'custom' && islamicCustomTopic) {
+        displayPrompt = islamicCustomTopic;
+      } else if (islamicStoryMode === 'season' && islamicSeasonTag) {
+        displayPrompt = `Season: ${islamicSeasonTag}`;
+      } else if (islamicStoryMode === 'series' && islamicSeriesId) {
+        displayPrompt = `Series: ${islamicSeriesId}`;
+      } else {
+        displayPrompt = nextTopic || 'Random Islamic Story (Curated Library)';
+      }
+    }
+
+    const completedDays = Number(automation.completedDays || 0) + 1;
+    const totalDays = Number(automation.totalDays || 0);
+
+    // 4. Construct Dispatch Payload (matches generate-template.js workflow contract exactly)
+    const threadId = `thread-auto-${templateId}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const sessionId = `session-auto-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const webhookSecret = process.env.SHORTSAI_WEBHOOK_SECRET || 's-vshorts-sec-9a8b7c6d5e4f3a2b1c0';
+    const callbackUrl = `https://${hostHeader}/.netlify/functions/story-approval`;
+    const meta = TEMPLATE_META[templateId] || TEMPLATE_META['world-mysteries'];
+
+    const isNoMusic = automation.musicId === 'none' || Number(automation.musicVolume) === 0;
+    const chosenMusicId = isNoMusic ? 'none' : (automation.musicId || meta.musicId || 'cinematic');
+    const chosenMusicVol = isNoMusic ? 0 : (automation.musicVolume !== undefined ? Number(automation.musicVolume) : 0.08);
+    const chosenMusicTrackUrl = isNoMusic ? '' : (automation.musicTrackUrl || '');
+
+    let postPayload = {
+      templateId,
+      templateName: meta.name,
+      prompt: displayPrompt,
+      callbackUrl,
+      threadId,
+      sessionId,
+      userId: userId || 'anonymous',
+      userEmail: String(userEmail || '').toLowerCase(),
+      webhookSecret,
+      // Dynamic YouTube Settings
+      autoUploadToYouTube,
+      userYouTubeAccessToken,
+      userYouTubeChannelTitle,
+      userYouTubeChannelId,
+      // Dynamic Google Sheet Settings
+      autoLogToSheet,
+      userSheetAccessToken,
+      userSpreadsheetId,
+      userSheetName,
+      // Voice & Visual Settings
+      voiceId: chosenVoiceId,
+      elevenLabsVoiceId: chosenElevenLabsVoiceId,
+      voiceSpeed: automation.voiceSpeed !== undefined ? Number(automation.voiceSpeed) : 1.20,
+      voiceVolume: 1.0,
+      visualStyle: meta.visualStyle,
+      language: meta.language,
+      aspectRatio: '9:16',
+      subtitleSettings: null,
+      subtitleStyle: 'hormozi',
+      musicId: chosenMusicId,
+      musicTrackUrl: chosenMusicTrackUrl,
+      musicVolume: chosenMusicVol,
+      // Automation metadata
+      isAutomatedDailyRun: true,
+      dayNumber: completedDays,
+      timestamp: new Date().toISOString()
     };
-  }
 
-  const postData = JSON.stringify(postPayload);
+    if (isIslamic) {
+      const characterImages = automation.islamicCharImageUrl && String(automation.islamicCharImageUrl).trim()
+        ? { custom: String(automation.islamicCharImageUrl).trim() }
+        : {};
 
-  // 5. Record initial thread & generation
-  // 4.8 Authorize Autopilot Tier & Reserve Bang Credits before DB seed / webhook call
-  const autoRefId = `auto_${threadId}`;
-  const autoAuthz = await authorizeTemplateGeneration(db, {
-    userId,
-    email: userEmail,
-    templateId,
-    referenceId: autoRefId,
-    isAutopilot: true,
-    source: isManualTrigger ? 'autopilot_manual' : 'autopilot_cron',
-    metadata: { threadId, templateId, dayNumber: completedDays }
-  });
+      postPayload = {
+        ...postPayload,
+        showId: 'ISL-001',
+        storyMode: islamicStoryMode,
+        seasonTag: islamicSeasonTag,
+        seriesId: islamicSeriesId,
+        customEpisodeTopic: islamicCustomTopic,
+        rawUserInput: displayPrompt,
+        characterImages,
+        characterImageUrl: automation.islamicCharImageUrl ? String(automation.islamicCharImageUrl).trim() : '',
+        privacyStatus: 'public'
+      };
+    } else if (isIslamic60s) {
+      const rawChar60s = automation.islamic60sCharImageUrl || automation.islamicCharImageUrl || '';
+      const characterImages = rawChar60s && String(rawChar60s).trim()
+        ? { custom: String(rawChar60s).trim() }
+        : {};
 
-  if (!autoAuthz.ok) {
-    if (isManualTrigger) {
-      const aErr = new Error(autoAuthz.message || 'Insufficient credits or plan tier required for Autopilot.');
-      aErr.code = autoAuthz.error || 'INSUFFICIENT_CREDITS';
-      aErr.statusCode = autoAuthz.statusCode || 402;
-      throw aErr;
-    } else {
-      const autoId = automation._id || automation.id;
-      if (autoId) {
-        await db.collection('template_automations').updateOne(
-          { _id: autoId },
+      postPayload = {
+        ...postPayload,
+        templateId: 'islamic-stories-60s',
+        templateName: 'Islamic Stories 60s [Hindi]',
+        showId: 'ISL-60-001',
+        storyMode: islamicStoryMode,
+        seasonTag: '',
+        ...(islamicStoryMode === 'series' && islamicSeriesId ? { seriesId: islamicSeriesId } : {}),
+        ...(islamicStoryMode === 'custom' ? { customEpisodeTopic: islamicCustomTopic, prompt: islamicCustomTopic } : {}),
+        rawUserInput: displayPrompt,
+        characterImages,
+        privacyStatus: 'public'
+      };
+      if (islamicStoryMode !== 'custom') {
+        delete postPayload.prompt;
+      }
+    } else if (templateId === 'time-travel-influencer') {
+      const isCustomStory = automation.timeTravelStoryMode === 'custom' && (automation.timeTravelTopic || nextTopic);
+      const storyPrompt = isCustomStory ? (automation.timeTravelTopic || nextTopic) : '';
+      postPayload = {
+        ...postPayload,
+        storyMode: isCustomStory ? 'custom' : 'library',
+        prompt: storyPrompt,
+        rawUserInput: storyPrompt || 'Random Time Travel Adventure',
+        seriesMode: automation.timeTravelSeriesMode || 'new',
+        seriesId: automation.timeTravelSeriesId || null,
+        characterMode: automation.timeTravelCharacterMode || (automation.timeTravelCharImageUrl ? 'upload' : 'random'),
+        characterImageUrl: automation.timeTravelCharImageUrl ? String(automation.timeTravelCharImageUrl).trim() : '',
+        influencerGender: automation.timeTravelGender || 'auto'
+      };
+    } else if (templateId === 'family-micro-drama') {
+      const isCustomEpisode = automation.familyEpisodeMode === 'custom' && (automation.familyCustomTopic || nextTopic);
+      const episodePrompt = isCustomEpisode ? (automation.familyCustomTopic || nextTopic) : (nextTopic || 'Ghar Ki Kahani - Family Drama Episode');
+      postPayload = {
+        ...postPayload,
+        showId: 'GKK-001',
+        episodeMode: automation.familyEpisodeMode || 'next',
+        customEpisodeTopic: isCustomEpisode ? episodePrompt : '',
+        prompt: episodePrompt,
+        rawUserInput: episodePrompt,
+        characterImages: automation.familyCastPhotos || (automation.familyCastPhotoUrl ? { custom: String(automation.familyCastPhotoUrl).trim() } : {})
+      };
+    }
+
+    const postData = JSON.stringify(postPayload);
+
+    // 5. Record initial thread & generation
+    // 4.8 Authorize Autopilot Tier & Reserve Bang Credits before DB seed / webhook call
+    const autoRefId = `auto_${threadId}`;
+    const autoAuthz = await authorizeTemplateGeneration(db, {
+      userId,
+      email: userEmail,
+      templateId,
+      referenceId: autoRefId,
+      isAutopilot: true,
+      source: isManualTrigger ? 'autopilot_manual' : 'autopilot_cron',
+      metadata: { threadId, templateId, dayNumber: completedDays }
+    });
+
+    if (!autoAuthz.ok) {
+      if (isManualTrigger) {
+        const aErr = new Error(autoAuthz.message || 'Insufficient credits or plan tier required for Autopilot.');
+        aErr.code = autoAuthz.error || 'INSUFFICIENT_CREDITS';
+        aErr.statusCode = autoAuthz.statusCode || 402;
+        throw aErr;
+      } else {
+        const autoId = automation._id || automation.id;
+        if (autoId) {
+          await db.collection('template_automations').updateOne(
+            { _id: autoId },
+            {
+              $set: {
+                nextRunAt: new Date(Date.now() + 60 * 60 * 1000),
+                updatedAt: new Date()
+              },
+              $push: {
+                executionLogs: {
+                  $each: [{
+                    timestamp: new Date(),
+                    status: 'credit_deferred',
+                    message: `Scheduled run deferred: ${autoAuthz.message || autoAuthz.error}`
+                  }],
+                  $slice: -30
+                }
+              }
+            }
+          ).catch(() => { });
+        }
+        return { deferred: true, reason: autoAuthz.error || 'CREDIT_OR_TIER_REQUIRED' };
+      }
+    }
+
+    // 5. Log execution in threads so dashboard / templates live tracking picks it up instantly
+    const workflowId = resolveWorkflowId(n8nCfg, templateId);
+    try {
+      await db.collection('threads').updateOne(
+        { threadId },
+        {
+          $set: {
+            threadId,
+            userId,
+            userEmail: String(userEmail || '').toLowerCase(),
+            title: `${meta.title} (Day ${completedDays})`,
+            templateId,
+            ...(workflowId ? { workflowId } : {}),
+            status: 'GENERATING',
+            isAutonomousDaily: true,
+            creditTxRef: autoRefId,
+            creditCost: autoAuthz.creditCost,
+            updatedAt: new Date()
+          },
+          $setOnInsert: {
+            createdAt: new Date(),
+            messages: [
+              {
+                role: 'system',
+                content: `Autonomous 24h Video Engine dispatched for Day ${completedDays}/${totalDays || '∞'}. Topic: ${displayPrompt || nextTopic || 'AI Auto-Brainstorm'}. Target Channel: ${userYouTubeChannelTitle || 'None'}. Voice: ${chosenVoiceId}.`,
+                timestamp: new Date().toISOString()
+              }
+            ]
+          }
+        },
+        { upsert: true }
+      );
+
+      // Record in template_generations collection for unified quota & analytics auditing
+      await db.collection('template_generations').insertOne({
+        userId,
+        userEmail: String(userEmail || '').toLowerCase(),
+        templateId,
+        ...(workflowId ? { workflowId } : {}),
+        templateTitle: meta.title,
+        threadId,
+        prompt: displayPrompt || nextTopic,
+        channelTitle: userYouTubeChannelTitle || null,
+        channelId: userYouTubeChannelId || null,
+        createdAt: new Date(),
+        status: 'GENERATING',
+        isAutonomousDaily: true,
+        creditTxRef: autoRefId,
+        creditCost: autoAuthz.creditCost,
+        resetByAdmin: false
+      });
+    } catch (err) {
+      console.warn('[template-automation] DB tracking write error:', err.message);
+    }
+
+    // 6. Call n8n Webhook
+    console.log(`[template-automation] Dispatching Day ${completedDays} to n8n webhook: ${webhookUrl}`);
+    const recordDispatchFailure = async (errMsg) => {
+      const failTime = new Date();
+      const failedHist = {
+        day: completedDays,
+        topic: displayPrompt || nextTopic || '(AI Auto-Brainstorm)',
+        threadId,
+        templateId,
+        ...(workflowId ? { workflowId } : {}),
+        channelTitle: userYouTubeChannelTitle || 'Auto-Upload',
+        executedAt: failTime,
+        status: 'FAILED',
+        errorMessage: errMsg,
+        creditCost: autoAuthz.creditCost,
+        isManualTrigger
+      };
+      await Promise.all([
+        db.collection('threads').updateOne(
+          { threadId },
+          { $set: { status: 'FAILED', errorMessage: errMsg, detailedError: errMsg, updatedAt: failTime } }
+        ).catch(() => { }),
+        db.collection('template_generations').updateMany(
+          { threadId },
+          { $set: { status: 'failed', errorMessage: errMsg, refunded: true, updatedAt: failTime } }
+        ).catch(() => { }),
+        reconcileGenerationRefund(db, {
+          referenceId: autoRefId,
+          reason: errMsg
+        }).catch(() => { }),
+        automation._id ? db.collection('template_automations').updateOne(
+          { _id: automation._id },
           {
             $set: {
-              nextRunAt: new Date(Date.now() + 60 * 60 * 1000),
-              updatedAt: new Date()
+              lastRunAt: failTime,
+              nextRunAt: computeNextScheduledRun({
+                scheduleTime: automation.scheduleTime,
+                timezone: automation.timezone,
+                intervalHours: Number(automation.intervalHours) || 24,
+                fromDate: failTime,
+                advanceNextCycle: !isManualTrigger
+              }),
+              updatedAt: failTime
             },
             $push: {
+              topicsHistory: { $each: [failedHist], $slice: -50 },
               executionLogs: {
-                $each: [{
-                  timestamp: new Date(),
-                  status: 'credit_deferred',
-                  message: `Scheduled run deferred: ${autoAuthz.message || autoAuthz.error}`
-                }],
+                $each: [{ timestamp: failTime, status: 'failed', day: completedDays, threadId, message: errMsg }],
                 $slice: -30
               }
             }
           }
-        ).catch(() => {});
-      }
-      return { deferred: true, reason: autoAuthz.error || 'CREDIT_OR_TIER_REQUIRED' };
-    }
-  }
+        ).catch(() => { }) : Promise.resolve()
+      ]);
+    };
 
-  // 5. Log execution in threads so dashboard / templates live tracking picks it up instantly
-  const workflowId = resolveWorkflowId(n8nCfg, templateId);
-  try {
-    await db.collection('threads').updateOne(
-      { threadId },
-      {
-        $set: {
-          threadId,
-          userId,
-          userEmail: String(userEmail || '').toLowerCase(),
-          title: `${meta.title} (Day ${completedDays})`,
-          templateId,
-          ...(workflowId ? { workflowId } : {}),
-          status: 'GENERATING',
-          isAutonomousDaily: true,
-          creditTxRef: autoRefId,
-          creditCost: autoAuthz.creditCost,
-          updatedAt: new Date()
+    let res;
+    let respText = '';
+    try {
+      res = await fetch(webhookUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-webhook-secret': webhookSecret
         },
-        $setOnInsert: {
-          createdAt: new Date(),
-          messages: [
-            {
-              role: 'system',
-              content: `Autonomous 24h Video Engine dispatched for Day ${completedDays}/${totalDays || '∞'}. Topic: ${displayPrompt || nextTopic || 'AI Auto-Brainstorm'}. Target Channel: ${userYouTubeChannelTitle || 'None'}. Voice: ${chosenVoiceId}.`,
-              timestamp: new Date().toISOString()
-            }
-          ]
-        }
-      },
-      { upsert: true }
-    );
+        body: postData
+      });
+      respText = await res.text();
+    } catch (dispatchErr) {
+      await recordDispatchFailure(`Autopilot webhook network failure: ${dispatchErr.message}`);
+      throw dispatchErr;
+    }
 
-    // Record in template_generations collection for unified quota & analytics auditing
-    await db.collection('template_generations').insertOne({
-      userId,
-      userEmail: String(userEmail || '').toLowerCase(),
-      templateId,
-      ...(workflowId ? { workflowId } : {}),
-      templateTitle: meta.title,
-      threadId,
-      prompt: displayPrompt || nextTopic,
-      channelTitle: userYouTubeChannelTitle || null,
-      channelId: userYouTubeChannelId || null,
-      createdAt: new Date(),
-      status: 'GENERATING',
-      isAutonomousDaily: true,
-      creditTxRef: autoRefId,
-      creditCost: autoAuthz.creditCost,
-      resetByAdmin: false
+    console.log(`[template-automation] n8n response: ${res.status} ${respText.slice(0, 100)}`);
+    if (!res.ok) {
+      await recordDispatchFailure(`n8n webhook returned HTTP ${res.status}: ${respText.slice(0, 120)}`);
+      throw new Error(`n8n webhook returned HTTP ${res.status}`);
+    }
+
+    // 7. Calculate Next Run (anchored to user's selected scheduleTime & timezone)
+    const now = new Date();
+    const intervalHours = Number(automation.intervalHours) || 24;
+    const nextRunAt = computeNextScheduledRun({
+      scheduleTime: automation.scheduleTime,
+      timezone: automation.timezone,
+      intervalHours,
+      fromDate: now,
+      advanceNextCycle: !isManualTrigger || !automation.nextRunAt || new Date(automation.nextRunAt) <= now
     });
-  } catch (err) {
-    console.warn('[template-automation] DB tracking write error:', err.message);
-  }
+    const isFinished = totalDays > 0 && completedDays >= totalDays;
+    const newStatus = isFinished ? 'COMPLETED' : automation.status;
 
-  // 6. Call n8n Webhook
-  console.log(`[template-automation] Dispatching Day ${completedDays} to n8n webhook: ${webhookUrl}`);
-  const recordDispatchFailure = async (errMsg) => {
-    const failTime = new Date();
-    const failedHist = {
+    const historyItem = {
       day: completedDays,
       topic: displayPrompt || nextTopic || '(AI Auto-Brainstorm)',
       threadId,
       templateId,
       ...(workflowId ? { workflowId } : {}),
       channelTitle: userYouTubeChannelTitle || 'Auto-Upload',
-      executedAt: failTime,
-      status: 'FAILED',
-      errorMessage: errMsg,
+      executedAt: now,
+      status: 'GENERATING',
+      uploadStatus: autoUploadToYouTube ? 'PENDING' : 'SKIPPED',
       creditCost: autoAuthz.creditCost,
       isManualTrigger
     };
-    await Promise.all([
-      db.collection('threads').updateOne(
-        { threadId },
-        { $set: { status: 'FAILED', errorMessage: errMsg, detailedError: errMsg, updatedAt: failTime } }
-      ).catch(() => {}),
-      db.collection('template_generations').updateMany(
-        { threadId },
-        { $set: { status: 'failed', errorMessage: errMsg, refunded: true, updatedAt: failTime } }
-      ).catch(() => {}),
-      reconcileGenerationRefund(db, {
-        referenceId: autoRefId,
-        reason: errMsg
-      }).catch(() => {}),
-      automation._id ? db.collection('template_automations').updateOne(
-        { _id: automation._id },
-        {
-          $set: {
-            lastRunAt: failTime,
-            nextRunAt: computeNextScheduledRun({
-              scheduleTime: automation.scheduleTime,
-              timezone: automation.timezone,
-              intervalHours: Number(automation.intervalHours) || 24,
-              fromDate: failTime,
-              advanceNextCycle: !isManualTrigger
-            }),
-            updatedAt: failTime
+
+    // 8. Update Automation Document
+    await db.collection('template_automations').updateOne(
+      { _id: automation._id },
+      {
+        $set: {
+          completedDays,
+          upcomingTopics: updatedUpcomingTopics,
+          lastRunAt: now,
+          nextRunAt: isFinished ? null : nextRunAt,
+          status: newStatus,
+          updatedAt: now
+        },
+        $push: {
+          topicsHistory: {
+            $each: [historyItem],
+            $slice: -50 // keep last 50 history entries
           },
-          $push: {
-            topicsHistory: { $each: [failedHist], $slice: -50 },
-            executionLogs: {
-              $each: [{ timestamp: failTime, status: 'failed', day: completedDays, threadId, message: errMsg }],
-              $slice: -30
-            }
+          executionLogs: {
+            $each: [{
+              timestamp: now,
+              status: 'success',
+              day: completedDays,
+              threadId,
+              message: `Dispatched video for Day ${completedDays}. Topic: "${nextTopic || 'Auto-Brainstorm'}"`
+            }],
+            $slice: -30
           }
         }
-      ).catch(() => {}) : Promise.resolve()
-    ]);
-  };
-
-  let res;
-  let respText = '';
-  try {
-    res = await fetch(webhookUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-webhook-secret': webhookSecret
-      },
-      body: postData
-    });
-    respText = await res.text();
-  } catch (dispatchErr) {
-    await recordDispatchFailure(`Autopilot webhook network failure: ${dispatchErr.message}`);
-    throw dispatchErr;
-  }
-
-  console.log(`[template-automation] n8n response: ${res.status} ${respText.slice(0, 100)}`);
-  if (!res.ok) {
-    await recordDispatchFailure(`n8n webhook returned HTTP ${res.status}: ${respText.slice(0, 120)}`);
-    throw new Error(`n8n webhook returned HTTP ${res.status}`);
-  }
-
-  // 7. Calculate Next Run (anchored to user's selected scheduleTime & timezone)
-  const now = new Date();
-  const intervalHours = Number(automation.intervalHours) || 24;
-  const nextRunAt = computeNextScheduledRun({
-    scheduleTime: automation.scheduleTime,
-    timezone: automation.timezone,
-    intervalHours,
-    fromDate: now,
-    advanceNextCycle: !isManualTrigger || !automation.nextRunAt || new Date(automation.nextRunAt) <= now
-  });
-  const isFinished = totalDays > 0 && completedDays >= totalDays;
-  const newStatus = isFinished ? 'COMPLETED' : automation.status;
-
-  const historyItem = {
-    day: completedDays,
-    topic: displayPrompt || nextTopic || '(AI Auto-Brainstorm)',
-    threadId,
-    templateId,
-    ...(workflowId ? { workflowId } : {}),
-    channelTitle: userYouTubeChannelTitle || 'Auto-Upload',
-    executedAt: now,
-    status: 'GENERATING',
-    uploadStatus: autoUploadToYouTube ? 'PENDING' : 'SKIPPED',
-    creditCost: autoAuthz.creditCost,
-    isManualTrigger
-  };
-
-  // 8. Update Automation Document
-  await db.collection('template_automations').updateOne(
-    { _id: automation._id },
-    {
-      $set: {
-        completedDays,
-        upcomingTopics: updatedUpcomingTopics,
-        lastRunAt: now,
-        nextRunAt: isFinished ? null : nextRunAt,
-        status: newStatus,
-        updatedAt: now
-      },
-      $push: {
-        topicsHistory: {
-          $each: [historyItem],
-          $slice: -50 // keep last 50 history entries
-        },
-        executionLogs: {
-          $each: [{
-            timestamp: now,
-            status: 'success',
-            day: completedDays,
-            threadId,
-            message: `Dispatched video for Day ${completedDays}. Topic: "${nextTopic || 'Auto-Brainstorm'}"`
-          }],
-          $slice: -30
-        }
       }
-    }
-  );
+    );
 
-  return {
-    success: true,
-    threadId,
-    dayNumber: completedDays,
-    totalDays,
-    topic: nextTopic || 'AI Auto-Brainstorm',
-    channelTitle: userYouTubeChannelTitle,
-    autoUploadToYouTube,
-    nextRunAt: isFinished ? null : nextRunAt,
-    isFinished,
-    status: newStatus,
-    creditCost: autoAuthz.creditCost,
-    billing: autoAuthz.billing || null
-  };
+    return {
+      success: true,
+      threadId,
+      dayNumber: completedDays,
+      totalDays,
+      topic: nextTopic || 'AI Auto-Brainstorm',
+      channelTitle: userYouTubeChannelTitle,
+      autoUploadToYouTube,
+      nextRunAt: isFinished ? null : nextRunAt,
+      isFinished,
+      status: newStatus,
+      creditCost: autoAuthz.creditCost,
+      billing: autoAuthz.billing || null
+    };
   } finally {
     await releaseDistributedLock(db, autoLockKey, autoLock.ownerId);
   }
@@ -1025,12 +1025,12 @@ export const handler = async (event) => {
                     nextRunAt: curQuota.nextResetTime
                       ? new Date(curQuota.nextResetTime)
                       : computeNextScheduledRun({
-                          scheduleTime: item.scheduleTime,
-                          timezone: item.timezone,
-                          intervalHours: item.intervalHours || 24,
-                          fromDate: now,
-                          advanceNextCycle: true
-                        }),
+                        scheduleTime: item.scheduleTime,
+                        timezone: item.timezone,
+                        intervalHours: item.intervalHours || 24,
+                        fromDate: now,
+                        advanceNextCycle: true
+                      }),
                     updatedAt: new Date()
                   },
                   $push: {
@@ -1403,7 +1403,7 @@ export const handler = async (event) => {
         const now = new Date();
         let nextRunAt = autoDoc?.nextRunAt || null;
 
-        if (payload.nextRunAt) {
+        if (payload.nextRunAt && !timingChanged) {
           nextRunAt = new Date(payload.nextRunAt);
         } else if (requestedStatus === 'ACTIVE') {
           if (payload.scheduleImmediate) {
@@ -1417,6 +1417,14 @@ export const handler = async (event) => {
               advanceNextCycle: false
             });
           }
+        } else if (timingChanged) {
+          nextRunAt = computeNextScheduledRun({
+            scheduleTime,
+            timezone,
+            intervalHours,
+            fromDate: now,
+            advanceNextCycle: false
+          });
         }
 
         const updateData = {

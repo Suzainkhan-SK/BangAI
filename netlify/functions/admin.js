@@ -245,7 +245,7 @@ async function pushSystemKeysToModalClusters(payload, { timeoutMs = 12000, waitF
   if (waitForAll) {
     return Promise.all(MODAL_SYSTEM_KEY_ENDPOINTS.map(runOne));
   }
-  MODAL_SYSTEM_KEY_ENDPOINTS.forEach((ep) => { runOne(ep).catch(() => {}); });
+  MODAL_SYSTEM_KEY_ENDPOINTS.forEach((ep) => { runOne(ep).catch(() => { }); });
   return [];
 }
 
@@ -266,7 +266,7 @@ export async function handler(event) {
   const clientIp = event.headers['x-forwarded-for'] || event.headers['client-ip'] || 'unknown';
   let body = {};
   if (event.body) {
-    try { body = JSON.parse(event.body); } catch (e) {}
+    try { body = JSON.parse(event.body); } catch (e) { }
   }
 
   const query = { ...(event.queryStringParameters || {}) };
@@ -1956,7 +1956,7 @@ export async function handler(event) {
                   if (parsedU.hostname.includes('docs.wizzx.ai') && parsedU.pathname && parsedU.pathname.length > 1 && !u.endsWith('.md') && !u.endsWith('.txt') && !u.endsWith('.json')) {
                     fetchUrl = u.replace(/\/$/, '') + '.md';
                   }
-                } catch {}
+                } catch { }
                 let sRes = await fetch(fetchUrl, {
                   headers: {
                     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko)',
@@ -1971,7 +1971,7 @@ export async function handler(event) {
                     try {
                       const jsonObj = JSON.parse(rawText);
                       return `=== REAL-TIME API RESPONSE FROM URL: ${u} ===\n${JSON.stringify(jsonObj, null, 2).slice(0, 5000)}\n======================================================`;
-                    } catch {}
+                    } catch { }
                   }
                   const isHtml = contentType.includes('html') || rawText.includes('<html');
                   let clean = rawText;
@@ -1986,7 +1986,7 @@ export async function handler(event) {
                   }
                   return `=== REAL-TIME SCRAPED DOCUMENTATION FROM URL: ${u} ===\n${clean.slice(0, 5000)}\n======================================================`;
                 }
-              } catch {}
+              } catch { }
               return null;
             });
 
@@ -1995,7 +1995,7 @@ export async function handler(event) {
               new Promise(r => setTimeout(() => r([]), 3500))
             ]);
             scrapedDocsContext = (scrapeResults || []).filter(Boolean).join('\n\n');
-          } catch {}
+          } catch { }
         }
 
         // Load current system state and securely stored keys as context for the AI
@@ -2013,7 +2013,7 @@ export async function handler(event) {
               { $set: { key: detectedKey, updatedAt: new Date().toISOString() } },
               { upsert: true }
             );
-          } catch {}
+          } catch { }
         }
 
         const allModels = archConfigDoc?.models || [];
@@ -2136,12 +2136,12 @@ CURRENT DATABASE STATE:
 ${currentState.modelsSummary.map(m => `  * [${m.provider}] "${m.name}" (ID: "${m.id}", Slug: "${m.providerModelId}", Type: "${m.type}", Credits: 1K=${m.creditsByResolution?.['1K'] || m.credits}, 2K=${m.creditsByResolution?.['2K'] || m.credits}, 4K=${m.creditsByResolution?.['4K'] || m.credits}${m.endpointOverride ? `, CustomEndpoint: "${m.endpointOverride}"` : ''})`).join('\n')}
 - Models Grouped by Provider (Use to answer any studio queries):
 ${Object.entries(
-  currentState.modelsSummary.reduce((acc, m) => {
-    acc[m.provider] = acc[m.provider] || [];
-    acc[m.provider].push(m);
-    return acc;
-  }, {})
-).map(([prov, provModels]) => `  • Provider "${prov}" (${provModels.length} models):
+          currentState.modelsSummary.reduce((acc, m) => {
+            acc[m.provider] = acc[m.provider] || [];
+            acc[m.provider].push(m);
+            return acc;
+          }, {})
+        ).map(([prov, provModels]) => `  • Provider "${prov}" (${provModels.length} models):
 ${provModels.map(m => `    - "${m.name}" (Slug: "${m.providerModelId}", Type: "${m.type}", 1K: ${m.creditsByResolution?.['1K'] || m.credits}cr, 2K: ${m.creditsByResolution?.['2K'] || m.credits}cr, 4K: ${m.creditsByResolution?.['4K'] || m.credits}cr)`).join('\n')}`).join('\n\n')}
 - Provider Keys In Vault: ${currentState.providerKeys.join(', ') || 'none'}
 ${detectedKey ? `- API Key Detected from User Message: "${detectedKey}"` : ''}
@@ -2268,7 +2268,7 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
           try {
             const llmDoc = await db.collection('api_keys').findOne({ _id: 'primary_llm_keys' });
             if (llmDoc?.pool?.length) XKIRO_KEYS.push(...llmDoc.pool.filter(k => !XKIRO_KEYS.includes(k)));
-          } catch {}
+          } catch { }
 
           const XKIRO_BASE = process.env.XKIRO_BASE_URL || 'https://api.xkiro.com/v1';
           const MODELS_TO_TRY = ['mistralai/mistral-large-2512', 'qwen/qwen3.8-max:free'];
@@ -2338,7 +2338,7 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
             customProviders[pcfg.id] = { ...pcfg };
 
             const sysUpdate = { customProviders, updatedAt: new Date().toISOString() };
-            
+
             // Always ensure the new/configured provider is added to fallbackChain!
             const fallbackChain = Array.isArray(curSysDoc?.fallbackChain) ? [...curSysDoc.fallbackChain] : ['topview.ai', 'wizzx.ai', 'kie.ai', 'fal.ai', 'replicate', 'together', 'openai'];
             if (archReply.setAsPrimary) {
@@ -3736,7 +3736,7 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
             { _id: 'thumbnail_keys' },
             { $unset: { [`providers.${providerId}`]: '' } }
           );
-        } catch {}
+        } catch { }
 
         await logAdminAction(db, 'DELETE_THUMBNAIL_PROVIDER', { providerId }, clientIp);
 
@@ -3785,7 +3785,7 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
           if (sysDoc?.customProviders?.[provider]) {
             customProv = sysDoc.customProviders[provider];
           }
-        } catch {}
+        } catch { }
 
         let effectiveBalanceUrl = balanceUrl || customProv?.balanceUrl;
         let effectiveMethod = balanceMethod || customProv?.balanceMethod || 'GET';
@@ -4274,7 +4274,7 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
         const usersCol = db.collection('users');
         const billingCfg = await getBillingConfig(db);
         const updateObj = { updatedAt: new Date().toISOString() };
-        
+
         if (name !== undefined) updateObj.name = String(name).trim();
         if (tier || plan) {
           const chosenPlan = tier || plan;
@@ -4524,7 +4524,7 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
         let dbStats = { ok: 1, collections: 7, connections: 4, dataSize: 4800000 };
         try {
           dbStats = await db.command({ dbStats: 1 });
-        } catch (e) {}
+        } catch (e) { }
 
         return {
           statusCode: 200,
@@ -5191,7 +5191,7 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
             try {
               const p = JSON.parse(searchResult.content[0].text);
               list = p.data || p;
-            } catch (e) {}
+            } catch (e) { }
           }
 
           const viralMatch = list.find(w => w.name && /viral\s*all-in-one/i.test(w.name));
@@ -8226,7 +8226,7 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
 
         try {
           await Promise.allSettled(updates);
-        } catch (e) {}
+        } catch (e) { }
 
         await logAdminAction(db, 'NETLIFY_ENV_KEYS_SYNCED', { count: updates.length }, clientIp);
 
@@ -8910,11 +8910,11 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
         if (newStatus === 'ACTIVE' && (!nextRunAt || new Date(nextRunAt) <= now)) {
           nextRunAt = current.scheduleTime
             ? computeNextScheduledRun({
-                scheduleTime: current.scheduleTime,
-                timezone: current.timezone || 'UTC',
-                intervalHours: Number(current.intervalHours || 24),
-                fromDate: now
-              })
+              scheduleTime: current.scheduleTime,
+              timezone: current.timezone || 'UTC',
+              intervalHours: Number(current.intervalHours || 24),
+              fromDate: now
+            })
             : new Date(now.getTime() + 24 * 60 * 60 * 1000);
         }
 
@@ -9828,7 +9828,7 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
           const allDocs = await keysCol.find({}).toArray();
           const fullKeyMap = buildBangAiSystemKeyMap(allDocs);
           await pushSystemKeysToModalClusters({ keys: fullKeyMap });
-        } catch (_) {}
+        } catch (_) { }
 
         await logAdminAction(db, 'UPDATE_STOCK_STUDIO_SETTINGS', { stockStudio, activeCluster }, clientIp);
 
@@ -10039,7 +10039,7 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
               'x-cron-secret': process.env.SHORTSAI_WEBHOOK_SECRET || 's-vshorts-sec-9a8b7c6d5e4f3a2b1c0'
             },
             body: JSON.stringify({ action: 'process-due' })
-          }).catch(() => {});
+          }).catch(() => { });
         }
 
         // Resolve active Modal cluster endpoint
@@ -10067,7 +10067,7 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
               const p = await mRes.json();
               taskStatusMap.set(tid, p?.data || p || {});
             }
-          } catch (_) {}
+          } catch (_) { }
         }));
 
         // Enrich with user information, real-time render statuses, and connected YouTube channels
@@ -10129,7 +10129,7 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
                   }
                 }
               );
-            } catch (_) {}
+            } catch (_) { }
           }
 
           // Reconcile completed topics array
@@ -10451,7 +10451,7 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
           if (mcpToken) {
             await callN8nMcp(activeHost, mcpToken, 'publish_workflow', { workflowId });
           }
-        } catch (_) {}
+        } catch (_) { }
 
         await logAdminAction(db, 'TOGGLE_WORKFLOW_ERROR_PROTECTION', { workflowId, protect, errorWorkflow: protect ? ERROR_WORKFLOW_ID : null }, clientIp);
 
@@ -10702,7 +10702,7 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
               previousPlan: u.plan || u.tier || 'legacy'
             },
             createdAt: now
-          }).catch(() => {});
+          }).catch(() => { });
 
           migratedCount++;
           details.push({ email: u.email, beforeCredits: before.totalCredits, afterCredits: finalCredits, planId: 'free' });

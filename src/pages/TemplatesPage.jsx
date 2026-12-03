@@ -658,6 +658,9 @@ export default function TemplatesPage({
         const merged = hydrateAutomationItem({ ...existingForTpl, ...cardOverrides });
         setActiveAutomationId(merged.id || null);
         setAutomationConfig(merged);
+        setShowAutomateModal(true);
+        fetchAutomationConfig(merged.id || null);
+        return;
       } else {
         setActiveAutomationId('__new__');
         setAutomationConfig(buildDraftAutomation(tplId, cardOverrides));
@@ -709,9 +712,11 @@ export default function TemplatesPage({
       const slotId = automationConfig.id || automationConfig._id || null;
       const isNewDraft = activeAutomationId === '__new__' || !slotId;
 
+      const { nextRunAt: _omitNextRun, lastRunAt: _omitLastRun, topicsHistory: _omitHist, ...safeAutoConfig } = automationConfig;
+
       const payload = {
         action: 'save',
-        ...automationConfig,
+        ...safeAutoConfig,
         ...overrides,
         automationId: isNewDraft ? undefined : slotId,
         createNew: isNewDraft,
