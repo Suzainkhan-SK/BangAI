@@ -75,7 +75,7 @@ export default function Header({
             </div>
             <div style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '6px' }}>
               <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#10b981', display: 'inline-block' }}></span>
-              Grok Imagine 1.5 • Gemini 2.5 • ElevenLabs v2
+              Bang AI Vision • Narrative Core • Studio Voice v2
             </div>
           </div>
         </div>

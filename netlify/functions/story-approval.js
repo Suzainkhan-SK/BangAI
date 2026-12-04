@@ -4,7 +4,7 @@
 // DELETE: Reset/clear thread
 
 import { getDb } from './db.js';
-import { verifyToken } from './google-oauth.js';
+import { verifyToken, getFreshGoogleToken } from './google-oauth.js';
 import { getN8nConfig } from './n8n-config.js';
 import { getDirectExecutionStatus, getLatestWorkflowExecutions } from './n8n-checker.js';
 import { reconcileGenerationRefund, deliverDeveloperWebhook } from './lib/billing-engine.js';
@@ -147,17 +147,12 @@ export const handler = async (event, context) => {
         }
       }
 
-      // 3. Execution stall detection — n8n can timeout/crash silently
-      //    Adaptive per-status timeouts:
-      //    - GENERATING: 60 minutes (1 hour)
-      //    - GENERATING_SCENES: 60 minutes (1 hour)
-      //    - started: 60 minutes (1 hour)
-      //    - RENDERING_VIDEO: 90 minutes (covers long renders + buffers)
+      // 3. Execution stall detection — adaptive 2-hour timeouts for long renders
       const STALL_TIMEOUTS_MS = {
-        started: 60 * 60 * 1000,
-        GENERATING: 60 * 60 * 1000,
-        GENERATING_SCENES: 60 * 60 * 1000,
-        RENDERING_VIDEO: 90 * 60 * 1000
+        started: 120 * 60 * 1000,
+        GENERATING: 120 * 60 * 1000,
+        GENERATING_SCENES: 120 * 60 * 1000,
+        RENDERING_VIDEO: 120 * 60 * 1000
       };
 
       if (latest && ACTIVE_GEN_STATUSES.includes(latest.status)) {
@@ -173,8 +168,8 @@ export const handler = async (event, context) => {
         const detectionEnabled = recoverySettings.enabled !== false;
         const directN8nCheck = recoverySettings.directN8nStatusCheck !== false;
         const cooldownMinutes = Number(recoverySettings.retryCooldownMinutes) > 0 ? Number(recoverySettings.retryCooldownMinutes) : 5;
-        const stallMinutes = Number(recoverySettings.stallTimeoutMinutes) > 0 ? Number(recoverySettings.stallTimeoutMinutes) : 15;
-        const stallTimeout = stallMinutes * 60 * 1000;
+        const configuredMinutes = Number(recoverySettings.stallTimeoutMinutes) > 0 ? Number(recoverySettings.stallTimeoutMinutes) : 120;
+        const stallTimeout = Math.max(configuredMinutes * 60 * 1000, STALL_TIMEOUTS_MS[latest.status] || 120 * 60 * 1000);
         const autoRefund = recoverySettings.autoRefundCredits !== false;
         const friendlyMsg = recoverySettings.friendlyErrorMessage ||
           'Our AI rendering engine encountered an unexpected hiccup while processing your video. Don\'t worry — your credit has been 100% preserved and you can retry in 5 minutes.';
@@ -284,6 +279,60 @@ export const handler = async (event, context) => {
       }
 
       if (latest && (READY_STATES.includes(latest.status) || latest.status === 'EXECUTION_TIMEOUT' || latest.status === 'FAILED')) {
+        // Live YouTube processing sync: upgrade PROCESSING -> UPLOADED once YouTube finishes processing
+        const needsYtCheck = latest.status === 'COMPLETED' &&
+          latest.videoId &&
+          (latest.uploadStatus === 'PROCESSING' || latest.ytProcessingStatus === 'processing');
+        const lastYtCheckMs = latest.ytLastCheckedAt ? new Date(latest.ytLastCheckedAt).getTime() : 0;
+        if (needsYtCheck && (!lastYtCheckMs || Date.now() - lastYtCheckMs > 45000)) {
+          try {
+            const ownerFilter = latest.userId
+              ? { $or: [{ userId: latest.userId }, { id: latest.userId }, ...(latest.userEmail ? [{ email: latest.userEmail.toLowerCase() }] : [])] }
+              : (latest.userEmail ? { email: latest.userEmail.toLowerCase() } : null);
+            const ownerDoc = ownerFilter ? await db.collection('users').findOne(ownerFilter) : null;
+            const userChannels = ownerDoc?.youtubeChannels || [];
+            const targetChId = latest.channelId || latest.story?.channelId || latest.story?.userYouTubeChannelId || '';
+            const channelObj = (targetChId && userChannels.find(c => c.channelId === targetChId)) || userChannels.find(c => c.isDefault) || userChannels[0];
+            if (channelObj?.tokens) {
+              const ytAccessToken = await getFreshGoogleToken(channelObj, 'youtubeChannels');
+              if (ytAccessToken) {
+                const ytRes = await fetch(
+                  `https://www.googleapis.com/youtube/v3/videos?part=status,processingDetails,snippet&id=${encodeURIComponent(latest.videoId)}`,
+                  {
+                    headers: { Authorization: `Bearer ${ytAccessToken}` },
+                    signal: AbortSignal.timeout(4000)
+                  }
+                );
+                const ytPatch = { ytLastCheckedAt: new Date() };
+                if (ytRes.ok) {
+                  const ytJson = await ytRes.json();
+                  const item = ytJson?.items?.[0];
+                  if (item) {
+                    const procStatus = item.processingDetails?.processingStatus || null;
+                    const upStatus = item.status?.uploadStatus || null;
+                    const privStatus = item.status?.privacyStatus || null;
+                    const chTitle = item.snippet?.channelTitle || null;
+                    if (procStatus) ytPatch.ytProcessingStatus = procStatus;
+                    if (upStatus) ytPatch.ytUploadStatus = upStatus;
+                    if (privStatus) ytPatch.privacyStatus = privStatus;
+                    if (chTitle) ytPatch.channelTitle = chTitle;
+                    if (procStatus === 'succeeded' || upStatus === 'processed') {
+                      ytPatch.uploadStatus = 'UPLOADED';
+                    } else if (procStatus === 'failed' || upStatus === 'rejected' || upStatus === 'failed') {
+                      ytPatch.uploadStatus = 'FAILED';
+                      ytPatch.uploadError = item.status?.rejectionReason || item.status?.failureReason || 'YouTube processing failed.';
+                    }
+                  }
+                }
+                await threadsCol.updateOne({ threadId }, { $set: ytPatch }).catch(() => {});
+                latest = { ...latest, ...ytPatch };
+              }
+            }
+          } catch (ytErr) {
+            console.warn('[story-approval] Live YouTube status sync notice:', ytErr.message);
+          }
+        }
+
         return {
           statusCode: 200,
           headers: CORS,
@@ -295,6 +344,10 @@ export const handler = async (event, context) => {
             youtubeUrl: latest.youtubeUrl || null,
             videoId: latest.videoId || null,
             threadId: latest.threadId,
+            templateId: latest.templateId || latest.story?.templateId || null,
+            templateName: latest.templateName || latest.story?.templateName || null,
+            channelTitle: latest.channelTitle || latest.targetChannelTitle || latest.story?.channelTitle || latest.story?.userYouTubeChannelTitle || null,
+            privacyStatus: latest.privacyStatus || latest.finalSettings?.privacyStatus || latest.story?.privacyStatus || null,
             status: latest.status,
             title: latest.title || latest.story?.suggestedTitle,
             youtubeDescription: latest.youtubeDescription,
@@ -308,6 +361,7 @@ export const handler = async (event, context) => {
             ytUploadStatus: latest.ytUploadStatus || latest.story?.ytUploadStatus || null,
             ytProcessingStatus: latest.ytProcessingStatus || latest.story?.ytProcessingStatus || null,
             bytesUploaded: latest.bytesUploaded ?? latest.story?.bytesUploaded ?? null,
+            createdAt: latest.createdAt || null,
             criticVerdict: latest.criticVerdict || latest.story?.criticVerdict || null,
             criticScore: latest.criticScore ?? null,
             errorMessage: latest.errorMessage || null,
@@ -413,7 +467,7 @@ export const handler = async (event, context) => {
         messageContent = 'Video generation was cancelled.';
       } else if (data.status === 'EXECUTION_TIMEOUT' || data.status === 'TIMEOUT') {
         status = 'EXECUTION_TIMEOUT';
-        messageContent = `⏱️ **Approval Timed Out (30m):** Generation stopped to preserve resources. You can restart anytime.`;
+        messageContent = `⏱️ **Execution Timed Out:** Generation stopped after the extended 2-hour window. Your credit has been preserved — you can restart anytime.`;
       } else if (data.status === 'DUPLICATE_TOPIC') {
         status = 'DUPLICATE_TOPIC';
         messageContent = `Topic already covered: ${data.matchedTitle || data.message || 'Duplicate topic'}`;
@@ -437,7 +491,7 @@ export const handler = async (event, context) => {
         messageContent = `❌ Video generation error: ${data.errorMessage || 'Failed in media pipeline'}`;
       } else if (['generating_story', 'GENERATING', 'started'].includes(data.status)) {
         status = 'GENERATING';
-        messageContent = data.message || 'Autonomous video pipeline started on n8n Cloud...';
+        messageContent = data.message || 'Autonomous Bang AI video pipeline started...';
       }
 
       const updateDoc = {

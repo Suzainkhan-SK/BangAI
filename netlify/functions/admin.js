@@ -9606,7 +9606,7 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
           enabled: true,
           directN8nStatusCheck: true,
           retryCooldownMinutes: 5,
-          stallTimeoutMinutes: 15,
+          stallTimeoutMinutes: 120,
           autoRefundCredits: true,
           friendlyErrorMessage: "Our AI rendering engine encountered an unexpected hiccup while processing your video. Don't worry — your credit has been 100% preserved and you can retry in 5 minutes."
         };
@@ -9622,7 +9622,7 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
           enabled: body.enabled !== false,
           directN8nStatusCheck: body.directN8nStatusCheck !== false,
           retryCooldownMinutes: Math.max(1, Math.min(60, Number(body.retryCooldownMinutes) || 5)),
-          stallTimeoutMinutes: Math.max(3, Math.min(120, Number(body.stallTimeoutMinutes) || 15)),
+          stallTimeoutMinutes: Math.max(5, Math.min(240, Number(body.stallTimeoutMinutes) || 120)),
           autoRefundCredits: body.autoRefundCredits !== false,
           friendlyErrorMessage: body.friendlyErrorMessage || "Our AI rendering engine encountered an unexpected hiccup while processing your video. Don't worry — your credit has been 100% preserved and you can retry in 5 minutes.",
           updatedAt: new Date().toISOString(),

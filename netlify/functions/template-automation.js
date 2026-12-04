@@ -153,11 +153,11 @@ function buildOwnedAutomationFilter(automationId, userId, userEmail) {
   }
 }
 
-const PENDING_HISTORY_STATES = new Set(['dispatched', 'started', 'GENERATING', 'UPLOADING_YOUTUBE', 'processing', '']);
+const PENDING_HISTORY_STATES = new Set(['dispatched', 'started', 'GENERATING', 'GENERATING_SCENES', 'RENDERING_VIDEO', 'UPLOADING', 'UPLOADING_YOUTUBE', 'processing', '']);
 const FAILURE_HISTORY_STATES = new Set(['FAILED', 'failed', 'RENDER_FAILED', 'EXECUTION_TIMEOUT', 'UPLOAD_FAILED', 'error']);
-const STALL_TIMEOUT_MS = 30 * 60 * 1000;
+const STALL_TIMEOUT_MS = 120 * 60 * 1000;
 
-/** Reconciles topicsHistory statuses against threads, template_generations, n8n execution state, and 30m timeouts. */
+/** Reconciles topicsHistory statuses against threads, template_generations, pipeline execution state, and 2h timeouts. */
 export async function reconcileAutomationHistory(db, autoDoc) {
   if (!autoDoc || !Array.isArray(autoDoc.topicsHistory) || autoDoc.topicsHistory.length === 0) {
     return autoDoc;
@@ -229,7 +229,7 @@ export async function reconcileAutomationHistory(db, autoDoc) {
           });
           if (matchedExec && ['error', 'crashed', 'canceled'].includes(String(matchedExec.status || '').toLowerCase())) {
             const execDetail = await getDirectExecutionStatus(matchedExec.id).catch(() => null);
-            const rawErr = execDetail?.error?.message || `n8n workflow execution ${matchedExec.id} ${matchedExec.status}`;
+            const rawErr = execDetail?.error?.message || `Bang AI pipeline execution ${matchedExec.id} ${matchedExec.status}`;
             resolvedStatus = matchedExec.status === 'canceled' ? 'CANCELLED' : 'FAILED';
             errorMessage = errorMessage || rawErr;
             if (h.threadId) {
@@ -252,22 +252,22 @@ export async function reconcileAutomationHistory(db, autoDoc) {
         }
       }
 
-      // 30-minute stall guard when n8n never completed or called back
+      // 2-hour stall guard when pipeline never completed or called back
       if (PENDING_HISTORY_STATES.has(resolvedStatus) && ageMs > STALL_TIMEOUT_MS) {
         resolvedStatus = 'EXECUTION_TIMEOUT';
-        errorMessage = errorMessage || 'Generation did not finish within 30 minutes (timed out or errored before callback).';
+        errorMessage = errorMessage || 'Generation did not finish within 2 hours (timed out or errored before callback).';
         if (h.threadId) {
           resolvedAnyRefund = true;
           await Promise.all([
             db.collection('threads').updateOne(
-              { threadId: h.threadId, status: { $in: ['started', 'GENERATING', 'dispatched'] } },
+              { threadId: h.threadId, status: { $in: ['started', 'GENERATING', 'GENERATING_SCENES', 'RENDERING_VIDEO', 'dispatched'] } },
               { $set: { status: 'EXECUTION_TIMEOUT', errorMessage, updatedAt: new Date() } }
             ).catch(() => { }),
             db.collection('template_generations').updateMany(
               { threadId: h.threadId, status: { $nin: ['COMPLETED', 'failed', 'FAILED'] } },
               { $set: { status: 'failed', errorMessage, refunded: true, updatedAt: new Date() } }
             ).catch(() => { }),
-            reconcileGenerationRefund(db, { threadId: h.threadId, reason: 'Autopilot 30m stall timeout auto-refund' }).catch(() => { })
+            reconcileGenerationRefund(db, { threadId: h.threadId, reason: 'Autopilot 2h stall timeout auto-refund' }).catch(() => { })
           ]);
         }
       }

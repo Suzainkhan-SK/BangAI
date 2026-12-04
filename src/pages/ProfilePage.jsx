@@ -1009,7 +1009,7 @@ export default function ProfilePage({ user, onNavigateToDashboard, onNavigateToS
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '14px' }}>
             <input
               type="text"
-              placeholder="Key label (e.g. n8n Production)"
+              placeholder="Key label (e.g. Production Pipeline)"
               value={newKeyName}
               onChange={(e) => setNewKeyName(e.target.value)}
               style={{ flex: 1, minWidth: '200px', padding: '9px 12px', borderRadius: '10px', background: 'var(--bg-input)', border: '1px solid var(--border-medium)', color: 'var(--text-primary)', fontSize: '13px' }}

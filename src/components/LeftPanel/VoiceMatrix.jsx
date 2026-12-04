@@ -158,7 +158,7 @@ export default function VoiceMatrix({ selectedVoiceId, onSelectVoice, voiceSpeed
 
     if (generatingVoiceId) return;
 
-    const textToSpeak = customText.trim() || voice.sampleText || voice.description || 'Welcome to Bang AI Studio with ElevenLabs synthesis.';
+    const textToSpeak = customText.trim() || voice.sampleText || voice.description || 'Welcome to Bang AI Studio neural voice synthesis.';
     
     // Prime audio synchronously during click gesture
     setPreviewError(null);
@@ -264,7 +264,7 @@ export default function VoiceMatrix({ selectedVoiceId, onSelectVoice, voiceSpeed
           >
             <span>{p.icon}</span>
             <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {p.id === 'all' ? 'All' : (p.id === 'elevenlabs' ? 'Native (23)' : 'Premium (9.6k)')}
+              {p.id === 'all' ? 'All' : (p.id === 'elevenlabs' ? 'Native (23)' : 'Pro (9.6k)')}
             </span>
           </button>
         ))}

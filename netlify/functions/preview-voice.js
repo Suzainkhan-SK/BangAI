@@ -171,7 +171,7 @@ export const handler = async (event) => {
           body: JSON.stringify({
             success: false,
             status: 'error',
-            error: statusData.movie?.error || 'JSON2Video voice rendering failed'
+            error: statusData.movie?.error || 'Bang AI voice rendering failed'
           })
         };
       }
@@ -269,7 +269,7 @@ export const handler = async (event) => {
 
           if (!res.ok) {
             const errText = await res.text().catch(() => '');
-            throw new Error(`ElevenLabs HTTP ${res.status}: ${errText}`);
+            throw new Error(`Studio voice synthesis failed (HTTP ${res.status}): ${errText}`);
           }
 
           const arrayBuffer = await res.arrayBuffer();
@@ -327,7 +327,7 @@ export const handler = async (event) => {
 
         const createData = await createRes.json();
         if (!createData.success || !createData.project) {
-          throw new Error(createData.message || createData.error || 'Failed to submit voice render job to JSON2Video');
+          throw new Error(createData.message || createData.error || 'Failed to submit voice render job');
         }
 
         const projectId = createData.project;
@@ -358,7 +358,7 @@ export const handler = async (event) => {
             break;
           }
           if (statusData.movie?.status === 'error') {
-            throw new Error(`JSON2Video rendering failed: ${statusData.movie?.error || 'Unknown error'}`);
+            throw new Error(`Voice rendering failed: ${statusData.movie?.error || 'Unknown error'}`);
           }
         }
 

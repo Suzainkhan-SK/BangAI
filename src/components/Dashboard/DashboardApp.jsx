@@ -256,13 +256,13 @@ export default function DashboardApp({
     if (ACTIVE_STATUSES.includes(s)) {
       setIsGenerating(true);
       if (s === 'RENDERING_VIDEO') {
-        setGenerationStage('Autonomous 1080p video rendering dispatched on n8n Cloud...');
+        setGenerationStage('Autonomous HD video rendering dispatched on Bang AI Cloud...');
       } else if (s === 'GENERATING_SCENES') {
-        setGenerationStage('Generating 5-scene master screenplay in n8n Cloud...');
+        setGenerationStage('Generating master screenplay in Bang AI Cloud...');
       } else if (refiningStartTimeRef.current > 0) {
         // Keep existing refinement stage message
       } else {
-        setGenerationStage('Connecting to n8n Cloud Pipeline...');
+        setGenerationStage('Connecting to Bang AI Cloud Pipeline...');
       }
     } else if (refiningStartTimeRef.current > 0) {
       // User is actively refining — keep animation alive!
@@ -300,13 +300,36 @@ export default function DashboardApp({
         if (res.ok) {
           const data = await res.json();
           if (Array.isArray(data.threads)) {
-            // Replace with user's verified threads (clean isolation)
-            setPastShorts(data.threads);
-            try {
-              const uid = user?.id || user?.userId || user?._id || '';
-              const key = getThreadCacheKey(uid);
-              localStorage.setItem(key, JSON.stringify(data.threads));
-            } catch (e) {}
+            // Replace with user's verified threads, deduplicated by threadId and preserving fresher local state if newer
+            setPastShorts(prev => {
+              const seen = new Set();
+              const byId = new Map();
+              data.threads.forEach(item => {
+                const tid = item?.threadId || item?.id;
+                if (tid && !seen.has(tid)) {
+                  seen.add(tid);
+                  byId.set(tid, item);
+                }
+              });
+              (Array.isArray(prev) ? prev : []).forEach(localItem => {
+                const tid = localItem?.threadId || localItem?.id;
+                if (!tid) return;
+                const remoteItem = byId.get(tid);
+                if (!remoteItem) {
+                  // Keep recently created local active/completed threads not yet returned by initial snapshot
+                  const ageMs = localItem.updatedAt ? Date.now() - new Date(localItem.updatedAt).getTime() : 999999;
+                  if (ageMs < 5 * 60 * 1000) byId.set(tid, localItem);
+                } else if (localItem.status === 'COMPLETED' && remoteItem.status !== 'COMPLETED') {
+                  byId.set(tid, { ...remoteItem, ...localItem });
+                }
+              });
+              const merged = Array.from(byId.values());
+              try {
+                const key = getThreadCacheKey(uid);
+                localStorage.setItem(key, JSON.stringify(merged));
+              } catch (e) {}
+              return merged;
+            });
           }
         }
       } catch (err) {
@@ -386,8 +409,8 @@ export default function DashboardApp({
         if (status === 'GENERATING_SCENES' || status === 'RENDERING_VIDEO' || status === 'GENERATING') {
           setIsGenerating(true);
           const stageMsg = status === 'RENDERING_VIDEO'
-            ? 'Autonomous 1080p video rendering dispatched on n8n Cloud...'
-            : (status === 'GENERATING_SCENES' ? 'Generating 5-scene master screenplay in n8n Cloud...' : 'Connecting to n8n Cloud Pipeline...');
+            ? 'Autonomous HD video rendering running in Bang AI Cloud...'
+            : (status === 'GENERATING_SCENES' ? 'Generating master screenplay in Bang AI Cloud...' : 'Connecting to Bang AI Cloud Pipeline...');
           setGenerationStage(stageMsg);
           setPastShorts(prev => prev.map(t => {
             if (t.threadId !== activeThreadId && t.id !== activeThreadId) return t;
@@ -456,8 +479,8 @@ export default function DashboardApp({
               ...t,
               status: status,
               errorMessage: data.errorMessage || (status === 'EXECUTION_TIMEOUT'
-                ? 'Workflow execution timed out or stalled. Please retry.'
-                : 'n8n workflow execution was cancelled or timed out. Please check your n8n Cloud settings and retry.'),
+                ? 'Video generation timed out after the extended 2-hour window. Please retry.'
+                : 'Bang AI pipeline execution was temporarily unavailable. Please retry.'),
               canRetryAt: data.canRetryAt || null,
               messages: existing.some(m => m.content === msgText) ? existing : [...existing, { role: 'assistant', content: msgText }]
             };
@@ -504,10 +527,11 @@ export default function DashboardApp({
             const realUrl = data.youtubeUrl || data.story?.youtubeUrl || t.youtubeUrl;
             const hasVideoId = !!(data.videoId || data.story?.videoId || t.videoId);
             const msgText = (realUrl && hasVideoId)
-              ? `🎉 **Video Uploaded to YouTube!**\n📺 ${realUrl}`
+              ? `🎉 **Video Uploaded to YouTube!**\n\n📺 ${realUrl}`
               : `🎉 **Video Render Complete!**`;
-            // Never invent a score here — surface whatever the workflow
-            // actually reported, and keep the previous value otherwise.
+            const hasCompletionMsg = realUrl
+              ? existing.some(m => (m.youtubeUrl === realUrl) || (m.content || '').includes(realUrl))
+              : existing.some(m => (m.content || '').includes('Video Render Complete'));
             const reportedScore = Number(
               data.criticScore ?? data.story?.criticScore ?? data.viralityScore ?? data.story?.viralityScore
             );
@@ -518,6 +542,12 @@ export default function DashboardApp({
               criticVerdict: data.criticVerdict || data.story?.criticVerdict || t.criticVerdict || null,
               finalSettings: data.finalSettings || data.story?.finalSettings || t.finalSettings || null,
               scenesSource: data.scenesSource || data.story?.scenesSource || t.scenesSource || null,
+              templateId: data.templateId || data.story?.templateId || t.templateId || null,
+              templateName: data.templateName || data.story?.templateName || t.templateName || null,
+              channelTitle: data.channelTitle || data.story?.channelTitle || t.channelTitle || null,
+              privacyStatus: data.privacyStatus || data.finalSettings?.privacyStatus || data.story?.privacyStatus || t.privacyStatus || null,
+              createdAt: data.createdAt || t.createdAt || null,
+              updatedAt: data.updatedAt || t.updatedAt || null,
               uploadStatus: data.uploadStatus || data.story?.uploadStatus || t.uploadStatus || (realUrl ? 'UPLOADED' : 'PENDING'),
               uploadError: data.uploadError !== undefined ? data.uploadError : (data.story?.uploadError ?? t.uploadError ?? null),
               ytUploadStatus: data.ytUploadStatus || data.story?.ytUploadStatus || t.ytUploadStatus || null,
@@ -530,19 +560,18 @@ export default function DashboardApp({
               scenes: data.scenes || data.story?.scenes || t.scenes,
               youtubeDescription: data.youtubeDescription || data.story?.youtubeDescription || t.youtubeDescription,
               tags: data.tags || data.story?.tags || t.tags,
-              messages: existing.some(m => m.content === msgText) ? existing : [...existing, { role: 'assistant', content: msgText }]
+              messages: hasCompletionMsg ? existing : [...existing, { role: 'assistant', youtubeUrl: realUrl || null, content: msgText }]
             };
           }));
           return;
         }
 
         // ── SCENES READY (Stage 2) ───────────────────────────────────
-        // Guard against stale SCENES_READY_FOR_APPROVAL when user already approved Stage 2 for video rendering
+        // Guard against stale SCENES_READY_FOR_APPROVAL when user already approved Stage 2 for video rendering (2h window)
         const timeSinceScenesApproval = Date.now() - lastScenesApprovalTimeRef.current;
-        if (lastScenesApprovalTimeRef.current > 0 && timeSinceScenesApproval < 3600000) {
-          console.log('[Website] Skipping stale SCENES_READY_FOR_APPROVAL — video rendering in progress');
+        if (lastScenesApprovalTimeRef.current > 0 && timeSinceScenesApproval < 7200000) {
           setIsGenerating(true);
-          setGenerationStage('Autonomous 1080p video rendering dispatched on n8n Cloud...');
+          setGenerationStage('Autonomous HD video rendering running in Bang AI Cloud...');
           return;
         }
 
@@ -615,10 +644,9 @@ export default function DashboardApp({
         // ── STORY READY (Stage 1) ────────────────────────────────────
         // Guard against stale READY_FOR_APPROVAL when user already approved Stage 1 for scene generation
         const timeSinceStoryApproval = Date.now() - lastStoryApprovalTimeRef.current;
-        if (lastStoryApprovalTimeRef.current > 0 && timeSinceStoryApproval < 180000) {
-          console.log('[Website] Skipping stale READY_FOR_APPROVAL — scene generation in progress');
+        if (lastStoryApprovalTimeRef.current > 0 && timeSinceStoryApproval < 600000) {
           setIsGenerating(true);
-          setGenerationStage('Generating 5-scene master screenplay in n8n Cloud...');
+          setGenerationStage('Generating 5-scene master screenplay in Bang AI Cloud...');
           return;
         }
 
@@ -727,11 +755,11 @@ export default function DashboardApp({
     setIsGenerating(active);
     if (active) {
       if (t.status === 'RENDERING_VIDEO') {
-        setGenerationStage('Autonomous 1080p video rendering dispatched on n8n Cloud...');
+        setGenerationStage('Autonomous HD video rendering running in Bang AI Cloud...');
       } else if (t.status === 'GENERATING_SCENES') {
-        setGenerationStage('Generating 5-scene master screenplay in n8n Cloud...');
+        setGenerationStage('Generating master screenplay in Bang AI Cloud...');
       } else {
-        setGenerationStage('Connecting to n8n Cloud Pipeline...');
+        setGenerationStage('Connecting to Bang AI Cloud Pipeline...');
       }
     }
     setIsChatResponding(false);
@@ -889,7 +917,7 @@ export default function DashboardApp({
       audioEngine.playSfx('shimmer');
       setIsGenerating(true);
       setIsChatResponding(false);
-      setGenerationStage('Connecting to n8n Cloud Pipeline...');
+      setGenerationStage('Connecting to Bang AI Cloud Pipeline...');
     } else {
       audioEngine.playSfx('click');
       setIsChatResponding(true);
@@ -947,7 +975,7 @@ export default function DashboardApp({
         audioEngine.playSfx('click');
         setIsGenerating(false);
         setIsChatResponding(false);
-        const errMsg = chatData.message || chatData.error || `Server responded with HTTP ${res.status}. Please ensure n8n workflow is published.`;
+        const errMsg = chatData.message || chatData.error || `Server responded with HTTP ${res.status}. Please retry in a moment.`;
         setPastShorts(prev => prev.map(t =>
           (t.threadId === currentThreadId || t.id === currentThreadId)
             ? (mode === 'CHAT'
@@ -1042,7 +1070,7 @@ export default function DashboardApp({
           ? {
               ...t,
               status: 'WORKFLOW_INACTIVE',
-              errorMessage: `Could not connect to n8n Cloud: ${err.message}. Please verify the workflow is published.`
+              errorMessage: `Could not connect to Bang AI Cloud: ${err.message}. Please retry.`
             }
           : t
       ));
@@ -1293,7 +1321,7 @@ export default function DashboardApp({
         setGenerationStage('');
         const errMsg = data.error === 'STALE_EXECUTION'
           ? (data.message || 'This approval request has expired or a newer execution is active.')
-          : (data.message || data.error || 'Failed to dispatch refinement to n8n AI Agent. The wait step may have timed out. Please retry.');
+          : (data.message || data.error || 'Failed to dispatch refinement to Bang AI Story Doctor. Please retry.');
         setPastShorts(prev => prev.map(t =>
           (t.threadId === currentThreadId || t.id === currentThreadId)
             ? {
@@ -1426,7 +1454,7 @@ export default function DashboardApp({
         generationStartTimeRef.current = Date.now();
         setIsGenerating(true);
         const stage1SceneCount = activeThread?.totalScenes || (Array.isArray(activeThread?.scenes) ? activeThread.scenes.length : 5);
-        setGenerationStage(`Generating ${stage1SceneCount}-scene master screenplay in n8n Cloud...`);
+        setGenerationStage(`Generating ${stage1SceneCount}-scene master screenplay in Bang AI Cloud...`);
         setPastShorts(prev => prev.map(t => 
           (t.threadId === currentThreadId || t.id === currentThreadId)
             ? {
@@ -1453,7 +1481,7 @@ export default function DashboardApp({
         lastStoryApprovalTimeRef.current = 0;
         generationStartTimeRef.current = Date.now();
         setIsGenerating(true);
-        setGenerationStage('Autonomous 1080p video rendering dispatched on n8n Cloud...');
+        setGenerationStage('Autonomous HD video rendering dispatched on Bang AI Cloud...');
         setPastShorts(prev => prev.map(t => 
           (t.threadId === currentThreadId || t.id === currentThreadId)
             ? { 
@@ -1475,7 +1503,7 @@ export default function DashboardApp({
                 },
                 messages: [
                   ...(t.messages || []),
-                  { role: 'assistant', content: '🎬 5 scenes approved! Autonomous 1080p video rendering pipeline dispatched on n8n Cloud...' }
+                  { role: 'assistant', content: '🎬 Scenes approved! Autonomous HD video rendering pipeline dispatched on Bang AI Cloud...' }
                 ]
               }
             : t
@@ -1486,7 +1514,7 @@ export default function DashboardApp({
       setIsGenerating(false);
       setPastShorts(prev => prev.map(t => 
         (t.threadId === activeThreadId || t.id === activeThreadId)
-          ? { ...t, status: 'WORKFLOW_INACTIVE', errorMessage: `Failed to dispatch to n8n: ${e.message}` }
+          ? { ...t, status: 'WORKFLOW_INACTIVE', errorMessage: `Failed to dispatch to Bang AI Engine: ${e.message}` }
           : t
       ));
     }
@@ -1716,8 +1744,8 @@ export default function DashboardApp({
                    activeThread.status === 'SCENES_READY_FOR_APPROVAL' ? `🎬 Final ${activeThread.totalScenes || activeThread.scenes?.length || 5} Scenes Review` :
                    activeThread.status === 'READY_FOR_APPROVAL' ? '⚡ Stage 1 Story Review' :
                    activeThread.status === 'EXECUTION_TIMEOUT' ? '⏱️ Timed Out' :
-                   activeThread.status === 'WORKFLOW_INACTIVE' ? '⚠️ Workflow Inactive' :
-                   activeThread.status === 'CANCELLED' ? '❌ Cancelled' : '⚡ Active n8n Pipeline'}
+                   activeThread.status === 'WORKFLOW_INACTIVE' ? '⚠️ Pipeline Unavailable' :
+                   activeThread.status === 'CANCELLED' ? '❌ Cancelled' : '⚡ Bang AI Pipeline'}
                 </span>
               </div>
             </div>
@@ -1854,15 +1882,24 @@ export default function DashboardApp({
                This means it survives page reloads and remounts correctly. */}
           {(isGenerating || ACTIVE_STATUSES.includes(activeThread?.status)) && (
             <GenerationThinkingAnimation
-              prompt={activeThread?.rawUserInput || prompt}
+              prompt={activeThread?.rawUserInput || activeThread?.title || prompt}
               stage={generationStage}
               isSceneStage={activeThread?.status === 'GENERATING_SCENES'}
               isRenderingVideo={activeThread?.status === 'RENDERING_VIDEO'}
+              startedAt={activeThread?.updatedAt || activeThread?.createdAt || generationStartTimeRef.current || null}
+              meta={{
+                voiceName: getVoiceById(activeThread?.finalSettings?.voiceId || voiceId)?.name || undefined,
+                voiceSpeed: activeThread?.finalSettings?.voiceSpeed || voiceSpeed,
+                language: activeThread?.finalSettings?.language || activeThread?.language || language,
+                visualStyle: activeThread?.finalSettings?.visualStyle || activeThread?.visualStyleId || styleId,
+                channelTitle: activeChannel?.channelTitle || activeThread?.channelTitle || undefined,
+                formatLabel: activeThread?.totalScenes ? `9:16 · ${activeThread.totalScenes} Scenes` : '9:16 Studio Master'
+              }}
               onCancel={handleTerminateExecution}
             />
           )}
 
-          {/* 2. Workflow Inactive Alert */}
+          {/* 2. Pipeline Unavailable Alert */}
           {activeThread && activeThread.status === 'WORKFLOW_INACTIVE' && !isGenerating && (
             <div className="saas-card animate-float" style={{
               padding: '24px',
@@ -1877,17 +1914,17 @@ export default function DashboardApp({
                   <AlertCircle size={22} />
                 </div>
                 <div>
-                  <div style={{ fontSize: '15.5px', fontWeight: 800, color: 'var(--text-primary)', marginBottom: '4px' }}>n8n Workflow is Inactive / Not Published</div>
-                  <div style={{ fontSize: '12.5px', color: 'var(--text-secondary)', lineHeight: 1.5 }}>{activeThread.errorMessage || 'The video generation webhook was rejected.'}</div>
-                  <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', marginTop: '8px' }}>💡 <strong>How to fix:</strong> Open your workflow in n8n Cloud and activate it.</div>
+                  <div style={{ fontSize: '15.5px', fontWeight: 800, color: 'var(--text-primary)', marginBottom: '4px' }}>Generation Pipeline Temporarily Busy</div>
+                  <div style={{ fontSize: '12.5px', color: 'var(--text-secondary)', lineHeight: 1.5 }}>{activeThread.errorMessage || 'The video generation request could not be started.'}</div>
+                  <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', marginTop: '8px' }}>💡 Your credits are safely preserved. Retry below or try again in a few moments.</div>
                 </div>
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
-                <a href="https://cmpunktg36.app.n8n.cloud/workflow/2ermdIJB2spqADin" target="_blank" rel="noopener noreferrer" className="btn-glow" style={{ fontSize: '12px', padding: '7px 16px', gap: '6px', textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}>
-                  <ExternalLink size={13} /><span>Open n8n Workflow</span>
-                </a>
-                <button onClick={() => handleGenerate('VIDEO_GENERATION', activeThread.rawUserInput)} className="btn-outline" style={{ fontSize: '12px', padding: '7px 16px', gap: '6px' }}>
+                <button onClick={() => handleGenerate('VIDEO_GENERATION', activeThread.rawUserInput)} className="btn-glow" style={{ fontSize: '12px', padding: '7px 16px', gap: '6px' }}>
                   <RefreshCw size={13} /><span>Retry Pipeline</span>
+                </button>
+                <button onClick={handleNewShort} className="btn-outline" style={{ fontSize: '12px', padding: '7px 14px' }}>
+                  Start New Video
                 </button>
               </div>
             </div>
@@ -1908,12 +1945,12 @@ export default function DashboardApp({
                   <Clock size={22} />
                 </div>
                 <div>
-                  <div style={{ fontSize: '15.5px', fontWeight: 800, color: 'var(--text-primary)', marginBottom: '4px' }}>Execution Stalled / Timed Out</div>
+                  <div style={{ fontSize: '15.5px', fontWeight: 800, color: 'var(--text-primary)', marginBottom: '4px' }}>Generation Timed Out (2h Limit)</div>
                   <div style={{ fontSize: '12.5px', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-                    {activeThread.errorMessage || 'The workflow execution timed out or was cancelled by n8n Cloud.'}
+                    {activeThread.errorMessage || 'The video generation exceeded the 2-hour render limit and was safely closed.'}
                   </div>
                   <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', marginTop: '8px' }}>
-                    💡 You can restart with the same prompt without losing your topic.
+                    💡 Any reserved credits have been refunded automatically. You can launch a fresh run below.
                   </div>
                 </div>
               </div>
@@ -1925,9 +1962,9 @@ export default function DashboardApp({
                 >
                   <RefreshCw size={13} /><span>Start New Generation</span>
                 </button>
-                <a href="https://cmpunktg36.app.n8n.cloud/workflow/2ermdIJB2spqADin" target="_blank" rel="noopener noreferrer" className="btn-outline" style={{ fontSize: '12px', padding: '7px 16px', gap: '6px', textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}>
-                  <ExternalLink size={13} /><span>Open n8n Workflow</span>
-                </a>
+                <button onClick={handleNewShort} className="btn-outline" style={{ fontSize: '12px', padding: '7px 14px' }}>
+                  Back to Studio
+                </button>
               </div>
             </div>
           )}
@@ -1948,8 +1985,8 @@ export default function DashboardApp({
                 </div>
                 <div>
                   <div style={{ fontSize: '15.5px', fontWeight: 800, color: 'var(--text-primary)', marginBottom: '4px' }}>Video Generation / Media Error</div>
-                  <div style={{ fontSize: '12.5px', color: 'var(--text-secondary)', lineHeight: 1.5 }}>{activeThread.errorMessage || 'An error occurred during video rendering in n8n Cloud.'}</div>
-                  <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', marginTop: '8px' }}>You can retry the video generation pipeline or edit your prompt.</div>
+                  <div style={{ fontSize: '12.5px', color: 'var(--text-secondary)', lineHeight: 1.5 }}>{activeThread.errorMessage || 'An unexpected error occurred during video rendering in Bang AI Cloud.'}</div>
+                  <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', marginTop: '8px' }}>Your credit has been preserved. You can retry the pipeline or edit your prompt.</div>
                 </div>
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
@@ -2136,41 +2173,14 @@ export default function DashboardApp({
             </div>
           )}
 
-          {/* 6. If Completed Video: Show Full Result Card with Real n8n Scenes & Video Stream */}
+          {/* 6. Completed Video Result Card (single unified YouTube status inside card — eliminates duplicate banners) */}
           {activeThread && activeThread.status === 'COMPLETED' && !isGenerating && (
-            <>
-              <ResultThreadCard
-                key={activeThread.id || activeThread.threadId}
-                shortData={activeThread}
-                onUploadYouTube={handleUploadYouTube}
-              />
-
-              {/* YouTube Upload Success Messages — rendered BELOW the card, not above */}
-              {activeThread.messages?.filter(m => {
-                const youtubeKeywords = ['1-Click Upload to YouTube', 'YouTube Success', 'Uploaded to YouTube', 'Watch Short:', '🚀', '📺'];
-                return youtubeKeywords.some(kw => (m.content || '').includes(kw));
-              }).map((msg, idx) => {
-                const urlMatch = (msg.content || '').match(/(https?:\/\/[^\s]+)/);
-                const ytUrl = urlMatch?.[1];
-                return (
-                  <div key={`yt-${idx}`} className="youtube-success-msg">
-                    <div className="youtube-success-icon">
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-                        <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/>
-                      </svg>
-                    </div>
-                    <div className="youtube-success-text">
-                      <strong>🚀 Upload Successful!</strong>
-                      {ytUrl && (
-                        <div style={{ marginTop: '4px' }}>
-                          📺 <a href={ytUrl} target="_blank" rel="noopener noreferrer" className="youtube-success-link">{ytUrl}</a>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </>
+            <ResultThreadCard
+              key={activeThread.id || activeThread.threadId}
+              shortData={activeThread}
+              onUploadYouTube={handleUploadYouTube}
+              onNavigate={onNavigate}
+            />
           )}
 
           {/* If Empty Canvas: Show Inspiration Templates */}

@@ -225,11 +225,11 @@ export default function PrivacyPolicyPage({ onNavigateToLanding, onNavigateToDas
           </h2>
           <p>To execute cloud orchestration and rendering requests you initiate, BangAI integrates with:</p>
           <ul style={{ paddingLeft: '20px', display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '10px', marginBottom: 0 }}>
-            <li><strong>Edge, Hosting & Cloud Compute:</strong> Netlify (Web Hosting &amp; Serverless Functions), Modal.com (GPU/CPU Video Rendering Clusters), n8n Cloud (Autonomous Template Workflows).</li>
-            <li><strong>Database & Ledger:</strong> MongoDB Atlas.</li>
-            <li><strong>AI Text, Prompting & Chat Partners:</strong> xKiro LLM Gateway, Google Gemini, OpenAI-compatible inference providers.</li>
-            <li><strong>Image, Voice & Stock Media Partners:</strong> Kie.ai, Wizzx AI, Topview AI, Fal.ai, Replicate (Thumbnail Vision), ElevenLabs / json2video / Edge TTS / Zvid (Audio &amp; Video Assembly), Pexels &amp; Pixabay (Commercial Stock Media).</li>
-            <li><strong>Account & Distribution Integration:</strong> Google Identity, YouTube Data API v3, and Google Sheets API.</li>
+            <li><strong>Edge Hosting &amp; Cloud Compute:</strong> Cloud serverless edge functions and Bang AI managed GPU/CPU rendering clusters for autonomous video workflows.</li>
+            <li><strong>Database &amp; Ledger:</strong> Encrypted cloud database storage and credit ledger services.</li>
+            <li><strong>Bang AI Text, Voice &amp; Video Systems:</strong> Bang AI proprietary language, prompt architecture, neural speech synthesis, and 1080p video assembly engines.</li>
+            <li><strong>Thumbnail Vision &amp; Stock Media:</strong> Supported Thumbnail Studio vision providers (such as Kie.ai, Wizzx AI, Topview AI, Fal.ai, and Replicate) for thumbnail generation, alongside Pexels &amp; Pixabay for licensed stock media.</li>
+            <li><strong>Account &amp; Distribution Integration:</strong> Google Identity, YouTube Data API v3, and Google Sheets API.</li>
           </ul>
         </section>
 

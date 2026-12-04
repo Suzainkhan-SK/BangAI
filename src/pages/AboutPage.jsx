@@ -42,21 +42,21 @@ export default function AboutPage({ onNavigateToLanding, onNavigateToDashboard, 
       color: '#ff4f00',
       title: 'AI Director & Bang AI 4.5 Chat',
       description:
-        'Write bespoke 5-act video screenplays with interactive Script Doctor revisions before final rendering, or collaborate inside Bang AI 4.5 Chat and multi-model Fiesta Arena powered by our rotated xKiro LLM pool.'
+        'Write bespoke 5-act video screenplays with interactive Script Doctor revisions before final rendering, or collaborate inside Bang AI 4.5 Chat and multi-perspective Arena powered by Bang AI proprietary neural pipelines.'
     },
     {
       icon: Cpu,
       color: '#3b82f6',
-      title: 'Stock Studio & Modal Cloud Renderers',
+      title: 'Stock Studio & Bang AI Cloud Renderers',
       description:
-        'Assemble commercial stock b-roll (Pexels & Pixabay), neural voiceovers, and kinetic subtitles on dual Modal.com GPU/CPU clusters with automated failover, supporting both Bang Credits and Bring-Your-Own-Key (BYOK) compute modes.'
+        'Assemble commercial stock b-roll (Pexels & Pixabay), neural voiceovers, and kinetic subtitles on dual Bang AI GPU/CPU clusters with automated failover, supporting both Bang Credits and Bring-Your-Own-Key (BYOK) compute modes.'
     },
     {
       icon: Wand2,
       color: '#ec4899',
       title: '4K Thumbnail Vision & Design Studio',
       description:
-        'Create Text-to-Image and Image-to-Image thumbnails up to 4K resolution across multiple vision providers with real xKiro AI Prompt Enhancement, alongside Design Studio voiceover and animated subtitle previews.'
+        'Create Text-to-Image and Image-to-Image thumbnails up to 4K resolution across multiple vision providers with Bang AI Prompt Enhancement, alongside Design Studio voiceover and animated subtitle previews.'
     },
     {
       icon: Globe2,

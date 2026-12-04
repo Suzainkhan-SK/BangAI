@@ -223,7 +223,7 @@ export default function SceneCard({
           <div>
             <div style={{ fontSize: '11px', color: 'var(--accent-cyan)', marginBottom: '3px', display: 'flex', alignItems: 'center', gap: '4px' }}>
               <Sparkles size={11} />
-              <span>Grok Imagine Video Prompt (English 4K 9:16 specs):</span>
+              <span>Bang AI Visual Motion Prompt (English 4K 9:16 specs):</span>
             </div>
             <textarea
               value={scene.videoPrompt}

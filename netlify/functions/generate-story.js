@@ -274,7 +274,7 @@ export const handler = async (event, context) => {
         body: JSON.stringify({
           success: false,
           error: 'WORKFLOW_INACTIVE',
-          message: `n8n Cloud returned HTTP ${res.status}`
+          message: `Bang AI video engine returned HTTP ${res.status}`
         })
       };
     }
@@ -288,7 +288,7 @@ export const handler = async (event, context) => {
       body: JSON.stringify({
         success: true,
         status: 'PROCESSING',
-        message: 'Prompt dispatched to n8n autonomous video pipeline.',
+        message: 'Prompt dispatched to Bang AI autonomous video pipeline.',
         threadId: threadId,
         sessionId: sessionId,
         n8nStatus: res.status,

@@ -40,7 +40,7 @@ export default function CompliancePage({ onNavigateToLanding, onNavigateToDashbo
     },
     {
       title: 'AI Director & 4K Thumbnail Vision',
-      provider: 'Multi-Provider Visual & xKiro Prompt Engines',
+      provider: 'Bang AI Visual & Prompt Architecture',
       icon: ImageIcon,
       color: '#ff4f00',
       badge: '100% Commercial Ownership',
@@ -58,7 +58,7 @@ export default function CompliancePage({ onNavigateToLanding, onNavigateToDashbo
     },
     {
       title: 'Neural Speech & Broadcast Voiceovers',
-      provider: 'ElevenLabs, json2video & Edge TTS Voice Engines',
+      provider: 'Bang AI HD Studio Voice Engines',
       icon: Mic2,
       color: '#06b6d4',
       badge: 'Broadcast Cleared',

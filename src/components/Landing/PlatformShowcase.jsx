@@ -38,7 +38,7 @@ export default function PlatformShowcase({ onSelectPreset }) {
       title: '24-Hour Autonomous Autopilot',
       subtitle: 'Set your topic queue once — BangAI ships every day.',
       points: [
-        'Runs both AI Templates & Modal GPU Stock Studio on 24h schedules',
+        'Runs both AI Templates & Bang AI Cloud Stock Studio on 24h schedules',
         'Distributed locking prevents double-runs or double credit charges',
         'Supports up to 10 concurrent autonomous slots on Studio Agency'
       ],
@@ -48,7 +48,7 @@ export default function PlatformShowcase({ onSelectPreset }) {
     {
       id: 'api',
       title: 'Developer REST API & Webhooks',
-      subtitle: 'Trigger videos headlessly from n8n, Zapier, or custom apps.',
+      subtitle: 'Trigger videos headlessly from your backend, automations, or custom apps.',
       points: [
         'Starts on Starter plan (Templates & Jobs @ 5 RPM)',
         'Pro unlocks 4K Thumbnails & AI Director; Agency unlocks Stock Studio & Chat',

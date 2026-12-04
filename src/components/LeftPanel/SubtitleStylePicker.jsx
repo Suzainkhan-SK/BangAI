@@ -343,7 +343,7 @@ export default function SubtitleStylePicker({ subtitleSettings, onSubtitleChange
         {isRendering ? (
           <>
             <Loader2 size={14} className="spin-animation" />
-            Rendering Preview via json2video...
+            Rendering Live Subtitle Preview...
           </>
         ) : (
           <>
@@ -371,7 +371,7 @@ export default function SubtitleStylePicker({ subtitleSettings, onSubtitleChange
             style={{ width: '100%', display: 'block', maxHeight: '200px', objectFit: 'contain' }}
           />
           <div style={{ padding: '6px 10px', fontSize: '9px', color: 'var(--text-muted)', textAlign: 'center' }}>
-            ✅ Real json2video rendered preview
+            ✅ Real Bang AI rendered preview
           </div>
         </div>
       )}

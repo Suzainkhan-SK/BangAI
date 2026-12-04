@@ -2179,7 +2179,7 @@ function splitPitchTextIntoChunks(text, maxChars = 480) {
                   }}
                 >
                   {isSubtitleRendering ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} fill="#000" />}
-                  <span>{isSubtitleRendering ? 'Rendering via json2video...' : 'Render Live Subtitle Preview Video'}</span>
+                  <span>{isSubtitleRendering ? 'Rendering Live Preview...' : 'Render Live Subtitle Preview Video'}</span>
                 </button>
 
                 {subtitlePreviewVideoUrl && (
@@ -3103,7 +3103,7 @@ function splitPitchTextIntoChunks(text, maxChars = 480) {
               }}
             >
               {isRefining ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
-              <span>{isRefining ? 'AI Doctor Refining in n8n Cloud...' : 'Apply Refinements with AI Doctor'}</span>
+              <span>{isRefining ? 'Bang AI Doctor Refining...' : 'Apply Refinements with AI Doctor'}</span>
             </button>
           </form>
         )}

@@ -727,9 +727,9 @@ CRITICAL RULES:
    - You possess complete, deep knowledge of the Bang AI video creation ecosystem:
      * **The 75-Second 5-Scene Golden Blueprint**: Scene 1 Cold Open Hook (0-15s), Scene 2 Context & Escalation (15-30s), Scene 3 Climax (30-45s), Scene 4 Aftermath & Mystery (45-60s), Scene 5 Infinite Loop & Interactive CTA (60-75s).
      * **StudioLab & Timeline Editor**: 1080x1920 9:16 vertical canvas (24fps), 5 interactive scene cards, visual prompts with cinematic camera direction.
-     * **Live Voice Studio**: 21+ ElevenLabs studio voices (Adam for horror/mystery, Rachel for emotional/drama, George for historical doc, Charlie for hype), 1.10x–1.20x speed, -18dB audio ducking.
+     * **Live Voice Studio**: 21+ Bang AI Studio voices (Adam for horror/mystery, Rachel for emotional/drama, George for historical doc, Charlie for hype), 1.10x–1.20x speed, -18dB audio ducking.
      * **Dynamic Subtitles**: 6 presets (Hormozi, Electric Gold, Neon Cyan, Crimson Glow, Cinematic Noir, Clean Minimalist).
-     * **3 Autonomous 1-Click Templates**: World Mysteries (template-world-mysteries), Last 24 Hours (template-last-24-hours), 3-AM Horror (template-3am-horror).
+     * **7 Autonomous 1-Click Templates**: World Mysteries, Last 24 Hours, 3-AM Horror, Time Travel Influencer, Ghar Ki Kahani [Hindi], Islamic Stories [Hindi] (75s), and Islamic Stories 60s [Hindi].
      * **Direct YouTube Publishing**: Auto-generates click-magnet titles, SEO descriptions, hashtags (#shorts #viral), and YouTube Shorts auto-upload.
 
 ## REAL-TIME LIVE WEB SEARCH & CITATIONS
@@ -1074,7 +1074,7 @@ CRITICAL RULES:
         body: JSON.stringify({
           success: false,
           error: 'N8N_UNREACHABLE',
-          message: `Could not connect to n8n Cloud: ${dispatchErr.message}`
+          message: `Could not connect to Bang AI Engine: ${dispatchErr.message}`
         })
       };
     }
@@ -1082,12 +1082,12 @@ CRITICAL RULES:
     if (!n8nResponseOk) {
       await reconcileGenerationRefund(db, {
         referenceId: directorRefId,
-        reason: `n8n webhook returned HTTP ${n8nResponseStatus}`
+        reason: `Pipeline webhook returned HTTP ${n8nResponseStatus}`
       }).catch(() => {});
       if (db) {
         await db.collection('threads').updateOne(
           { threadId: currentThreadId },
-          { $set: { status: 'WORKFLOW_INACTIVE', errorMessage: `n8n HTTP ${n8nResponseStatus}`, updatedAt: now } }
+          { $set: { status: 'WORKFLOW_INACTIVE', errorMessage: `Pipeline HTTP ${n8nResponseStatus}`, updatedAt: now } }
         ).catch(() => {});
       }
       return {
@@ -1096,7 +1096,7 @@ CRITICAL RULES:
         body: JSON.stringify({
           success: false,
           error: 'WORKFLOW_INACTIVE',
-          message: `n8n Cloud returned HTTP ${n8nResponseStatus}. Please ensure workflow 2ermdIJB2spqADin is Published & Active in cmpunktg36.`
+          message: `Bang AI video engine returned HTTP ${n8nResponseStatus}. Please verify pipeline availability and try again.`
         })
       };
     }
@@ -1150,7 +1150,7 @@ CRITICAL RULES:
       body: JSON.stringify({
         success: true,
         status: 'GENERATING',
-        message: 'Prompt dispatched to n8n Cloud pipeline',
+        message: 'Prompt dispatched to Bang AI Cloud pipeline',
         threadId: currentThreadId,
         creditCost: dirAuthz.creditCost,
         billing: dirAuthz.billing || null,

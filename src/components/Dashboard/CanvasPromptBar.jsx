@@ -53,7 +53,7 @@ const SLASH_COMMANDS = [
     cmd: '/studio',
     mode: 'STUDIO',
     label: 'Audiovisual Studio Lab',
-    desc: 'Test 21+ ElevenLabs voices, live subtitle rendering & BGM',
+    desc: 'Test 21+ Bang AI Studio voices, live subtitle rendering & BGM',
     icon: Sparkles,
     color: '#10b981',
     placeholder: 'Open Audiovisual Studio Lab to test voices, subtitles & music...'
@@ -933,7 +933,7 @@ export default function CanvasPromptBar(props) {
                     💎 {activeVoiceObj.name} ({activeVoiceObj.flag || activeVoiceObj.language || 'Premium'})
                   </option>
                 )}
-                <optgroup label="⚡ Native ElevenLabs Voices">
+                <optgroup label="⚡ Bang AI Studio Voices">
                   {VOICES.map((v) => (
                     <option key={v.id} value={v.id}>
                       🎙️ {v.name} ({v.flag || v.gender || 'Universal'})

@@ -36,7 +36,7 @@ export default function GenerationPipelineModal({
   const totalDuration = sceneCount * 15;
 
   const stages = [
-    { name: 'Stage 0: Topic & Genre Classification', desc: 'Gemini 2.5 Flash categorizing theme & anti-duplicate check', icon: <Cpu size={14} color="#818cf8" /> },
+    { name: 'Stage 0: Topic & Genre Classification', desc: 'Bang AI Intelligence categorizing theme & anti-duplicate check', icon: <Cpu size={14} color="#818cf8" /> },
     { name: 'Stage 1: Strategy Engine Brain', desc: 'Generating emotional arc & high-converting title', icon: <Sparkles size={14} color="#f59e0b" /> },
     { name: 'Stage 2: Master Screenplay Production', desc: `Writing ${sceneCount} scenes with calibrated voiceover timing & video prompts`, icon: <Layers size={14} color="#3b82f6" /> },
     { name: 'Stage 3: 7-Checkpoint Quality Critic', desc: 'Auditing character counts, visual consistency & safety policy', icon: <CheckCircle2 size={14} color="#10b981" /> },
@@ -230,7 +230,7 @@ export default function GenerationPipelineModal({
               <div key={i} style={{ marginBottom: '3px' }}>{log}</div>
             ))}
             {!isCompleted && (
-              <div style={{ color: 'var(--accent-cyan)' }}>⏳ Grok Imagine 1.5 streaming video tokens...</div>
+              <div style={{ color: 'var(--accent-cyan)' }}>⏳ Bang AI Vision Engine streaming video frames...</div>
             )}
           </div>
         </div>

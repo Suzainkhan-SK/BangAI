@@ -105,7 +105,7 @@ export const handler = async (event) => {
         return {
           statusCode: 200,
           headers,
-          body: JSON.stringify({ success: false, error: `json2video status error (${res ? res.status : 404}): ${errText}` })
+          body: JSON.stringify({ success: false, error: `Subtitle preview status error (${res ? res.status : 404}): ${errText}` })
         };
       }
 
@@ -134,7 +134,7 @@ export const handler = async (event) => {
           body: JSON.stringify({
             success: false,
             status: 'error',
-            error: movie.message || movie.error || 'Subtitle video rendering failed on json2video'
+            error: movie.message || movie.error || 'Subtitle video rendering failed'
           })
         };
       }
@@ -235,7 +235,7 @@ export const handler = async (event) => {
       const createResult = await json2videoCreateMovie(moviePayload);
 
       if (!createResult.project) {
-        throw new Error('json2video did not return a project ID: ' + JSON.stringify(createResult));
+        throw new Error('Render engine did not return a project ID: ' + JSON.stringify(createResult));
       }
 
       // Store project -> apiKey mapping server-side with TTL

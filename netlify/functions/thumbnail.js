@@ -1433,6 +1433,129 @@ export const handler = async (event, context) => {
     }
   }
 
+  // Shared xKiro Prompt Architect helper used by both enhancePrompt and generateFromVideo
+  async function runThumbnailPromptArchitect({ db, auth, logType, systemPrompt, userInstruction, maxTokens = 280, timeoutMs = 8000, metadata = {} }) {
+    const billingCfg = db ? await getBillingConfig(db).catch(() => null) : null;
+    const configuredCredits = Math.max(0, Number(billingCfg?.features?.thumbnails?.promptEnhancerCredits ?? 0));
+    const unlimited = Boolean(auth.userDoc?.unlimitedCredits);
+    const refId = `thumb_arch_${crypto.randomBytes(8).toString('hex')}`;
+    let creditReservation = null;
+
+    if (db && configuredCredits > 0 && !unlimited) {
+      creditReservation = await atomicReserveCredits(db, {
+        userId: auth.userId,
+        email: auth.userEmail,
+        amount: configuredCredits,
+        feature: 'thumbnail_prompt_enhance',
+        referenceId: refId,
+        source: 'thumbnail_studio',
+        metadata
+      });
+
+      if (!creditReservation.ok) {
+        return {
+          ok: false,
+          response: {
+            statusCode: creditReservation.statusCode || 402,
+            headers: corsHeaders,
+            body: JSON.stringify({
+              success: false,
+              error: creditReservation.error || 'INSUFFICIENT_CREDITS',
+              message: creditReservation.message || 'Not enough credits to run AI Prompt Architect.',
+              required: creditReservation.required,
+              available: creditReservation.available
+            })
+          }
+        };
+      }
+    }
+
+    const t0 = Date.now();
+    try {
+      const aiRes = await callXkiroChat({
+        db,
+        systemPrompt,
+        messages: [{ role: 'user', content: userInstruction }],
+        model: XKIRO_FAST_MODEL,
+        maxTokens,
+        temperature: 0.72,
+        timeoutMs
+      });
+
+      let enhancedPrompt = String(aiRes.content || '')
+        .replace(/^```(?:text|markdown|prompt)?\s*/i, '')
+        .replace(/```$/i, '')
+        .replace(/\*\*/g, '')
+        .replace(/^(?:enhanced\s+)?(?:thumbnail\s+)?prompt\s*:?\s*/i, '')
+        .trim();
+
+      if (
+        (enhancedPrompt.startsWith('"') && enhancedPrompt.endsWith('"')) ||
+        (enhancedPrompt.startsWith("'") && enhancedPrompt.endsWith("'"))
+      ) {
+        enhancedPrompt = enhancedPrompt.slice(1, -1).trim();
+      }
+
+      if (!enhancedPrompt) {
+        throw new Error('AI returned an empty thumbnail prompt.');
+      }
+
+      const durationMs = Date.now() - t0;
+      await logThumbnailActivity({
+        type: logType,
+        provider: 'xkiro',
+        model: aiRes.modelUsed,
+        keyMasked: aiRes.keyMasked,
+        durationMs,
+        promptSnippet: enhancedPrompt.slice(0, 120)
+      });
+
+      const billing = db ? await buildFreshUserBilling(db, billingCfg, auth.userId, auth.userEmail) : null;
+
+      return {
+        ok: true,
+        payload: {
+          success: true,
+          enhancedPrompt,
+          thumbnailPrompt: enhancedPrompt,
+          provider: 'xkiro',
+          modelUsed: aiRes.modelUsed,
+          keySlot: aiRes.keySlot,
+          keySource: aiRes.keySource,
+          durationMs,
+          creditCost: creditReservation?.charged || 0,
+          billing
+        }
+      };
+    } catch (err) {
+      if (db && creditReservation?.charged > 0) {
+        await atomicRefundCredits(db, {
+          userId: auth.userId,
+          email: auth.userEmail,
+          amount: creditReservation.charged,
+          feature: 'thumbnail_prompt_enhance_refund',
+          referenceId: `${refId}_refund`,
+          source: 'thumbnail_studio',
+          reason: err.message
+        }).catch(() => {});
+      }
+
+      console.error(`[thumbnail.js] ${logType} failed:`, err.message);
+      return {
+        ok: false,
+        response: {
+          statusCode: 502,
+          headers: corsHeaders,
+          body: JSON.stringify({
+            success: false,
+            error: 'ENHANCE_FAILED',
+            message: err.message || 'AI prompt generation failed. Please try again.'
+          })
+        }
+      };
+    }
+  }
+
   // ── ACTION 4: AI PROMPT ENHANCE (xKiro API + Admin KeyVault Rotation) ──
   if (action === 'enhancePrompt') {
     const db = await getDb().catch(() => null);
@@ -1443,42 +1566,9 @@ export const handler = async (event, context) => {
     const aspectRatio = String(body.aspectRatio || '16:9').trim();
     const generationMode = String(body.generationMode || 'all').trim();
     const styleId = String(body.styleId || 'viral-high-ctr').trim();
-    const modelName = String(body.modelName || body.modelId || '').trim();
     const hasReferenceImage = Boolean(body.hasReferenceImage || generationMode === 'image-to-image');
 
     const thumbConfig = await getThumbnailConfig(false).catch(() => null);
-    const billingCfg = db ? await getBillingConfig(db).catch(() => null) : null;
-    const configuredCredits = Math.max(0, Number(billingCfg?.features?.thumbnails?.promptEnhancerCredits ?? 0));
-    const unlimited = Boolean(auth.userDoc?.unlimitedCredits);
-    const enhancerRefId = `thumb_enhance_${crypto.randomBytes(8).toString('hex')}`;
-    let creditReservation = null;
-
-    if (db && configuredCredits > 0 && !unlimited) {
-      creditReservation = await atomicReserveCredits(db, {
-        userId: auth.userId,
-        email: auth.userEmail,
-        amount: configuredCredits,
-        feature: 'thumbnail_prompt_enhance',
-        referenceId: enhancerRefId,
-        source: 'thumbnail_studio',
-        metadata: { styleId, aspectRatio, hasReferenceImage }
-      });
-
-      if (!creditReservation.ok) {
-        return {
-          statusCode: creditReservation.statusCode || 402,
-          headers: corsHeaders,
-          body: JSON.stringify({
-            success: false,
-            error: creditReservation.error || 'INSUFFICIENT_CREDITS',
-            message: creditReservation.message || 'Not enough credits to run AI Enhance.',
-            required: creditReservation.required,
-            available: creditReservation.available
-          })
-        };
-      }
-    }
-
     const formatHint = aspectRatio === '9:16'
       ? 'vertical 9:16 mobile YouTube Shorts thumbnail framing'
       : (aspectRatio === '1:1' ? '1:1 square high-impact cover framing' : `${aspectRatio} widescreen YouTube thumbnail framing`);
@@ -1505,88 +1595,99 @@ export const handler = async (event, context) => {
           ? `Create an original ultra-high-CTR viral YouTube thumbnail prompt for ${formatHint} that transforms the uploaded reference person photo into a dramatic shock/mystery reveal scene${adminDirection}.`
           : `Create an original ultra-high-CTR viral YouTube thumbnail prompt for ${formatHint} featuring a dramatic mystery, tech, or challenge hook${adminDirection}.`);
 
-    const t0 = Date.now();
-    try {
-      const aiRes = await callXkiroChat({
-        db,
-        systemPrompt,
-        messages: [{ role: 'user', content: userInstruction }],
-        model: XKIRO_FAST_MODEL,
-        maxTokens: 280,
-        temperature: 0.72,
-        timeoutMs: 4800
-      });
+    const res = await runThumbnailPromptArchitect({
+      db,
+      auth,
+      logType: 'PROMPT_ENHANCED',
+      systemPrompt,
+      userInstruction,
+      maxTokens: 280,
+      timeoutMs: 7500,
+      metadata: { styleId, aspectRatio, hasReferenceImage }
+    });
+    if (!res.ok) return res.response;
+    return { statusCode: 200, headers: corsHeaders, body: JSON.stringify(res.payload) };
+  }
 
-      // Clean any accidental markdown wrapper, inline asterisks, label prefixes, or quotes
-      let enhancedPrompt = String(aiRes.content || '')
-        .replace(/^```(?:text|markdown|prompt)?\s*/i, '')
-        .replace(/```$/i, '')
-        .replace(/\*\*/g, '')
-        .replace(/^(?:enhanced\s+)?(?:thumbnail\s+)?prompt\s*:?\s*/i, '')
-        .trim();
+  // ── ACTION 5: GENERATE THUMBNAIL PROMPT FROM FULL UPLOADED VIDEO ──
+  if (action === 'generateFromVideo') {
+    const db = await getDb().catch(() => null);
+    const auth = await authenticateThumbnailRequest(event, db, corsHeaders, body);
+    if (!auth.ok) return auth.response;
 
-      if (
-        (enhancedPrompt.startsWith('"') && enhancedPrompt.endsWith('"')) ||
-        (enhancedPrompt.startsWith("'") && enhancedPrompt.endsWith("'"))
-      ) {
-        enhancedPrompt = enhancedPrompt.slice(1, -1).trim();
-      }
+    const title = String(body.title || '').trim();
+    const description = String(body.youtubeDescription || body.description || '').trim();
+    const language = String(body.language || '').trim();
+    const visualStyle = String(body.visualStyle || '').trim();
+    const templateId = String(body.templateId || '').trim();
+    const genre = String(body.genre || body.templateName || '').trim();
+    const aspectRatio = String(body.aspectRatio || '16:9').trim();
+    const scenes = Array.isArray(body.scenes) ? body.scenes.slice(0, 8) : [];
 
-      if (!enhancedPrompt) {
-        throw new Error('AI returned an empty enhanced prompt.');
-      }
-
-      const durationMs = Date.now() - t0;
-      await logThumbnailActivity({
-        type: 'PROMPT_ENHANCED',
-        provider: 'xkiro',
-        model: aiRes.modelUsed,
-        keyMasked: aiRes.keyMasked,
-        durationMs,
-        promptSnippet: enhancedPrompt.slice(0, 120)
-      });
-
-      const billing = db ? await buildFreshUserBilling(db, billingCfg, auth.userId, auth.userEmail) : null;
-
+    if (!title && scenes.length === 0 && !description) {
       return {
-        statusCode: 200,
+        statusCode: 400,
         headers: corsHeaders,
-        body: JSON.stringify({
-          success: true,
-          enhancedPrompt,
-          provider: 'xkiro',
-          modelUsed: aiRes.modelUsed,
-          keySlot: aiRes.keySlot,
-          keySource: aiRes.keySource,
-          durationMs,
-          creditCost: creditReservation?.charged || 0,
-          billing
-        })
-      };
-    } catch (err) {
-      if (db && creditReservation?.charged > 0) {
-        await atomicRefundCredits(db, {
-          userId: auth.userId,
-          email: auth.userEmail,
-          amount: creditReservation.charged,
-          feature: 'thumbnail_prompt_enhance_refund',
-          referenceId: `${enhancerRefId}_refund`,
-          source: 'thumbnail_studio',
-          reason: err.message
-        }).catch(() => {});
-      }
-
-      console.error('[thumbnail.js] enhancePrompt failed:', err.message);
-      return {
-        statusCode: 502,
-        headers: corsHeaders,
-        body: JSON.stringify({
-          success: false,
-          error: 'ENHANCE_FAILED',
-          message: err.message || 'AI prompt enhancement failed. Please try again.'
-        })
+        body: JSON.stringify({ success: false, error: 'MISSING_VIDEO_CONTEXT', message: 'Video title or script narration is required to craft a thumbnail prompt.' })
       };
     }
+
+    const sceneDigest = scenes.map((s, idx) => {
+      const act = s.act || `Scene ${s.sceneNumber || idx + 1}`;
+      const vo = String(s.voiceoverText || '').trim();
+      const vp = String(s.videoPrompt || '').trim();
+      return `[${act}] Narration: ${vo}${vp ? ` | Visual: ${vp.slice(0, 180)}` : ''}`;
+    }).join('\n');
+
+    const fullTextForCheck = `${templateId} ${genre} ${title} ${description} ${sceneDigest}`.toLowerCase();
+    const isSacredIslamic = /islamic|prophet|nabi|rasool|sahaba|hadith|quran|seerah|seerat|taif|ताइफ़|नबी|रसूल|पैग़ंबर|हज़रत|क़ुरआन|हदीस|इस्लाम|अल्लाह|luminous/.test(fullTextForCheck);
+
+    const thumbConfig = await getThumbnailConfig(false).catch(() => null);
+    const formatHint = aspectRatio === '9:16'
+      ? 'vertical 9:16 mobile YouTube Shorts cover'
+      : 'widescreen 16:9 YouTube high-CTR thumbnail';
+
+    const systemPrompt = [
+      'You are Bang AI Thumbnail Architect, an elite YouTube viral thumbnail director.',
+      'Read the FULL uploaded video title, complete scene-by-scene narration, and summary carefully to design ONE unforgettable, scroll-stopping, high-CTR AI image generation prompt that captures the dramatic climax or emotional essence of this exact video.',
+      'Rules:',
+      '1. Synthesize the strongest concrete visual moment across the entire story (do NOT invent unrelated objects or generic clickbait tropes).',
+      '2. Specify composition & camera angle, rich foreground subject vs storytelling background, expressive atmospheric lighting (dramatic rim light, god rays, high-contrast color separation), ultra-detailed photorealistic textures, and bold 2-4 word high-contrast hook typography suited to the video.',
+      '3. Language rule: Describe visuals clearly in English for accurate image rendering. Keep any on-screen hook text crisp (2-4 words in Latin script or Hinglish/Roman-Hindi or clean English matching the story vibe unless Devanagari is minimal, because image generators render crisp short text best).',
+      isSacredIslamic
+        ? '4. CRITICAL SACRED RESPECT RULE: Because this story features a sacred Islamic prophet/figure, NEVER show or describe facial features of the Prophet or sacred figures. Depict sacred presence only via luminous radiant divine glow, reverent rear/distant silhouette in traditional desert robes misted in golden light, dramatic landscape architecture, and awe-inspiring atmosphere.'
+        : '4. Focus on intense emotional storytelling and crisp single-frame visual clarity at small mobile thumbnail sizes.',
+      '5. Output plain text ONLY (one rich 55-100 word prompt paragraph ending with "--no watermark, no blurry details, no cluttered text"). No markdown (** or *), no quotes, no bullet lists, and no labels.'
+    ].join('\n');
+
+    const adminDirection = (thumbConfig?.systemPromptEnabled && thumbConfig?.systemPrompt?.trim())
+      ? `\nAdmin Visual Direction: ${thumbConfig.systemPrompt.trim()}`
+      : '';
+
+    const userInstruction = [
+      `Target Format: ${formatHint}`,
+      genre ? `Category / Template: ${genre}` : '',
+      language ? `Language: ${language}` : '',
+      visualStyle ? `Visual Style: ${visualStyle}` : '',
+      title ? `Video Title: ${title}` : '',
+      sceneDigest ? `\nFull Scene-by-Scene Narration & Visuals:\n${sceneDigest}` : '',
+      description ? `\nVideo Summary / Description:\n${description.slice(0, 1200)}` : '',
+      adminDirection,
+      '\nCraft the single highest-CTR visual thumbnail prompt for this exact video:'
+    ].filter(Boolean).join('\n');
+
+    const res = await runThumbnailPromptArchitect({
+      db,
+      auth,
+      logType: 'VIDEO_THUMBNAIL_PROMPT',
+      systemPrompt,
+      userInstruction,
+      maxTokens: 320,
+      timeoutMs: 9000,
+      metadata: { title: title.slice(0, 80), templateId, aspectRatio, scenesCount: scenes.length }
+    });
+    if (!res.ok) return res.response;
+    return { statusCode: 200, headers: corsHeaders, body: JSON.stringify({ ...res.payload, aspectRatio }) };
   }
 
   return {

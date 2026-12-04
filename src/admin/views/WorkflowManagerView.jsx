@@ -299,7 +299,7 @@ export default function WorkflowManagerView() {
     enabled: true,
     directN8nStatusCheck: true,
     retryCooldownMinutes: 5,
-    stallTimeoutMinutes: 15,
+    stallTimeoutMinutes: 120,
     autoRefundCredits: true,
     friendlyErrorMessage: "Our AI rendering engine encountered an unexpected hiccup while processing your video. Don't worry — your credit has been 100% preserved and you can retry in 5 minutes."
   });
@@ -2780,22 +2780,22 @@ export default function WorkflowManagerView() {
                       fontSize: '11.5px', fontWeight: 800, color: '#f59e0b',
                       background: 'rgba(245, 158, 11, 0.12)', padding: '2px 8px', borderRadius: '6px'
                     }}>
-                      {errorSettings.stallTimeoutMinutes || 15} Minutes
+                      {errorSettings.stallTimeoutMinutes || 120} Minutes
                     </span>
                   </div>
                   <input
                     type="range"
                     min="5"
-                    max="60"
-                    step="1"
-                    value={errorSettings.stallTimeoutMinutes || 15}
-                    onChange={(e) => setErrorSettings({ ...errorSettings, stallTimeoutMinutes: parseInt(e.target.value) || 15 })}
+                    max="240"
+                    step="5"
+                    value={errorSettings.stallTimeoutMinutes || 120}
+                    onChange={(e) => setErrorSettings({ ...errorSettings, stallTimeoutMinutes: parseInt(e.target.value, 10) || 120 })}
                     style={{ width: '100%', accentColor: '#f59e0b', cursor: 'pointer' }}
                   />
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10px', color: 'var(--admin-text-sub)' }}>
-                    <span>5 mins (Fast Fail)</span>
-                    <span>15 mins (Recommended)</span>
-                    <span>60 mins</span>
+                    <span>5 mins</span>
+                    <span>120 mins (2h Recommended)</span>
+                    <span>240 mins (4h)</span>
                   </div>
                 </div>
 

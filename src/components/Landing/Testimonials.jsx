@@ -19,14 +19,14 @@ const USE_CASES = [
   {
     icon: Layers,
     tag: 'High-Volume Stock Creators',
-    title: 'Modal GPU Stock Studio + BYOK',
+    title: 'Cloud Stock Studio + BYOK',
     desc: 'Generate rapid Stock Footage Shorts via Bang Credits (12–22 Cr) or switch to BYOK keys on Starter+ (2 Cr / 1 Cr / 0 Cr platform fee).'
   },
   {
     icon: Cpu,
     tag: 'Developers & Automation Agencies',
     title: 'REST API + HMAC Event Webhooks',
-    desc: 'Integrate BangAI video pipelines, 4K thumbnails, and AI Chat directly into n8n or internal apps with API keys and credit tracking.'
+    desc: 'Integrate BangAI video pipelines, 4K thumbnails, and AI Chat directly into custom pipelines or internal apps with API keys and credit tracking.'
   },
   {
     icon: ShieldCheck,
@@ -38,7 +38,7 @@ const USE_CASES = [
     icon: Code2,
     tag: 'Complete Creative Toolbelt',
     title: 'Chat, Fiesta Arena & Design Labs',
-    desc: 'Brainstorm hooks in BangAI Chat or Fiesta multi-model mode, test ElevenLabs voices, and tune captions before launching full renders.'
+    desc: 'Brainstorm hooks in BangAI Chat or Fiesta multi-model mode, test studio voices, and tune captions before launching full renders.'
   }
 ];
 

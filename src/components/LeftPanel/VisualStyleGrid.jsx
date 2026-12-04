@@ -37,7 +37,7 @@ export default function VisualStyleGrid({ selectedStyleId, onSelectStyle }) {
           </span>
         </div>
         <span className="badge-pill badge-amber">
-          Grok Video 1.5
+          Bang AI Cinema
         </span>
       </div>
 

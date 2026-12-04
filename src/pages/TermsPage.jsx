@@ -172,7 +172,7 @@ export default function TermsPage({ onNavigateToLanding, onNavigateToDashboard }
             <li>Infringes third-party copyrights, trademarks, publicity rights, or voice/likeness rights without permission.</li>
             <li>Contains non-consensual sexual content, child exploitation, hate speech, harassment, defamation, fraud, or incitement to violence.</li>
             <li>Violates YouTube, Meta, TikTok, or Google API Policies (including failing to disclose realistic altered or synthetic media where required).</li>
-            <li>Attempts to bypass billing enforcement, harvest free welcome credits with throwaway accounts, probe unauthorized endpoints, or disrupt Modal/n8n/Netlify services.</li>
+            <li>Attempts to bypass billing enforcement, harvest free welcome credits with throwaway accounts, probe unauthorized endpoints, or disrupt Bang AI cloud rendering, automation, or edge services.</li>
           </ul>
           <p style={{ marginTop: '12px', marginBottom: 0 }}>
             BangAI may suspend or terminate accounts violating this section or generating systemic abuse without refund.

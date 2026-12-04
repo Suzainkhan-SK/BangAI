@@ -47,7 +47,7 @@ export const ACTIVE_TEMPLATES = [
     videoTitle: "The Bermuda Triangle's Darkest Secret",
     specs: '1080p Ultra HD · 9:16 Vertical · 5 Scenes',
     color: '#6366f1',
-    aiBrain: 'Claude Haiku 4.5 & Gemini',
+    aiBrain: 'Bang AI Narrative Core',
     youtubeUrl: 'https://youtube.com/shorts/r3LTM0G7BTc?si=a5xHNd5fSDyfAny9',
     youtubeId: 'r3LTM0G7BTc'
   },
@@ -66,7 +66,7 @@ export const ACTIVE_TEMPLATES = [
     videoTitle: 'Princess Diana: The Final 24 Hours',
     specs: '1080p Ultra HD · 9:16 Vertical · 5 Scenes',
     color: '#f59e0b',
-    aiBrain: 'Claude Haiku 4.5 & Gemini',
+    aiBrain: 'Bang AI Narrative Core',
     youtubeUrl: 'https://youtube.com/shorts/1ySvtrgDTnE?si=pMbTnIisLg7ftrg-',
     youtubeId: '1ySvtrgDTnE'
   },
@@ -85,7 +85,7 @@ export const ACTIVE_TEMPLATES = [
     videoTitle: 'The Dyatlov Incident: 3 AM Anomaly',
     specs: '1080p Ultra HD · 9:16 Vertical · 5 Scenes',
     color: '#ef4444',
-    aiBrain: 'Claude Haiku 4.5 & Gemini',
+    aiBrain: 'Bang AI Narrative Core',
     youtubeUrl: 'https://youtube.com/shorts/vOb4jIQkAOY?si=bPQqp7MGmRkW00uF',
     youtubeId: 'vOb4jIQkAOY'
   },
@@ -104,7 +104,7 @@ export const ACTIVE_TEMPLATES = [
     videoTitle: 'Influencer Lands in Harappa 2500 BC',
     specs: '480p 15s Direct Video · 9:16 Vertical · Native Hindi Dialogue · Character Retention',
     color: '#10b981',
-    aiBrain: 'Claude Haiku 4.5 & Grok Video',
+    aiBrain: 'Bang AI Cinema Core',
     badge: '⚡ NATIVE HINDI VOICE',
     isNativeVoice: true,
     youtubeUrl: 'https://www.youtube.com/shorts/Xt0hPq-z7Dk',
@@ -125,7 +125,7 @@ export const ACTIVE_TEMPLATES = [
     videoTitle: 'Ghar Ki Kahani: Ek Pune ka parivaar. Ek steel ki dibbi. Ek purani gayika.',
     specs: '480p 15s Direct Video · 9:16 Vertical · Native Hindi Dialogue · Character Retention',
     color: '#e11d48',
-    aiBrain: 'Claude Haiku 4.5 & Grok Video',
+    aiBrain: 'Bang AI Cinema Core',
     badge: '🎭 SERIAL FAMILY DRAMA',
     isNativeVoice: true,
     isFamilyDrama: true,
@@ -149,7 +149,7 @@ export const ACTIVE_TEMPLATES = [
     videoTitle: 'हज़रत सुलेमान अलैहिस्सलाम और चींटियों की वादी',
     specs: '75s Direct Video · 9:16 Vertical · Pure Hindi Dialogue · Character & Luminous Lock',
     color: '#059669',
-    aiBrain: 'Mistral Large 2512 & Kie Video',
+    aiBrain: 'Bang AI Sacred Story Engine',
     badge: '🕌 ISLAMIC STORIES',
     isIslamicStories: true,
     badges: ['Pure Devanagari', 'Verified Sources', 'Luminous Sacred Rule', 'Character Lock', '9:16', '75s'],
@@ -172,7 +172,7 @@ export const ACTIVE_TEMPLATES = [
     videoTitle: '60s Verified Islamic Short (Devanagari Hindi)',
     specs: '60s · 4 Scenes · 1080p · 9:16 Vertical · Hindi',
     color: '#0d9488',
-    aiBrain: 'Mistral Large 2512 & Kie Video',
+    aiBrain: 'Bang AI Sacred Story Engine',
     badge: '🕌 60S · 4 SCENES',
     isIslamicStories60s: true,
     badges: ['Pure Devanagari', 'Verified Sources', 'Luminous Sacred Rule', 'Anti-Repeat Library', '9:16', '60s · 4 Scenes'],
@@ -1385,23 +1385,33 @@ export default function TemplatesPage({
 
             try {
               const stored = JSON.parse(localStorage.getItem(threadCacheKey) || '[]');
+              const ytNotice = ytUrl ? `🎉 **Video Uploaded to YouTube!**\n\n📺 ${ytUrl}` : `🎉 **Video Render Complete!**`;
               const updated = stored.map(t => {
                 if ((t.threadId || t.id) === generatingThreadId) {
+                  const prevMsgs = Array.isArray(t.messages) ? t.messages : [];
+                  const alreadyHasYt = ytUrl
+                    ? prevMsgs.some(m => (m.youtubeUrl === ytUrl) || (m.content || '').includes(ytUrl))
+                    : prevMsgs.some(m => (m.content || '').includes('Video Render Complete'));
                   return {
                     ...t,
                     status: 'COMPLETED',
+                    uploadStatus: ytUrl ? (data.uploadStatus || 'PROCESSING') : (data.uploadStatus || 'PENDING'),
                     videoUrl: vUrl,
                     youtubeUrl: ytUrl,
-                    videoId: data.videoId || data.story?.videoId,
+                    videoId: data.videoId || data.story?.videoId || t.videoId || null,
+                    bytesUploaded: data.bytesUploaded ?? t.bytesUploaded ?? null,
+                    channelTitle: data.channelTitle || selectedChannel?.channelTitle || selectedChannel?.title || t.channelTitle || null,
+                    privacyStatus: data.privacyStatus || t.privacyStatus || null,
+                    templateId: generatingTemplateId,
+                    templateName: currentTpl?.title || null,
+                    finalSettings: data.finalSettings || t.finalSettings || null,
                     title: vidTitle,
                     scenes: data.scenes || data.story?.scenes || t.scenes,
-                    messages: [
-                      ...(t.messages || []),
-                      {
-                        role: 'assistant',
-                        content: ytUrl ? `🎉 **Video Uploaded to YouTube!**\n\n📺 ${ytUrl}` : `🎉 **Video Render Complete!**`
-                      }
-                    ]
+                    youtubeDescription: data.youtubeDescription || data.story?.youtubeDescription || t.youtubeDescription,
+                    tags: data.tags || data.story?.tags || t.tags,
+                    messages: alreadyHasYt
+                      ? prevMsgs
+                      : [...prevMsgs, { role: 'assistant', youtubeUrl: ytUrl || null, content: ytNotice }]
                   };
                 }
                 return t;
@@ -1777,66 +1787,86 @@ export default function TemplatesPage({
     setTimeout(() => setCancelNotice(null), 5000);
   };
 
-  // Step progression for template generation animation
+  // Weighted long-render step progression (~22m realistic pacing, 2h protection)
+  const tplSceneText = generatingTpl.scenes || '5 Scenes';
+  const tplDurationLabel = generatingTpl.tagline || `${generatingTpl.duration || '75s'} · ${tplSceneText} · ${generatingTpl.resolution || '1080p'}`;
   const templateSteps = [
     {
       icon: Cpu,
       color: generatingTpl.color,
       glow: `${generatingTpl.color}55`,
-      label: 'Autonomous Cloud Dispatch',
-      sub: `Connecting to autonomous pipeline for ${generatingTpl.label}`,
+      durationMs: 18000,
+      label: 'Bang AI Pipeline Dispatch & Library Sync',
+      sub: `Initializing ${generatingTpl.label} production slot & anti-repeat guard`,
       logLines: [
-        `POST /pipeline/template-${generatingTpl.id} → 200 OK`,
-        `Execution: ${generatingThreadId || 'exec-pipeline'}`,
-        'Channel Target: ' + (selectedChannel?.channelTitle || selectedChannel?.title || 'YouTube Channel')
+        `Template → ${generatingTpl.title}`,
+        `Session ID: ${generatingThreadId || 'studio-slot'}`,
+        'Target Channel: ' + (selectedChannel?.channelTitle || selectedChannel?.title || 'Connected Channel')
       ]
     },
     {
       icon: Brain,
       color: '#38bdf8',
       glow: 'rgba(56,189,248,0.35)',
-      label: `${generatingTpl.aiBrain}: Topic Engine`,
-      sub: `Mining unrepeated ${generatingTpl.label.toLowerCase()} & high-retention angles`,
+      durationMs: 105000, // 1.75m
+      label: `${generatingTpl.aiBrain}: Topic & Script Architect`,
+      sub: `Selecting fresh story & writing ${tplSceneText.toLowerCase()} high-retention hooks`,
       logLines: [
-        'Model: claude-haiku-4-5 / gemini',
-        'Topic: ' + ((customTopics[generatingTpl.id] || '').trim() || generatingTpl.title),
-        'Hook Retention: 98/100 Curiosity Score'
+        `Engine: ${generatingTpl.aiBrain}`,
+        'Topic: ' + ((customTopics[generatingTpl.id] || '').trim() || `${generatingTpl.label} (Autonomous Selection)`),
+        'Verifying narrative accuracy & hook retention'
       ]
     },
     {
       icon: Clapperboard,
       color: '#f59e0b',
       glow: 'rgba(245,158,11,0.35)',
-      label: '5-Beat Viral Screenplay Arc',
-      sub: 'Scripting 5 scenes with 15s pacing, camera angles & suspense pacing',
+      durationMs: 195000, // 3.25m
+      label: 'Multi-Act Screenplay & Visual Prompts',
+      sub: `Scripting ${tplSceneText} with camera motion, lighting & quality audit`,
       logLines: [
-        'Pacing: 5 dynamic cinematic scenes · Full short',
-        'Scene 1: Cold Open Hook (0-15s)',
-        'Scenes 2-5: Narrative escalation & climax'
+        `Structure: ${tplSceneText} vertical short`,
+        'Auditing spoken cadence & character continuity...',
+        'Preparing visual scene prompts for HD synthesis'
+      ]
+    },
+    {
+      icon: Film,
+      color: '#8b5cf6',
+      glow: 'rgba(139,92,246,0.35)',
+      durationMs: 480000, // 8m
+      label: 'Parallel AI Video Scene Synthesis',
+      sub: 'Generating high-definition vertical clips — main visual batch takes 8–18 mins',
+      logLines: [
+        `Rendering ${tplSceneText} in ${generatingTpl.resolution || '1080p'} vertical format...`,
+        'Synchronizing cinematic camera motion & lighting',
+        'Monitoring frame synthesis across Bang AI GPU nodes'
       ]
     },
     {
       icon: Mic2,
       color: '#ec4899',
       glow: 'rgba(236,72,153,0.35)',
-      label: 'Studio Narration & Sound Design',
-      sub: `ElevenLabs voice (${activeVoiceObj?.name || 'Adam'} @ ${voiceSpeed.toFixed(2)}x) + ambient sound`,
+      durationMs: 240000, // 4m
+      label: 'Bang AI Studio Narration & Audio Mastering',
+      sub: `Voice (${activeVoiceObj?.name || 'Adam'} @ ${voiceSpeed.toFixed(2)}x) + dynamic audio balance`,
       logLines: [
         `Voice: ${activeVoiceObj?.name || 'Adam'} (${activeVoiceObj?.gender || 'Studio'})`,
-        `Speed: ${voiceSpeed.toFixed(2)}x`,
-        'Audio Ducking: -18dB Dynamic Background Mix'
+        `Pacing Speed: ${voiceSpeed.toFixed(2)}x`,
+        'Mixing vocal clarity & background atmosphere'
       ]
     },
     {
       icon: Video,
       color: '#10b981',
       glow: 'rgba(16,185,129,0.35)',
-      label: '1080p Video Rendering & YouTube Auto-Upload',
-      sub: 'Parallel scene generation, captions burn-in & direct channel delivery',
+      durationMs: 300000, // 5m
+      label: 'Master HD Assembly & Direct Channel Publish',
+      sub: 'Compositing captions, encoding master MP4 & delivering to YouTube',
       logLines: [
-        'Resolution: 1080×1920 (9:16 Vertical)',
-        'Captions: Animated High-Retention Typography',
-        'Upload: Direct to YouTube Shorts ✓'
+        `Master Output: ${generatingTpl.resolution || '1080p'} (9:16 Vertical)`,
+        'Baking synchronized captions & final audio stem',
+        'Finalizing upload & Bang AI Studio playback link'
       ]
     }
   ];
@@ -2498,10 +2528,16 @@ export default function TemplatesPage({
               <GenerationThinkingAnimation
                 prompt={(customTopics[generatingTpl.id] || '').trim() || `${generatingTpl.title} (Autonomous Short)`}
                 steps={templateSteps}
-                stepDuration={5500}
+                meta={{
+                  voiceName: activeVoiceObj?.name || 'Studio Default',
+                  voiceSpeed: voiceSpeed.toFixed(2),
+                  channelTitle: selectedChannel?.channelTitle || selectedChannel?.title || null,
+                  formatLabel: tplDurationLabel,
+                  storyMode: generatingTpl.label
+                }}
                 title={`Autonomous Pipeline: ${generatingTpl.title}`}
-                subtitle={`${generatingTpl.aiBrain} · ${activeVoiceObj?.name || 'Adam'} voice (${voiceSpeed.toFixed(2)}x) · Cloud Pipeline`}
-                badgeText="Template AI"
+                subtitle={`${generatingTpl.aiBrain} · ${activeVoiceObj?.name || 'Studio'} voice (${voiceSpeed.toFixed(2)}x) · Bang AI Cloud`}
+                badgeText="Bang AI Template"
                 model={generatingTpl.aiBrain}
                 onCancel={handleCancelTemplateGeneration}
                 isCancelling={isCancelling}
@@ -3994,7 +4030,7 @@ export default function TemplatesPage({
                                             💎 {activeVoiceObj.name} ({activeVoiceObj.flag || activeVoiceObj.language || 'Premium'})
                                           </option>
                                         )}
-                                        <optgroup label="⚡ Native ElevenLabs Voices">
+                                        <optgroup label="⚡ Bang AI Studio Voices">
                                           {VOICES.map((v) => (
                                             <option key={v.id} value={v.id}>
                                               🎙️ {v.name} ({v.flag || v.gender || 'Universal'})
@@ -4628,7 +4664,7 @@ export default function TemplatesPage({
 
             {/* Quota details text */}
             <p style={{ margin: 0, fontSize: '13.5px', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
-              Each creator can generate <strong style={{ color: 'var(--text-primary)' }}>{quotaStatus.dailyLimit} AI template video{quotaStatus.dailyLimit > 1 ? 's' : ''}</strong> per 24 hours. This rule preserves GPU rendering clusters, ElevenLabs narration synthesis, and guarantees cinematic 1080p quality for all creators without server congestion.
+              Each creator can generate <strong style={{ color: 'var(--text-primary)' }}>{quotaStatus.dailyLimit} AI template video{quotaStatus.dailyLimit > 1 ? 's' : ''}</strong> per 24 hours. This rule preserves GPU rendering clusters, studio voice synthesis, and guarantees cinematic 1080p quality for all creators without server congestion.
             </p>
 
             {/* Countdown Display Box */}
@@ -5747,7 +5783,7 @@ export default function TemplatesPage({
                   fontSize: '10.5px', color: '#10b981', display: 'flex', alignItems: 'center', gap: '6px'
                 }}>
                   <span>⚡</span>
-                  <span>Pure native in-video Hindi speech with character lock and realistic lip-sync on 15s Grok video scenes.</span>
+                  <span>Pure native in-video Hindi speech with character lock and realistic lip-sync across 15s AI cinema scenes.</span>
                 </div>
               </div>
             ) : automationConfig.templateId === 'family-micro-drama' ? (
@@ -6096,17 +6132,17 @@ export default function TemplatesPage({
                   >
                     {isCustomVoice && activeVoiceObj && (
                       <option value={activeVoiceObj.id}>
-                        💎 {activeVoiceObj.name} ({activeVoiceObj.flag || activeVoiceObj.language || 'Premium JSON2Video'})
+                        💎 {activeVoiceObj.name} ({activeVoiceObj.flag || activeVoiceObj.language || 'Bang AI Pro'})
                       </option>
                     )}
-                    <optgroup label="⚡ Native ElevenLabs Voices">
+                    <optgroup label="⚡ Bang AI Studio Voices">
                       {VOICES.map((v) => (
                         <option key={v.id} value={v.id}>
                           🎙️ {v.name} ({v.flag || v.gender || 'Universal'})
                         </option>
                       ))}
                     </optgroup>
-                    <optgroup label="🌐 Full Voice Library (9,650+ JSON2Video Voices)">
+                    <optgroup label="🌐 Full Voice Library (9,650+ Bang AI Voices)">
                       <option value="__open_studio__">
                         🌐 Browse & Apply in Studio...
                       </option>

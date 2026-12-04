@@ -664,8 +664,8 @@ input[type='radio'] {
 /* ─── 12. DASHBOARD SHELL ───────────────────────────────────────────────── */
 .studio-main-content {
   max-width: 1180px;
-  padding: clamp(16px, 2.4vw, 34px) clamp(14px, 3vw, 40px) 210px;
-  scroll-padding-bottom: 200px;
+  padding: clamp(16px, 2.4vw, 34px) clamp(14px, 3vw, 40px) 240px;
+  scroll-padding-bottom: 220px;
 }
 
 .prompt-bar-wrapper {

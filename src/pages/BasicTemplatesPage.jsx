@@ -774,7 +774,7 @@ export default function BasicTemplatesPage({
                       </span>
                     </div>
                     <div style={{ fontSize: '11px', color: 'var(--text-secondary)', marginTop: '3px', lineHeight: 1.4 }}>
-                      {edgeTtsCr} Cr EdgeTTS · {paidVoiceCr} Cr Paid Voice · &gt;{longThresholdSec}s +{longExtraCr} Cr/60s. Uses rotated platform keys.
+                      {edgeTtsCr} Cr Standard Voice · {paidVoiceCr} Cr Studio Voice · &gt;{longThresholdSec}s +{longExtraCr} Cr/60s. Instant cloud render.
                     </div>
                   </div>
 
@@ -803,7 +803,7 @@ export default function BasicTemplatesPage({
                     </div>
                     <div style={{ fontSize: '11px', color: 'var(--text-secondary)', marginTop: '3px', lineHeight: 1.4 }}>
                       {allowByok
-                        ? `${byokRemaining}/${byokCap} monthly renders left · ${byokFee} Cr Modal compute fee using your own API keys.`
+                        ? `${byokRemaining}/${byokCap} monthly renders left · ${byokFee} Cr cloud compute fee using your own API keys.`
                         : 'Requires Starter plan or above. Uses your personal API keys with low GPU compute fee.'}
                     </div>
                   </div>
@@ -1054,7 +1054,7 @@ export default function BasicTemplatesPage({
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '8px', fontSize: '11.5px', color: 'var(--text-secondary)' }}>
                   <div>Aspect: <strong style={{ color: 'var(--text-primary)' }}>{automationConfig.settings?.video_aspect || '9:16 (Shorts)'}</strong></div>
                   <div>Footage: <strong style={{ color: 'var(--text-primary)' }}>{automationConfig.settings?.video_source || 'pexels'} (Failover Active)</strong></div>
-                  <div>LLM: <strong style={{ color: 'var(--text-primary)' }}>{automationConfig.settings?.script_engine || 'gemini'} ({automationConfig.settings?.script_model || 'gemini-2.5-flash'})</strong></div>
+                  <div>Script Brain: <strong style={{ color: 'var(--text-primary)' }}>Bang AI Stock Narrative Engine</strong></div>
                   <div>Voice: <strong style={{ color: 'var(--text-primary)' }}>{(() => {
                     const vn = String(automationConfig.settings?.voice_name || '');
                     const label = vn.includes(':') ? vn.split(':').pop().trim() : (vn || 'Default Voice');

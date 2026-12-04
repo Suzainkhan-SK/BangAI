@@ -1,9 +1,9 @@
 // Complete Voice Catalog — 23 ElevenLabs Native Voices + 9,650 JSON2Video Premium ElevenLabs Voices (Lazy Loaded)
 
 export const VOICE_PROVIDERS = [
-  { id: 'all',        label: 'All Providers',            icon: '🌐', count: 9673 },
-  { id: 'elevenlabs', label: '⚡ ElevenLabs Native',      icon: '⚡', count: 23 },
-  { id: 'json2video', label: '💎 JSON2Video Premium',     icon: '💎', count: 9650 },
+  { id: 'all',        label: 'All Voices',               icon: '🌐', count: 9673 },
+  { id: 'elevenlabs', label: '⚡ Bang AI Native',         icon: '⚡', count: 23 },
+  { id: 'json2video', label: '💎 Bang AI Pro Library',    icon: '💎', count: 9650 },
 ];
 
 export const VOICE_CATEGORIES = [

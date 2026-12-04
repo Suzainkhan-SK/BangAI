@@ -549,7 +549,7 @@ export default function StudioLab({
       if (data.project) {
         const projectId = data.project;
         const start = Date.now();
-        setSubtitleRenderStatus('Queued on json2video…');
+        setSubtitleRenderStatus('Queued on Bang AI cloud renderer…');
 
         while (Date.now() - start < 150000) { // whisper transcription needs the headroom
           await new Promise(r => setTimeout(r, 2500));
@@ -571,7 +571,7 @@ export default function StudioLab({
         throw new Error('Subtitle render timed out after 150s. Please retry.');
       }
 
-      throw new Error(data.error || 'json2video did not return a project id');
+      throw new Error(data.error || 'Bang AI render engine did not return a job id');
     } catch (err) {
       setSubtitleRenderError(err.message || 'Network error rendering subtitles');
       setSubtitleRenderStatus(null);
@@ -1151,7 +1151,7 @@ export default function StudioLab({
           {isLoadingVoices ? (
             <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
               <Loader2 size={24} className="animate-spin" style={{ margin: '0 auto 10px' }} />
-              <div>Fetching latest voices from ElevenLabs API...</div>
+              <div>Fetching latest Bang AI Studio voices...</div>
             </div>
           ) : (isCatalogLoading && (voiceProviderFilter === 'json2video' || (voiceProviderFilter === 'all' && filteredVoices.length === 0))) ? (
             <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
@@ -1964,7 +1964,7 @@ export default function StudioLab({
                       touchAction: 'manipulation', minHeight: '44px'
                     }}>
                     {isSubtitleRendering ? <Loader2 size={15} className="animate-spin" /> : <Play size={15} fill="#000" />}
-                    <span>{isSubtitleRendering ? 'Rendering via json2video API...' : 'Render Live Subtitle Video Clip'}</span>
+                    <span>{isSubtitleRendering ? 'Rendering Live Subtitle Video...' : 'Render Live Subtitle Video Clip'}</span>
                   </button>
 
                   {isMobile && (
@@ -2036,7 +2036,7 @@ export default function StudioLab({
                     <div style={{ padding: '40px', textAlign: 'center', color: '#fbbf24' }}>
                       <Loader2 size={32} className="animate-spin" style={{ margin: '0 auto 14px' }} />
                       <div style={{ fontSize: '14px', fontWeight: 800, marginBottom: '4px' }}>
-                        {subtitleRenderStatus || 'Rendering with json2video Cloud...'}
+                        {subtitleRenderStatus || 'Rendering with Bang AI Studio...'}
                       </div>
                       <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
                         Synthesizing voice & baking subtitle animations

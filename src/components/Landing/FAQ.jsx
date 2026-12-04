@@ -14,7 +14,7 @@ const FAQS = [
   },
   {
     q: 'How does Stock Studio Dual-Mode (Bang Credits vs BYOK) work?',
-    a: 'In Bang Credits mode, Modal GPU renders use rotated platform keys (12 Cr EdgeTTS, 22 Cr Paid Voice, +8 Cr per 60s above 90s). Starting on Starter, BYOK mode lets you run your personal API keys at low GPU compute fees (2 Cr Starter, 1 Cr Pro, 0 Cr Agency).'
+    a: 'In Bang Credits mode, Bang AI GPU renders use platform compute (12 Cr Standard Voice, 22 Cr Studio Pro Voice, +8 Cr per 60s above 90s). Starting on Starter, BYOK mode lets you run your personal API keys at low GPU compute fees (2 Cr Starter, 1 Cr Pro, 0 Cr Agency).'
   },
   {
     q: 'Which plans include REST API & 24-Hour Autopilot?',

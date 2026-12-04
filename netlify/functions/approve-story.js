@@ -286,7 +286,7 @@ export const handler = async (event, context) => {
           success: false,
           n8nResumed: false,
           error: 'NO_RESUME_URL',
-          message: 'No active n8n wait hook found for this thread. Please ensure the workflow execution is running and waiting for review.'
+          message: 'No active pipeline wait session found for this thread. Please ensure the generation is currently waiting for review.'
         })
       };
     }
@@ -440,7 +440,7 @@ export const handler = async (event, context) => {
             success: false,
             n8nResumed: false,
             error: 'N8N_RESUME_FAILED',
-            message: `Could not trigger Story Doctor in n8n Cloud (HTTP ${dispatchResult.status}). ${dispatchResult.error || 'The wait step may have timed out. Please retry.'}`,
+            message: `Could not trigger Story Doctor in Bang AI Cloud (HTTP ${dispatchResult.status}). ${dispatchResult.error || 'The wait step may have timed out. Please retry.'}`,
             threadId
           })
         };
@@ -495,7 +495,7 @@ export const handler = async (event, context) => {
           status: 'GENERATING',
           n8nResumed: true,
           billing: revAuthz.billing || null,
-          message: 'Refinement dispatched to n8n AI Agent',
+          message: 'Refinement dispatched to Bang AI Story Doctor',
           threadId
         })
       };
@@ -574,7 +574,7 @@ export const handler = async (event, context) => {
             success: false,
             n8nResumed: false,
             error: 'N8N_RESUME_FAILED',
-            message: `Could not trigger Screenplay Doctor in n8n Cloud (HTTP ${dispatchResult.status}). ${dispatchResult.error || 'The wait step may have timed out. Please retry.'}`,
+            message: `Could not trigger Screenplay Doctor in Bang AI Cloud (HTTP ${dispatchResult.status}). ${dispatchResult.error || 'The wait step may have timed out. Please retry.'}`,
             threadId
           })
         };
@@ -678,7 +678,7 @@ export const handler = async (event, context) => {
             success: false,
             n8nResumed: false,
             error: 'N8N_RESUME_FAILED',
-            message: `Could not trigger video rendering in n8n Cloud (HTTP ${dispatchResult.status}). ${dispatchResult.error || 'The wait step may have timed out.'}`,
+            message: `Could not trigger video rendering in Bang AI Cloud (HTTP ${dispatchResult.status}). ${dispatchResult.error || 'The wait step may have timed out.'}`,
             threadId
           })
         };
@@ -710,7 +710,7 @@ export const handler = async (event, context) => {
             $push: {
               messages: {
                 role: 'assistant',
-                content: '🎬 5 scenes approved! Autonomous video rendering pipeline dispatched on n8n Cloud...',
+                content: '🎬 5 scenes approved! Autonomous video rendering pipeline dispatched on Bang AI Cloud...',
                 timestamp: now
               }
             }
@@ -771,7 +771,7 @@ export const handler = async (event, context) => {
           success: false,
           n8nResumed: false,
           error: 'N8N_RESUME_FAILED',
-          message: `Could not trigger screenplay generation in n8n Cloud (HTTP ${dispatchResult.status}). ${dispatchResult.error || 'The wait step may have timed out.'}`,
+          message: `Could not trigger screenplay generation in Bang AI Cloud (HTTP ${dispatchResult.status}). ${dispatchResult.error || 'The wait step may have timed out.'}`,
           threadId
         })
       };

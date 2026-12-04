@@ -197,7 +197,7 @@ export const handler = async (event, context) => {
         headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
         body: JSON.stringify({
           error: 'N8N_UNREACHABLE',
-          message: `Failed to connect to n8n Cloud YouTube upload pipeline: ${err.message}`
+          message: `Failed to connect to Bang AI YouTube upload pipeline: ${err.message}`
         })
       };
     }
@@ -207,7 +207,7 @@ export const handler = async (event, context) => {
     console.log('[Bang AI] n8n YouTube upload response status:', n8nStatus, 'body:', n8nText);
 
     if (!n8nRes.ok) {
-      const errMsg = `n8n rejected the upload request (HTTP ${n8nStatus}).`;
+      const errMsg = `Bang AI upload pipeline rejected the request (HTTP ${n8nStatus}).`;
       if (db && threadId) {
         await db.collection('threads').updateOne(
           { threadId },
@@ -279,7 +279,7 @@ export const handler = async (event, context) => {
         success: true,
         dispatched: true,
         uploadStatus: 'UPLOADING',
-        message: 'Upload job accepted by n8n. Waiting for YouTube to return a video ID.',
+        message: 'Upload job accepted by Bang AI Publishing Engine. Waiting for YouTube to return a video ID.',
         channel: selectedChannel?.channelTitle || null,
         n8nStatus
       })

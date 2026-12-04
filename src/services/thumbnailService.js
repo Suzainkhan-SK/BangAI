@@ -818,6 +818,65 @@ export async function enhanceThumbnailPromptWithAI({
   };
 }
 
+// Generate a bespoke high-CTR thumbnail prompt by reading a completed video's full title, scenes & description
+export async function generateThumbnailPromptFromVideo({
+  title = '',
+  youtubeDescription = '',
+  scenes = [],
+  language = '',
+  visualStyle = '',
+  templateId = '',
+  genre = '',
+  aspectRatio = '16:9'
+} = {}) {
+  const token = getAuthToken();
+  const res = await fetch(`${THUMBNAIL_PROXY_URL}?action=generateFromVideo`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {})
+    },
+    body: JSON.stringify({
+      title,
+      youtubeDescription,
+      scenes: Array.isArray(scenes)
+        ? scenes.slice(0, 8).map(s => ({
+            sceneNumber: s.sceneNumber,
+            act: s.act,
+            voiceoverText: s.voiceoverText,
+            videoPrompt: s.videoPrompt
+          }))
+        : [],
+      language,
+      visualStyle,
+      templateId,
+      genre,
+      aspectRatio
+    })
+  });
+
+  const json = await res.json().catch(() => ({}));
+  if (json.billing) {
+    updateStoredUserBilling(json.billing);
+  }
+
+  const promptText = json.thumbnailPrompt || json.enhancedPrompt || '';
+  if (!res.ok || !json.success || !promptText) {
+    const err = new Error(json.message || json.error || `Failed to generate thumbnail prompt (${res.status})`);
+    err.statusCode = res.status;
+    err.code = json.error;
+    err.billing = json.billing || null;
+    throw err;
+  }
+
+  return {
+    thumbnailPrompt: promptText,
+    aspectRatio: json.aspectRatio || aspectRatio,
+    creditCost: json.creditCost || 0,
+    billing: json.billing || null
+  };
+}
+
 // Legacy local helper retained only for backwards-compatible imports
 export function enhanceThumbnailPrompt(rawPrompt, styleId = 'viral-high-ctr') {
   const p = (rawPrompt || '').trim();

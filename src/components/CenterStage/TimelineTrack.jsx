@@ -220,7 +220,7 @@ export default function TimelineTrack({
             fontSize: '10px',
             color: '#34d399'
           }}>
-            <span>ElevenLabs: {voiceName}</span>
+            <span>Voice: {voiceName}</span>
             <span>44.1kHz • Normalized</span>
           </div>
         </div>

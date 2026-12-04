@@ -150,8 +150,29 @@ export default function ThumbnailStudioPage({
   const [activeProviderName, setActiveProviderName] = useState(() => cachedConfig?.activeProviderName || (cachedConfig?.customProviders?.[cachedConfig?.activeProvider]?.name || 'Topview AI'));
   const [activeProviderIcon, setActiveProviderIcon] = useState(() => cachedConfig?.activeProviderIcon || (cachedConfig?.customProviders?.[cachedConfig?.activeProvider]?.icon || '😍'));
 
+  // Consume optional AI-crafted video thumbnail handoff from completed video screen
+  const initialVideoDraft = React.useMemo(() => {
+    try {
+      const raw = sessionStorage.getItem('bangai_video_thumbnail_draft');
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.prompt && (!parsed.createdAt || Date.now() - parsed.createdAt < 30 * 60 * 1000)) {
+        return parsed;
+      }
+    } catch (_) {}
+    return null;
+  }, []);
+  const hasVideoDraftRef = useRef(Boolean(initialVideoDraft?.prompt));
+  const [videoDraftInfo, setVideoDraftInfo] = useState(initialVideoDraft);
+
+  useEffect(() => {
+    if (initialVideoDraft) {
+      try { sessionStorage.removeItem('bangai_video_thumbnail_draft'); } catch (_) {}
+    }
+  }, [initialVideoDraft]);
+
   // Active form state
-  const [generationMode, setGenerationMode] = useState('all'); // 'all' | 'text-to-image' | 'image-to-image'
+  const [generationMode, setGenerationMode] = useState(() => (initialVideoDraft ? 'text-to-image' : 'all')); // 'all' | 'text-to-image' | 'image-to-image'
   const [selectedModelId, setSelectedModelId] = useState(() => {
     if (cachedConfig?.models && cachedConfig.models.length > 0) {
       const activeProv = (cachedConfig.activeProvider || 'topview.ai').toLowerCase();
@@ -164,8 +185,8 @@ export default function ThumbnailStudioPage({
     return TEXT_TO_IMAGE_MODELS[0].id;
   });
   const [selectedPresetId, setSelectedPresetId] = useState('');
-  const [prompt, setPrompt] = useState(TEXT_TO_IMAGE_MODELS[0].defaultPrompt);
-  const [aspectRatio, setAspectRatio] = useState('16:9');
+  const [prompt, setPrompt] = useState(() => initialVideoDraft?.prompt || TEXT_TO_IMAGE_MODELS[0].defaultPrompt);
+  const [aspectRatio, setAspectRatio] = useState(() => initialVideoDraft?.aspectRatio || '16:9');
   const [resolution, setResolution] = useState(() => (RES_ORDER.indexOf('2K') <= maxAllowedIdx ? '2K' : maxAllowedRes));
 
   // Load live config from serverless backend on mount with fresh bust
@@ -224,7 +245,7 @@ export default function ThumbnailStudioPage({
     if (providerModelsList.length > 0 && !providerModelsList.some(m => m.id === selectedModelId)) {
       const first = providerModelsList[0];
       setSelectedModelId(first.id);
-      if (first.defaultPrompt) {
+      if (first.defaultPrompt && !hasVideoDraftRef.current) {
         setPrompt(first.defaultPrompt);
       }
     }
@@ -1180,6 +1201,39 @@ export default function ThumbnailStudioPage({
 
                   {/* 4. Prompt Studio & Keyword Boosters */}
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    {videoDraftInfo && (
+                      <div style={{
+                        padding: '10px 12px',
+                        borderRadius: '10px',
+                        background: 'linear-gradient(135deg, rgba(255, 79, 0, 0.14), rgba(245, 158, 11, 0.1))',
+                        border: '1px solid rgba(255, 79, 0, 0.38)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '10px'
+                      }}>
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontSize: '11.5px', fontWeight: 800, color: '#fb923c', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <Sparkles size={13} />
+                            <span>AI Prompt Crafted From Uploaded Video</span>
+                          </div>
+                          <div style={{ fontSize: '11px', color: 'var(--text-secondary)', marginTop: '2px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            Video: <strong>{videoDraftInfo.sourceTitle}</strong> — edit anything or switch AI model below.
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            hasVideoDraftRef.current = false;
+                            setVideoDraftInfo(null);
+                          }}
+                          style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '2px 4px', flexShrink: 0 }}
+                          title="Dismiss notice"
+                        >
+                          <X size={14} />
+                        </button>
+                      </div>
+                    )}
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                       <label style={{ fontSize: '11px', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                         Thumbnail Prompt

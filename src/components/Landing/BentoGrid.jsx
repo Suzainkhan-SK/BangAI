@@ -23,7 +23,7 @@ export default function BentoGrid() {
       step: '02',
       title: 'Parallel Visuals, Voice & Captions',
       badge: '75s+ Master',
-      detail: 'Synthesizes ElevenLabs / native dialogue, stock footage / AI motion clips, and dynamic burned-in subtitles in your chosen aspect ratio.',
+      detail: 'Synthesizes Bang AI Neural Voice dialogue, stock footage / AI motion clips, and dynamic burned-in subtitles in your chosen aspect ratio.',
       output: '1080p Full Stack or 480p Native Voice assembly with -18dB audio ducking.'
     },
     {
