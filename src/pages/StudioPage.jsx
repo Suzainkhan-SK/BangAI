@@ -61,7 +61,7 @@ export default function StudioPage({
             const chosen = getVoiceById(voiceId) || getAllVoices().find(v => v.id === voiceId || v.elevenLabsId === voiceId);
             updateSettings({
               voiceId: chosen?.id || voiceId,
-              elevenLabsVoiceId: elVoiceId || chosen?.elevenLabsId || (chosen?.source === 'elevenlabs' ? chosen.id : 'pNInz6obpgDQGcFmaJgB')
+              elevenLabsVoiceId: elVoiceId || chosen?.elevenLabsId || (chosen?.source === 'elevenlabs' ? chosen.id : voiceId)
             });
           }}
           voiceSpeed={settings.voiceSpeed}

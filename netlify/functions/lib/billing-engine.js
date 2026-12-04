@@ -61,7 +61,8 @@ export const DEFAULT_BILLING_CONFIG = {
       thumbnails: {
         allowed: true,
         maxResolution: '1K',
-        allowI2I: true
+        allowI2I: true,
+        allowYoutubeAttach: false
       },
       designStudio: {
         level: 'basic',
@@ -125,7 +126,8 @@ export const DEFAULT_BILLING_CONFIG = {
       thumbnails: {
         allowed: true,
         maxResolution: '2K',
-        allowI2I: true
+        allowI2I: true,
+        allowYoutubeAttach: true
       },
       designStudio: {
         level: 'standard',
@@ -189,7 +191,8 @@ export const DEFAULT_BILLING_CONFIG = {
       thumbnails: {
         allowed: true,
         maxResolution: '4K',
-        allowI2I: true
+        allowI2I: true,
+        allowYoutubeAttach: true
       },
       designStudio: {
         level: 'pro',
@@ -253,7 +256,8 @@ export const DEFAULT_BILLING_CONFIG = {
       thumbnails: {
         allowed: true,
         maxResolution: '4K',
-        allowI2I: true
+        allowI2I: true,
+        allowYoutubeAttach: true
       },
       designStudio: {
         level: 'pro',
@@ -364,6 +368,7 @@ export const DEFAULT_BILLING_CONFIG = {
       },
       globalMultiplier: 1.0,
       promptEnhancerCredits: 0,
+      youtubeAttachCredits: 2,
       autoRefundOnFail: true
     },
 
@@ -1225,7 +1230,11 @@ export function getPlanEntitlements(userDoc, billingCfg) {
         longVideoExtraPer60s: Math.max(0, Number(sg.longVideoExtraPer60s ?? 8))
       };
     })(),
-    thumbnails: planMeta.thumbnails || {},
+    thumbnails: {
+      ...(planMeta.thumbnails || {}),
+      allowYoutubeAttach: unlimited ? true : Boolean(planMeta.thumbnails?.allowYoutubeAttach),
+      youtubeAttachCredits: Math.max(0, Number(cfg.features?.thumbnails?.youtubeAttachCredits ?? 2))
+    },
     director: planMeta.director || {},
     templatesAllowed: planMeta.templatesAllowed || ['all'],
     autopilot: planMeta.autopilot || {},
@@ -2577,6 +2586,86 @@ export async function authorizeThumbnailGeneration(db, {
       ...(reserve.topupCredits !== undefined ? { topupCredits: reserve.topupCredits } : {}),
       ...(freshUserDoc ? { planEntitlements: getPlanEntitlements(freshUserDoc, cfg) } : {})
     }
+  };
+}
+
+/**
+ * Authorizes & reserves credits for 1-click attaching a generated thumbnail directly to a YouTube video.
+ * Enforces paid plan access in enforced mode and supports atomic reservation + automatic refund on API failure.
+ */
+export async function authorizeYoutubeThumbnailAttach(db, {
+  userId,
+  email,
+  videoId,
+  channelId = '',
+  referenceId
+}) {
+  if (!db) return { ok: true, shadowMode: true, creditCost: 2, charged: 0, referenceId };
+  await ensureBillingIndexes(db);
+
+  const cfg = await getBillingConfig(db);
+  const userDoc = await findUserByIdentity(db, { userId, email });
+  if (!userDoc) {
+    return { ok: false, statusCode: 404, error: 'USER_NOT_FOUND', message: 'User account not found. Please sign in again.' };
+  }
+
+  const activeCheck = assertUserActive(userDoc);
+  if (!activeCheck.ok) return activeCheck;
+
+  const isEnforced = cfg.enforcementMode === 'enforced';
+  const unlimited = Boolean(userDoc.unlimitedCredits);
+  const uid = userDoc.id || String(userDoc._id);
+  const uEmail = String(userDoc.email || email || '').toLowerCase();
+  const planId = resolveUserPlanId(userDoc);
+  const planMeta = getPlanMeta(cfg, planId);
+  const thumbPlan = planMeta.thumbnails || {};
+
+  if (thumbPlan.allowYoutubeAttach === false && !unlimited && isEnforced) {
+    const starterName = getPlanMeta(cfg, 'starter')?.name || 'Starter';
+    return {
+      ok: false,
+      statusCode: 403,
+      error: 'TIER_UPGRADE_REQUIRED',
+      feature: 'thumbnail_youtube_attach',
+      requiredPlan: 'starter',
+      message: `1-Click YouTube Thumbnail Attach unlocks on ${starterName} and above. Upgrade your plan to set thumbnails directly on uploaded videos.`
+    };
+  }
+
+  const attachCredits = Math.max(0, Number(cfg.features?.thumbnails?.youtubeAttachCredits ?? 2));
+  let charged = 0;
+  let shadowMode = !isEnforced;
+  let reserve = null;
+
+  if (attachCredits > 0 && !unlimited) {
+    reserve = await atomicReserveCredits(db, {
+      userId: uid,
+      email: uEmail,
+      amount: attachCredits,
+      feature: 'thumbnail_youtube_attach',
+      referenceId,
+      source: 'thumbnail_studio',
+      metadata: { videoId, channelId, planId }
+    });
+    if (!reserve.ok) return reserve;
+    charged = reserve.charged || 0;
+    shadowMode = Boolean(reserve.shadowMode);
+  }
+
+  const freshUserDoc = await findUserByIdentity(db, { userId: uid, email: uEmail });
+  return {
+    ok: true,
+    shadowMode,
+    creditCost: attachCredits,
+    charged,
+    referenceId: reserve?.referenceId || referenceId,
+    billing: freshUserDoc ? {
+      planId,
+      plan: planMeta.name,
+      credits: reserve?.balanceAfter ?? getUserCreditBuckets(freshUserDoc).totalCredits,
+      creditsRemaining: reserve?.balanceAfter ?? getUserCreditBuckets(freshUserDoc).totalCredits,
+      planEntitlements: getPlanEntitlements(freshUserDoc, cfg)
+    } : null
   };
 }
 

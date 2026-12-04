@@ -21,7 +21,7 @@ export const DEFAULT_PUBLIC_PLANS = [
     chat: { dailyMessages: 10, creditCostAfterLimit: 1, fiestaAllowed: false, fiestaMaxModels: 1 },
     templatesAllowed: ['world-mysteries', '3am-horror', 'islamic-stories-hindi', 'islamic-stories-60s'],
     director: { allowed: true, maxFreeRevisions: 3 },
-    thumbnails: { allowed: true, maxResolution: '1K', allowI2I: true },
+    thumbnails: { allowed: true, maxResolution: '1K', allowI2I: true, allowYoutubeAttach: false },
     designStudio: { level: 'basic', voicePreviewDailyCap: 5, subtitlePreviewDailyCap: 1, maxPreviewChars: 150, customWatermark: false },
     stockStudio: { allowBangCredits: true, maxParagraphs: 2, allowByok: false, byokFeePerRender: null, byokMonthlyCap: 0, maxConcurrentJobs: 1 },
     autopilot: { maxActiveSlots: 0 },
@@ -46,7 +46,7 @@ export const DEFAULT_PUBLIC_PLANS = [
     chat: { dailyMessages: 50, creditCostAfterLimit: 1, fiestaAllowed: false, fiestaMaxModels: 1 },
     templatesAllowed: ['all'],
     director: { allowed: true, maxFreeRevisions: 3 },
-    thumbnails: { allowed: true, maxResolution: '2K', allowI2I: true },
+    thumbnails: { allowed: true, maxResolution: '2K', allowI2I: true, allowYoutubeAttach: true },
     designStudio: { level: 'standard', voicePreviewDailyCap: 25, subtitlePreviewDailyCap: 5, maxPreviewChars: 350, customWatermark: false },
     stockStudio: { allowBangCredits: true, maxParagraphs: 3, allowByok: true, byokFeePerRender: 2, byokMonthlyCap: 30, maxConcurrentJobs: 1 },
     autopilot: { maxActiveSlots: 1 },
@@ -71,7 +71,7 @@ export const DEFAULT_PUBLIC_PLANS = [
     chat: { dailyMessages: 250, creditCostAfterLimit: 1, fiestaAllowed: true, fiestaMaxModels: 3 },
     templatesAllowed: ['all'],
     director: { allowed: true, maxFreeRevisions: 5 },
-    thumbnails: { allowed: true, maxResolution: '4K', allowI2I: true },
+    thumbnails: { allowed: true, maxResolution: '4K', allowI2I: true, allowYoutubeAttach: true },
     designStudio: { level: 'pro', voicePreviewDailyCap: 100, subtitlePreviewDailyCap: 25, maxPreviewChars: 520, customWatermark: false },
     stockStudio: { allowBangCredits: true, maxParagraphs: 6, allowByok: true, byokFeePerRender: 1, byokMonthlyCap: 100, maxConcurrentJobs: 2 },
     autopilot: { maxActiveSlots: 3 },
@@ -96,7 +96,7 @@ export const DEFAULT_PUBLIC_PLANS = [
     chat: { dailyMessages: 1000, creditCostAfterLimit: 0, fiestaAllowed: true, fiestaMaxModels: 5 },
     templatesAllowed: ['all'],
     director: { allowed: true, maxFreeRevisions: 99 },
-    thumbnails: { allowed: true, maxResolution: '4K', allowI2I: true },
+    thumbnails: { allowed: true, maxResolution: '4K', allowI2I: true, allowYoutubeAttach: true },
     designStudio: { level: 'pro', voicePreviewDailyCap: 300, subtitlePreviewDailyCap: 75, maxPreviewChars: 520, customWatermark: true },
     stockStudio: { allowBangCredits: true, maxParagraphs: 10, allowByok: true, byokFeePerRender: 0, byokMonthlyCap: 200, maxConcurrentJobs: 4 },
     autopilot: { maxActiveSlots: 10 },
@@ -135,7 +135,7 @@ export function buildPlanFeatureBullets(plan) {
     ? 'All 7 AI Templates Unlocked'
     : `${(plan.templatesAllowed || []).length} Starter AI Templates`;
   bullets.push(tplText);
-  bullets.push(`${plan.thumbnails?.maxResolution || '1K'} AI Thumbnail Studio & T2I/I2I`);
+  bullets.push(`${plan.thumbnails?.maxResolution || '1K'} AI Thumbnail Studio & T2I/I2I${plan.thumbnails?.allowYoutubeAttach ? ' + 1-Click YT Attach' : ''}`);
   bullets.push(`${plan.chat?.dailyMessages || 10} Chat Msgs/day${plan.chat?.fiestaAllowed ? ` + Fiesta (${plan.chat.fiestaMaxModels} AI)` : ''}`);
   if (plan.stockStudio?.allowByok) {
     const feeStr = Number(plan.stockStudio.byokFeePerRender || 0) === 0 ? 'Zero BYOK fee' : `${plan.stockStudio.byokFeePerRender} Cr BYOK fee`;

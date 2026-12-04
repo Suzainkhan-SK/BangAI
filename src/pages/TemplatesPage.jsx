@@ -416,14 +416,20 @@ export default function TemplatesPage({
 
   // Connect to shared video settings so selected voice/speed applies smoothly across Bang AI
   const { settings: videoSettings, updateSettings: updateVideoSettings } = useVideoSettings();
-  useVoiceCatalog();
+  const { ready: voiceCatalogReady } = useVoiceCatalog();
 
   const voiceId = videoSettings?.voiceId || 'adam';
   const voiceSpeed = typeof videoSettings?.voiceSpeed === 'number'
     ? Math.max(SPEED_MIN, Math.min(SPEED_MAX, videoSettings.voiceSpeed))
     : SPEED_DEF;
 
-  const activeVoiceObj = getVoiceById(voiceId) || VOICES.find(v => v.id === voiceId || v.elevenLabsId === voiceId) || VOICES[0];
+  const activeVoiceObj = React.useMemo(() => (
+    getVoiceById(videoSettings?.elevenLabsVoiceId || voiceId) ||
+    getVoiceById(voiceId) ||
+    VOICES.find(v => v.id === voiceId || v.elevenLabsId === voiceId) ||
+    null
+  ), [voiceId, videoSettings?.elevenLabsVoiceId, voiceCatalogReady]);
+  const activeVoiceDisplayName = activeVoiceObj?.name || (voiceId === 'adam' ? 'Adam' : (videoSettings?.voiceName || voiceId || 'Studio Voice'));
   const isCustomVoice = !VOICES.some(v => v.id === voiceId || v.elevenLabsId === voiceId);
 
   // ── YouTube channels (initialized before buildDraftAutomation to avoid TDZ) ──
@@ -765,6 +771,7 @@ export default function TemplatesPage({
         selectedChannelId: targetChId,
         voiceId: chosenVoiceId,
         elevenLabsVoiceId: chosenElVoiceId,
+        voiceName: activeVoiceObj?.name || (chosenVoiceId === 'adam' ? 'Adam' : ''),
         musicId: chosenMusicId,
         musicTrackUrl: chosenMusicTrackUrl,
         musicVolume: chosenMusicVol
@@ -972,6 +979,7 @@ export default function TemplatesPage({
           familyCastPhotoUrl: automationConfig.familyCastPhotoUrl || '',
           voiceId: chosenVoiceId,
           elevenLabsVoiceId: chosenElVoiceId,
+          voiceName: activeVoiceObj?.name || (chosenVoiceId === 'adam' ? 'Adam' : ''),
           voiceSpeed: automationConfig.voiceSpeed || 1.20,
           musicId: runMusicId,
           musicTrackUrl: runMusicTrackUrl,
@@ -1082,7 +1090,7 @@ export default function TemplatesPage({
     audioEngine.playSfx('click');
     const matched = getVoiceById(newVal) || VOICES.find(v => v.id === newVal || v.elevenLabsId === newVal);
     const chosenId = matched?.id || newVal;
-    const chosenElId = matched?.elevenLabsId || (matched?.source === 'elevenlabs' ? matched.id : 'pNInz6obpgDQGcFmaJgB');
+    const chosenElId = matched?.elevenLabsId || (matched?.source === 'elevenlabs' ? matched.id : chosenId);
     if (typeof updateVideoSettings === 'function') {
       updateVideoSettings({
         voiceId: chosenId,
@@ -1102,7 +1110,7 @@ export default function TemplatesPage({
     audioEngine.playSfx('click');
     const matched = getVoiceById(newVal) || VOICES.find(v => v.id === newVal || v.elevenLabsId === newVal);
     const chosenId = matched?.id || newVal;
-    const chosenElId = matched?.elevenLabsId || (matched?.source === 'elevenlabs' ? matched.id : 'pNInz6obpgDQGcFmaJgB');
+    const chosenElId = matched?.elevenLabsId || (matched?.source === 'elevenlabs' ? matched.id : chosenId);
 
     setAutomationConfig(prev => ({
       ...prev,
@@ -1517,7 +1525,8 @@ export default function TemplatesPage({
 
     try {
       const token = getAuthToken() || '';
-      const elevenLabsVoiceId = activeVoiceObj?.elevenLabsId || videoSettings?.elevenLabsVoiceId || 'pNInz6obpgDQGcFmaJgB';
+      const chosenVoiceId = activeVoiceObj?.id || voiceId;
+      const elevenLabsVoiceId = activeVoiceObj?.elevenLabsId || videoSettings?.elevenLabsVoiceId || (chosenVoiceId === 'adam' ? 'pNInz6obpgDQGcFmaJgB' : chosenVoiceId);
       const clampedSpeed = Math.max(SPEED_MIN, Math.min(SPEED_MAX, voiceSpeed));
 
       try {
@@ -1526,6 +1535,15 @@ export default function TemplatesPage({
           threadId: newThreadId,
           sessionId,
           templateId,
+          channelId: selectedChannel?.channelId || selectedChannelId || null,
+          channelTitle: selectedChannel?.channelTitle || selectedChannel?.title || null,
+          finalSettings: {
+            voiceId: chosenVoiceId,
+            elevenLabsVoiceId,
+            voiceName: activeVoiceDisplayName,
+            voiceSpeed: clampedSpeed,
+            language: targetTpl.language || 'Hindi'
+          },
           title: effectiveRunTopic ? `${targetTpl.title}: ${effectiveRunTopic.slice(0, 80)}` : `${targetTpl.title} [1-Click]`,
           rawUserInput: effectiveRunTopic || `${targetTpl.title} (Autonomous Video)`,
           status: 'GENERATING',
@@ -1593,6 +1611,7 @@ export default function TemplatesPage({
           visualStyle: targetTpl.visualStyle || 'Cinematic Realistic Historical',
           voiceId: activeVoiceObj?.id || voiceId,
           elevenLabsVoiceId,
+          voiceName: activeVoiceDisplayName,
           voiceSpeed: clampedSpeed,
           voiceVolume: videoSettings?.voiceVolume ?? 1.0,
           musicId: chosenMusicId,
@@ -1622,6 +1641,7 @@ export default function TemplatesPage({
             : (isTargetNativeVoice ? (effectiveStoryMode === 'custom' ? targetTopic : '') : targetTopic),
           voiceId: isTargetNativeVoice ? '' : (activeVoiceObj?.id || voiceId),
           elevenLabsVoiceId: isTargetNativeVoice ? '' : elevenLabsVoiceId,
+          voiceName: isTargetNativeVoice ? '' : activeVoiceDisplayName,
           voiceSpeed: clampedSpeed,
           voiceVolume: videoSettings?.voiceVolume ?? 1.0,
           subtitleSettings: videoSettings?.subtitleSettings || null,
@@ -1849,9 +1869,9 @@ export default function TemplatesPage({
       glow: 'rgba(236,72,153,0.35)',
       durationMs: 240000, // 4m
       label: 'Bang AI Studio Narration & Audio Mastering',
-      sub: `Voice (${activeVoiceObj?.name || 'Adam'} @ ${voiceSpeed.toFixed(2)}x) + dynamic audio balance`,
+      sub: `Voice (${activeVoiceDisplayName} @ ${voiceSpeed.toFixed(2)}x) + dynamic audio balance`,
       logLines: [
-        `Voice: ${activeVoiceObj?.name || 'Adam'} (${activeVoiceObj?.gender || 'Studio'})`,
+        `Voice: ${activeVoiceDisplayName}${activeVoiceObj?.gender ? ` (${activeVoiceObj.gender})` : ''}`,
         `Pacing Speed: ${voiceSpeed.toFixed(2)}x`,
         'Mixing vocal clarity & background atmosphere'
       ]
@@ -2529,14 +2549,14 @@ export default function TemplatesPage({
                 prompt={(customTopics[generatingTpl.id] || '').trim() || `${generatingTpl.title} (Autonomous Short)`}
                 steps={templateSteps}
                 meta={{
-                  voiceName: activeVoiceObj?.name || 'Studio Default',
+                  voiceName: activeVoiceDisplayName,
                   voiceSpeed: voiceSpeed.toFixed(2),
                   channelTitle: selectedChannel?.channelTitle || selectedChannel?.title || null,
                   formatLabel: tplDurationLabel,
                   storyMode: generatingTpl.label
                 }}
                 title={`Autonomous Pipeline: ${generatingTpl.title}`}
-                subtitle={`${generatingTpl.aiBrain} · ${activeVoiceObj?.name || 'Studio'} voice (${voiceSpeed.toFixed(2)}x) · Bang AI Cloud`}
+                subtitle={`${generatingTpl.aiBrain} · ${activeVoiceDisplayName} voice (${voiceSpeed.toFixed(2)}x) · Bang AI Cloud`}
                 badgeText="Bang AI Template"
                 model={generatingTpl.aiBrain}
                 onCancel={handleCancelTemplateGeneration}
@@ -2935,7 +2955,7 @@ export default function TemplatesPage({
                               background: 'var(--bg-input)', border: '1px solid var(--border-subtle)',
                               padding: '3px 8px', borderRadius: '6px'
                             }}>
-                              🎙️ {activeVoiceObj?.name || 'Adam'} ({voiceSpeed.toFixed(2)}x)
+                              🎙️ {activeVoiceDisplayName} ({voiceSpeed.toFixed(2)}x)
                             </span>
                           )}
                           <span style={{
@@ -4028,6 +4048,11 @@ export default function TemplatesPage({
                                         {isCustomVoice && activeVoiceObj && (
                                           <option value={activeVoiceObj.id}>
                                             💎 {activeVoiceObj.name} ({activeVoiceObj.flag || activeVoiceObj.language || 'Premium'})
+                                          </option>
+                                        )}
+                                        {isCustomVoice && !activeVoiceObj && voiceId && (
+                                          <option value={voiceId}>
+                                            💎 {activeVoiceDisplayName} (Bang AI Pro)
                                           </option>
                                         )}
                                         <optgroup label="⚡ Bang AI Studio Voices">
@@ -6135,6 +6160,11 @@ export default function TemplatesPage({
                         💎 {activeVoiceObj.name} ({activeVoiceObj.flag || activeVoiceObj.language || 'Bang AI Pro'})
                       </option>
                     )}
+                    {isCustomVoice && !activeVoiceObj && voiceId && (
+                      <option value={voiceId}>
+                        💎 {activeVoiceDisplayName} (Bang AI Pro)
+                      </option>
+                    )}
                     <optgroup label="⚡ Bang AI Studio Voices">
                       {VOICES.map((v) => (
                         <option key={v.id} value={v.id}>
@@ -6152,7 +6182,7 @@ export default function TemplatesPage({
                 </div>
 
                 <div style={{ marginTop: '4px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '10.5px', color: 'var(--text-muted)' }}>
-                  <span>{activeVoiceObj?.name || 'Adam'}</span>
+                  <span>{activeVoiceDisplayName}</span>
                   <button
                     type="button"
                     onClick={() => {

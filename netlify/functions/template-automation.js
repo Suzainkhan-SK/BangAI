@@ -843,6 +843,17 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
             title: `${meta.title} (Day ${completedDays})`,
             templateId,
             ...(workflowId ? { workflowId } : {}),
+            ...(userYouTubeChannelId ? { channelId: userYouTubeChannelId } : {}),
+            ...(userYouTubeChannelTitle ? { channelTitle: userYouTubeChannelTitle } : {}),
+            finalSettings: {
+              voiceId: chosenVoiceId,
+              elevenLabsVoiceId: chosenElevenLabsVoiceId,
+              ...(automation.voiceName ? { voiceName: String(automation.voiceName).trim() } : {}),
+              voiceSpeed: automation.voiceSpeed !== undefined ? Number(automation.voiceSpeed) : 1.20,
+              musicId: chosenMusicId,
+              musicVolume: chosenMusicVol,
+              language: meta.language || 'English'
+            },
             status: 'GENERATING',
             isAutonomousDaily: true,
             creditTxRef: autoRefId,

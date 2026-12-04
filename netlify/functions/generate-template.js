@@ -584,6 +584,17 @@ export const handler = async (event) => {
               title: meta.title,
               templateId,
               workflowId,
+              ...(userYouTubeChannelId ? { channelId: userYouTubeChannelId } : {}),
+              ...(userYouTubeChannelTitle ? { channelTitle: userYouTubeChannelTitle } : {}),
+              finalSettings: {
+                voiceId: payload.voiceId || '',
+                elevenLabsVoiceId: payload.elevenLabsVoiceId || '',
+                ...(payload.voiceName ? { voiceName: String(payload.voiceName).trim() } : {}),
+                voiceSpeed: payload.voiceSpeed !== undefined ? Number(payload.voiceSpeed) : 1.20,
+                musicId: payload.musicId || meta.musicId || 'none',
+                musicVolume: payload.musicId === 'none' ? 0 : (payload.musicVolume !== undefined ? Number(payload.musicVolume) : 0.08),
+                language: payload.language || meta.language || 'English'
+              },
               status: 'started',
               isRetry: !!payload.isRetry,
               updatedAt: new Date()

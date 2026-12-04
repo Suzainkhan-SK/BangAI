@@ -877,6 +877,152 @@ export async function generateThumbnailPromptFromVideo({
   };
 }
 
+// Extract YouTube video ID from ID or youtube.com / shorts / youtu.be URL
+export function extractYoutubeVideoId(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return null;
+  if (/^[A-Za-z0-9_-]{10,15}$/.test(s)) return s;
+  const m = s.match(/(?:shorts\/|watch\?v=|youtu\.be\/|embed\/)([A-Za-z0-9_-]{6,15})/);
+  return m ? m[1] : null;
+}
+
+// Fetch user's recent uploaded YouTube videos for 1-click thumbnail attachment
+export async function fetchUserUploadedVideos() {
+  const token = getAuthToken();
+  if (!token) return { videos: [], channels: [] };
+  const res = await fetch(`${THUMBNAIL_PROXY_URL}?action=listUploadedVideos&_t=${Date.now()}`, {
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json.success) {
+    return { videos: [], channels: [] };
+  }
+  return {
+    videos: Array.isArray(json.videos) ? json.videos : [],
+    channels: Array.isArray(json.channels) ? json.channels : []
+  };
+}
+
+// Convert any generated image URL (WebP/PNG/4K) to a crisp YouTube-compatible JPEG <= 1.85 MB
+async function prepareYoutubeThumbnailJpeg(imageUrl) {
+  if (!imageUrl || typeof document === 'undefined') return null;
+
+  const loadImageEl = (src, useCors) => new Promise((resolve, reject) => {
+    const img = new Image();
+    if (useCors) img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Image load failed'));
+    img.src = src;
+  });
+
+  let imgEl = null;
+  try {
+    imgEl = await loadImageEl(imageUrl, true);
+  } catch {
+    // Fallback to authenticated same-origin proxy when external CDN omits CORS headers
+    const token = getAuthToken();
+    const proxyRes = await fetch(
+      `${THUMBNAIL_PROXY_URL}?action=proxyImage&url=${encodeURIComponent(imageUrl)}`,
+      { headers: token ? { Authorization: `Bearer ${token}` } : {} }
+    );
+    const proxyJson = await proxyRes.json().catch(() => ({}));
+    if (proxyRes.ok && proxyJson?.dataUrl) {
+      imgEl = await loadImageEl(proxyJson.dataUrl, false);
+    }
+  }
+
+  if (!imgEl || !imgEl.naturalWidth || !imgEl.naturalHeight) {
+    return null;
+  }
+
+  const MAX_BYTES = Math.floor(1.85 * 1024 * 1024);
+  const scaleSteps = [1920, 1280, 1024];
+  const qualitySteps = [0.92, 0.84, 0.75, 0.64];
+
+  for (const maxDim of scaleSteps) {
+    const scale = Math.min(1, maxDim / Math.max(imgEl.naturalWidth, imgEl.naturalHeight));
+    const w = Math.max(320, Math.round(imgEl.naturalWidth * scale));
+    const h = Math.max(180, Math.round(imgEl.naturalHeight * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(imgEl, 0, 0, w, h);
+
+    for (const q of qualitySteps) {
+      const dataUrl = canvas.toDataURL('image/jpeg', q);
+      const approxBytes = Math.ceil((dataUrl.length - 'data:image/jpeg;base64,'.length) * 0.75);
+      if (approxBytes <= MAX_BYTES) {
+        return dataUrl;
+      }
+    }
+  }
+  return null;
+}
+
+// 1-Click attach generated thumbnail directly to an uploaded YouTube video (Paid Feature)
+export async function attachThumbnailToYoutubeVideo({
+  videoId = '',
+  youtubeUrl = '',
+  channelId = '',
+  threadId = '',
+  imageUrl = ''
+} = {}) {
+  const token = getAuthToken();
+  if (!token) {
+    throw new Error('Please sign in to attach thumbnails to your YouTube videos.');
+  }
+  const normalizedId = extractYoutubeVideoId(videoId || youtubeUrl);
+  if (!normalizedId) {
+    throw new Error('Please select a valid uploaded video or paste a YouTube video URL/ID.');
+  }
+
+  let jpegBase64 = null;
+  try {
+    jpegBase64 = await prepareYoutubeThumbnailJpeg(imageUrl);
+  } catch (prepErr) {
+    console.warn('[thumbnailService] Client JPEG prep skipped, falling back to server fetch:', prepErr.message);
+  }
+
+  const res = await fetch(`${THUMBNAIL_PROXY_URL}?action=attachToYoutubeVideo`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`
+    },
+    body: JSON.stringify({
+      videoId: normalizedId,
+      youtubeUrl,
+      channelId,
+      threadId,
+      imageUrl,
+      ...(jpegBase64 ? { jpegBase64 } : {})
+    })
+  });
+
+  const json = await res.json().catch(() => ({}));
+  if (json.billing) {
+    updateStoredUserBilling(json.billing);
+  }
+
+  if (!res.ok || !json.success) {
+    const err = new Error(json.message || json.error || `Failed to attach thumbnail (${res.status})`);
+    err.statusCode = res.status;
+    err.code = json.error;
+    err.requiredPlan = json.requiredPlan || null;
+    err.needsVerification = Boolean(json.needsVerification);
+    err.reconnectRequired = Boolean(json.reconnectRequired);
+    err.refunded = Boolean(json.refunded);
+    err.billing = json.billing || null;
+    throw err;
+  }
+
+  return json;
+}
+
 // Legacy local helper retained only for backwards-compatible imports
 export function enhanceThumbnailPrompt(rawPrompt, styleId = 'viral-high-ctr') {
   const p = (rawPrompt || '').trim();

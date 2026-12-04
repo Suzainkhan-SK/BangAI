@@ -708,6 +708,19 @@ export default function BillingManagerView() {
                       <option value="4K">4K</option>
                     </select>
                   </div>
+                  <div style={{ display: 'flex', alignItems: 'center', paddingTop: '14px' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11.5px', cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(p.thumbnails?.allowYoutubeAttach)}
+                        onChange={(e) => mutateConfig(c => {
+                          if (!c.plans[pid].thumbnails) c.plans[pid].thumbnails = {};
+                          c.plans[pid].thumbnails.allowYoutubeAttach = e.target.checked;
+                        })}
+                      />
+                      1-Click YT Attach
+                    </label>
+                  </div>
                   <div>
                     <label style={{ fontSize: '11px', color: 'var(--admin-text-sub)' }}>Design Studio</label>
                     <select
@@ -1217,6 +1230,16 @@ export default function BillingManagerView() {
                     className="admin-input"
                     value={config.features.thumbnails.promptEnhancerCredits ?? 0}
                     onChange={(e) => mutateConfig(c => { c.features.thumbnails.promptEnhancerCredits = Number(e.target.value); })}
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: '11px', color: 'var(--admin-text-sub)' }}>1-Click YT Attach Fee (Cr)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    className="admin-input"
+                    value={config.features.thumbnails.youtubeAttachCredits ?? 2}
+                    onChange={(e) => mutateConfig(c => { c.features.thumbnails.youtubeAttachCredits = Number(e.target.value); })}
                   />
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', paddingTop: '14px' }}>

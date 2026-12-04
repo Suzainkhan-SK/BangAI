@@ -6,7 +6,8 @@ import {
   RotateCcw, Award, Eye, EyeOff, Maximize2, X, Sliders, Music, Type, Clapperboard,
   Loader2, AlertTriangle, HelpCircle, RefreshCw, Image as ImageIcon, Clock, HardDrive, Radio
 } from 'lucide-react';
-import { VOICES, getVoiceById } from '../../data/voices';
+import { VOICES, getVoiceById, decodeVoiceName } from '../../data/voices';
+import { useVoiceCatalog } from '../../hooks/useVoiceCatalog';
 import { MUSIC_TRACKS, getMusicTrackById } from '../../data/musicTracks';
 import { SUBTITLE_STYLES } from '../../data/subtitleStyles';
 import { audioEngine } from '../../audio/audioEngine';
@@ -68,6 +69,14 @@ function formatRenderDuration(startIso, endIso) {
   return `${h}h ${m % 60}m`;
 }
 
+function extractYoutubeVideoId(rawIdOrUrl) {
+  const s = String(rawIdOrUrl || '').trim();
+  if (!s) return null;
+  if (/^[A-Za-z0-9_-]{10,15}$/.test(s)) return s;
+  const m = s.match(/(?:shorts\/|watch\?v=|youtu\.be\/|embed\/)([A-Za-z0-9_-]{6,15})/);
+  return m ? m[1] : null;
+}
+
 function fmt(val, suffix = '', fallback = 'Standard') {
   if (val === undefined || val === null || val === '') return fallback;
   return `${val}${suffix}`;
@@ -82,6 +91,7 @@ export default function ResultThreadCard({
   onRefine,
   onNavigate
 }) {
+  const { ready: voiceCatalogReady } = useVoiceCatalog();
   const [activeTab, setActiveTab] = useState('storyboard');
   const [isPlayingStream, setIsPlayingStream] = useState(false);
   const [activeSceneIdx, setActiveSceneIdx] = useState(0);
@@ -173,6 +183,7 @@ export default function ResultThreadCard({
 
     const voiceId = pick(fs.voiceId, stFs.voiceId, shortData.voiceId, st.voiceId);
     const elevenLabsVoiceId = pick(fs.elevenLabsVoiceId, stFs.elevenLabsVoiceId, shortData.elevenLabsVoiceId, st.elevenLabsVoiceId);
+    const rawVoiceName = pick(fs.voiceName, stFs.voiceName, shortData.voiceName, st.voiceName, voiceName);
     const voiceSpeed = pick(fs.voiceSpeed, stFs.voiceSpeed, shortData.voiceSpeed, st.voiceSpeed);
     const visualStyle = pick(visualStyleName, fs.visualStyle, stFs.visualStyle, shortData.visualStyle, shortData.visualStyleId, st.visualStyle);
     const language = pick(fs.language, stFs.language, shortData.language, st.language);
@@ -182,7 +193,10 @@ export default function ResultThreadCard({
     const privacyStatus = pick(shortData.privacyStatus, fs.privacyStatus, stFs.privacyStatus, st.privacyStatus);
     const subtitleSettings = fs.subtitleSettings || stFs.subtitleSettings || shortData.subtitleSettings || st.subtitleSettings || null;
 
-    const chosenVoice = getVoiceById(elevenLabsVoiceId || voiceId) || VOICES.find(v => v.id === voiceId || v.elevenLabsId === elevenLabsVoiceId) || (voiceId ? { id: voiceId, name: voiceName || voiceId } : null);
+    const chosenVoice = (elevenLabsVoiceId ? getVoiceById(elevenLabsVoiceId) : null) ||
+      (voiceId ? getVoiceById(voiceId) : null) ||
+      VOICES.find(v => (voiceId && v.id === voiceId) || (elevenLabsVoiceId && v.elevenLabsId === elevenLabsVoiceId)) ||
+      null;
     const chosenMusic = getMusicTrackById(musicId) || (musicId && musicId !== 'none' ? { id: musicId, name: musicName || musicId } : null);
     const chosenSubtitlePreset = (subtitleSettings && typeof subtitleSettings === 'object')
       ? (SUBTITLE_STYLES.find(s => s.id === subtitleSettings.presetId || s.id === subtitleSettings.style || s.style === subtitleSettings.style) || null)
@@ -196,6 +210,24 @@ export default function ResultThreadCard({
     const pipelineName = pick(shortData.templateName, st.templateName) ||
       (inferredTplId ? (TEMPLATE_NAME_MAP[inferredTplId] || inferredTplId) : 'Bang AI Director');
 
+    const isNativeDialogueTpl = inferredTplId === 'time-travel-influencer' || inferredTplId === 'family-micro-drama';
+    const voiceDisplayName = chosenVoice?.name
+      ? decodeVoiceName(chosenVoice.name)
+      : (rawVoiceName
+          ? decodeVoiceName(rawVoiceName)
+          : (elevenLabsVoiceId || voiceId
+              ? String(elevenLabsVoiceId || voiceId)
+              : (isNativeDialogueTpl ? 'Native In-Video Dialogue' : 'Not reported')));
+
+    const channelId = pick(
+      shortData.channelId,
+      shortData.targetChannelId,
+      shortData.userYouTubeChannelId,
+      fs.channelId,
+      stFs.channelId,
+      st.channelId,
+      st.userYouTubeChannelId
+    );
     const channelTitle = pick(
       shortData.channelTitle,
       shortData.targetChannelTitle,
@@ -218,6 +250,7 @@ export default function ResultThreadCard({
       voiceId,
       elevenLabsVoiceId,
       voiceSpeed,
+      voiceDisplayName,
       visualStyle,
       language,
       musicId,
@@ -236,12 +269,13 @@ export default function ResultThreadCard({
       uploadError: shortData.uploadError || st.uploadError || null,
       templateId: inferredTplId,
       pipelineName,
+      channelId,
       channelTitle,
       bytesUploaded,
       createdAt,
       completedAt
     };
-  }, [shortData, voiceName, musicName, visualStyleName]);
+  }, [shortData, voiceName, musicName, visualStyleName, voiceCatalogReady]);
 
   const scenes = shortData.scenes || [];
   const currentScene = scenes[activeSceneIdx] || scenes[0];
@@ -491,13 +525,18 @@ export default function ResultThreadCard({
         aspectRatio: '16:9'
       });
 
+      const extractedVideoId = extractYoutubeVideoId(
+        shortData.videoId || shortData.story?.videoId || shortData.youtubeUrl || shortData.story?.youtubeUrl
+      );
       const draftPayload = {
         prompt: res.thumbnailPrompt,
         aspectRatio: res.aspectRatio || '16:9',
         sourceTitle: shortData.title || shortData.name || 'Generated Video',
         sourceThreadId: shortData.threadId || shortData.id || null,
-        sourceVideoId: shortData.videoId || null,
-        sourceYoutubeUrl: shortData.youtubeUrl || null,
+        sourceVideoId: extractedVideoId,
+        sourceYoutubeUrl: shortData.youtubeUrl || shortData.story?.youtubeUrl || (extractedVideoId ? `https://youtube.com/shorts/${extractedVideoId}` : null),
+        sourceChannelId: resolved.channelId || null,
+        sourceChannelTitle: resolved.channelTitle || null,
         createdAt: Date.now()
       };
       try {
@@ -1048,8 +1087,8 @@ export default function ResultThreadCard({
                     </div>
                     <div className="spec-item">
                       <span className="spec-label">Voiceover</span>
-                      <span className="spec-value">
-                        🎙️ {resolved.chosenVoice?.name || resolved.voiceId || 'Studio Voice'} {resolved.voiceSpeed ? `(${resolved.voiceSpeed}x)` : ''}
+                      <span className="spec-value" title={resolved.elevenLabsVoiceId || resolved.voiceId || undefined}>
+                        🎙️ {resolved.voiceDisplayName}{resolved.voiceSpeed ? ` (${resolved.voiceSpeed}x)` : ''}
                       </span>
                     </div>
                     <div className="spec-item">
@@ -1220,7 +1259,7 @@ export default function ResultThreadCard({
                   <span>{isPlayingStream ? 'Pause' : 'Preview Voice'}</span>
                 </button>
                 <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                  🎙️ {resolved.chosenVoice?.name || 'Bang AI Voice'}
+                  🎙️ {resolved.voiceDisplayName}
                 </span>
               </div>
 
@@ -1349,7 +1388,7 @@ export default function ResultThreadCard({
                 <span className="badge badge-brand">{fmt(resolved.voiceSpeed, 'x Speed', '1.15x Speed')}</span>
               </div>
               <div style={{ fontSize: '16px', fontWeight: 800, color: 'var(--text-primary)' }}>
-                {resolved.chosenVoice?.name || resolved.voiceId || 'Bang AI Studio Voice'}
+                {resolved.voiceDisplayName}
               </div>
               <div style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>
                 {resolved.chosenVoice?.tone || 'Neural studio speech with timed caption alignment'}

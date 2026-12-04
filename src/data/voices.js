@@ -68,6 +68,16 @@ export const VOICE_ACCENTS = [
   { id: 'swedish',    label: 'Swedish',      flag: '🇸🇪' },
 ];
 
+export function decodeVoiceName(str = '') {
+  return String(str || '')
+    .replace(/&amp;/g, '&')
+    .replace(/&#039;|&apos;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .trim();
+}
+
 export let JSON2VIDEO_VOICES = [];
 let loadPromise = null;
 
@@ -80,10 +90,13 @@ export async function loadJson2VideoVoices() {
         if (res.ok) {
           const data = await res.json();
           if (Array.isArray(data)) {
-            JSON2VIDEO_VOICES = data;
-            data.forEach(v => {
-              VOICE_LOOKUP_MAP.set(v.id.toLowerCase(), v);
-              if (v.elevenLabsId) VOICE_LOOKUP_MAP.set(v.elevenLabsId.toLowerCase(), v);
+            JSON2VIDEO_VOICES = data.map(v => ({
+              ...v,
+              name: decodeVoiceName(v.name)
+            }));
+            JSON2VIDEO_VOICES.forEach(v => {
+              if (v.id) VOICE_LOOKUP_MAP.set(String(v.id).toLowerCase(), v);
+              if (v.elevenLabsId) VOICE_LOOKUP_MAP.set(String(v.elevenLabsId).toLowerCase(), v);
             });
           }
         }
@@ -573,9 +586,18 @@ JSON2VIDEO_VOICES.forEach(v => {
 });
 
 export function getVoiceById(id) {
-  if (!id) return VOICES[0];
-  const query = String(id).trim().toLowerCase();
-  return VOICE_LOOKUP_MAP.get(query) || VOICES[0];
+  if (!id) return null;
+  let query = String(id).trim();
+  if (query.toLowerCase().startsWith('json2video:')) {
+    const parts = query.split(':');
+    if (parts[1]) query = parts[1].trim();
+  }
+  const key = query.toLowerCase();
+  const hit = VOICE_LOOKUP_MAP.get(key) ||
+    VOICES.find(v => v.id?.toLowerCase() === key || v.elevenLabsId?.toLowerCase() === key) ||
+    JSON2VIDEO_VOICES.find(v => v.id?.toLowerCase() === key || v.elevenLabsId?.toLowerCase() === key) ||
+    null;
+  return hit ? { ...hit, name: decodeVoiceName(hit.name) } : null;
 }
 
 export function filterVoices({

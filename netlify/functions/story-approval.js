@@ -346,6 +346,7 @@ export const handler = async (event, context) => {
             threadId: latest.threadId,
             templateId: latest.templateId || latest.story?.templateId || null,
             templateName: latest.templateName || latest.story?.templateName || null,
+            channelId: latest.channelId || latest.targetChannelId || latest.story?.channelId || latest.story?.userYouTubeChannelId || null,
             channelTitle: latest.channelTitle || latest.targetChannelTitle || latest.story?.channelTitle || latest.story?.userYouTubeChannelTitle || null,
             privacyStatus: latest.privacyStatus || latest.finalSettings?.privacyStatus || latest.story?.privacyStatus || null,
             status: latest.status,
@@ -572,10 +573,17 @@ export const handler = async (event, context) => {
       if (data.refineTimestamp) updateDoc.refineTimestamp = data.refineTimestamp;
       if (data.timestamp) updateDoc.storyTimestamp = data.timestamp;
 
-      // D1 & D3: Real fields from workflow
+      // D1 & D3: Real fields from workflow (preserve previously saved keys like voiceName/channelId when merging)
       if (data.criticScore !== undefined && data.criticScore !== null) updateDoc.criticScore = data.criticScore;
       if (data.criticVerdict) updateDoc.criticVerdict = data.criticVerdict;
-      if (data.finalSettings) updateDoc.finalSettings = data.finalSettings;
+      if (data.finalSettings && typeof data.finalSettings === 'object') {
+        updateDoc.finalSettings = {
+          ...((existing && existing.finalSettings && typeof existing.finalSettings === 'object') ? existing.finalSettings : {}),
+          ...data.finalSettings
+        };
+      }
+      if (data.userYouTubeChannelId || data.channelId) updateDoc.channelId = data.userYouTubeChannelId || data.channelId;
+      if (data.userYouTubeChannelTitle || data.channelTitle) updateDoc.channelTitle = data.userYouTubeChannelTitle || data.channelTitle;
       if (data.scenesSource) updateDoc.scenesSource = data.scenesSource;
       if (data.uploadStatus) updateDoc.uploadStatus = data.uploadStatus;
       if (data.uploadError) updateDoc.uploadError = data.uploadError;

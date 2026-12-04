@@ -6,12 +6,13 @@
 
 import crypto from 'node:crypto';
 import { getDb } from './db.js';
-import { verifyToken } from './google-oauth.js';
+import { verifyToken, getFreshGoogleToken } from './google-oauth.js';
 import {
   getBillingConfig,
   findUserByIdentity,
   assertUserActive,
   authorizeThumbnailGeneration,
+  authorizeYoutubeThumbnailAttach,
   atomicReserveCredits,
   atomicRefundCredits,
   settleThumbnailJob,
@@ -741,7 +742,8 @@ export const handler = async (event, context) => {
           resolutionMultipliers: billingCfg?.features?.thumbnails?.resolutionMultipliers || { '1K': 1.0, '2K': 1.5, '4K': 2.25 },
           globalMultiplier: Number(billingCfg?.features?.thumbnails?.globalMultiplier ?? 1.0),
           globalPromoMultiplier: Number(billingCfg?.globalPromoMultiplier ?? 1.0),
-          promptEnhancerCredits: Math.max(0, Number(billingCfg?.features?.thumbnails?.promptEnhancerCredits ?? 0))
+          promptEnhancerCredits: Math.max(0, Number(billingCfg?.features?.thumbnails?.promptEnhancerCredits ?? 0)),
+          youtubeAttachCredits: Math.max(0, Number(billingCfg?.features?.thumbnails?.youtubeAttachCredits ?? 2))
         }
       })
     };
@@ -1688,6 +1690,508 @@ export const handler = async (event, context) => {
     });
     if (!res.ok) return res.response;
     return { statusCode: 200, headers: corsHeaders, body: JSON.stringify({ ...res.payload, aspectRatio }) };
+  }
+
+  // ── Helper: Extract YouTube video ID & SSRF guard for external thumbnail URLs ──
+  function parseYoutubeVideoId(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return null;
+    if (/^[A-Za-z0-9_-]{10,15}$/.test(s)) return s;
+    const m = s.match(/(?:shorts\/|watch\?v=|youtu\.be\/|embed\/)([A-Za-z0-9_-]{6,15})/);
+    return m ? m[1] : null;
+  }
+
+  function assertSafeHttpsImageUrl(rawUrl) {
+    let parsed;
+    try {
+      parsed = new URL(String(rawUrl || '').trim());
+    } catch {
+      throw new Error('Invalid image URL format.');
+    }
+    if (parsed.protocol !== 'https:') {
+      throw new Error('Only HTTPS image URLs are supported.');
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      /^127\./.test(host) ||
+      /^10\./.test(host) ||
+      /^192\.168\./.test(host) ||
+      /^169\.254\./.test(host) ||
+      /^172\.(1[6-9]|2[0-9]|3[01])\./.test(host) ||
+      host === '[::1]' ||
+      host === '0.0.0.0'
+    ) {
+      throw new Error('Disallowed image host.');
+    }
+    return parsed.toString();
+  }
+
+  // ── ACTION 6: LIST USER'S UPLOADED YOUTUBE VIDEOS FOR 1-CLICK THUMBNAIL ATTACH ──
+  if (action === 'listUploadedVideos') {
+    const db = await getDb().catch(() => null);
+    const auth = await authenticateThumbnailRequest(event, db, corsHeaders, body);
+    if (!auth.ok) return auth.response;
+
+    const ownerClauses = [{ userId: auth.userId }];
+    if (auth.userEmail) ownerClauses.push({ userEmail: auth.userEmail });
+
+    const [threadDocs, genDocs] = db
+      ? await Promise.all([
+          db.collection('threads')
+            .find({
+              $and: [
+                { $or: ownerClauses },
+                { $or: [{ videoId: { $exists: true, $nin: [null, ''] } }, { youtubeUrl: { $regex: '^https?://', $options: 'i' } }] }
+              ]
+            })
+            .sort({ updatedAt: -1, createdAt: -1 })
+            .limit(40)
+            .toArray()
+            .catch(() => []),
+          db.collection('template_generations')
+            .find({
+              $and: [
+                { $or: ownerClauses },
+                { $or: [{ videoId: { $exists: true, $nin: [null, ''] } }, { youtubeUrl: { $regex: '^https?://', $options: 'i' } }] }
+              ]
+            })
+            .sort({ updatedAt: -1, createdAt: -1 })
+            .limit(40)
+            .toArray()
+            .catch(() => [])
+        ])
+      : [[], []];
+
+    const byVideoId = new Map();
+    const ingestRow = (doc) => {
+      const vid = parseYoutubeVideoId(doc?.videoId || doc?.story?.videoId || doc?.youtubeUrl || doc?.story?.youtubeUrl);
+      if (!vid) return;
+      const existing = byVideoId.get(vid);
+      const createdAt = doc.updatedAt || doc.createdAt || null;
+      const candidate = {
+        videoId: vid,
+        title: String(doc.title || doc.story?.title || doc.templateTitle || `YouTube Video (${vid})`).trim(),
+        youtubeUrl: doc.youtubeUrl || doc.story?.youtubeUrl || `https://youtube.com/shorts/${vid}`,
+        threadId: doc.threadId || existing?.threadId || null,
+        channelId: doc.channelId || doc.story?.channelId || doc.story?.userYouTubeChannelId || existing?.channelId || null,
+        channelTitle: doc.channelTitle || doc.story?.channelTitle || doc.story?.userYouTubeChannelTitle || existing?.channelTitle || null,
+        templateName: doc.templateName || doc.templateTitle || existing?.templateName || null,
+        customThumbnailUrl: doc.customThumbnailUrl || existing?.customThumbnailUrl || null,
+        customThumbnailAttachedAt: doc.customThumbnailAttachedAt || existing?.customThumbnailAttachedAt || null,
+        createdAt: existing?.createdAt || createdAt
+      };
+      if (!existing || (!existing.channelId && candidate.channelId)) {
+        byVideoId.set(vid, candidate);
+      }
+    };
+
+    threadDocs.forEach(ingestRow);
+    genDocs.forEach(ingestRow);
+
+    const safeChannels = (auth.userDoc?.youtubeChannels || []).map(ch => ({
+      channelId: ch.channelId,
+      channelTitle: ch.channelTitle || ch.title || 'YouTube Channel',
+      isDefault: Boolean(ch.isDefault),
+      needsReconnect: Boolean(ch.tokens?.needsReconnect || !ch.tokens?.refreshToken)
+    }));
+
+    return {
+      statusCode: 200,
+      headers: corsHeaders,
+      body: JSON.stringify({
+        success: true,
+        videos: Array.from(byVideoId.values()).slice(0, 25),
+        channels: safeChannels
+      })
+    };
+  }
+
+  // ── ACTION 7: SAME-ORIGIN IMAGE PROXY FOR CLIENT-SIDE CANVAS JPEG <2MB PREP ──
+  if (action === 'proxyImage') {
+    const db = await getDb().catch(() => null);
+    const auth = await authenticateThumbnailRequest(event, db, corsHeaders, body);
+    if (!auth.ok) return auth.response;
+
+    const rawUrl = event.queryStringParameters?.url || body.imageUrl || '';
+    let safeUrl;
+    try {
+      safeUrl = assertSafeHttpsImageUrl(rawUrl);
+    } catch (urlErr) {
+      return {
+        statusCode: 400,
+        headers: corsHeaders,
+        body: JSON.stringify({ success: false, error: 'INVALID_IMAGE_URL', message: urlErr.message })
+      };
+    }
+
+    try {
+      const imgRes = await fetch(safeUrl, { signal: AbortSignal.timeout(10000) });
+      if (!imgRes.ok) {
+        return {
+          statusCode: 502,
+          headers: corsHeaders,
+          body: JSON.stringify({ success: false, error: 'IMAGE_FETCH_FAILED', message: `Could not download image (${imgRes.status}).` })
+        };
+      }
+      const ctype = String(imgRes.headers.get('content-type') || '').toLowerCase();
+      if (!ctype.startsWith('image/')) {
+        return {
+          statusCode: 400,
+          headers: corsHeaders,
+          body: JSON.stringify({ success: false, error: 'NOT_AN_IMAGE', message: 'Provided URL did not return an image.' })
+        };
+      }
+      const arrBuf = await imgRes.arrayBuffer();
+      const buf = Buffer.from(arrBuf);
+      if (buf.length > 5.2 * 1024 * 1024) {
+        return {
+          statusCode: 413,
+          headers: corsHeaders,
+          body: JSON.stringify({ success: false, error: 'IMAGE_TOO_LARGE', message: 'Image exceeds proxy size limit (5.2 MB). Please try 1K/2K resolution.' })
+        };
+      }
+      const cleanMime = ctype.split(';')[0].trim();
+      return {
+        statusCode: 200,
+        headers: corsHeaders,
+        body: JSON.stringify({
+          success: true,
+          mimeType: cleanMime,
+          dataUrl: `data:${cleanMime};base64,${buf.toString('base64')}`
+        })
+      };
+    } catch (err) {
+      return {
+        statusCode: 502,
+        headers: corsHeaders,
+        body: JSON.stringify({ success: false, error: 'PROXY_FAILED', message: err.message || 'Image proxy failed.' })
+      };
+    }
+  }
+
+  // ── ACTION 8: 1-CLICK ATTACH GENERATED THUMBNAIL TO UPLOADED YOUTUBE VIDEO (PAID FEATURE) ──
+  if (action === 'attachToYoutubeVideo') {
+    const db = await getDb().catch(() => null);
+    const auth = await authenticateThumbnailRequest(event, db, corsHeaders, body);
+    if (!auth.ok) return auth.response;
+
+    const normalizedVideoId = parseYoutubeVideoId(body.videoId || body.youtubeUrl);
+    if (!normalizedVideoId) {
+      return {
+        statusCode: 400,
+        headers: corsHeaders,
+        body: JSON.stringify({
+          success: false,
+          error: 'INVALID_VIDEO_ID',
+          message: 'Please select an uploaded Bang AI video or enter a valid YouTube video URL / ID.'
+        })
+      };
+    }
+
+    const MAX_YT_THUMB_BYTES = 2 * 1024 * 1024; // YouTube Data API v3 strict 2MB limit
+    let imageBuffer = null;
+    let mimeType = 'image/jpeg';
+
+    if (body.jpegBase64 && typeof body.jpegBase64 === 'string') {
+      const m = body.jpegBase64.match(/^data:(image\/(?:jpeg|jpg|png));base64,(.+)$/i);
+      const rawB64 = m ? m[2] : body.jpegBase64;
+      mimeType = m ? (m[1].toLowerCase() === 'image/png' ? 'image/png' : 'image/jpeg') : 'image/jpeg';
+      imageBuffer = Buffer.from(rawB64, 'base64');
+    } else if (body.imageUrl) {
+      let safeUrl;
+      try {
+        safeUrl = assertSafeHttpsImageUrl(body.imageUrl);
+      } catch (urlErr) {
+        return {
+          statusCode: 400,
+          headers: corsHeaders,
+          body: JSON.stringify({ success: false, error: 'INVALID_IMAGE_URL', message: urlErr.message })
+        };
+      }
+      const imgRes = await fetch(safeUrl, { signal: AbortSignal.timeout(10000) }).catch(() => null);
+      if (!imgRes || !imgRes.ok) {
+        return {
+          statusCode: 502,
+          headers: corsHeaders,
+          body: JSON.stringify({ success: false, error: 'IMAGE_FETCH_FAILED', message: 'Failed to download generated thumbnail image for YouTube upload.' })
+        };
+      }
+      const ct = String(imgRes.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+      if (ct !== 'image/jpeg' && ct !== 'image/jpg' && ct !== 'image/png') {
+        return {
+          statusCode: 400,
+          headers: corsHeaders,
+          body: JSON.stringify({
+            success: false,
+            error: 'NEEDS_JPEG_CONVERSION',
+            message: `Thumbnail image format (${ct || 'unknown'}) must be JPEG or PNG for YouTube. Please retry from Thumbnail Studio.`
+          })
+        };
+      }
+      mimeType = ct === 'image/png' ? 'image/png' : 'image/jpeg';
+      imageBuffer = Buffer.from(await imgRes.arrayBuffer());
+    } else {
+      return {
+        statusCode: 400,
+        headers: corsHeaders,
+        body: JSON.stringify({ success: false, error: 'MISSING_IMAGE', message: 'Missing generated thumbnail image.' })
+      };
+    }
+
+    if (!imageBuffer || imageBuffer.length < 100) {
+      return {
+        statusCode: 400,
+        headers: corsHeaders,
+        body: JSON.stringify({ success: false, error: 'EMPTY_IMAGE', message: 'Thumbnail image payload was empty or corrupted.' })
+      };
+    }
+
+    if (imageBuffer.length > MAX_YT_THUMB_BYTES) {
+      return {
+        statusCode: 413,
+        headers: corsHeaders,
+        body: JSON.stringify({
+          success: false,
+          error: 'IMAGE_EXCEEDS_2MB',
+          message: `Thumbnail image is ${(imageBuffer.length / (1024 * 1024)).toFixed(2)} MB, exceeding YouTube's 2 MB limit.`
+        })
+      };
+    }
+
+    const userChannels = auth.userDoc?.youtubeChannels || [];
+    if (userChannels.length === 0) {
+      return {
+        statusCode: 400,
+        headers: corsHeaders,
+        body: JSON.stringify({
+          success: false,
+          error: 'YOUTUBE_CHANNEL_NOT_CONNECTED',
+          reconnectRequired: true,
+          message: 'No YouTube channel is connected to your Bang AI account yet. Please connect your channel in Profile first.'
+        })
+      };
+    }
+
+    let requestedChannelId = String(body.channelId || '').trim();
+    if (!requestedChannelId && db) {
+      const linkedDoc = await db.collection('threads').findOne(
+        body.threadId ? { threadId: String(body.threadId) } : { videoId: normalizedVideoId },
+        { projection: { channelId: 1, 'story.userYouTubeChannelId': 1 } }
+      ).catch(() => null);
+      requestedChannelId = linkedDoc?.channelId || linkedDoc?.story?.userYouTubeChannelId || '';
+    }
+
+    let selectedChannel = (requestedChannelId && userChannels.find(c => c.channelId === requestedChannelId))
+      || userChannels.find(c => c.isDefault)
+      || userChannels[0];
+
+    const attachRefId = `yt_thumb_${crypto.randomBytes(8).toString('hex')}`;
+    const authz = await authorizeYoutubeThumbnailAttach(db, {
+      userId: auth.userId,
+      email: auth.userEmail,
+      videoId: normalizedVideoId,
+      channelId: selectedChannel?.channelId || '',
+      referenceId: attachRefId
+    });
+
+    if (!authz.ok) {
+      return {
+        statusCode: authz.statusCode || 402,
+        headers: corsHeaders,
+        body: JSON.stringify({
+          success: false,
+          error: authz.error,
+          feature: authz.feature,
+          requiredPlan: authz.requiredPlan,
+          required: authz.required,
+          available: authz.available,
+          message: authz.message
+        })
+      };
+    }
+
+    const refundOnAttachError = async (reason) => {
+      if (db && authz.charged > 0) {
+        await atomicRefundCredits(db, {
+          userId: auth.userId,
+          email: auth.userEmail,
+          amount: authz.charged,
+          feature: 'thumbnail_youtube_attach_refund',
+          referenceId: `${authz.referenceId}_refund`,
+          source: 'thumbnail_studio',
+          reason
+        }).catch(() => {});
+      }
+      const cfg = db ? await getBillingConfig(db).catch(() => null) : null;
+      return db ? buildFreshUserBilling(db, cfg, auth.userId, auth.userEmail).catch(() => null) : null;
+    };
+
+    try {
+      let ytAccessToken = selectedChannel?.tokens
+        ? await getFreshGoogleToken(selectedChannel, 'youtubeChannels')
+        : null;
+
+      // If multiple channels exist and we weren't given an explicit channelId, resolve owner channel via videos.list
+      if (ytAccessToken && userChannels.length > 1 && !requestedChannelId) {
+        const metaRes = await fetch(
+          `https://www.googleapis.com/youtube/v3/videos?part=snippet&id=${encodeURIComponent(normalizedVideoId)}`,
+          { headers: { Authorization: `Bearer ${ytAccessToken}` }, signal: AbortSignal.timeout(4500) }
+        ).catch(() => null);
+        if (metaRes && metaRes.ok) {
+          const metaJson = await metaRes.json().catch(() => null);
+          const actualChId = metaJson?.items?.[0]?.snippet?.channelId;
+          if (actualChId && actualChId !== selectedChannel.channelId) {
+            const matchedOwner = userChannels.find(c => c.channelId === actualChId);
+            if (matchedOwner?.tokens) {
+              const ownerToken = await getFreshGoogleToken(matchedOwner, 'youtubeChannels');
+              if (ownerToken) {
+                selectedChannel = matchedOwner;
+                ytAccessToken = ownerToken;
+              }
+            }
+          }
+        }
+      }
+
+      if (!ytAccessToken) {
+        const freshBilling = await refundOnAttachError('YouTube OAuth token expired or missing');
+        return {
+          statusCode: 401,
+          headers: corsHeaders,
+          body: JSON.stringify({
+            success: false,
+            error: 'YOUTUBE_RECONNECT_REQUIRED',
+            reconnectRequired: true,
+            refunded: authz.charged > 0,
+            billing: freshBilling,
+            message: `Google authorization for "${selectedChannel?.channelTitle || 'your YouTube channel'}" expired. Please reconnect your YouTube channel in Profile.`
+          })
+        };
+      }
+
+      const ytUploadRes = await fetch(
+        `https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${encodeURIComponent(normalizedVideoId)}&uploadType=media`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${ytAccessToken}`,
+            'Content-Type': mimeType,
+            'Content-Length': String(imageBuffer.length)
+          },
+          body: imageBuffer,
+          signal: AbortSignal.timeout(15000)
+        }
+      );
+
+      const ytPayload = await ytUploadRes.json().catch(() => ({}));
+      if (!ytUploadRes.ok) {
+        const reason = String(ytPayload?.error?.errors?.[0]?.reason || '').toLowerCase();
+        const rawMsg = ytPayload?.error?.message || `YouTube returned status ${ytUploadRes.status}`;
+        let friendlyMessage = `YouTube upload failed: ${rawMsg}`;
+        let needsVerification = false;
+        let reconnectRequired = false;
+
+        if (ytUploadRes.status === 401 || reason === 'autherror') {
+          reconnectRequired = true;
+          friendlyMessage = 'Your YouTube authorization expired or needs custom-thumbnail permission. Please reconnect your YouTube channel in Profile.';
+        } else if (ytUploadRes.status === 403 || reason === 'forbidden' || reason === 'youtubesignuprequired' || /custom thumbnail/i.test(rawMsg)) {
+          needsVerification = true;
+          friendlyMessage = 'YouTube requires Channel Phone Verification (YouTube Studio → Settings → Channel → Feature eligibility → Intermediate features) before custom thumbnails can be attached via API.';
+        } else if (ytUploadRes.status === 404 || reason === 'videonotfound') {
+          friendlyMessage = 'Video was not found under the connected YouTube channel. Please verify you selected the matching YouTube channel.';
+        }
+
+        const freshBilling = await refundOnAttachError(`YouTube API error (${ytUploadRes.status}): ${rawMsg}`);
+        return {
+          statusCode: ytUploadRes.status >= 400 && ytUploadRes.status < 500 ? ytUploadRes.status : 502,
+          headers: corsHeaders,
+          body: JSON.stringify({
+            success: false,
+            error: 'YOUTUBE_ATTACH_FAILED',
+            reason: reason || null,
+            needsVerification,
+            reconnectRequired,
+            refunded: authz.charged > 0,
+            billing: freshBilling,
+            message: `${friendlyMessage}${authz.charged > 0 ? ' Reserved credits were automatically refunded.' : ''}`
+          })
+        };
+      }
+
+      const now = new Date();
+      if (db) {
+        await Promise.all([
+          db.collection('threads').updateMany(
+            { videoId: normalizedVideoId },
+            { $set: { customThumbnailUrl: body.imageUrl || null, customThumbnailAttachedAt: now } }
+          ).catch(() => {}),
+          db.collection('template_generations').updateMany(
+            { videoId: normalizedVideoId },
+            { $set: { customThumbnailUrl: body.imageUrl || null, customThumbnailAttachedAt: now } }
+          ).catch(() => {}),
+          db.collection('thumbnail_jobs').insertOne({
+            taskId: authz.referenceId,
+            userId: auth.userId,
+            userEmail: auth.userEmail,
+            creditTxRef: authz.referenceId,
+            creditCost: authz.creditCost,
+            charged: authz.charged,
+            type: 'youtube_attach',
+            videoId: normalizedVideoId,
+            channelId: selectedChannel?.channelId || null,
+            resultUrl: body.imageUrl || null,
+            status: 'completed',
+            settled: true,
+            createdAt: now,
+            settledAt: now
+          }).catch(() => {})
+        ]);
+      }
+
+      await logThumbnailActivity({
+        type: 'YOUTUBE_THUMBNAIL_ATTACHED',
+        provider: 'youtube',
+        model: normalizedVideoId,
+        durationMs: 0,
+        resultUrl: body.imageUrl || `https://youtube.com/watch?v=${normalizedVideoId}`
+      });
+
+      const billingCfg = db ? await getBillingConfig(db).catch(() => null) : null;
+      const freshBilling = db ? await buildFreshUserBilling(db, billingCfg, auth.userId, auth.userEmail).catch(() => authz.billing) : authz.billing;
+
+      return {
+        statusCode: 200,
+        headers: corsHeaders,
+        body: JSON.stringify({
+          success: true,
+          videoId: normalizedVideoId,
+          youtubeUrl: body.youtubeUrl || `https://youtube.com/watch?v=${normalizedVideoId}`,
+          channelId: selectedChannel?.channelId || null,
+          channelTitle: selectedChannel?.channelTitle || selectedChannel?.title || null,
+          thumbnails: ytPayload?.items?.[0] || ytPayload || null,
+          creditCost: authz.creditCost,
+          charged: authz.charged,
+          billing: freshBilling,
+          message: `Thumbnail attached to YouTube video (${normalizedVideoId})!`
+        })
+      };
+    } catch (err) {
+      const freshBilling = await refundOnAttachError(err.message || 'YouTube thumbnail attach exception');
+      return {
+        statusCode: 502,
+        headers: corsHeaders,
+        body: JSON.stringify({
+          success: false,
+          error: 'YOUTUBE_ATTACH_EXCEPTION',
+          refunded: authz.charged > 0,
+          billing: freshBilling,
+          message: `${err.message || 'Failed to upload thumbnail to YouTube.'}${authz.charged > 0 ? ' Reserved credits were automatically refunded.' : ''}`
+        })
+      };
+    }
   }
 
   return {

@@ -6,7 +6,8 @@ import ResultThreadCard from './ResultThreadCard';
 import StoryApprovalCard from './StoryApprovalCard';
 import GenerationThinkingAnimation from './GenerationThinkingAnimation';
 import { PRESETS } from '../../data/presets';
-import { VOICES, getVoiceById } from '../../data/voices';
+import { VOICES, getVoiceById, decodeVoiceName } from '../../data/voices';
+import { useVoiceCatalog } from '../../hooks/useVoiceCatalog';
 import { VISUAL_STYLES } from '../../data/visualStyles';
 import { MUSIC_TRACKS, DEFAULT_MUSIC_ID, resolveMusicId, getMusicTrackById } from '../../data/musicTracks';
 import { SUBTITLE_STYLES } from '../../data/subtitleStyles';
@@ -106,13 +107,14 @@ export default function DashboardApp({
     }
   }, [pastShorts, user?.id, user?.userId, user?._id]);
 
+  useVoiceCatalog();
   const { settings: videoSettings, updateSettings: updateVideoSettings } = useVideoSettings();
   const voiceId = videoSettings.voiceId;
   const setVoiceId = (v) => {
     const chosen = getVoiceById(v) || VOICES.find(voice => voice.id === v || voice.elevenLabsId === v);
     updateVideoSettings({
       voiceId: chosen?.id || v,
-      elevenLabsVoiceId: chosen?.elevenLabsId || (chosen?.source === 'elevenlabs' ? chosen.id : 'pNInz6obpgDQGcFmaJgB')
+      elevenLabsVoiceId: chosen?.elevenLabsId || (chosen?.source === 'elevenlabs' ? chosen.id : v)
     });
   };
   const voiceSpeed = videoSettings.voiceSpeed;
@@ -1888,7 +1890,11 @@ export default function DashboardApp({
               isRenderingVideo={activeThread?.status === 'RENDERING_VIDEO'}
               startedAt={activeThread?.updatedAt || activeThread?.createdAt || generationStartTimeRef.current || null}
               meta={{
-                voiceName: getVoiceById(activeThread?.finalSettings?.voiceId || voiceId)?.name || undefined,
+                voiceName: (() => {
+                  const vid = activeThread?.finalSettings?.elevenLabsVoiceId || activeThread?.finalSettings?.voiceId || voiceId;
+                  const found = getVoiceById(vid);
+                  return decodeVoiceName(found?.name || activeThread?.finalSettings?.voiceName || (vid === 'adam' ? 'Adam' : vid)) || undefined;
+                })(),
                 voiceSpeed: activeThread?.finalSettings?.voiceSpeed || voiceSpeed,
                 language: activeThread?.finalSettings?.language || activeThread?.language || language,
                 visualStyle: activeThread?.finalSettings?.visualStyle || activeThread?.visualStyleId || styleId,

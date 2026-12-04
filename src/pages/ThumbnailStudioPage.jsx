@@ -4,9 +4,10 @@ import {
   RefreshCw, Upload, X, ChevronDown, Eye, Sliders, Layers,
   Zap, AlertCircle, CheckCircle2, Loader2, ArrowRight, Maximize2,
   FileCode, Play, Trash2, Camera, Compass, Film, ExternalLink,
-  Flame, Monitor, Smartphone, Square, Layout
+  Flame, Monitor, Smartphone, Square, Layout, Link2, Crown
 } from 'lucide-react';
 import AppShell from '../components/Layout/AppShell';
+import ImageGenerationCanvasAnimation from '../components/Thumbnails/ImageGenerationCanvasAnimation';
 import { audioEngine } from '../audio/audioEngine';
 import { useBreakpoint } from '../hooks/useMediaQuery';
 import { getStoredUser, updateStoredUserBilling, verifySession } from '../utils/authClient';
@@ -25,7 +26,10 @@ import {
   buildModelInput,
   fetchLiveThumbnailConfig,
   getStoredThumbnailConfig,
-  saveStoredThumbnailConfig
+  saveStoredThumbnailConfig,
+  extractYoutubeVideoId,
+  fetchUserUploadedVideos,
+  attachThumbnailToYoutubeVideo
 } from '../services/thumbnailService';
 
 // Creative prompt booster tags for rapid 1-click thumbnail conditioning
@@ -135,7 +139,9 @@ export default function ThumbnailStudioPage({
 
   const effectiveUser = liveUser || user || getStoredUser() || {};
   const thumbEnt = effectiveUser?.planEntitlements?.thumbnails || {};
+  const enforcementMode = effectiveUser?.planEntitlements?.enforcementMode || 'shadow';
   const isUnlimited = Boolean(effectiveUser?.unlimitedCredits);
+  const canAttachYoutube = isUnlimited || enforcementMode !== 'enforced' || Boolean(thumbEnt.allowYoutubeAttach);
   const maxAllowedRes = isUnlimited ? '4K' : String(thumbEnt.maxResolution || '1K').toUpperCase();
   const maxAllowedIdx = Math.max(0, RES_ORDER.indexOf(maxAllowedRes));
 
@@ -210,6 +216,9 @@ export default function ThumbnailStudioPage({
       if (cfg.pricingConfig?.promptEnhancerCredits !== undefined) {
         setPromptEnhancerCredits(Math.max(0, Number(cfg.pricingConfig.promptEnhancerCredits || 0)));
       }
+      if (cfg.pricingConfig?.youtubeAttachCredits !== undefined) {
+        setYoutubeAttachCredits(Math.max(0, Number(cfg.pricingConfig.youtubeAttachCredits || 2)));
+      }
       saveStoredThumbnailConfig(cfg);
     }).catch(err => {
       console.warn('Could not fetch live thumbnail config, fallback to local defaults:', err);
@@ -265,12 +274,68 @@ export default function ThumbnailStudioPage({
   const [isGenerating, setIsGenerating] = useState(false);
   const [isEnhancingPrompt, setIsEnhancingPrompt] = useState(false);
   const [promptEnhancerCredits, setPromptEnhancerCredits] = useState(() => Number(cachedConfig?.pricingConfig?.promptEnhancerCredits || 0));
+  const [youtubeAttachCredits, setYoutubeAttachCredits] = useState(() => Number(cachedConfig?.pricingConfig?.youtubeAttachCredits ?? thumbEnt.youtubeAttachCredits ?? 2));
   const [generationStep, setGenerationStep] = useState('');
   const [elapsedSec, setElapsedSec] = useState(0);
   const [errorMessage, setErrorMessage] = useState(null);
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [copiedJson, setCopiedJson] = useState(false);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
+
+  // 1-Click Attach to Uploaded YouTube Video states
+  const [uploadedVideos, setUploadedVideos] = useState([]);
+  const [connectedChannels, setConnectedChannels] = useState([]);
+  const [loadingUploadedVideos, setLoadingUploadedVideos] = useState(false);
+  const [selectedAttachVideoId, setSelectedAttachVideoId] = useState(() => initialVideoDraft?.sourceVideoId || '');
+  const [customAttachInput, setCustomAttachInput] = useState('');
+  const [selectedAttachChannelId, setSelectedAttachChannelId] = useState(() => initialVideoDraft?.sourceChannelId || '');
+  const [isAttachingYoutube, setIsAttachingYoutube] = useState(false);
+  const [attachStatus, setAttachStatus] = useState(null);
+
+  // Smooth 1s live timer while image generation animation runs
+  useEffect(() => {
+    if (!isGenerating) return undefined;
+    const t0 = Date.now();
+    const timer = setInterval(() => {
+      setElapsedSec(Math.floor((Date.now() - t0) / 1000));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [isGenerating]);
+
+  // Load user's recent uploaded videos so 1-click attach always has real videos ready
+  useEffect(() => {
+    let mounted = true;
+    const userEmail = effectiveUser?.email;
+    const userId = effectiveUser?.id || effectiveUser?.userId;
+    if (!userEmail && !userId) return undefined;
+    setLoadingUploadedVideos(true);
+    fetchUserUploadedVideos()
+      .then(({ videos, channels }) => {
+        if (!mounted) return;
+        let merged = Array.isArray(videos) ? [...videos] : [];
+        if (videoDraftInfo?.sourceVideoId && !merged.some(v => v.videoId === videoDraftInfo.sourceVideoId)) {
+          merged.unshift({
+            videoId: videoDraftInfo.sourceVideoId,
+            title: videoDraftInfo.sourceTitle || 'Generated Video',
+            youtubeUrl: videoDraftInfo.sourceYoutubeUrl || `https://youtube.com/shorts/${videoDraftInfo.sourceVideoId}`,
+            threadId: videoDraftInfo.sourceThreadId || null,
+            channelId: videoDraftInfo.sourceChannelId || null,
+            channelTitle: videoDraftInfo.sourceChannelTitle || null
+          });
+        }
+        setUploadedVideos(merged);
+        setConnectedChannels(Array.isArray(channels) ? channels : []);
+        if (!selectedAttachVideoId && merged.length > 0) {
+          setSelectedAttachVideoId(merged[0].videoId);
+          if (merged[0].channelId) setSelectedAttachChannelId(merged[0].channelId);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (mounted) setLoadingUploadedVideos(false);
+      });
+    return () => { mounted = false; };
+  }, [effectiveUser?.email, effectiveUser?.id]);
 
   // Current active result
   const [currentResult, setCurrentResult] = useState(null);
@@ -537,6 +602,7 @@ export default function ThumbnailStudioPage({
       };
 
       setCurrentResult(resultObj);
+      setAttachStatus(null);
       setLastRawResponse(pollRes.taskData || pollRes);
       setHistory(prev => [resultObj, ...prev]);
       audioEngine.playSfx('success');
@@ -599,6 +665,85 @@ export default function ThumbnailStudioPage({
     navigator.clipboard.writeText(textToCopy);
     setCopiedPrompt(true);
     setTimeout(() => setCopiedPrompt(false), 2000);
+  };
+
+  // 1-Click Attach Generated Thumbnail directly to Uploaded YouTube Video
+  const handleAttachToYoutubeVideo = async () => {
+    if (isAttachingYoutube || !activeDisplayImage || isDisplayingShowcase) return;
+    if (!canAttachYoutube) {
+      audioEngine.playSfx('warning');
+      if (typeof onNavigate === 'function') onNavigate('pricing');
+      else window.location.hash = '#/pricing';
+      return;
+    }
+
+    const isCustomMode = selectedAttachVideoId === '__custom__';
+    const rawTarget = isCustomMode ? customAttachInput : selectedAttachVideoId;
+    const resolvedVid = extractYoutubeVideoId(rawTarget);
+    if (!resolvedVid) {
+      setAttachStatus({
+        type: 'error',
+        message: 'Please select an uploaded video or enter a valid YouTube video URL / ID.'
+      });
+      audioEngine.playSfx('warning');
+      return;
+    }
+
+    const matchedVideo = uploadedVideos.find(v => v.videoId === resolvedVid) || null;
+    const targetChannelId = isCustomMode
+      ? (selectedAttachChannelId || '')
+      : (matchedVideo?.channelId || selectedAttachChannelId || videoDraftInfo?.sourceChannelId || '');
+    const targetThreadId = matchedVideo?.threadId || videoDraftInfo?.sourceThreadId || '';
+    const targetYoutubeUrl = matchedVideo?.youtubeUrl || (isCustomMode ? customAttachInput.trim() : '');
+
+    setAttachStatus(null);
+    setIsAttachingYoutube(true);
+    audioEngine.playSfx('shimmer');
+    try {
+      const res = await attachThumbnailToYoutubeVideo({
+        videoId: resolvedVid,
+        youtubeUrl: targetYoutubeUrl,
+        channelId: targetChannelId,
+        threadId: targetThreadId,
+        imageUrl: activeDisplayImage
+      });
+      setAttachStatus({
+        type: 'success',
+        videoId: res.videoId,
+        youtubeUrl: res.youtubeUrl || `https://youtube.com/watch?v=${res.videoId}`,
+        channelTitle: res.channelTitle || matchedVideo?.channelTitle || null,
+        message: res.message || `Thumbnail attached to YouTube (${res.videoId})!`,
+        imageUrl: activeDisplayImage
+      });
+      audioEngine.playSfx('success');
+      verifySession().then(u => {
+        if (u) {
+          updateStoredUserBilling(u);
+          setLiveUser(u);
+        }
+      }).catch(() => {});
+    } catch (err) {
+      audioEngine.playSfx('error');
+      if (err?.code === 'TIER_UPGRADE_REQUIRED') {
+        setAttachStatus({
+          type: 'error',
+          upgradeRequired: true,
+          message: err.message
+        });
+      } else {
+        setAttachStatus({
+          type: 'error',
+          needsVerification: Boolean(err.needsVerification),
+          reconnectRequired: Boolean(err.reconnectRequired),
+          message: err.message || 'Could not attach thumbnail to YouTube.'
+        });
+      }
+      if (err?.billing) {
+        updateStoredUserBilling(err.billing);
+      }
+    } finally {
+      setIsAttachingYoutube(false);
+    }
   };
 
   // Build live raw JSON input for inspection tab with full accurate details
@@ -2043,53 +2188,18 @@ export default function ThumbnailStudioPage({
                   </div>
                 </div>
               ) : isGenerating ? (
-                /* Active Generating State */
-                <div style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  gap: '18px',
-                  padding: '40px 20px',
-                  textAlign: 'center',
-                  maxWidth: '440px'
-                }}>
-                  <div style={{
-                    width: '84px',
-                    height: '84px',
-                    borderRadius: '50%',
-                    background: 'radial-gradient(circle, rgba(255, 79, 0, 0.3) 0%, rgba(255, 79, 0, 0.05) 70%, transparent 100%)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    position: 'relative'
-                  }}>
-                    <Loader2 size={38} color="#ff4f00" style={{ animation: 'spin 1.2s linear infinite' }} />
-                  </div>
-                  <div>
-                    <div style={{ fontSize: '16px', fontWeight: 800, color: 'var(--text-primary)', marginBottom: '4px' }}>
-                      {generationStep}
-                    </div>
-                    <div style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
-                      BangAI Vision Engine Processing · Elapsed: <strong style={{ color: '#ff4f00' }}>{elapsedSec}s</strong>
-                    </div>
-                  </div>
-                  <div style={{
-                    width: '220px',
-                    height: '4px',
-                    borderRadius: '2px',
-                    background: 'var(--border-subtle)',
-                    overflow: 'hidden',
-                    position: 'relative'
-                  }}>
-                    <div style={{
-                      width: '60%',
-                      height: '100%',
-                      background: 'linear-gradient(90deg, #ff4f00, #ff8c00)',
-                      borderRadius: '2px',
-                      animation: 'pulse 1.5s ease-in-out infinite'
-                    }} />
-                  </div>
-                </div>
+                /* Upgraded Vision Studio Diffusion Animation */
+                <ImageGenerationCanvasAnimation
+                  canvasStyle={getCanvasDimensions()}
+                  generationStep={generationStep}
+                  elapsedSec={elapsedSec}
+                  modelName={activeModel?.name || 'BangAI Vision'}
+                  resolution={resolution}
+                  aspectRatio={aspectRatio}
+                  generationMode={generationMode}
+                  prompt={prompt}
+                  isMobile={isMobile}
+                />
               ) : (
                 /* Canvas Image Display Stage */
                 <div style={{
@@ -2368,6 +2478,260 @@ export default function ThumbnailStudioPage({
                       <span style={{ fontWeight: 600, color: 'var(--text-muted)', marginRight: '4px' }}>Prompt:</span>
                       {isDisplayingShowcase ? activeModel.defaultPrompt : currentResult.prompt}
                     </div>
+
+                    {/* 1-Click Attach to Uploaded YouTube Video (Paid Feature) */}
+                    {!isDisplayingShowcase && activeDisplayImage && (
+                      <div style={{
+                        marginTop: '4px',
+                        paddingTop: '10px',
+                        borderTop: '1px solid var(--border-subtle)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '8px'
+                      }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <Link2 size={13} color="#ff4f00" />
+                            <span style={{ fontSize: '11.5px', fontWeight: 800, color: 'var(--text-primary)' }}>
+                              1-Click Attach to YouTube Video
+                            </span>
+                            <span style={{
+                              fontSize: '9.5px',
+                              fontWeight: 800,
+                              padding: '2px 7px',
+                              borderRadius: '99px',
+                              background: canAttachYoutube ? 'rgba(245, 158, 11, 0.14)' : 'rgba(239, 68, 68, 0.14)',
+                              color: canAttachYoutube ? '#fbbf24' : '#f87171',
+                              border: `1px solid ${canAttachYoutube ? 'rgba(245, 158, 11, 0.35)' : 'rgba(239, 68, 68, 0.35)'}`,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '3px'
+                            }}>
+                              <Crown size={10} />
+                              {canAttachYoutube
+                                ? (isUnlimited || youtubeAttachCredits === 0 ? 'PRO INCLUDED' : `PRO · ${youtubeAttachCredits} Cr`)
+                                : 'PAID FEATURE (STARTER+)'}
+                            </span>
+                          </div>
+                          {loadingUploadedVideos && (
+                            <span style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>Syncing uploaded videos...</span>
+                          )}
+                        </div>
+
+                        <div style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '8px',
+                          flexWrap: isMobile ? 'wrap' : 'nowrap'
+                        }}>
+                          <select
+                            value={selectedAttachVideoId}
+                            onChange={(e) => {
+                              const nextVal = e.target.value;
+                              setSelectedAttachVideoId(nextVal);
+                              setAttachStatus(null);
+                              const vidObj = uploadedVideos.find(v => v.videoId === nextVal);
+                              if (vidObj?.channelId) setSelectedAttachChannelId(vidObj.channelId);
+                            }}
+                            aria-label="Target YouTube video for thumbnail attachment"
+                            style={{
+                              flex: 1,
+                              minWidth: isMobile ? '100%' : '220px',
+                              padding: '8px 10px',
+                              borderRadius: '8px',
+                              background: 'var(--bg-input)',
+                              border: '1px solid var(--border-subtle)',
+                              color: 'var(--text-primary)',
+                              fontSize: '12px',
+                              fontWeight: 600,
+                              outline: 'none',
+                              colorScheme: isLight ? 'light' : 'dark'
+                            }}
+                          >
+                            {uploadedVideos.length === 0 && (
+                              <option value="">No uploaded Bang AI videos found yet</option>
+                            )}
+                            {uploadedVideos.map(v => (
+                              <option key={v.videoId} value={v.videoId}>
+                                📺 {v.title.length > 52 ? `${v.title.slice(0, 49)}...` : v.title}
+                                {v.channelTitle ? ` · ${v.channelTitle}` : ''} ({v.videoId})
+                              </option>
+                            ))}
+                            <option value="__custom__">🔗 Paste any YouTube Video URL or ID...</option>
+                          </select>
+
+                          <button
+                            type="button"
+                            onClick={handleAttachToYoutubeVideo}
+                            disabled={isAttachingYoutube || (!canAttachYoutube ? false : (!selectedAttachVideoId && uploadedVideos.length === 0))}
+                            style={{
+                              padding: '8px 14px',
+                              borderRadius: '8px',
+                              border: 'none',
+                              background: attachStatus?.type === 'success' && attachStatus?.imageUrl === activeDisplayImage
+                                ? 'linear-gradient(135deg, #059669, #10b981)'
+                                : (canAttachYoutube
+                                    ? 'linear-gradient(135deg, #dc2626, #ff4f00)'
+                                    : 'linear-gradient(135deg, #f59e0b, #ea580c)'),
+                              color: '#fff',
+                              fontSize: '11.5px',
+                              fontWeight: 800,
+                              cursor: isAttachingYoutube ? 'wait' : 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              gap: '6px',
+                              whiteSpace: 'nowrap',
+                              flexShrink: 0,
+                              boxShadow: '0 4px 14px rgba(255, 79, 0, 0.28)'
+                            }}
+                          >
+                            {isAttachingYoutube ? (
+                              <>
+                                <Loader2 size={13} style={{ animation: 'spin 1s linear infinite' }} />
+                                <span>Attaching to YouTube...</span>
+                              </>
+                            ) : !canAttachYoutube ? (
+                              <>
+                                <Crown size={13} />
+                                <span>Upgrade to Attach</span>
+                              </>
+                            ) : attachStatus?.type === 'success' && attachStatus?.imageUrl === activeDisplayImage ? (
+                              <>
+                                <CheckCircle2 size={13} />
+                                <span>Attached · Re-Attach</span>
+                              </>
+                            ) : (
+                              <>
+                                <Play size={12} fill="#fff" />
+                                <span>Attach Thumbnail to Video</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+
+                        {selectedAttachVideoId === '__custom__' && (
+                          <div style={{ display: 'flex', gap: '8px', flexWrap: isMobile ? 'wrap' : 'nowrap' }}>
+                            <input
+                              type="text"
+                              value={customAttachInput}
+                              onChange={(e) => { setCustomAttachInput(e.target.value); setAttachStatus(null); }}
+                              placeholder="Paste YouTube URL (e.g. https://youtube.com/shorts/...) or Video ID"
+                              style={{
+                                flex: 1,
+                                minWidth: isMobile ? '100%' : '200px',
+                                padding: '7px 10px',
+                                borderRadius: '7px',
+                                background: 'var(--bg-input)',
+                                border: '1px solid var(--border-subtle)',
+                                color: 'var(--text-primary)',
+                                fontSize: '12px',
+                                outline: 'none'
+                              }}
+                            />
+                            {connectedChannels.length > 1 && (
+                              <select
+                                value={selectedAttachChannelId}
+                                onChange={(e) => setSelectedAttachChannelId(e.target.value)}
+                                style={{
+                                  padding: '7px 10px',
+                                  borderRadius: '7px',
+                                  background: 'var(--bg-input)',
+                                  border: '1px solid var(--border-subtle)',
+                                  color: 'var(--text-primary)',
+                                  fontSize: '12px',
+                                  colorScheme: isLight ? 'light' : 'dark'
+                                }}
+                              >
+                                <option value="">Auto-detect Channel</option>
+                                {connectedChannels.map(ch => (
+                                  <option key={ch.channelId} value={ch.channelId}>
+                                    {ch.channelTitle}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
+                          </div>
+                        )}
+
+                        {attachStatus && (
+                          <div style={{
+                            padding: '8px 11px',
+                            borderRadius: '8px',
+                            background: attachStatus.type === 'success'
+                              ? 'rgba(16, 185, 129, 0.12)'
+                              : 'rgba(239, 68, 68, 0.12)',
+                            border: `1px solid ${attachStatus.type === 'success' ? 'rgba(16, 185, 129, 0.35)' : 'rgba(239, 68, 68, 0.35)'}`,
+                            color: attachStatus.type === 'success' ? '#34d399' : '#fca5a5',
+                            fontSize: '11.5px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: '8px',
+                            flexWrap: 'wrap'
+                          }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                              {attachStatus.type === 'success' ? <CheckCircle2 size={14} /> : <AlertCircle size={14} />}
+                              <span>{attachStatus.message}</span>
+                            </div>
+                            {attachStatus.type === 'success' && attachStatus.youtubeUrl && (
+                              <a
+                                href={attachStatus.youtubeUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                style={{
+                                  color: '#6ee7b7',
+                                  fontWeight: 800,
+                                  textDecoration: 'none',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '4px'
+                                }}
+                              >
+                                <span>Open Video</span>
+                                <ExternalLink size={12} />
+                              </a>
+                            )}
+                            {attachStatus.reconnectRequired && (
+                              <button
+                                type="button"
+                                onClick={() => (typeof onNavigate === 'function' ? onNavigate('profile') : (window.location.hash = '#/profile'))}
+                                style={{
+                                  background: 'rgba(255,255,255,0.1)',
+                                  border: '1px solid rgba(255,255,255,0.2)',
+                                  color: '#fff',
+                                  borderRadius: '6px',
+                                  padding: '3px 8px',
+                                  fontSize: '11px',
+                                  fontWeight: 700,
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                Reconnect Channel ↗
+                              </button>
+                            )}
+                            {attachStatus.needsVerification && (
+                              <a
+                                href="https://studio.youtube.com"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                style={{
+                                  color: '#fde68a',
+                                  fontWeight: 800,
+                                  textDecoration: 'none',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '4px'
+                                }}
+                              >
+                                <span>YouTube Studio</span>
+                                <ExternalLink size={12} />
+                              </a>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
@@ -2463,6 +2827,31 @@ export default function ThumbnailStudioPage({
                 <Download size={14} />
                 <span>Download Ultra HD</span>
               </button>
+
+              {!isDisplayingShowcase && selectedAttachVideoId && (
+                <button
+                  type="button"
+                  onClick={handleAttachToYoutubeVideo}
+                  disabled={isAttachingYoutube}
+                  style={{
+                    padding: '7px 16px',
+                    borderRadius: '8px',
+                    background: 'linear-gradient(135deg, #dc2626, #ff4f00)',
+                    border: 'none',
+                    color: '#fff',
+                    fontSize: '12px',
+                    fontWeight: 800,
+                    cursor: isAttachingYoutube ? 'wait' : 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    boxShadow: '0 4px 16px rgba(220, 38, 38, 0.4)'
+                  }}
+                >
+                  {isAttachingYoutube ? <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> : <Play size={13} fill="#fff" />}
+                  <span>{isAttachingYoutube ? 'Attaching...' : 'Attach to Video'}</span>
+                </button>
+              )}
             </div>
 
             <button
