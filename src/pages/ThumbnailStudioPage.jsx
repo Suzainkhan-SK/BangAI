@@ -115,6 +115,11 @@ function HistoryThumbnailItem({ item, isSelected, onClick }) {
   );
 }
 
+function truncateUnicode(str, maxChars = 44) {
+  const chars = Array.from(String(str || ''));
+  return chars.length > maxChars ? `${chars.slice(0, maxChars - 1).join('')}…` : chars.join('');
+}
+
 export default function ThumbnailStudioPage({
   user,
   theme,
@@ -124,6 +129,7 @@ export default function ThumbnailStudioPage({
   onNavigate
 }) {
   const { isMobile, isTablet } = useBreakpoint();
+  const isCompact = isMobile || isTablet;
   const RES_ORDER = ['1K', '2K', '4K'];
   const [liveUser, setLiveUser] = useState(() => getStoredUser() || user || null);
   useEffect(() => {
@@ -815,37 +821,46 @@ export default function ThumbnailStudioPage({
     }
   };
 
-  // Calculate dynamic canvas frame sizing to fit all ratios & device screens cleanly with 0 black bars
-  const getCanvasDimensions = () => {
+  // Aspect ratio layout metadata
+  const aspectMeta = React.useMemo(() => {
     const rawRatio = aspectRatio || '16:9';
     const [wStr, hStr] = rawRatio.split(':');
     const w = parseFloat(wStr) || 16;
     const h = parseFloat(hStr) || 9;
     const ratioVal = w / h;
-    const cssRatio = `${w} / ${h}`;
+    return {
+      cssRatio: `${w} / ${h}`,
+      ratioVal,
+      isPortrait: ratioVal < 0.9,
+      isSquare: ratioVal >= 0.9 && ratioVal <= 1.1
+    };
+  }, [aspectRatio]);
 
-    if (ratioVal < 0.9) {
-      // Vertical / Portrait (9:16, 3:4, etc.)
+  // Calculate dynamic canvas frame sizing to fit all ratios & device screens cleanly with 0 clipping
+  const getCanvasDimensions = () => {
+    const { cssRatio, ratioVal, isPortrait, isSquare } = aspectMeta;
+
+    if (isPortrait) {
       return {
-        height: isMobile ? 'clamp(320px, 58vh, 440px)' : 'clamp(340px, calc(100vh - 280px), 520px)',
+        height: isCompact ? 'clamp(300px, 52vh, 420px)' : 'clamp(320px, calc(100vh - 260px), 470px)',
         width: 'auto',
         maxWidth: '100%',
+        flexShrink: 0,
         aspectRatio: cssRatio
       };
-    } else if (ratioVal <= 1.1) {
-      // Square (1:1)
+    } else if (isSquare) {
       return {
-        height: isMobile ? 'clamp(260px, 46vh, 340px)' : 'clamp(280px, calc(100vh - 300px), 440px)',
+        height: isCompact ? 'clamp(240px, 44vh, 330px)' : 'clamp(260px, calc(100vh - 330px), 400px)',
         width: 'auto',
         maxWidth: '100%',
+        flexShrink: 0,
         aspectRatio: '1 / 1'
       };
     } else {
-      // Landscape (16:9, 4:3, 21:9)
       return {
         width: '100%',
-        maxWidth: isMobile ? '100%' : ratioVal > 2 ? '780px' : '720px',
-        maxHeight: isMobile ? 'clamp(200px, 44vh, 280px)' : 'clamp(240px, calc(100vh - 300px), 430px)',
+        maxWidth: isCompact ? '100%' : ratioVal > 2 ? '760px' : '680px',
+        maxHeight: isCompact ? 'clamp(190px, 40vh, 260px)' : 'clamp(220px, calc(100vh - 360px), 390px)',
         height: 'auto',
         aspectRatio: cssRatio
       };
@@ -864,11 +879,11 @@ export default function ThumbnailStudioPage({
         flex: 1,
         display: 'flex',
         flexDirection: 'column',
-        height: isMobile ? 'auto' : '100%',
+        height: isCompact ? 'auto' : '100%',
         minHeight: 0,
         background: 'var(--bg-app)',
         color: 'var(--text-primary)',
-        overflowY: isMobile ? 'visible' : 'hidden'
+        overflowY: isCompact ? 'visible' : 'hidden'
       }}>
         {/* ── TOP HEADER BAR ────────────────────────────────────── */}
         <div style={{
@@ -1015,21 +1030,21 @@ export default function ThumbnailStudioPage({
         <div style={{
           flex: 1,
           display: 'flex',
-          flexDirection: isTablet || isMobile ? 'column' : 'row',
+          flexDirection: isCompact ? 'column' : 'row',
           minHeight: 0,
-          overflow: isMobile ? 'visible' : 'hidden'
+          overflow: isCompact ? 'visible' : 'hidden'
         }}>
           {/* ── LEFT PANEL: Controls & Form ───────────────────────── */}
           <div style={{
-            width: isTablet || isMobile ? '100%' : '440px',
-            maxWidth: isTablet || isMobile ? '100%' : '480px',
+            width: isCompact ? '100%' : 'clamp(340px, 33vw, 430px)',
+            maxWidth: isCompact ? '100%' : '450px',
             flexShrink: 0,
-            borderRight: isTablet || isMobile ? 'none' : '1px solid var(--border-subtle)',
-            borderBottom: isTablet || isMobile ? '1px solid var(--border-subtle)' : 'none',
+            borderRight: isCompact ? 'none' : '1px solid var(--border-subtle)',
+            borderBottom: isCompact ? '1px solid var(--border-subtle)' : 'none',
             display: 'flex',
             flexDirection: 'column',
-            height: isMobile ? 'auto' : '100%',
-            overflowY: isMobile ? 'visible' : 'auto',
+            height: isCompact ? 'auto' : '100%',
+            overflowY: isCompact ? 'visible' : 'auto',
             background: isLight ? '#faf8f5' : 'rgba(18, 21, 28, 0.55)'
           }}>
             {/* Input Mode Tabs */}
@@ -1774,31 +1789,32 @@ export default function ThumbnailStudioPage({
             display: 'flex',
             flexDirection: 'column',
             minWidth: 0,
-            height: isMobile ? 'auto' : '100%',
-            overflow: isMobile ? 'visible' : 'hidden',
+            height: isCompact ? 'auto' : '100%',
+            overflow: isCompact ? 'visible' : 'hidden',
             background: 'var(--bg-app)',
             position: 'relative'
           }}>
             {/* Output Sub-Header & Tabs */}
             <div style={{
-              height: '46px',
-              padding: '0 16px',
+              minHeight: '46px',
+              padding: isMobile ? '6px 12px' : '0 16px',
               borderBottom: '1px solid var(--border-subtle)',
               background: 'var(--bg-card)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              gap: '10px',
+              flexWrap: 'wrap',
+              gap: '8px',
               flexShrink: 0,
               boxSizing: 'border-box'
             }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', height: '100%' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '4px', minHeight: '44px' }}>
                 <button
                   type="button"
                   onClick={() => setOutputTab('preview')}
                   style={{
-                    height: '100%',
-                    padding: '0 14px',
+                    minHeight: '44px',
+                    padding: '0 12px',
                     border: 'none',
                     background: 'transparent',
                     borderBottom: outputTab === 'preview' ? '2px solid #ff4f00' : '2px solid transparent',
@@ -1818,8 +1834,8 @@ export default function ThumbnailStudioPage({
                   type="button"
                   onClick={() => setOutputTab('json')}
                   style={{
-                    height: '100%',
-                    padding: '0 14px',
+                    minHeight: '44px',
+                    padding: '0 12px',
                     border: 'none',
                     background: 'transparent',
                     borderBottom: outputTab === 'json' ? '2px solid #ff4f00' : '2px solid transparent',
@@ -1909,18 +1925,18 @@ export default function ThumbnailStudioPage({
               )}
             </div>
 
-            {/* Main Canvas Stage */}
+            {/* Main Canvas Stage (flex-start + margin:auto prevents top/bottom clipping when scrolling) */}
             <div style={{
               flex: 1,
               minHeight: 0,
-              padding: isMobile ? '12px' : '16px 20px',
+              padding: isMobile ? '14px 12px 24px' : '20px 24px 28px',
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'center',
-              justifyContent: 'center',
-              overflowY: isMobile ? 'visible' : 'auto',
+              justifyContent: 'flex-start',
+              overflowY: isCompact ? 'visible' : 'auto',
               position: 'relative',
-              background: 'radial-gradient(circle at 50% 45%, rgba(255, 79, 0, 0.05) 0%, transparent 70%)'
+              background: 'radial-gradient(circle at 50% 42%, rgba(255, 79, 0, 0.06) 0%, transparent 72%)'
             }}>
               {outputTab === 'json' ? (
                 /* Dedicated Generation History & Raw Response Inspector Split-View */
@@ -2201,16 +2217,18 @@ export default function ThumbnailStudioPage({
                   isMobile={isMobile}
                 />
               ) : (
-                /* Canvas Image Display Stage */
+                /* Canvas Image Display Stage — adaptive vertical (landscape) or split poster+details (portrait desktop) */
                 <div style={{
                   display: 'flex',
-                  flexDirection: 'column',
+                  flexDirection: (aspectMeta.isPortrait && !isCompact) ? 'row' : 'column',
+                  flexWrap: 'wrap',
                   alignItems: 'center',
-                  gap: '12px',
+                  justifyContent: 'center',
+                  gap: (aspectMeta.isPortrait && !isCompact) ? '20px' : '14px',
                   width: '100%',
-                  maxWidth: isMobile ? '100%' : '740px',
-                  margin: '0 auto',
-                  transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)'
+                  maxWidth: isCompact ? '100%' : ((aspectMeta.isPortrait && !isCompact) ? '900px' : '700px'),
+                  margin: 'auto',
+                  transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)'
                 }}>
                   <div style={{
                     position: 'relative',
@@ -2332,19 +2350,21 @@ export default function ThumbnailStudioPage({
                     </button>
                   </div>
 
-                  {/* Caption & Metadata card beneath image */}
+                  {/* Caption & Metadata card beneath (or beside on portrait desktop) */}
                   <div style={{
-                    width: '100%',
-                    maxWidth: isMobile ? '100%' : '700px',
-                    padding: '10px 14px',
-                    borderRadius: '10px',
+                    width: (aspectMeta.isPortrait && !isCompact) ? 'auto' : '100%',
+                    flex: (aspectMeta.isPortrait && !isCompact) ? '1 1 300px' : '0 0 auto',
+                    minWidth: (aspectMeta.isPortrait && !isCompact) ? '270px' : 0,
+                    maxWidth: isCompact ? '100%' : ((aspectMeta.isPortrait && !isCompact) ? '480px' : '700px'),
+                    padding: isMobile ? '12px' : '14px 16px',
+                    borderRadius: '12px',
                     background: 'var(--bg-card)',
                     border: '1px solid var(--border-subtle)',
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: '8px',
+                    gap: '10px',
                     boxSizing: 'border-box',
-                    boxShadow: '0 4px 16px rgba(0,0,0,0.1)'
+                    boxShadow: '0 6px 24px rgba(0,0,0,0.14)'
                   }}>
                     {/* Top Row: Model badge & specs on left, Action buttons on right */}
                     <div style={{
@@ -2352,7 +2372,7 @@ export default function ThumbnailStudioPage({
                       alignItems: 'center',
                       justifyContent: 'space-between',
                       gap: '10px',
-                      flexWrap: isMobile ? 'wrap' : 'nowrap'
+                      flexWrap: 'wrap'
                     }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, flexWrap: 'wrap' }}>
                         <span style={{
@@ -2522,7 +2542,7 @@ export default function ThumbnailStudioPage({
                           display: 'flex',
                           alignItems: 'center',
                           gap: '8px',
-                          flexWrap: isMobile ? 'wrap' : 'nowrap'
+                          flexWrap: 'wrap'
                         }}>
                           <select
                             value={selectedAttachVideoId}
@@ -2535,8 +2555,9 @@ export default function ThumbnailStudioPage({
                             }}
                             aria-label="Target YouTube video for thumbnail attachment"
                             style={{
-                              flex: 1,
-                              minWidth: isMobile ? '100%' : '220px',
+                              flex: '1 1 200px',
+                              minWidth: 0,
+                              maxWidth: '100%',
                               padding: '8px 10px',
                               borderRadius: '8px',
                               background: 'var(--bg-input)',
@@ -2553,7 +2574,7 @@ export default function ThumbnailStudioPage({
                             )}
                             {uploadedVideos.map(v => (
                               <option key={v.videoId} value={v.videoId}>
-                                📺 {v.title.length > 52 ? `${v.title.slice(0, 49)}...` : v.title}
+                                📺 {truncateUnicode(v.title, 44)}
                                 {v.channelTitle ? ` · ${v.channelTitle}` : ''} ({v.videoId})
                               </option>
                             ))}
@@ -2611,15 +2632,16 @@ export default function ThumbnailStudioPage({
                         </div>
 
                         {selectedAttachVideoId === '__custom__' && (
-                          <div style={{ display: 'flex', gap: '8px', flexWrap: isMobile ? 'wrap' : 'nowrap' }}>
+                          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                             <input
                               type="text"
                               value={customAttachInput}
                               onChange={(e) => { setCustomAttachInput(e.target.value); setAttachStatus(null); }}
                               placeholder="Paste YouTube URL (e.g. https://youtube.com/shorts/...) or Video ID"
                               style={{
-                                flex: 1,
-                                minWidth: isMobile ? '100%' : '200px',
+                                flex: '1 1 200px',
+                                minWidth: 0,
+                                maxWidth: '100%',
                                 padding: '7px 10px',
                                 borderRadius: '7px',
                                 background: 'var(--bg-input)',

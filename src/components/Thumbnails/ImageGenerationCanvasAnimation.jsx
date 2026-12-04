@@ -81,7 +81,7 @@ export default function ImageGenerationCanvasAnimation({
       gap: '14px',
       width: '100%',
       maxWidth: isMobile ? '100%' : '740px',
-      margin: '0 auto'
+      margin: 'auto'
     }}>
       <style>{`
         @keyframes thumbScanSweep {
