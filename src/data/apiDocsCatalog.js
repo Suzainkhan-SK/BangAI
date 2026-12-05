@@ -509,24 +509,29 @@ export const DOC_PAGES = [
     guideBlocks: [
       {
         id: 'tools-list',
-        title: 'All Native Bang AI MCP Tools (25 Tools)',
+        title: 'All Native Bang AI MCP Tools (28 Tools · No Artificial MCP Limits)',
+        paragraphs: [
+          'Every Bang AI MCP connection (Claude.ai, Google Gemini, ChatGPT, Cursor, Windsurf, Claude Code) has full access to all generated Web Studio videos, Director storyboards, 4K thumbnails, YouTube uploads, and Autopilot schedules — governed strictly by your subscription tier entitlements and Bang Credits.'
+        ],
         table: {
-          headers: ['Tool Name', 'Scope', 'What It Does'],
+          headers: ['Tool Name', 'Policy', 'What It Does'],
           rows: [
-            ['get_platform_guide', 'read', 'Teaches the AI everything about Bang AI workflows + loads your saved creator preferences.'],
-            ['search_bang_ai_docs', 'read', 'Searches guides, endpoints, n8n patterns & templates inside MCP.'],
-            ['get_creator_preferences / save_creator_preferences', 'read', 'Reads and persists your niche, voice, style, resolution & channel defaults.'],
-            ['build_n8n_workflow', 'read', 'Generates ready-to-import n8n Workflow JSONs tailored to your goal.'],
-            ['get_account_status / get_usage_summary', 'read', 'Checks credits, tier limits, RPM & recent ledger activity.'],
-            ['list_templates / list_vision_models / list_voices / list_music_tracks / list_youtube_channels', 'read', 'Explores live catalogs, pricing, voices, tracks & connected channels.'],
-            ['estimate_credits', 'read', 'Calculates exact credit cost before running a generation.'],
-            ['generate_template_short', 'templates', 'Creates a full 1080p vertical Short with optional YouTube auto-publish.'],
-            ['create_director_video / approve_director_video', 'video_director', 'Launches & interactively approves or refines 5-scene custom AI videos.'],
-            ['generate_stock_short', 'stock_studio', 'Generates rapid Cloud Stock Studio Shorts.'],
-            ['enhance_thumbnail_prompt / generate_thumbnail / attach_thumbnail_to_youtube', 'thumbnails', 'Enhances prompts, renders 1K–4K images & attaches them to YouTube videos.'],
-            ['upload_youtube_video', 'templates', 'Uploads rendered MP4 videos to connected YouTube channels.'],
-            ['bang_ai_chat', 'chat', 'Runs Bang AI 4.5 completions.'],
-            ['list_jobs / get_job_status / cancel_job', 'read / jobs', 'Tracks job progress, automatic failover & cancellations.']
+            ['get_platform_guide', 'Full Access', 'Teaches the AI everything about Bang AI + returns account credits, plan & saved preferences.'],
+            ['get_latest_assets', 'Full Access', 'Fast 1-call snapshot of your latest Web/API Short (with scenes), thumbnail, schedules & channels.'],
+            ['search_bang_ai_docs', 'Full Access', 'Searches guides, endpoints, n8n patterns & templates inside MCP.'],
+            ['get_creator_preferences / save_creator_preferences', 'Full Access', 'Reads and persists your niche, voice, style, resolution & channel defaults.'],
+            ['build_n8n_workflow', 'Full Access', 'Generates ready-to-import n8n Workflow JSONs tailored to your goal.'],
+            ['get_account_status / get_usage_summary', 'Full Access', 'Checks credits, subscription entitlements & recent ledger activity.'],
+            ['list_templates / list_vision_models / list_voices / list_music_tracks / list_youtube_channels', 'Full Access', 'Explores live catalogs, up to 1,000 vision models, voices, music & channels.'],
+            ['list_uploaded_youtube_videos / list_autopilot_schedules', 'Full Access', 'Lists YouTube videos ready for thumbnail attachment & inspects active Autopilot schedules.'],
+            ['estimate_credits', 'Full Access', 'Calculates exact credit cost before running a generation.'],
+            ['generate_template_short', 'Plan + Credits', 'Creates a full 1080p vertical Short with optional YouTube auto-publish.'],
+            ['create_director_video / approve_director_video', 'Plan + Credits', 'Launches & interactively approves or refines 5-scene custom AI videos.'],
+            ['generate_stock_short', 'Plan + Credits', 'Generates rapid Cloud Stock Studio Shorts.'],
+            ['enhance_thumbnail_prompt / generate_thumbnail / attach_thumbnail_to_youtube', 'Plan + Credits', 'Enhances prompts, renders 1K–4K images & attaches them to YouTube videos.'],
+            ['upload_youtube_video', 'Plan + Credits', 'Uploads rendered MP4 videos to connected YouTube channels.'],
+            ['bang_ai_chat', 'Plan + Credits', 'Runs Bang AI 4.5 completions.'],
+            ['list_jobs / get_job_status / cancel_job', 'Full Access', 'Lists & inspects ALL Web Studio + API/MCP videos, scenes, thumbnails & cancellations.']
           ]
         }
       }

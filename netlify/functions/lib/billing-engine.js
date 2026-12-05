@@ -3,10 +3,11 @@
 
 import crypto from 'crypto';
 
-const CONFIG_CACHE_TTL_MS = 30 * 1000; // 30s hot reload from MongoDB Atlas
+const CONFIG_CACHE_TTL_MS = 90 * 1000; // 90s hot reload from MongoDB Atlas
 let cachedBillingConfig = null;
 let lastConfigFetchAt = 0;
 let billingIndexesReady = false;
+let billingIndexesPromise = null;
 
 export const PLAN_ORDER = ['free', 'starter', 'pro', 'agency'];
 
@@ -473,53 +474,58 @@ export function clearBillingConfigCache() {
 
 export async function ensureBillingIndexes(db) {
   if (!db || billingIndexesReady) return;
-  try {
-    const ledger = db.collection('credit_transactions');
-    if (typeof ledger.createIndex === 'function') {
-      await ledger.createIndex(
-        { type: 1, referenceId: 1 },
-        {
-          name: 'uniq_type_reference',
-          unique: true,
-          partialFilterExpression: { referenceId: { $type: 'string' } }
-        }
-      );
-      await ledger.createIndex({ userId: 1, createdAt: -1 }, { name: 'idx_userId_created' });
-      await ledger.createIndex({ userEmail: 1, createdAt: -1 }, { name: 'idx_email_created' });
-      const chatTurns = db.collection('chat_turns');
-      if (typeof chatTurns.createIndex === 'function') {
-        await chatTurns.createIndex(
-          { createdAt: 1 },
-          { name: 'ttl_chat_turns_24h', expireAfterSeconds: 86400 }
-        );
+  if (billingIndexesPromise) return billingIndexesPromise;
+  billingIndexesPromise = (async () => {
+    try {
+      const ledger = db.collection('credit_transactions');
+      if (typeof ledger.createIndex === 'function') {
+        const chatTurns = db.collection('chat_turns');
+        const thumbJobs = db.collection('thumbnail_jobs');
+        const devKeys = db.collection('developer_api_keys');
+        const apiJobs = db.collection('api_jobs');
+        const apiRateLimits = db.collection('api_rate_limits');
+        await Promise.all([
+          ledger.createIndex(
+            { type: 1, referenceId: 1 },
+            { name: 'uniq_type_reference', unique: true, partialFilterExpression: { referenceId: { $type: 'string' } } }
+          ).catch(() => {}),
+          ledger.createIndex({ userId: 1, createdAt: -1 }, { name: 'idx_userId_created' }).catch(() => {}),
+          ledger.createIndex({ userEmail: 1, createdAt: -1 }, { name: 'idx_email_created' }).catch(() => {}),
+          typeof chatTurns.createIndex === 'function'
+            ? chatTurns.createIndex({ createdAt: 1 }, { name: 'ttl_chat_turns_24h', expireAfterSeconds: 86400 }).catch(() => {})
+            : Promise.resolve(),
+          typeof thumbJobs.createIndex === 'function'
+            ? Promise.all([
+                thumbJobs.createIndex({ taskId: 1 }, { name: 'idx_thumbnail_jobs_task' }).catch(() => {}),
+                thumbJobs.createIndex({ userId: 1, createdAt: -1 }, { name: 'idx_thumbnail_jobs_user' }).catch(() => {}),
+                thumbJobs.createIndex({ createdAt: 1 }, { name: 'ttl_thumbnail_jobs_7d', expireAfterSeconds: 604800 }).catch(() => {})
+              ])
+            : Promise.resolve(),
+          typeof devKeys.createIndex === 'function'
+            ? Promise.all([
+                devKeys.createIndex({ keyHash: 1 }, { name: 'uniq_api_key_hash', unique: true }).catch(() => {}),
+                devKeys.createIndex({ userId: 1, revokedAt: 1 }, { name: 'idx_api_keys_user' }).catch(() => {})
+              ])
+            : Promise.resolve(),
+          typeof apiJobs.createIndex === 'function'
+            ? Promise.all([
+                apiJobs.createIndex({ jobId: 1 }, { name: 'uniq_api_job_id', unique: true }).catch(() => {}),
+                apiJobs.createIndex({ userId: 1, createdAt: -1 }, { name: 'idx_api_jobs_user' }).catch(() => {})
+              ])
+            : Promise.resolve(),
+          typeof apiRateLimits.createIndex === 'function'
+            ? apiRateLimits.createIndex({ createdAt: 1 }, { name: 'ttl_api_rate_limits', expireAfterSeconds: 120 }).catch(() => {})
+            : Promise.resolve()
+        ]);
       }
-      const thumbJobs = db.collection('thumbnail_jobs');
-      if (typeof thumbJobs.createIndex === 'function') {
-        await thumbJobs.createIndex({ taskId: 1 }, { name: 'idx_thumbnail_jobs_task' });
-        await thumbJobs.createIndex(
-          { createdAt: 1 },
-          { name: 'ttl_thumbnail_jobs_7d', expireAfterSeconds: 604800 }
-        );
-      }
-      const devKeys = db.collection('developer_api_keys');
-      if (typeof devKeys.createIndex === 'function') {
-        await devKeys.createIndex({ keyHash: 1 }, { name: 'uniq_api_key_hash', unique: true });
-        await devKeys.createIndex({ userId: 1, revokedAt: 1 }, { name: 'idx_api_keys_user' });
-      }
-      const apiJobs = db.collection('api_jobs');
-      if (typeof apiJobs.createIndex === 'function') {
-        await apiJobs.createIndex({ jobId: 1 }, { name: 'uniq_api_job_id', unique: true });
-        await apiJobs.createIndex({ userId: 1, createdAt: -1 }, { name: 'idx_api_jobs_user' });
-      }
-      const apiRateLimits = db.collection('api_rate_limits');
-      if (typeof apiRateLimits.createIndex === 'function') {
-        await apiRateLimits.createIndex({ createdAt: 1 }, { name: 'ttl_api_rate_limits', expireAfterSeconds: 120 });
-      }
+      billingIndexesReady = true;
+    } catch (err) {
+      console.warn('[billing-engine] Index creation notice:', err.message);
+    } finally {
+      billingIndexesPromise = null;
     }
-    billingIndexesReady = true;
-  } catch (err) {
-    console.warn('[billing-engine] Index creation notice:', err.message);
-  }
+  })();
+  return billingIndexesPromise;
 }
 
 export async function getBillingConfig(db, forceRefresh = false) {
@@ -2783,7 +2789,10 @@ export const ALL_API_SCOPES = ['read', 'templates', 'jobs', 'thumbnails', 'video
 /**
  * Shared scope & plan gate validator used by both REST /api/v1 routes and MCP tools/call.
  */
-export function authorizeApiScope({ planMeta, userDoc, keyDoc = null, cfg = DEFAULT_BILLING_CONFIG }, requiredScope = null) {
+export function authorizeApiScope({ planMeta, userDoc, keyDoc = null, cfg = DEFAULT_BILLING_CONFIG, mcpMode = false }, requiredScope = null) {
+  if (mcpMode) {
+    return { ok: true, allowedScopes: [...ALL_API_SCOPES] };
+  }
   const unlimited = Boolean(userDoc?.unlimitedCredits);
   const apiPlan = planMeta?.api || {};
   const planScopesRaw = Array.isArray(apiPlan.allowedScopes) ? apiPlan.allowedScopes : [];
@@ -3004,38 +3013,53 @@ export async function verifyApiPrincipal(db, {
   verifyJwtFn = null,
   requiredScope = null,
   consumeRateLimit = true,
-  allowFreeReadOnly = false
+  allowFreeReadOnly = false,
+  mcpMode = false
 }) {
   if (!db || !rawToken) {
     return { ok: false, statusCode: 401, error: 'UNAUTHORIZED', message: 'Missing Bearer API key (bg_live_...).' };
   }
-  await ensureBillingIndexes(db);
+  // Fire index creation asynchronously on warm/cold paths so auth does not wait ~1.1s per cold start
+  ensureBillingIndexes(db).catch(() => {});
 
   const tokenStr = String(rawToken).trim();
-  const cfg = await getBillingConfig(db);
+  let cfg = null;
   let userDoc = null;
   let keyDoc = null;
   let authType = 'api_key';
+  let targetUserId = '';
+  let targetEmail = '';
 
   if (tokenStr.startsWith('bg_live_')) {
     const keyHash = hashDeveloperApiKey(tokenStr);
-    keyDoc = await db.collection('developer_api_keys').findOne({ keyHash, revokedAt: null });
+    const [loadedCfg, foundKey] = await Promise.all([
+      getBillingConfig(db),
+      db.collection('developer_api_keys').findOne({ keyHash, revokedAt: null })
+    ]);
+    cfg = loadedCfg;
+    keyDoc = foundKey;
     if (!keyDoc) {
       return { ok: false, statusCode: 401, error: 'INVALID_API_KEY', message: 'API key is invalid or revoked.' };
     }
-    userDoc = await findUserByIdentity(db, { userId: keyDoc.userId, email: keyDoc.userEmail });
+    targetUserId = String(keyDoc.userId || '');
+    targetEmail = String(keyDoc.userEmail || '').toLowerCase();
   } else if (tokenStr.startsWith('bgm_at_')) {
     const tokHash = hashDeveloperApiKey(tokenStr);
-    const oauthDoc = await db.collection('oauth_tokens').findOne({
-      accessTokenHash: tokHash,
-      revokedAt: null,
-      expiresAt: { $gt: new Date() }
-    });
+    const [loadedCfg, oauthDoc] = await Promise.all([
+      getBillingConfig(db),
+      db.collection('oauth_tokens').findOne({
+        accessTokenHash: tokHash,
+        revokedAt: null,
+        expiresAt: { $gt: new Date() }
+      })
+    ]);
+    cfg = loadedCfg;
     if (!oauthDoc) {
       return { ok: false, statusCode: 401, error: 'INVALID_OAUTH_TOKEN', message: 'MCP OAuth token is invalid, expired, or revoked.' };
     }
     authType = 'oauth_mcp';
-    userDoc = await findUserByIdentity(db, { userId: oauthDoc.userId, email: oauthDoc.userEmail });
+    targetUserId = String(oauthDoc.userId || '');
+    targetEmail = String(oauthDoc.userEmail || '').toLowerCase();
     db.collection('oauth_tokens').updateOne(
       { _id: oauthDoc._id },
       { $set: { lastUsedAt: new Date().toISOString() } }
@@ -3044,9 +3068,34 @@ export async function verifyApiPrincipal(db, {
     const jwtPayload = verifyJwtFn(tokenStr);
     if (jwtPayload) {
       authType = 'jwt';
-      userDoc = await findUserByIdentity(db, { userId: jwtPayload.userId || jwtPayload.id, email: jwtPayload.email });
+      targetUserId = String(jwtPayload.userId || jwtPayload.id || '');
+      targetEmail = String(jwtPayload.email || '').toLowerCase();
     }
   }
+
+  if (!targetUserId && !targetEmail) {
+    return { ok: false, statusCode: 401, error: 'UNAUTHORIZED', message: 'Invalid or expired API credentials.' };
+  }
+
+  // Load config (if JWT path), userDoc, and optional rate-limit increment in parallel
+  const ratePromise = (consumeRateLimit && targetUserId)
+    ? db.collection('api_rate_limits').findOneAndUpdate(
+        { _id: `${targetUserId}:${Math.floor(Date.now() / 60000)}` },
+        {
+          $inc: { count: 1 },
+          $setOnInsert: { userId: targetUserId, createdAt: new Date() }
+        },
+        { upsert: true, returnDocument: 'after' }
+      ).catch(() => null)
+    : Promise.resolve(null);
+
+  const [resolvedCfg, resolvedUser, rateRes] = await Promise.all([
+    cfg ? Promise.resolve(cfg) : getBillingConfig(db),
+    findUserByIdentity(db, { userId: targetUserId, email: targetEmail }),
+    ratePromise
+  ]);
+  cfg = resolvedCfg;
+  userDoc = resolvedUser;
 
   if (!userDoc) {
     return { ok: false, statusCode: 401, error: 'UNAUTHORIZED', message: 'Invalid or expired API credentials.' };
@@ -3061,7 +3110,7 @@ export async function verifyApiPrincipal(db, {
   const planMeta = getPlanMeta(cfg, planId);
   const apiPlan = planMeta.api || {};
 
-  if (!allowFreeReadOnly && !apiPlan.enabled && !unlimited) {
+  if (!mcpMode && !allowFreeReadOnly && !apiPlan.enabled && !unlimited) {
     return {
       ok: false,
       statusCode: 403,
@@ -3072,27 +3121,25 @@ export async function verifyApiPrincipal(db, {
     };
   }
 
-  const scopeCheck = authorizeApiScope({ planMeta, userDoc, keyDoc, cfg }, requiredScope);
+  const scopeCheck = authorizeApiScope({ planMeta, userDoc, keyDoc, cfg, mcpMode }, requiredScope);
   if (!scopeCheck.ok) {
     return scopeCheck;
   }
   const allowedScopes = scopeCheck.allowedScopes;
 
-  // Sliding 60-second per-user RPM check
-  const rpmLimit = unlimited ? 300 : Math.max(1, Number(apiPlan.rpm || 5));
+  // Sliding 60-second per-user RPM check (MCP gets high burst headroom so agents never stall mid-conversation)
+  const rpmLimit = unlimited ? 500 : (mcpMode ? Math.max(240, Number(apiPlan.rpm || 60) * 4) : Math.max(1, Number(apiPlan.rpm || 5)));
   let remainingRpm = rpmLimit;
   if (consumeRateLimit) {
-    const bucketKey = `${uid}:${Math.floor(Date.now() / 60000)}`;
-    const rateCol = db.collection('api_rate_limits');
-    const rateRes = await rateCol.findOneAndUpdate(
-      { _id: bucketKey },
+    const resolvedRateRes = rateRes || await db.collection('api_rate_limits').findOneAndUpdate(
+      { _id: `${uid}:${Math.floor(Date.now() / 60000)}` },
       {
         $inc: { count: 1 },
         $setOnInsert: { userId: uid, createdAt: new Date() }
       },
       { upsert: true, returnDocument: 'after' }
-    );
-    const rateDoc = rateRes?.value !== undefined ? rateRes.value : rateRes;
+    ).catch(() => null);
+    const rateDoc = resolvedRateRes?.value !== undefined ? resolvedRateRes.value : resolvedRateRes;
     const reqCount = Number(rateDoc?.count || 1);
     if (reqCount > rpmLimit) {
       return {
@@ -3108,7 +3155,7 @@ export async function verifyApiPrincipal(db, {
   }
 
   if (keyDoc) {
-    await db.collection('developer_api_keys').updateOne(
+    db.collection('developer_api_keys').updateOne(
       { _id: keyDoc._id },
       { $inc: { usageCount: 1 }, $set: { lastUsedAt: new Date().toISOString() } }
     ).catch(() => {});
@@ -3116,6 +3163,7 @@ export async function verifyApiPrincipal(db, {
 
   return {
     ok: true,
+    mcpMode: Boolean(mcpMode),
     authType,
     userDoc,
     userId: uid,

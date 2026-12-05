@@ -50,8 +50,11 @@ Connect using **1-Click OAuth 2.1** (Claude.ai, Google Gemini, ChatGPT Connector
 - \`POST ${base}/api/v1/thumbnails/attach\` — 1-click attach generated image to a YouTube video
 - \`POST ${base}/api/v1/media/upload\` — Upload base64 reference image for Image-to-Image workflows
 - \`POST ${base}/api/v1/chat/completions\` — Chat completions with \`bang-ai-auto\`, \`bang-ai-ultra\`, \`bang-ai-thinking\`, \`bang-ai-search\`, \`bang-ai-coder\`, etc.
-- \`GET ${base}/api/v1/jobs\` — List recent API jobs (\`?status=\`, \`?type=\`, \`?limit=\`)
-- \`GET ${base}/api/v1/jobs/:jobId\` — Poll unified job completion (triggers transparent backup vision engine failover when needed)
+- \`GET ${base}/api/v1/jobs\` — List ALL videos, thumbnails, director threads, Stock Studio runs & API jobs across Web + API + Autopilot (\`?status=\`, \`?type=\`, \`?source=\`, \`?q=\`, \`?limit=\`)
+- \`GET ${base}/api/v1/assets/latest\` — Fast single-call snapshot of latest video (with scenes), latest thumbnail, active schedules & channels
+- \`GET ${base}/api/v1/youtube/videos\` — List videos uploaded through Bang AI to YouTube (for 1-click thumbnail attach)
+- \`GET ${base}/api/v1/schedules\` — Inspect configured daily Template & Stock Studio Autopilot schedules
+- \`GET ${base}/api/v1/jobs/:jobId\` — Poll unified job completion, scene scripts & MP4/YouTube links (for Web threads, thumbnails, or API jobs)
 - \`DELETE ${base}/api/v1/jobs/:jobId\` — Cancel eligible active job & apply refund rules
 - \`GET ${base}/api/v1/webhooks/logs\` & \`POST ${base}/api/v1/webhooks/test\` — Inspect delivery logs & send signed test event
 
@@ -440,16 +443,27 @@ export function generateOpenApiSpec(origin = 'https://bangai.netlify.app', { tem
           responses: { 200: { description: 'Assistant reply' }, ...standardErrors }
         }
       },
+      '/assets/latest': {
+        get: { tags: ['Account & Discovery'], summary: 'Get Latest Generated Video, Thumbnail & Workspace Snapshot', responses: { 200: { description: 'Latest creations and channels' }, ...standardErrors } }
+      },
+      '/youtube/videos': {
+        get: { tags: ['Video Pipelines'], summary: 'List Uploaded YouTube Videos', responses: { 200: { description: 'YouTube videos list' }, ...standardErrors } }
+      },
+      '/schedules': {
+        get: { tags: ['Account & Discovery'], summary: 'List Automated Daily Autopilot Schedules', responses: { 200: { description: 'Template & Stock Studio schedules' }, ...standardErrors } }
+      },
       '/jobs': {
         get: {
           tags: ['Jobs & Webhooks'],
-          summary: 'List Recent API Jobs',
+          summary: 'List All Generated Videos, Thumbnails & Jobs Across Web + API + Autopilot',
           parameters: [
-            { name: 'limit', in: 'query', schema: { type: 'integer', default: 25 } },
+            { name: 'limit', in: 'query', schema: { type: 'integer', default: 30, maximum: 200 } },
             { name: 'status', in: 'query', schema: { type: 'string' } },
-            { name: 'type', in: 'query', schema: { type: 'string' } }
+            { name: 'type', in: 'query', schema: { type: 'string' } },
+            { name: 'source', in: 'query', schema: { type: 'string' } },
+            { name: 'q', in: 'query', schema: { type: 'string' } }
           ],
-          responses: { 200: { description: 'Paginated job list' }, ...standardErrors }
+          responses: { 200: { description: 'Unified paginated creations list' }, ...standardErrors }
         }
       },
       '/jobs/{jobId}': {

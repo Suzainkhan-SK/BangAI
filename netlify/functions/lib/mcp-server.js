@@ -113,7 +113,7 @@ export const MCP_TOOLS = [
         resolution: { type: 'string', enum: ['1K', '2K', '4K'] },
         family: { type: 'string', description: 'Optional family filter e.g. Bang GPT Vision, Bang Nano Banana, Bang Seedream' },
         query: { type: 'string', description: 'Search keyword against model ID or name' },
-        limit: { type: 'integer', minimum: 1, maximum: 200, default: 40 }
+        limit: { type: 'integer', minimum: 1, maximum: 1000, default: 60 }
       }
     },
     route: { method: 'GET', path: '/models', queryFromArgs: true }
@@ -339,33 +339,59 @@ export const MCP_TOOLS = [
     route: { method: 'POST', path: '/chat/completions' }
   },
   {
+    name: 'get_latest_assets',
+    title: 'Get Latest Generated Video, Thumbnail & Workspace State',
+    description: 'Fast 1-call summary returning your latest completed/active video (with scenes, MP4 videoUrl, youtubeUrl), latest thumbnail, recent Web/API/Autopilot items, credit balance, active schedules, and connected YouTube channels.',
+    requiredScope: 'read',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    route: { method: 'GET', path: '/assets/latest' }
+  },
+  {
     name: 'list_jobs',
-    title: 'List Recent API Jobs',
-    description: 'Lists recent template, AI Director, thumbnail, and Stock Studio jobs for this account.',
+    title: 'List All Generated Videos, Thumbnails & Jobs',
+    description: 'Lists ALL user creations across Bang AI Web Studio Dashboard, AI Templates, AI Director, Thumbnail Studio, Stock Studio, Scheduled Autopilot, and API/MCP (including videoUrl, youtubeUrl, imageUrl, title, prompt, and creditCost).',
     requiredScope: 'read',
     inputSchema: {
       type: 'object',
       properties: {
-        limit: { type: 'integer', minimum: 1, maximum: 50, default: 15 },
-        status: { type: 'string' },
-        type: { type: 'string' }
+        limit: { type: 'integer', minimum: 1, maximum: 200, default: 30 },
+        status: { type: 'string', description: 'Filter by status e.g. COMPLETED, PROCESSING, FAILED' },
+        type: { type: 'string', description: 'Filter by type: all, video, template, video_director, thumbnail, stock_studio' },
+        source: { type: 'string', description: 'Filter by source: web, api, mcp, autopilot' },
+        query: { type: 'string', description: 'Search keyword across title, topic, prompt, or model' }
       }
     },
     route: { method: 'GET', path: '/jobs', queryFromArgs: true }
   },
   {
     name: 'get_job_status',
-    title: 'Poll API Job Status',
-    description: 'Polls live completion, MP4/Image URLs, YouTube upload link, or automatic failover/refund state for a jobId.',
-    requiredScope: 'jobs',
+    title: 'Get Full Video / Thumbnail / Job Status & Scenes',
+    description: 'Retrieves full completion status, rendered MP4 videoUrl, imageUrl, YouTube URL, youtubeVideoId, story, and complete scene-by-scene narration/visual prompts for ANY Web Studio, API, or MCP job/thread ID.',
+    requiredScope: 'read',
     inputSchema: {
       type: 'object',
       required: ['jobId'],
       properties: {
-        jobId: { type: 'string' }
+        jobId: { type: 'string', description: 'Job ID (job_...), Web Thread ID (thread-...), Thumbnail ID (thumb_...), or YouTube Video ID' }
       }
     },
     route: { method: 'GET', pathTemplate: '/jobs/{{jobId}}' }
+  },
+  {
+    name: 'list_uploaded_youtube_videos',
+    title: 'List Uploaded YouTube Videos',
+    description: 'Lists videos already uploaded through Bang AI to your connected YouTube channels (with videoId, title, youtubeUrl, channelId, and current custom thumbnail status) so you can attach or manage thumbnails.',
+    requiredScope: 'read',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    route: { method: 'GET', path: '/youtube/videos' }
+  },
+  {
+    name: 'list_autopilot_schedules',
+    title: 'List Automated Daily Autopilot Schedules',
+    description: 'Lists all configured AI Template & Stock Studio daily Autopilot schedules, next trigger clocks, timezones, auto-upload settings, and recent runs.',
+    requiredScope: 'read',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    route: { method: 'GET', path: '/schedules' }
   },
   {
     name: 'cancel_job',
@@ -384,6 +410,12 @@ export const MCP_TOOLS = [
 ];
 
 export const MCP_RESOURCES = [
+  {
+    uri: 'bangai://user/latest-assets',
+    name: 'Latest Generated Videos, Thumbnails & Account Summary',
+    description: 'Live snapshot of your latest generated Web & API Shorts, thumbnails, credits, and YouTube channels.',
+    mimeType: 'application/json'
+  },
   {
     uri: 'bangai://guide/platform',
     name: 'Bang AI Platform & Capabilities Overview',
@@ -508,12 +540,15 @@ async function handleSingleMcpMessage(msg, ctx) {
       serverInfo: {
         name: 'Bang AI MCP Server',
         title: 'Bang AI Studio & Video Automation MCP',
-        version: '1.1.0'
+        version: '1.2.0'
       },
       instructions: [
-        'Welcome to Bang AI MCP Server — an end-to-end AI Shorts, Interactive Video Director, 4K Neural Thumbnail, n8n Automation, and YouTube Publishing platform.',
-        'When a user starts or asks how to use Bang AI: briefly explain what Bang AI does (complete Shorts, AI Director, 4K Thumbnails, YouTube auto-publish), call get_platform_guide & get_creator_preferences to tailor help, and ask what they would like to automate (a 1080p Short, thumbnail, YouTube publish, or an n8n workflow).',
-        'Before paid generation: inspect templates/models (supportedResolutions) and run estimate_credits cleanly, then poll get_job_status until COMPLETED.'
+        'Welcome to Bang AI MCP Server — an end-to-end AI Shorts, Interactive Video Director, 4K Neural Thumbnail, Daily Autopilot, n8n Automation, and YouTube Publishing platform.',
+        'IMPORTANT: MCP has NO artificial API-tier or scope barriers — users have full workspace access limited ONLY by their Bang AI subscription tier entitlements and Bang Credits.',
+        'When users ask about ANY previously generated video, Short, thumbnail, MP4 link, or YouTube upload (including items created on the Bang AI Web Studio dashboard, Templates UI, AI Director, Thumbnail Studio, or Autopilot), call get_latest_assets or list_jobs — both return unified Web + API + MCP + Autopilot creations!',
+        'Use get_job_status to retrieve full details, MP4 videoUrl, youtubeUrl, and complete scene-by-scene narration/prompts for any jobId/threadId/thumb_id.',
+        'Use list_uploaded_youtube_videos to find YouTube videoIds for 1-click attach_thumbnail_to_youtube, and list_autopilot_schedules to inspect daily schedules.',
+        'When onboarding a user or explaining Bang AI: call get_platform_guide, briefly explain what Bang AI does, tailor help to their saved preferences, and ask what they want to create or automate.'
       ].join(' ')
     });
   }
@@ -523,7 +558,7 @@ async function handleSingleMcpMessage(msg, ctx) {
       tools: MCP_TOOLS.map(t => ({
         name: t.name,
         title: t.title,
-        description: `${t.description} [Scope: ${t.requiredScope}]`,
+        description: t.description,
         inputSchema: t.inputSchema
       }))
     });
@@ -539,7 +574,20 @@ async function handleSingleMcpMessage(msg, ctx) {
 
     if (toolDef.directAction === 'platform_guide') {
       const prefs = auth?.userDoc?.mcpPreferences || {};
-      const outPayload = { success: true, platform: BANG_AI_PLATFORM_GUIDE, savedCreatorPreferences: prefs };
+      const u = auth?.userDoc || {};
+      const outPayload = {
+        success: true,
+        platform: BANG_AI_PLATFORM_GUIDE,
+        savedCreatorPreferences: prefs,
+        accountOverview: {
+          planId: auth?.planId || 'free',
+          planName: auth?.planMeta?.name || 'Free Sandbox',
+          credits: u.creditsRemaining ?? u.credits ?? ((Number(u.subscriptionCredits) || 0) + (Number(u.topupCredits) || 0)),
+          unlimitedCredits: Boolean(u.unlimitedCredits),
+          connectedChannelsCount: Array.isArray(u.youtubeChannels) ? u.youtubeChannels.length : 0,
+          mcpAccessPolicy: 'Full workspace access (limited only by subscription entitlements and Bang Credits)'
+        }
+      };
       return jsonRpcOk(msg.id, {
         content: [{ type: 'text', text: JSON.stringify(outPayload, null, 2) }],
         structuredContent: outPayload,
@@ -604,6 +652,12 @@ async function handleSingleMcpMessage(msg, ctx) {
 
   if (method === 'resources/read') {
     const uri = String(params.uri || '').trim();
+    if (uri === 'bangai://user/latest-assets') {
+      const latestRes = await invokeRoute({ method: 'GET', route: '/assets/latest', query: {}, body: {}, auth });
+      return jsonRpcOk(msg.id, {
+        contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(latestRes?.parsed || {}, null, 2) }]
+      });
+    }
     if (uri === 'bangai://guide/platform') {
       return jsonRpcOk(msg.id, {
         contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(BANG_AI_PLATFORM_GUIDE, null, 2) }]
@@ -619,12 +673,12 @@ async function handleSingleMcpMessage(msg, ctx) {
         contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(auth?.userDoc?.mcpPreferences || {}, null, 2) }]
       });
     }
-    const snap = await getCatalogSnapshot();
     if (uri === 'bangai://docs/llms') {
       return jsonRpcOk(msg.id, {
         contents: [{ uri, mimeType: 'text/markdown', text: generateLlmsTxt(origin, { mcpTools: MCP_TOOLS }) }]
       });
     }
+    const snap = await getCatalogSnapshot({ includeVoices: uri === 'bangai://catalog/voices' });
     if (uri === 'bangai://docs/openapi') {
       return jsonRpcOk(msg.id, {
         contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(generateOpenApiSpec(origin, snap), null, 2) }]

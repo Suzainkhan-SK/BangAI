@@ -1205,7 +1205,7 @@ export default function ApiDocsPage({ user, onNavigateToDashboard, onNavigate })
                   Native Bang AI MCP Server & AI Agent Integrations
                 </h2>
                 <p style={{ margin: 0, fontSize: '13.5px', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
-                  Connect Bang AI directly inside Claude.ai, Google Gemini, ChatGPT, Cursor, Windsurf, Claude Code, or n8n AI Agents at <code>{originBase}/mcp</code> — equipped with 25 tools, 8 live resources, persistent creator preferences, and ready-to-import n8n workflow generation.
+                  Connect Bang AI directly inside Claude.ai, Google Gemini, ChatGPT, Cursor, Windsurf, Claude Code, or n8n AI Agents at <code>{originBase}/mcp</code> — equipped with 28 tools, 9 live resources, full Web + API + Autopilot generation history, persistent creator preferences, and zero artificial MCP limits beyond your subscription & Bang Credits.
                 </p>
               </div>
               <button

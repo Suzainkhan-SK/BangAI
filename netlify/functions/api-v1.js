@@ -5,6 +5,7 @@
 // transparent multi-engine vision failover, signed HMAC webhooks, and full Streamable HTTP MCP.
 
 import crypto from 'node:crypto';
+import { ObjectId } from 'mongodb';
 import { getDb } from './db.js';
 import { verifyToken } from './google-oauth.js';
 import {
@@ -71,6 +72,9 @@ const STATIC_ROUTES = {
   '/me': { methods: ['GET'], requiredScope: 'read' },
   '/usage': { methods: ['GET'], requiredScope: 'read' },
   '/user-preferences': { methods: ['GET', 'POST'], requiredScope: 'read' },
+  '/assets/latest': { methods: ['GET'], requiredScope: 'read' },
+  '/youtube/videos': { methods: ['GET'], requiredScope: 'read' },
+  '/schedules': { methods: ['GET'], requiredScope: 'read' },
   '/models': { methods: ['GET'], requiredScope: 'read' },
   '/templates': { methods: ['GET'], requiredScope: 'read' },
   '/voices': { methods: ['GET'], requiredScope: 'read' },
@@ -92,7 +96,7 @@ const STATIC_ROUTES = {
   '/webhooks/test': { methods: ['POST'], requiredScope: 'read' }
 };
 
-function matchRouteSpec(route) {
+function matchRouteSpec(route, method = 'GET') {
   if (STATIC_ROUTES[route]) {
     return { ...STATIC_ROUTES[route], routeKey: route };
   }
@@ -110,7 +114,7 @@ function matchRouteSpec(route) {
     if (idPart && !idPart.includes('/')) {
       return {
         methods: route.startsWith('/jobs/') ? ['GET', 'DELETE'] : ['GET'],
-        requiredScope: 'jobs',
+        requiredScope: String(method).toUpperCase() === 'DELETE' ? 'jobs' : 'read',
         dynamic: 'job_item',
         jobId: idPart
       };
@@ -157,26 +161,372 @@ function getSanitizedChatModels() {
   return list;
 }
 
-async function getCatalogSnapshot(auth = null) {
-  const [thumbConfig, voicesOut] = await Promise.all([
-    getThumbnailConfig(false).catch(() => ({ models: [], activeProvider: 'kovapi.com' })),
-    delegateToHandler(listVoicesHandler, { method: 'GET' }).catch(() => ({ parsed: { voices: [] } }))
-  ]);
+// High-speed warm caches (survive across serverless requests to eliminate redundant DB/HTTP latency)
+const CATALOG_CACHE_TTL_MS = 60 * 1000;
+let cachedVisionBuild = null;
+let lastVisionBuildAt = 0;
+let cachedVoicesBuild = null;
+let lastVoicesBuildAt = 0;
 
+async function getVoicesListCached() {
+  const now = Date.now();
+  if (cachedVoicesBuild && (now - lastVoicesBuildAt < 300 * 1000)) {
+    return cachedVoicesBuild;
+  }
+  const voicesOut = await delegateToHandler(listVoicesHandler, { method: 'GET' }).catch(() => ({ parsed: { voices: [] } }));
+  cachedVoicesBuild = sanitizeVoicesForApi(voicesOut?.parsed?.voices || []);
+  lastVoicesBuildAt = now;
+  return cachedVoicesBuild;
+}
+
+async function getCatalogSnapshot(auth = null, { includeVoices = false } = {}) {
   const billingCfg = auth?.cfg || {};
   const planMeta = auth?.planMeta || getPlanMeta(billingCfg, 'free');
   const userDoc = auth?.userDoc || { planId: 'free' };
-
   const templates = sanitizeTemplatesForApi(billingCfg, planMeta, userDoc, PLAN_ORDER);
-  const { models: visionModels, internalToPublic } = buildPublicVisionCatalog(
-    thumbConfig?.models || [],
-    billingCfg,
-    thumbConfig?.activeProvider || 'kovapi.com'
-  );
   const chatModels = getSanitizedChatModels();
-  const voices = sanitizeVoicesForApi(voicesOut?.parsed?.voices || []);
 
-  return { thumbConfig, templates, visionModels, chatModels, voices, internalToPublic };
+  const now = Date.now();
+  const billingStamp = `${billingCfg?.updatedAt || ''}:${billingCfg?.globalPromoMultiplier ?? 1}`;
+  let visionEntry = cachedVisionBuild;
+  if (!visionEntry || visionEntry.billingStamp !== billingStamp || (now - lastVisionBuildAt >= CATALOG_CACHE_TTL_MS)) {
+    const thumbConfig = await getThumbnailConfig(false).catch(() => ({ models: [], activeProvider: 'kovapi.com' }));
+    const built = buildPublicVisionCatalog(
+      thumbConfig?.models || [],
+      billingCfg,
+      thumbConfig?.activeProvider || 'kovapi.com'
+    );
+    visionEntry = { thumbConfig, visionModels: built.models, internalToPublic: built.internalToPublic, billingStamp };
+    cachedVisionBuild = visionEntry;
+    lastVisionBuildAt = now;
+  }
+
+  const voices = includeVoices ? await getVoicesListCached() : [];
+  return {
+    thumbConfig: visionEntry.thumbConfig,
+    templates,
+    visionModels: visionEntry.visionModels,
+    chatModels,
+    voices,
+    internalToPublic: visionEntry.internalToPublic
+  };
+}
+
+function normalizeUnifiedStatus(raw) {
+  const s = String(raw || '').trim().toUpperCase();
+  if (!s) return 'PROCESSING';
+  if (s === 'COMPLETE' || s === 'COMPLETED' || s === 'SUCCESS' || s === 'SUCCEEDED' || s === 'UPLOADED') return 'COMPLETED';
+  if (s === 'FAIL' || s === 'FAILED' || s === 'ERROR' || s === 'UPLOAD_FAILED' || s === 'RENDER_FAILED' || s === 'EXECUTION_TIMEOUT') return 'FAILED';
+  if (s === 'CANCEL' || s === 'CANCELLED' || s === 'CANCELED') return 'CANCELLED';
+  return s;
+}
+
+function toIsoSafe(val) {
+  if (!val) return null;
+  if (val instanceof Date) return Number.isNaN(val.getTime()) ? null : val.toISOString();
+  const d = new Date(val);
+  return Number.isNaN(d.getTime()) ? String(val) : d.toISOString();
+}
+
+function sanitizeThreadScenes(rawScenes) {
+  if (!Array.isArray(rawScenes) || rawScenes.length === 0) return [];
+  return rawScenes.map((sc, idx) => ({
+    sceneNumber: Number(sc?.sceneNumber || sc?.scene || idx + 1),
+    narration: sanitizeVendorBrand(String(sc?.narration || sc?.voiceover || sc?.script || sc?.text || '')).trim(),
+    visualPrompt: sanitizeVendorBrand(String(sc?.visualPrompt || sc?.imagePrompt || sc?.videoPrompt || sc?.prompt || '')).trim(),
+    durationSeconds: sc?.duration || sc?.durationSeconds || null
+  }));
+}
+
+/**
+ * Queries & merges ALL Bang AI user creations across Web Dashboard, Templates UI,
+ * AI Video Director, Thumbnail Studio, Stock Studio, Scheduled Autopilot, and API/MCP in parallel.
+ */
+async function fetchUnifiedUserCreations(db, {
+  userId,
+  userEmail = '',
+  limit = 30,
+  type = 'all',
+  status = '',
+  source = '',
+  q = ''
+}) {
+  if (!db || !userId) return [];
+  const ownerClauses = [{ userId: String(userId) }];
+  const cleanEmail = String(userEmail || '').toLowerCase().trim();
+  if (cleanEmail) ownerClauses.push({ userEmail: cleanEmail });
+  const ownerFilter = { $or: ownerClauses };
+  const perColLimit = Math.min(220, Math.max(40, Number(limit || 30) * 2));
+
+  const [apiJobs, threads, tplGens, thumbJobs, stockAutos, stockJobs] = await Promise.all([
+    db.collection('api_jobs')
+      .find(ownerFilter, {
+        projection: {
+          jobId: 1, type: 1, status: 1, threadId: 1, taskId: 1,
+          videoUrl: 1, imageUrl: 1, youtubeUrl: 1, creditCost: 1,
+          refunded: 1, errorMessage: 1, meta: 1, createdAt: 1, updatedAt: 1
+        }
+      })
+      .sort({ createdAt: -1 })
+      .limit(perColLimit)
+      .toArray()
+      .catch(() => []),
+    db.collection('threads')
+      .find(ownerFilter, {
+        projection: {
+          threadId: 1, templateId: 1, title: 1, prompt: 1, status: 1,
+          videoUrl: 1, youtubeUrl: 1, videoId: 1, channelId: 1, channelTitle: 1,
+          bytesUploaded: 1, uploadStatus: 1, ytProcessingStatus: 1, errorMessage: 1,
+          createdAt: 1, updatedAt: 1
+        }
+      })
+      .sort({ updatedAt: -1, createdAt: -1 })
+      .limit(perColLimit)
+      .toArray()
+      .catch(() => []),
+    db.collection('template_generations')
+      .find(ownerFilter, {
+        projection: {
+          threadId: 1, templateId: 1, templateTitle: 1, title: 1, prompt: 1,
+          status: 1, videoUrl: 1, youtubeUrl: 1, videoId: 1, channelId: 1,
+          channelTitle: 1, creditCost: 1, refunded: 1, errorMessage: 1,
+          createdAt: 1, updatedAt: 1
+        }
+      })
+      .sort({ createdAt: -1 })
+      .limit(perColLimit)
+      .toArray()
+      .catch(() => []),
+    db.collection('thumbnail_jobs')
+      .find(ownerFilter, {
+        projection: {
+          _id: 1, taskId: 1, modelId: 1, requestedModelId: 1, resolvedModel: 1,
+          resolution: 1, status: 1, resultUrl: 1, creditCost: 1, charged: 1,
+          createdAt: 1, settledAt: 1, updatedAt: 1
+        }
+      })
+      .sort({ createdAt: -1 })
+      .limit(perColLimit)
+      .toArray()
+      .catch(() => []),
+    db.collection('stock_studio_automations')
+      .find(ownerFilter, {
+        projection: {
+          _id: 1, status: 1, creditMode: 1, lastTaskId: 1, lastTaskStatus: 1,
+          lastVideoUrl: 1, lastYoutubeUrl: 1, completedTopics: { $slice: -25 },
+          updatedAt: 1, createdAt: 1
+        }
+      })
+      .limit(15)
+      .toArray()
+      .catch(() => []),
+    db.collection('stock_studio_jobs')
+      .find(ownerFilter, {
+        projection: {
+          _id: 1, taskId: 1, topic: 1, title: 1, status: 1,
+          videoUrl: 1, youtubeUrl: 1, creditCost: 1, createdAt: 1, updatedAt: 1
+        }
+      })
+      .sort({ createdAt: -1 })
+      .limit(perColLimit)
+      .toArray()
+      .catch(() => [])
+  ]);
+
+  const byKey = new Map();
+  const mergeRecord = (key, incoming) => {
+    const existing = byKey.get(key) || {};
+    const merged = { ...existing };
+    for (const [k, v] of Object.entries(incoming)) {
+      if (v !== undefined && v !== null && v !== '') {
+        if (k === 'creditCost' && existing.creditCost != null && v == null) continue;
+        if (k === 'id' && existing.jobId && !incoming.isApiPrimary) continue;
+        merged[k] = v;
+      }
+    }
+    if (!merged.createdAt) merged.createdAt = existing.createdAt || incoming.createdAt;
+    const tOld = new Date(existing.updatedAt || existing.createdAt || 0).getTime();
+    const tNew = new Date(incoming.updatedAt || incoming.createdAt || 0).getTime();
+    merged.updatedAt = (tNew >= tOld ? (incoming.updatedAt || incoming.createdAt) : (existing.updatedAt || existing.createdAt)) || null;
+    if (merged.status === 'PROCESSING' && existing.status && existing.status !== 'PROCESSING') {
+      merged.status = existing.status;
+    }
+    byKey.set(key, merged);
+  };
+
+  for (const job of apiJobs) {
+    const k = job.threadId ? `th:${job.threadId}` : (job.taskId ? `tk:${job.taskId}` : `aj:${job.jobId}`);
+    const norm = sanitizePublicJobRecord(job);
+    const metaPrompt = job.meta?.topic || job.meta?.prompt || job.meta?.input?.prompt || '';
+    mergeRecord(k, {
+      ...norm,
+      id: job.jobId,
+      jobId: job.jobId,
+      threadId: job.threadId || null,
+      templateId: job.meta?.templateId || null,
+      title: sanitizeVendorBrand(job.meta?.title || metaPrompt || ''),
+      prompt: sanitizeVendorBrand(metaPrompt),
+      source: job.meta?.source || 'api',
+      isApiPrimary: true,
+      createdAt: toIsoSafe(job.createdAt),
+      updatedAt: toIsoSafe(job.updatedAt || job.createdAt)
+    });
+  }
+
+  for (const tg of tplGens) {
+    const k = tg.threadId ? `th:${tg.threadId}` : `tg:${tg._id}`;
+    mergeRecord(k, {
+      id: tg.threadId || String(tg._id),
+      jobId: tg.threadId || String(tg._id),
+      threadId: tg.threadId || null,
+      type: 'template',
+      source: 'web',
+      templateId: tg.templateId || null,
+      title: sanitizeVendorBrand(tg.title || tg.templateTitle || tg.prompt || tg.templateId || 'Autonomous Short'),
+      prompt: sanitizeVendorBrand(tg.prompt || ''),
+      status: normalizeUnifiedStatus(tg.status),
+      videoUrl: tg.videoUrl || null,
+      youtubeUrl: tg.youtubeUrl || null,
+      youtubeVideoId: tg.videoId || null,
+      channelId: tg.channelId || null,
+      channelTitle: sanitizeVendorBrand(tg.channelTitle || '') || null,
+      creditCost: tg.creditCost ?? null,
+      refunded: Boolean(tg.refunded),
+      errorMessage: tg.errorMessage ? sanitizeVendorBrand(tg.errorMessage) : null,
+      createdAt: toIsoSafe(tg.createdAt),
+      updatedAt: toIsoSafe(tg.updatedAt || tg.createdAt)
+    });
+  }
+
+  for (const th of threads) {
+    const k = th.threadId ? `th:${th.threadId}` : `th:${th._id}`;
+    const derivedType = th.templateId ? 'template' : 'video_director';
+    mergeRecord(k, {
+      id: th.threadId || String(th._id),
+      jobId: th.threadId || String(th._id),
+      threadId: th.threadId || null,
+      type: derivedType,
+      source: 'web',
+      templateId: th.templateId || null,
+      title: sanitizeVendorBrand(th.title || th.prompt || 'Bang AI Video'),
+      prompt: sanitizeVendorBrand(th.prompt || ''),
+      status: normalizeUnifiedStatus(th.status),
+      videoUrl: th.videoUrl || null,
+      youtubeUrl: th.youtubeUrl || null,
+      youtubeVideoId: th.videoId || null,
+      channelId: th.channelId || null,
+      channelTitle: sanitizeVendorBrand(th.channelTitle || '') || null,
+      bytesUploaded: th.bytesUploaded || null,
+      errorMessage: th.errorMessage ? sanitizeVendorBrand(th.errorMessage) : null,
+      createdAt: toIsoSafe(th.createdAt),
+      updatedAt: toIsoSafe(th.updatedAt || th.createdAt)
+    });
+  }
+
+  for (const tj of thumbJobs) {
+    const k = tj.taskId ? `tk:${tj.taskId}` : `tj:${tj._id}`;
+    const rawModel = tj.requestedModelId || tj.modelId || tj.resolvedModel || '';
+    const pubModel = rawModel ? (String(rawModel).startsWith('bang/') ? rawModel : buildCleanModelSlug({ id: rawModel })) : null;
+    const opaqueId = `thumb_${tj._id}`;
+    mergeRecord(k, {
+      id: opaqueId,
+      jobId: opaqueId,
+      type: 'thumbnail',
+      source: 'web',
+      model: pubModel,
+      resolution: tj.resolution || '1K',
+      title: pubModel ? `Thumbnail (${pubModel} · ${tj.resolution || '1K'})` : 'AI Thumbnail',
+      status: normalizeUnifiedStatus(tj.status),
+      imageUrl: tj.resultUrl || null,
+      creditCost: tj.charged ?? tj.creditCost ?? null,
+      createdAt: toIsoSafe(tj.createdAt),
+      updatedAt: toIsoSafe(tj.settledAt || tj.updatedAt || tj.createdAt)
+    });
+  }
+
+  for (const sj of stockJobs) {
+    const k = sj.taskId ? `tk:${sj.taskId}` : `sj:${sj._id}`;
+    const safeId = sj.taskId && !/[:]/.test(String(sj.taskId)) ? sj.taskId : `stock_${sj._id}`;
+    mergeRecord(k, {
+      id: safeId,
+      jobId: safeId,
+      type: 'stock_studio',
+      source: 'web',
+      title: sanitizeVendorBrand(sj.title || sj.topic || 'Stock Studio Short'),
+      prompt: sanitizeVendorBrand(sj.topic || ''),
+      status: normalizeUnifiedStatus(sj.status),
+      videoUrl: sj.videoUrl || null,
+      youtubeUrl: sj.youtubeUrl || null,
+      creditCost: sj.creditCost ?? null,
+      createdAt: toIsoSafe(sj.createdAt),
+      updatedAt: toIsoSafe(sj.updatedAt || sj.createdAt)
+    });
+  }
+
+  for (const sa of stockAutos) {
+    const topics = Array.isArray(sa.completedTopics) ? sa.completedTopics : [];
+    for (const ct of topics) {
+      if (!ct?.taskId && !ct?.videoUrl && !ct?.topic) continue;
+      const k = ct.taskId ? `tk:${ct.taskId}` : `sa:${sa._id}:${ct.completedAt || ct.topic}`;
+      mergeRecord(k, {
+        id: ct.taskId || `stock_${sa._id}`,
+        jobId: ct.taskId || `stock_${sa._id}`,
+        type: 'stock_studio',
+        source: 'autopilot',
+        title: sanitizeVendorBrand(ct.title || ct.topic || 'Stock Studio Short'),
+        prompt: sanitizeVendorBrand(ct.topic || ''),
+        status: normalizeUnifiedStatus(ct.status || (ct.videoUrl ? 'COMPLETED' : 'PROCESSING')),
+        videoUrl: ct.videoUrl || null,
+        youtubeUrl: ct.youtubeUrl || null,
+        creditCost: ct.creditCost ?? null,
+        createdAt: toIsoSafe(ct.completedAt || sa.updatedAt),
+        updatedAt: toIsoSafe(ct.completedAt || sa.updatedAt)
+      });
+    }
+    if (sa.lastTaskId && !byKey.has(`tk:${sa.lastTaskId}`)) {
+      mergeRecord(`tk:${sa.lastTaskId}`, {
+        id: sa.lastTaskId,
+        jobId: sa.lastTaskId,
+        type: 'stock_studio',
+        source: 'autopilot',
+        title: 'Latest Stock Studio Render',
+        status: normalizeUnifiedStatus(sa.lastTaskStatus),
+        videoUrl: sa.lastVideoUrl || null,
+        youtubeUrl: sa.lastYoutubeUrl || null,
+        createdAt: toIsoSafe(sa.updatedAt),
+        updatedAt: toIsoSafe(sa.updatedAt)
+      });
+    }
+  }
+
+  let items = Array.from(byKey.values());
+  const typeNorm = String(type || 'all').toLowerCase().trim();
+  if (typeNorm && typeNorm !== 'all') {
+    if (typeNorm === 'video' || typeNorm === 'videos') {
+      items = items.filter(x => ['template', 'video_director', 'stock_studio'].includes(x.type));
+    } else {
+      items = items.filter(x => x.type === typeNorm);
+    }
+  }
+  const statusNorm = String(status || '').toUpperCase().trim();
+  if (statusNorm) {
+    items = items.filter(x => String(x.status || '').toUpperCase() === statusNorm);
+  }
+  const srcNorm = String(source || '').toLowerCase().trim();
+  if (srcNorm) {
+    items = items.filter(x => String(x.source || '').toLowerCase() === srcNorm);
+  }
+  const qNorm = String(q || '').toLowerCase().trim();
+  if (qNorm) {
+    items = items.filter(x =>
+      `${x.title || ''} ${x.prompt || ''} ${x.templateId || ''} ${x.model || ''} ${x.channelTitle || ''}`
+        .toLowerCase()
+        .includes(qNorm)
+    );
+  }
+
+  items.sort((a, b) => new Date(b.updatedAt || b.createdAt || 0).getTime() - new Date(a.updatedAt || a.createdAt || 0).getTime());
+  return items.slice(0, limit);
 }
 
 async function recordApiJob(db, { userId, userEmail, type, externalRef = {}, webhookUrl = null, idempotencyKey = null, meta = {} }) {
@@ -334,7 +684,7 @@ async function executeAuthenticatedRoute({
     const resFilter = String(query.resolution || '').toUpperCase().trim();
     const familyFilter = String(query.family || '').toLowerCase().trim();
     const qFilter = String(query.q || query.query || '').toLowerCase().trim();
-    const limit = Math.min(300, Math.max(1, Number(query.limit || 200)));
+    const limit = Math.min(1000, Math.max(1, Number(query.limit || 250)));
 
     let visionModels = snap.visionModels;
     if (modeFilter && modeFilter !== 'all') {
@@ -364,8 +714,7 @@ async function executeAuthenticatedRoute({
 
   // ── 5) GET /api/v1/voices ────────────────────────────────────────────────
   if (method === 'GET' && route === '/voices') {
-    const out = await delegateToHandler(listVoicesHandler, { method: 'GET' });
-    let voices = sanitizeVoicesForApi(out.parsed?.voices || []);
+    let voices = await getVoicesListCached();
     const g = String(query.gender || '').toLowerCase().trim();
     const a = String(query.accent || '').toLowerCase().trim();
     const q = String(query.q || query.query || '').toLowerCase().trim();
@@ -1030,27 +1379,179 @@ async function executeAuthenticatedRoute({
     };
   }
 
-  // ── 19) GET /api/v1/jobs ─────────────────────────────────────────────────
-  if (method === 'GET' && route === '/jobs') {
-    const limit = Math.min(50, Math.max(1, Number(query.limit || 25)));
-    const q = { userId: auth.userId };
-    if (query.status) q.status = String(query.status).toUpperCase().trim();
-    if (query.type) q.type = String(query.type).trim();
+  // ── 18B) GET /api/v1/assets/latest (Instant Full-Account Snapshot) ───────
+  if (method === 'GET' && route === '/assets/latest') {
+    const ownerClauses = [{ userId: auth.userId }];
+    if (auth.userEmail) ownerClauses.push({ userEmail: auth.userEmail });
+    const ownerFilter = { $or: ownerClauses };
 
-    const docs = await db.collection('api_jobs')
-      .find(q)
-      .sort({ createdAt: -1 })
-      .limit(limit)
-      .toArray()
-      .catch(() => []);
+    const [recentAll, tplAutoActive, stockAuto] = await Promise.all([
+      fetchUnifiedUserCreations(db, { userId: auth.userId, userEmail: auth.userEmail, limit: 25 }),
+      db.collection('template_automations').countDocuments({ ...ownerFilter, status: 'ACTIVE' }).catch(() => 0),
+      db.collection('stock_studio_automations').findOne(ownerFilter, { projection: { status: 1 } }).catch(() => null)
+    ]);
+
+    const recentVideos = recentAll.filter(x => ['template', 'video_director', 'stock_studio'].includes(x.type));
+    const recentThumbnails = recentAll.filter(x => x.type === 'thumbnail');
+    const latestVideo = recentVideos[0] || null;
+    let latestVideoScenes = [];
+    if (latestVideo?.threadId) {
+      const thDoc = await db.collection('threads').findOne(
+        { threadId: latestVideo.threadId },
+        { projection: { scenes: 1, story: 1, youtubeDescription: 1, tags: 1 } }
+      ).catch(() => null);
+      if (thDoc?.scenes) latestVideoScenes = sanitizeThreadScenes(thDoc.scenes);
+    }
+
+    const buckets = getUserCreditBuckets(auth.userDoc);
+    const channelsList = (Array.isArray(auth.userDoc?.youtubeChannels) && auth.userDoc.youtubeChannels.length > 0
+      ? auth.userDoc.youtubeChannels
+      : (auth.userDoc?.youtubeChannel ? [auth.userDoc.youtubeChannel] : [])
+    ).map((ch, idx) => ({
+      channelId: ch.channelId || ch.id || '',
+      title: ch.channelTitle || ch.title || 'Connected Channel',
+      handle: ch.handle || ch.customUrl || null,
+      isDefault: Boolean(ch.isDefault || idx === 0)
+    })).filter(c => c.channelId);
 
     return {
       statusCode: 200,
       headers: rateHeaders,
       parsed: {
         success: true,
-        total: docs.length,
-        jobs: docs.map(d => sanitizePublicJobRecord(d))
+        plan: { id: auth.planId, name: auth.planMeta.name },
+        credits: buckets,
+        latestVideo: latestVideo ? { ...latestVideo, ...(latestVideoScenes.length ? { scenes: latestVideoScenes } : {}) } : null,
+        latestThumbnail: recentThumbnails[0] || null,
+        recentVideos: recentVideos.slice(0, 6),
+        recentThumbnails: recentThumbnails.slice(0, 6),
+        totalRecentItems: recentAll.length,
+        activeAutopilotCount: Number(tplAutoActive || 0) + (stockAuto?.status === 'ACTIVE' ? 1 : 0),
+        connectedChannels: channelsList
+      }
+    };
+  }
+
+  // ── 18C) GET /api/v1/youtube/videos ──────────────────────────────────────
+  if (method === 'GET' && route === '/youtube/videos') {
+    const out = await delegateToHandler(thumbnailHandler, {
+      method: 'GET',
+      query: { action: 'listUploadedVideos' },
+      token: auth.internalToken
+    });
+    if (out.statusCode >= 400 || !out.parsed?.success) {
+      return errResp(out.statusCode, out.parsed, out.statusCode >= 500);
+    }
+    const videos = (Array.isArray(out.parsed.videos) ? out.parsed.videos : []).map(v => ({
+      videoId: v.videoId,
+      title: sanitizeVendorBrand(v.title || ''),
+      youtubeUrl: v.youtubeUrl,
+      threadId: v.threadId || null,
+      channelId: v.channelId || null,
+      channelTitle: sanitizeVendorBrand(v.channelTitle || '') || null,
+      templateName: v.templateName ? sanitizeVendorBrand(v.templateName) : null,
+      customThumbnailUrl: v.customThumbnailUrl || null,
+      customThumbnailAttachedAt: v.customThumbnailAttachedAt || null,
+      createdAt: v.createdAt || null
+    }));
+    return {
+      statusCode: 200,
+      headers: rateHeaders,
+      parsed: {
+        success: true,
+        total: videos.length,
+        videos,
+        channels: out.parsed.channels || []
+      }
+    };
+  }
+
+  // ── 18D) GET /api/v1/schedules ───────────────────────────────────────────
+  if (method === 'GET' && route === '/schedules') {
+    const ownerClauses = [{ userId: auth.userId }];
+    if (auth.userEmail) ownerClauses.push({ userEmail: auth.userEmail });
+    const ownerFilter = { $or: ownerClauses };
+
+    const [tplSchedules, stockAuto] = await Promise.all([
+      db.collection('template_automations').find(ownerFilter).sort({ updatedAt: -1 }).limit(30).toArray().catch(() => []),
+      db.collection('stock_studio_automations').findOne(ownerFilter).catch(() => null)
+    ]);
+
+    const templateSchedules = tplSchedules.map(s => ({
+      id: String(s._id || ''),
+      name: sanitizeVendorBrand(s.name || s.templateId || 'Template Schedule'),
+      templateId: s.templateId || 'world-mysteries',
+      status: s.status || 'PAUSED',
+      scheduleTime: s.scheduleTime || null,
+      timezone: s.timezone || 'UTC',
+      intervalHours: s.intervalHours ?? 24,
+      autoUploadToYouTube: Boolean(s.autoUploadToYouTube),
+      selectedChannelId: s.selectedChannelId || null,
+      completedDays: Number(s.completedDays || 0),
+      totalDays: s.totalDays ?? null,
+      nextRunAt: toIsoSafe(s.nextRunAt),
+      lastRunAt: toIsoSafe(s.lastRunAt),
+      quotaDeferred: Boolean(s.quotaDeferred),
+      maintenanceDeferred: Boolean(s.maintenanceDeferred),
+      recentRuns: Array.isArray(s.topicsHistory)
+        ? s.topicsHistory.slice(-5).reverse().map(r => ({
+            topic: sanitizeVendorBrand(r.topic || r.title || ''),
+            status: normalizeUnifiedStatus(r.status),
+            youtubeUrl: r.youtubeUrl || null,
+            videoUrl: r.videoUrl || null,
+            errorMessage: r.errorMessage ? sanitizeVendorBrand(r.errorMessage) : null,
+            ranAt: r.ranAt || r.createdAt || null
+          }))
+        : []
+    }));
+
+    const stockStudioSchedule = stockAuto ? {
+      id: String(stockAuto._id || ''),
+      status: stockAuto.status || 'PAUSED',
+      creditMode: stockAuto.creditMode || 'bang_credits',
+      autoUploadToYouTube: Boolean(stockAuto.autoUploadToYouTube),
+      selectedChannelId: stockAuto.selectedChannelId || null,
+      totalRuns: Number(stockAuto.totalRuns || 0),
+      upcomingTopicsCount: Array.isArray(stockAuto.upcomingTopics) ? stockAuto.upcomingTopics.length : 0,
+      lastTaskStatus: normalizeUnifiedStatus(stockAuto.lastTaskStatus),
+      lastVideoUrl: stockAuto.lastVideoUrl || null,
+      lastYoutubeUrl: stockAuto.lastYoutubeUrl || null,
+      updatedAt: toIsoSafe(stockAuto.updatedAt)
+    } : null;
+
+    return {
+      statusCode: 200,
+      headers: rateHeaders,
+      parsed: {
+        success: true,
+        templateSchedulesCount: templateSchedules.length,
+        templateSchedules,
+        stockStudioSchedule
+      }
+    };
+  }
+
+  // ── 19) GET /api/v1/jobs (Unified Across Web Studio, Director, Stock Studio, Thumbnails, Autopilot & API/MCP) ──
+  if (method === 'GET' && route === '/jobs') {
+    const limit = Math.min(200, Math.max(1, Number(query.limit || 30)));
+    const jobs = await fetchUnifiedUserCreations(db, {
+      userId: auth.userId,
+      userEmail: auth.userEmail,
+      limit,
+      type: query.type || 'all',
+      status: query.status || '',
+      source: query.source || '',
+      q: query.q || query.query || ''
+    });
+
+    return {
+      statusCode: 200,
+      headers: rateHeaders,
+      parsed: {
+        success: true,
+        total: jobs.length,
+        sourcesIncluded: ['web_studio', 'templates', 'ai_director', 'thumbnail_studio', 'stock_studio', 'autopilot', 'api_and_mcp'],
+        jobs
       }
     };
   }
@@ -1058,7 +1559,14 @@ async function executeAuthenticatedRoute({
   // ── 20) GET & DELETE /api/v1/jobs/:jobId ─────────────────────────────────
   if (routeSpec?.dynamic === 'job_item') {
     const lookupId = routeSpec.jobId;
-    const apiJob = await db.collection('api_jobs').findOne({
+    if (method === 'DELETE' && !auth.mcpMode) {
+      const delScopeCheck = authorizeApiScope({ planMeta: auth.planMeta, userDoc: auth.userDoc, keyDoc: auth.keyDoc, cfg: auth.cfg }, 'jobs');
+      if (!delScopeCheck.ok) {
+        return errResp(delScopeCheck.statusCode || 403, delScopeCheck);
+      }
+    }
+
+    let apiJob = await db.collection('api_jobs').findOne({
       $or: [{ jobId: lookupId }, { threadId: lookupId }, { taskId: lookupId }]
     });
     const isAdminRole = ['admin', 'master_admin'].includes(auth.userDoc?.role);
@@ -1116,7 +1624,61 @@ async function executeAuthenticatedRoute({
       return errResp(400, { error: 'CANCEL_NOT_AVAILABLE', message: 'This job is not in a cancellable waiting state.' });
     }
 
-    // Polling route for Thumbnail Jobs with Transparent Multi-Engine Failover
+    // Check web-originated Thumbnail Jobs (`thumb_<ObjectId>` or raw `taskId`) when no `api_jobs` wrapper exists
+    let directThumbDoc = null;
+    if (!apiJob) {
+      if (lookupId.startsWith('thumb_')) {
+        const oidHex = lookupId.slice(6);
+        if (ObjectId.isValid(oidHex)) {
+          directThumbDoc = await db.collection('thumbnail_jobs').findOne({ _id: new ObjectId(oidHex) }).catch(() => null);
+        }
+      } else {
+        directThumbDoc = await db.collection('thumbnail_jobs').findOne({ taskId: lookupId }).catch(() => null);
+      }
+      if (directThumbDoc) {
+        const thumbOwnerId = String(directThumbDoc.userId || '');
+        const thumbOwnerEmail = String(directThumbDoc.userEmail || '').toLowerCase();
+        if (thumbOwnerId !== auth.userId && thumbOwnerEmail !== auth.userEmail && !isAdminRole) {
+          return errResp(403, { error: 'FORBIDDEN', message: 'You do not have access to this thumbnail.' });
+        }
+        const rawM = directThumbDoc.requestedModelId || directThumbDoc.modelId || directThumbDoc.resolvedModel || 'gpt-image-2.6-ext';
+        const pubModel = String(rawM).startsWith('bang/') ? rawM : buildCleanModelSlug({ id: rawM });
+        let curStatus = normalizeUnifiedStatus(directThumbDoc.status);
+        let curImg = directThumbDoc.resultUrl || null;
+        if (curStatus === 'PROCESSING' && directThumbDoc.taskId) {
+          const pollOut = await delegateToHandler(thumbnailHandler, {
+            method: 'GET',
+            query: { action: 'pollTask', taskId: directThumbDoc.taskId },
+            token: auth.internalToken
+          }).catch(() => null);
+          if (pollOut?.parsed?.state === 'success') {
+            curStatus = 'COMPLETED';
+            curImg = pollOut.parsed.resultUrl || curImg;
+          } else if (pollOut?.parsed?.state === 'failed' || pollOut?.parsed?.state === 'fail') {
+            curStatus = 'FAILED';
+          }
+        }
+        return {
+          statusCode: 200,
+          headers: rateHeaders,
+          parsed: {
+            success: true,
+            jobId: `thumb_${directThumbDoc._id}`,
+            type: 'thumbnail',
+            source: 'web',
+            model: pubModel,
+            resolution: directThumbDoc.resolution || '1K',
+            status: curStatus,
+            imageUrl: curImg,
+            creditCost: directThumbDoc.charged ?? directThumbDoc.creditCost ?? null,
+            createdAt: toIsoSafe(directThumbDoc.createdAt),
+            updatedAt: toIsoSafe(directThumbDoc.settledAt || directThumbDoc.updatedAt || directThumbDoc.createdAt)
+          }
+        };
+      }
+    }
+
+    // Polling route for API Thumbnail Jobs with Transparent Multi-Engine Failover
     if (apiJob?.type === 'thumbnail' && apiJob.taskId) {
       const publicModel = apiJob.meta?.publicModel || buildCleanModelSlug({ id: apiJob.meta?.model || 'gpt-image-2.6-ext' });
       let failoverCount = Array.isArray(apiJob.meta?.failedProviders) ? apiJob.meta.failedProviders.length : 0;
@@ -1237,28 +1799,46 @@ async function executeAuthenticatedRoute({
       };
     }
 
-    // Stock Studio polling
-    if (apiJob?.type === 'stock_studio' && apiJob.taskId) {
-      if (!['COMPLETED', 'FAILED', 'CANCELLED'].includes(apiJob.status)) {
+    // Stock Studio polling (API or Web/Autopilot taskId)
+    let directStockAuto = null;
+    let directStockJob = null;
+    if (!apiJob && lookupId && !lookupId.startsWith('thread-') && !lookupId.startsWith('job_')) {
+      [directStockJob, directStockAuto] = await Promise.all([
+        db.collection('stock_studio_jobs').findOne({ taskId: lookupId }).catch(() => null),
+        db.collection('stock_studio_automations').findOne({
+          $or: [{ lastTaskId: lookupId }, { 'completedTopics.taskId': lookupId }]
+        }).catch(() => null)
+      ]);
+    }
+
+    if ((apiJob?.type === 'stock_studio' && apiJob.taskId) || directStockJob || directStockAuto) {
+      const targetTaskId = apiJob?.taskId || lookupId;
+      const stockOwner = apiJob?.userId || directStockJob?.userId || directStockAuto?.userId;
+      if (stockOwner && String(stockOwner) !== auth.userId && !isAdminRole) {
+        return errResp(403, { error: 'FORBIDDEN', message: 'You do not have access to this job.' });
+      }
+      if (apiJob && !['COMPLETED', 'FAILED', 'CANCELLED'].includes(apiJob.status)) {
         await delegateToHandler(stockStudioHandler, {
           method: 'GET',
           query: { action: 'status' },
           token: auth.internalToken
         }).catch(() => {});
       }
-      const [autoDoc, stkJob] = await Promise.all([
-        db.collection('stock_studio_automations').findOne({ userId: apiJob.userId }),
-        db.collection('stock_studio_jobs').findOne({ taskId: apiJob.taskId })
-      ]);
-      const matchedTopic = autoDoc?.completedTopics?.find(ct => ct.taskId === apiJob.taskId) || null;
-      const resolvedStatusRaw = matchedTopic?.status || stkJob?.status || (autoDoc?.lastTaskId === apiJob.taskId ? autoDoc?.lastTaskStatus : null) || apiJob.status;
+      const [autoDoc, stkJob] = directStockAuto || directStockJob
+        ? [directStockAuto, directStockJob]
+        : await Promise.all([
+            db.collection('stock_studio_automations').findOne({ userId: apiJob.userId }),
+            db.collection('stock_studio_jobs').findOne({ taskId: targetTaskId })
+          ]);
+      const matchedTopic = autoDoc?.completedTopics?.find(ct => ct.taskId === targetTaskId) || null;
+      const resolvedStatusRaw = matchedTopic?.status || stkJob?.status || (autoDoc?.lastTaskId === targetTaskId ? autoDoc?.lastTaskStatus : null) || apiJob?.status;
       const normStatus = String(resolvedStatusRaw || '').toUpperCase();
       const isDone = normStatus === 'COMPLETED' || normStatus === 'COMPLETE';
       const isFail = normStatus === 'FAILED';
-      const videoUrl = matchedTopic?.videoUrl || (autoDoc?.lastTaskId === apiJob.taskId ? autoDoc?.lastVideoUrl : null) || null;
-      const youtubeUrl = matchedTopic?.youtubeUrl || (autoDoc?.lastTaskId === apiJob.taskId ? autoDoc?.lastYoutubeUrl : null) || null;
+      const videoUrl = matchedTopic?.videoUrl || stkJob?.videoUrl || (autoDoc?.lastTaskId === targetTaskId ? autoDoc?.lastVideoUrl : null) || null;
+      const youtubeUrl = matchedTopic?.youtubeUrl || stkJob?.youtubeUrl || (autoDoc?.lastTaskId === targetTaskId ? autoDoc?.lastYoutubeUrl : null) || null;
 
-      if ((isDone || isFail) && !['COMPLETED', 'FAILED', 'CANCELLED'].includes(apiJob.status)) {
+      if (apiJob && (isDone || isFail) && !['COMPLETED', 'FAILED', 'CANCELLED'].includes(apiJob.status)) {
         const finalStatus = isDone ? 'COMPLETED' : 'FAILED';
         const transition = await db.collection('api_jobs').findOneAndUpdate(
           { _id: apiJob._id, status: { $nin: ['COMPLETED', 'FAILED', 'CANCELLED'] } },
@@ -1281,47 +1861,67 @@ async function executeAuthenticatedRoute({
         headers: rateHeaders,
         parsed: {
           success: true,
-          jobId: apiJob.jobId,
+          jobId: apiJob?.jobId || targetTaskId,
           type: 'stock_studio',
+          title: sanitizeVendorBrand(matchedTopic?.title || matchedTopic?.topic || stkJob?.title || stkJob?.topic || '') || null,
           status: isDone ? 'COMPLETED' : (isFail ? 'FAILED' : (resolvedStatusRaw || 'PROCESSING')),
           videoUrl,
           youtubeUrl,
-          creditCost: apiJob.creditCost ?? null
+          creditCost: matchedTopic?.creditCost ?? stkJob?.creditCost ?? apiJob?.creditCost ?? null
         }
       };
     }
 
-    // Template & AI Director thread lookup (zero internal approveUrl exposure!)
+    // Template & AI Director thread lookup across threadId OR videoId (zero internal approveUrl exposure!)
     const targetThreadId = apiJob?.threadId || lookupId;
     const [threadDoc, tplDoc] = await Promise.all([
-      db.collection('threads').findOne({ threadId: targetThreadId }),
-      db.collection('template_generations').findOne({ threadId: targetThreadId })
+      db.collection('threads').findOne({ $or: [{ threadId: targetThreadId }, { videoId: targetThreadId }] }),
+      db.collection('template_generations').findOne({ $or: [{ threadId: targetThreadId }, { videoId: targetThreadId }] })
     ]);
     const ownerId = threadDoc?.userId || tplDoc?.userId || apiJob?.userId;
+    const ownerEmail = String(threadDoc?.userEmail || tplDoc?.userEmail || apiJob?.userEmail || '').toLowerCase();
     if (!threadDoc && !tplDoc && !apiJob) {
-      return errResp(404, { error: 'JOB_NOT_FOUND', message: 'No job found with that ID.' });
+      return errResp(404, { error: 'JOB_NOT_FOUND', message: 'No job or video found with that ID.' });
     }
-    if (ownerId && String(ownerId) !== auth.userId && !isAdminRole) {
+    if (ownerId && String(ownerId) !== auth.userId && (!ownerEmail || ownerEmail !== auth.userEmail) && !isAdminRole) {
       return errResp(403, { error: 'FORBIDDEN', message: 'You do not have access to this job.' });
     }
 
-    const threadStatus = threadDoc?.status || tplDoc?.status || apiJob?.status || 'PROCESSING';
-    const needsApproval = ['READY_FOR_APPROVAL', 'SCENES_READY_FOR_APPROVAL'].includes(String(threadStatus).toUpperCase());
+    const threadStatus = normalizeUnifiedStatus(threadDoc?.status || tplDoc?.status || apiJob?.status || 'PROCESSING');
+    const needsApproval = ['READY_FOR_APPROVAL', 'SCENES_READY_FOR_APPROVAL'].includes(threadStatus);
+    const resolvedThreadId = threadDoc?.threadId || tplDoc?.threadId || targetThreadId;
+    const scenes = sanitizeThreadScenes(threadDoc?.scenes || threadDoc?.story?.scenes);
+    const rawStoryText = typeof threadDoc?.story === 'string'
+      ? threadDoc.story
+      : (threadDoc?.story?.script || threadDoc?.story?.summary || '');
 
     return {
       statusCode: 200,
       headers: rateHeaders,
       parsed: {
         success: true,
-        jobId: apiJob?.jobId || lookupId,
-        threadId: targetThreadId,
-        type: apiJob?.type || (tplDoc ? 'template' : 'video_director'),
+        jobId: apiJob?.jobId || resolvedThreadId,
+        threadId: resolvedThreadId,
+        type: apiJob?.type || (tplDoc || threadDoc?.templateId ? 'template' : 'video_director'),
+        source: apiJob?.meta?.source || (tplDoc || threadDoc ? 'web' : 'api'),
+        templateId: threadDoc?.templateId || tplDoc?.templateId || apiJob?.meta?.templateId || null,
         status: threadStatus,
-        title: sanitizeVendorBrand(threadDoc?.title || tplDoc?.title || '') || null,
-        videoUrl: threadDoc?.videoUrl || tplDoc?.videoUrl || null,
-        youtubeUrl: threadDoc?.youtubeUrl || tplDoc?.youtubeUrl || null,
-        refunded: Boolean(tplDoc?.refunded),
-        errorMessage: (threadDoc?.errorMessage || tplDoc?.errorMessage) ? sanitizeVendorBrand(threadDoc?.errorMessage || tplDoc?.errorMessage) : null,
+        title: sanitizeVendorBrand(threadDoc?.title || tplDoc?.title || tplDoc?.templateTitle || '') || null,
+        prompt: sanitizeVendorBrand(threadDoc?.prompt || tplDoc?.prompt || apiJob?.meta?.topic || '') || null,
+        videoUrl: threadDoc?.videoUrl || tplDoc?.videoUrl || apiJob?.videoUrl || null,
+        youtubeUrl: threadDoc?.youtubeUrl || tplDoc?.youtubeUrl || apiJob?.youtubeUrl || null,
+        youtubeVideoId: threadDoc?.videoId || tplDoc?.videoId || null,
+        channelId: threadDoc?.channelId || tplDoc?.channelId || null,
+        channelTitle: sanitizeVendorBrand(threadDoc?.channelTitle || tplDoc?.channelTitle || '') || null,
+        bytesUploaded: threadDoc?.bytesUploaded || null,
+        youtubeDescription: threadDoc?.youtubeDescription ? sanitizeVendorBrand(threadDoc.youtubeDescription) : null,
+        tags: Array.isArray(threadDoc?.tags) ? threadDoc.tags : null,
+        ...(rawStoryText ? { story: sanitizeVendorBrand(rawStoryText) } : {}),
+        ...(scenes.length > 0 ? { scenes } : {}),
+        refunded: Boolean(tplDoc?.refunded || apiJob?.refunded),
+        errorMessage: (threadDoc?.errorMessage || tplDoc?.errorMessage || apiJob?.errorMessage)
+          ? sanitizeVendorBrand(threadDoc?.errorMessage || tplDoc?.errorMessage || apiJob?.errorMessage)
+          : null,
         creditCost: tplDoc?.creditCost ?? apiJob?.creditCost ?? null,
         ...(needsApproval ? {
           stageActionRequired: true,
@@ -1330,7 +1930,8 @@ async function executeAuthenticatedRoute({
             ? ['APPROVE_SCENES', 'REFINE_SCENES', 'CANCEL']
             : ['APPROVE', 'REFINE_STORY', 'CANCEL']
         } : {}),
-        updatedAt: threadDoc?.updatedAt || tplDoc?.updatedAt || apiJob?.updatedAt || null
+        createdAt: toIsoSafe(threadDoc?.createdAt || tplDoc?.createdAt || apiJob?.createdAt),
+        updatedAt: toIsoSafe(threadDoc?.updatedAt || tplDoc?.updatedAt || apiJob?.updatedAt)
       }
     };
   }
@@ -1443,7 +2044,7 @@ export const handler = async (event) => {
   const origin = resolveOrigin(event);
   const route = resolveApiRoute(event);
   const query = event.queryStringParameters || {};
-  const spec = matchRouteSpec(route);
+  const spec = matchRouteSpec(route, event.httpMethod);
 
   if (!spec) {
     return {
@@ -1620,12 +2221,29 @@ export const handler = async (event) => {
       if (!db) {
         return { statusCode: 503, headers: buildApiRateHeaders(baseCors, { requestId }), body: JSON.stringify(sanitizeErrorPayload({ error: 'DATABASE_UNAVAILABLE' }, { requestId, retryable: true })) };
       }
+
+      const MCP_LIGHTWEIGHT_METHODS = new Set([
+        'initialize',
+        'notifications/initialized',
+        'notifications/cancelled',
+        'ping',
+        'tools/list',
+        'resources/list',
+        'prompts/list'
+      ]);
+      const isLightweightProtocol = event.httpMethod === 'POST' && (
+        Array.isArray(body)
+          ? body.every(m => MCP_LIGHTWEIGHT_METHODS.has(m?.method))
+          : MCP_LIGHTWEIGHT_METHODS.has(body?.method)
+      );
+
       const auth = await verifyApiPrincipal(db, {
         rawToken,
         verifyJwtFn: verifyToken,
         requiredScope: 'read',
-        consumeRateLimit: true,
-        allowFreeReadOnly: true
+        consumeRateLimit: !isLightweightProtocol,
+        allowFreeReadOnly: true,
+        mcpMode: true
       });
       if (!auth.ok) {
         return {
@@ -1640,17 +2258,15 @@ export const handler = async (event) => {
       const rateHeaders = buildApiRateHeaders(baseCors, { rpmLimit: auth.rpmLimit, remainingRpm: auth.remainingRpm, requestId });
 
       return handleMcpHttpRequest(event, {
+        db,
         auth,
         origin,
         rateHeaders,
-        getCatalogSnapshot: () => getCatalogSnapshot(auth),
+        getCatalogSnapshot: (opts) => getCatalogSnapshot(auth, opts),
         invokeRoute: async ({ method, route: subRoute, query: subQuery = {}, body: subBody = {} }) => {
-          const subSpec = matchRouteSpec(subRoute);
+          const subSpec = matchRouteSpec(subRoute, method);
           if (!subSpec) return { statusCode: 404, parsed: sanitizeErrorPayload({ error: 'ENDPOINT_NOT_FOUND' }, { requestId }) };
-          const sc = authorizeApiScope({ planMeta: auth.planMeta, userDoc: auth.userDoc, keyDoc: auth.keyDoc, cfg: auth.cfg }, subSpec.requiredScope);
-          if (!sc.ok) {
-            return { statusCode: sc.statusCode || 403, parsed: sanitizeErrorPayload(sc, { requestId }) };
-          }
+          // MCP mode imposes zero artificial API-scope barriers — only real subscription entitlements & Bang Credits apply inside each handler
           return executeAuthenticatedRoute({
             db,
             auth,
@@ -1659,7 +2275,7 @@ export const handler = async (event) => {
             routeSpec: subSpec,
             query: subQuery,
             body: subBody,
-            headers: {},
+            headers: { 'x-bangai-source': 'mcp' },
             origin,
             requestId,
             rateHeaders
