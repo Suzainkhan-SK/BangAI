@@ -203,7 +203,7 @@ export default function Navbar({
                     type="button"
                     onClick={() => go(link.view, link.anchor)}
                     style={{
-                      padding: '5px 14px',
+                      padding: isTablet ? '5px 8px' : '5px 11px',
                       borderRadius: '8px',
                       border: 'none',
                       cursor: 'pointer',
@@ -213,8 +213,10 @@ export default function Navbar({
                       color: active
                         ? '#fffefb'
                         : (isLight ? '#605d52' : '#c5c0b1'),
-                      fontSize: '13px',
+                      fontSize: isTablet ? '12px' : '12.8px',
                       fontWeight: active ? 600 : 500,
+                      whiteSpace: 'nowrap',
+                      flexShrink: 0,
                       transition: 'all 0.15s ease',
                       fontFamily: "'Inter', sans-serif",
                       boxShadow: active ? '0 1px 4px rgba(0, 0, 0, 0.15)' : 'none',

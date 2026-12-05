@@ -295,7 +295,7 @@ function AppContent() {
       height: lockViewport ? '100dvh' : 'auto',
       minHeight: '100vh',
       maxHeight: lockViewport ? '100dvh' : 'none',
-      overflowX: 'hidden',
+      overflowX: lockViewport ? 'hidden' : 'clip',
       overflowY: lockViewport ? 'hidden' : 'visible',
       display: 'flex',
       flexDirection: 'column',
@@ -324,7 +324,7 @@ function AppContent() {
         display: 'flex',
         flexDirection: 'column',
         width: '100%',
-        overflowX: 'hidden',
+        overflowX: lockViewport ? 'hidden' : 'clip',
         overflowY: lockViewport ? 'hidden' : 'visible'
       }}>
         {currentView === 'landing' && (

@@ -309,7 +309,7 @@ export default function DeveloperDocsPage({ user, docSlug, theme, onToggleTheme,
       {/* ── DEDICATED DOCS HEADER BAR (Categories + Search Ctrl+K + Actions) ─ */}
       <div style={{
         position: 'sticky',
-        top: 0,
+        top: 'var(--nav-h, 58px)',
         zIndex: 90,
         background: 'var(--bg-surface)',
         borderBottom: '1px solid var(--border-subtle)',
@@ -460,11 +460,11 @@ export default function DeveloperDocsPage({ user, docSlug, theme, onToggleTheme,
         {(!isCompact || sidebarOpen) && (
           <aside style={{
             position: isCompact ? 'fixed' : 'sticky',
-            top: isCompact ? '110px' : '74px',
+            top: isCompact ? '118px' : 'calc(var(--nav-h, 58px) + 66px)',
             left: isCompact ? '12px' : undefined,
             right: isCompact ? '12px' : undefined,
             zIndex: isCompact ? 110 : 10,
-            maxHeight: isCompact ? '74vh' : 'calc(100vh - 96px)',
+            maxHeight: isCompact ? '74vh' : 'calc(100vh - 144px)',
             overflowY: 'auto',
             background: isCompact ? 'var(--bg-elevated)' : 'transparent',
             border: isCompact ? '1px solid var(--border-medium)' : 'none',
@@ -1119,7 +1119,7 @@ export default function DeveloperDocsPage({ user, docSlug, theme, onToggleTheme,
 
         {/* ── RIGHT STICKY "ON THIS PAGE" OUTLINE ────────────────────────── */}
         {!isCompact && (
-          <aside style={{ position: 'sticky', top: '78px', paddingLeft: '12px', borderLeft: '1px solid var(--border-subtle)' }}>
+          <aside style={{ position: 'sticky', top: 'calc(var(--nav-h, 58px) + 66px)', paddingLeft: '12px', borderLeft: '1px solid var(--border-subtle)' }}>
             <div style={{ fontSize: '11px', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '10px' }}>
               On this page
             </div>
