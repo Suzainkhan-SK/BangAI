@@ -1385,10 +1385,11 @@ async function executeAuthenticatedRoute({
     if (auth.userEmail) ownerClauses.push({ userEmail: auth.userEmail });
     const ownerFilter = { $or: ownerClauses };
 
-    const [recentAll, tplAutoActive, stockAuto] = await Promise.all([
+    const [recentAll, tplAutoActive, stockAuto, newestThreadDoc] = await Promise.all([
       fetchUnifiedUserCreations(db, { userId: auth.userId, userEmail: auth.userEmail, limit: 25 }),
       db.collection('template_automations').countDocuments({ ...ownerFilter, status: 'ACTIVE' }).catch(() => 0),
-      db.collection('stock_studio_automations').findOne(ownerFilter, { projection: { status: 1 } }).catch(() => null)
+      db.collection('stock_studio_automations').findOne(ownerFilter, { projection: { status: 1 } }).catch(() => null),
+      db.collection('threads').findOne(ownerFilter, { sort: { updatedAt: -1, createdAt: -1 }, projection: { threadId: 1, scenes: 1 } }).catch(() => null)
     ]);
 
     const recentVideos = recentAll.filter(x => ['template', 'video_director', 'stock_studio'].includes(x.type));
@@ -1396,11 +1397,15 @@ async function executeAuthenticatedRoute({
     const latestVideo = recentVideos[0] || null;
     let latestVideoScenes = [];
     if (latestVideo?.threadId) {
-      const thDoc = await db.collection('threads').findOne(
-        { threadId: latestVideo.threadId },
-        { projection: { scenes: 1, story: 1, youtubeDescription: 1, tags: 1 } }
-      ).catch(() => null);
-      if (thDoc?.scenes) latestVideoScenes = sanitizeThreadScenes(thDoc.scenes);
+      if (newestThreadDoc?.threadId === latestVideo.threadId && newestThreadDoc?.scenes) {
+        latestVideoScenes = sanitizeThreadScenes(newestThreadDoc.scenes);
+      } else if (newestThreadDoc?.threadId !== latestVideo.threadId) {
+        const thDoc = await db.collection('threads').findOne(
+          { threadId: latestVideo.threadId },
+          { projection: { scenes: 1 } }
+        ).catch(() => null);
+        if (thDoc?.scenes) latestVideoScenes = sanitizeThreadScenes(thDoc.scenes);
+      }
     }
 
     const buckets = getUserCreditBuckets(auth.userDoc);
@@ -2217,11 +2222,6 @@ export const handler = async (event) => {
     }
 
     try {
-      const db = await getDb();
-      if (!db) {
-        return { statusCode: 503, headers: buildApiRateHeaders(baseCors, { requestId }), body: JSON.stringify(sanitizeErrorPayload({ error: 'DATABASE_UNAVAILABLE' }, { requestId, retryable: true })) };
-      }
-
       const MCP_LIGHTWEIGHT_METHODS = new Set([
         'initialize',
         'notifications/initialized',
@@ -2237,13 +2237,19 @@ export const handler = async (event) => {
           : MCP_LIGHTWEIGHT_METHODS.has(body?.method)
       );
 
+      const db = await getDb().catch(() => null);
+      if (!db && !isLightweightProtocol) {
+        return { statusCode: 503, headers: buildApiRateHeaders(baseCors, { requestId }), body: JSON.stringify(sanitizeErrorPayload({ error: 'DATABASE_UNAVAILABLE' }, { requestId, retryable: true })) };
+      }
+
       const auth = await verifyApiPrincipal(db, {
         rawToken,
         verifyJwtFn: verifyToken,
         requiredScope: 'read',
         consumeRateLimit: !isLightweightProtocol,
         allowFreeReadOnly: true,
-        mcpMode: true
+        mcpMode: true,
+        useFastProtocolCache: isLightweightProtocol
       });
       if (!auth.ok) {
         return {

@@ -4,10 +4,12 @@
 import crypto from 'crypto';
 
 const CONFIG_CACHE_TTL_MS = 90 * 1000; // 90s hot reload from MongoDB Atlas
+const FAST_TOKEN_CACHE_TTL_MS = 20 * 1000;
 let cachedBillingConfig = null;
 let lastConfigFetchAt = 0;
 let billingIndexesReady = false;
 let billingIndexesPromise = null;
+const fastTokenCache = new Map();
 
 export const PLAN_ORDER = ['free', 'starter', 'pro', 'agency'];
 
@@ -3014,15 +3016,26 @@ export async function verifyApiPrincipal(db, {
   requiredScope = null,
   consumeRateLimit = true,
   allowFreeReadOnly = false,
-  mcpMode = false
+  mcpMode = false,
+  useFastProtocolCache = false
 }) {
-  if (!db || !rawToken) {
+  if (!rawToken) {
     return { ok: false, statusCode: 401, error: 'UNAUTHORIZED', message: 'Missing Bearer API key (bg_live_...).' };
+  }
+  const tokenStr = String(rawToken).trim();
+  const fastKey = `${hashDeveloperApiKey(tokenStr)}:${mcpMode ? '1' : '0'}`;
+  if (useFastProtocolCache) {
+    const cached = fastTokenCache.get(fastKey);
+    if (cached && (Date.now() - cached.cachedAt < FAST_TOKEN_CACHE_TTL_MS)) {
+      return cached.principal;
+    }
+  }
+  if (!db) {
+    return { ok: false, statusCode: 401, error: 'UNAUTHORIZED', message: 'Database connection required.' };
   }
   // Fire index creation asynchronously on warm/cold paths so auth does not wait ~1.1s per cold start
   ensureBillingIndexes(db).catch(() => {});
 
-  const tokenStr = String(rawToken).trim();
   let cfg = null;
   let userDoc = null;
   let keyDoc = null;
@@ -3161,7 +3174,7 @@ export async function verifyApiPrincipal(db, {
     ).catch(() => {});
   }
 
-  return {
+  const principal = {
     ok: true,
     mcpMode: Boolean(mcpMode),
     authType,
@@ -3177,6 +3190,9 @@ export async function verifyApiPrincipal(db, {
     remainingRpm,
     internalToken: createInternalUserJwt(userDoc)
   };
+  if (fastTokenCache.size >= 200) fastTokenCache.clear();
+  fastTokenCache.set(fastKey, { principal, cachedAt: Date.now() });
+  return principal;
 }
 
 /**
