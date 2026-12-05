@@ -19,6 +19,8 @@ import {
   RESOLUTIONS,
   VIRAL_PRESETS,
   getModelCredits,
+  getSupportedResolutionsForModel,
+  pickSupportedResolution,
   uploadImageToCDN,
   generateThumbnailWithFailover,
   enhanceThumbnailPromptWithAI,
@@ -253,6 +255,21 @@ export default function ThumbnailStudioPage({
   const imageToImageModels = providerModelsList.filter(m => m.type === 'image-to-image');
   const otherModels = providerModelsList.filter(m => m.type !== 'text-to-image' && m.type !== 'image-to-image');
   const activeModel = providerModelsList.find(m => m.id === selectedModelId) || providerModelsList[0] || THUMBNAIL_MODELS[0];
+  const supportedResolutions = React.useMemo(
+    () => getSupportedResolutionsForModel(activeModel),
+    [activeModel]
+  );
+  const visibleResolutions = React.useMemo(
+    () => RESOLUTIONS.filter(r => supportedResolutions.includes(r.id)),
+    [supportedResolutions]
+  );
+
+  // Auto-snap selected resolution to a valid resolution whenever activeModel or live config changes
+  useEffect(() => {
+    if (!supportedResolutions.includes(resolution)) {
+      setResolution(pickSupportedResolution(activeModel, resolution, maxAllowedRes));
+    }
+  }, [activeModel, supportedResolutions, resolution, maxAllowedRes]);
 
   // Auto-synchronize selectedModelId when active provider or providerModelsList changes
   useEffect(() => {
@@ -405,10 +422,9 @@ export default function ThumbnailStudioPage({
       if (generationMode !== 'all' && m.type && m.type !== generationMode) {
         setGenerationMode(m.type);
       }
-      if (m.supportedResolutions && m.supportedResolutions.length > 0 && !m.supportedResolutions.includes(resolution)) {
-        const withinTier = m.supportedResolutions.filter(r => RES_ORDER.indexOf(r) <= maxAllowedIdx);
-        const pick = withinTier.length > 0 ? withinTier[withinTier.length - 1] : m.supportedResolutions[0];
-        setResolution(pick);
+      const mSupported = getSupportedResolutionsForModel(m);
+      if (!mSupported.includes(resolution)) {
+        setResolution(pickSupportedResolution(m, resolution, maxAllowedRes));
       }
       if (!prompt || providerModelsList.some(other => other.defaultPrompt === prompt)) {
         setPrompt(m.defaultPrompt);
@@ -560,12 +576,17 @@ export default function ThumbnailStudioPage({
         setRefImageUrl(finalImageUrl);
       }
 
+      const effectiveRes = pickSupportedResolution(activeModel, resolution, maxAllowedRes);
+      if (effectiveRes !== resolution) {
+        setResolution(effectiveRes);
+      }
+
       // 2. Dispatch generation with multi-key rotation and automatic cross-engine async failover
       setGenerationStep('Dispatching Bang AI Vision Engine job...');
       const pollRes = await generateThumbnailWithFailover(activeModel.id, {
         prompt,
         aspectRatio,
-        resolution,
+        resolution: effectiveRes,
         imageUrl: finalImageUrl,
         provider: activeModel.provider || activeProvider
       }, {
@@ -610,7 +631,7 @@ export default function ThumbnailStudioPage({
         modelName: activeModel.name,
         modelId: activeModel.id,
         aspectRatio,
-        resolution,
+        resolution: effectiveRes,
         rawResponse: pollRes.taskData || pollRes,
         createdAt: new Date().toISOString()
       };
@@ -789,14 +810,15 @@ export default function ThumbnailStudioPage({
         modelName: activeModel.name,
         modelEndpointOverrideEnabled: Boolean(activeModel.endpointOverride?.enabled),
         aspectRatio,
-        resolution,
-        creditsEstimated: getModelCredits(activeModel, resolution),
+        resolution: pickSupportedResolution(activeModel, resolution, maxAllowedRes),
+        supportedResolutions,
+        creditsEstimated: getModelCredits(activeModel, pickSupportedResolution(activeModel, resolution, maxAllowedRes)),
         prompt,
         referenceImageUrl: refImageUrl || (refImageFile ? 'user_reference_asset.png' : null),
         dispatchedPayload: buildModelInput(activeModel.id, {
           prompt,
           aspectRatio,
-          resolution,
+          resolution: pickSupportedResolution(activeModel, resolution, maxAllowedRes),
           imageUrl: refImageUrl || (refImageFile ? 'user_reference_asset.png' : null)
         })
       };
@@ -942,7 +964,7 @@ export default function ThumbnailStudioPage({
                   letterSpacing: '0.04em',
                   boxShadow: '0 2px 8px rgba(255, 79, 0, 0.25)'
                 }}>
-                  NEURAL 4K
+                  NEURAL {supportedResolutions[supportedResolutions.length - 1] || '4K'}
                 </span>
                 <span style={{
                   fontSize: '10.5px',
@@ -1261,29 +1283,41 @@ export default function ThumbnailStudioPage({
                       >
                         {(generationMode === 'all' || generationMode === 'text-to-image') && textToImageModels.length > 0 && (
                           <optgroup label="── 🎨 TEXT-TO-IMAGE MODELS (Create from Scratch) ──">
-                            {textToImageModels.map(m => (
-                              <option key={m.id} value={m.id}>
-                                {m.name} [{m.badge || 'AI'}] — {getModelCredits(m, resolution)} Credits
-                              </option>
-                            ))}
+                            {textToImageModels.map(m => {
+                              const mSupported = getSupportedResolutionsForModel(m);
+                              const mRes = pickSupportedResolution(m, resolution, maxAllowedRes);
+                              return (
+                                <option key={m.id} value={m.id}>
+                                  {m.name} [{mSupported.join('/')}] — {getModelCredits(m, mRes)} Credits
+                                </option>
+                              );
+                            })}
                           </optgroup>
                         )}
                         {(generationMode === 'all' || generationMode === 'image-to-image') && imageToImageModels.length > 0 && (
                           <optgroup label="── 🔄 IMAGE-TO-IMAGE MODELS (Edit & Restyle) ──">
-                            {imageToImageModels.map(m => (
-                              <option key={m.id} value={m.id}>
-                                {m.name} [{m.badge || 'AI'}] — {getModelCredits(m, resolution)} Credits
-                              </option>
-                            ))}
+                            {imageToImageModels.map(m => {
+                              const mSupported = getSupportedResolutionsForModel(m);
+                              const mRes = pickSupportedResolution(m, resolution, maxAllowedRes);
+                              return (
+                                <option key={m.id} value={m.id}>
+                                  {m.name} [{mSupported.join('/')}] — {getModelCredits(m, mRes)} Credits
+                                </option>
+                              );
+                            })}
                           </optgroup>
                         )}
                         {otherModels.length > 0 && (
                           <optgroup label="── 🌟 CUSTOM VISION MODELS ──">
-                            {otherModels.map(m => (
-                              <option key={m.id} value={m.id}>
-                                {m.name} [{m.badge || 'PRO'}] — {getModelCredits(m, resolution)} Credits
-                              </option>
-                            ))}
+                            {otherModels.map(m => {
+                              const mSupported = getSupportedResolutionsForModel(m);
+                              const mRes = pickSupportedResolution(m, resolution, maxAllowedRes);
+                              return (
+                                <option key={m.id} value={m.id}>
+                                  {m.name} [{mSupported.join('/')}] — {getModelCredits(m, mRes)} Credits
+                                </option>
+                              );
+                            })}
                           </optgroup>
                         )}
                       </select>
@@ -1675,22 +1709,27 @@ export default function ThumbnailStudioPage({
                     </div>
                   </div>
 
-                  {/* Render Resolution & Quality Tier */}
+                  {/* Render Resolution & Quality Tier (Only resolutions actually supported by selected model) */}
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                       <label style={{ fontSize: '11px', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                        Render Resolution & Quality (Plan Max: {maxAllowedRes})
+                        {visibleResolutions.length === 1
+                          ? `Render Resolution (${visibleResolutions[0].id} Native · Plan Max: ${maxAllowedRes})`
+                          : `Render Resolution & Quality (Plan Max: ${maxAllowedRes})`}
                       </label>
                       <span style={{ fontSize: '11px', color: '#ff4f00', fontWeight: 700 }}>
                         {getModelCredits(activeModel, resolution)} Credits
                       </span>
                     </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' }}>
-                      {RESOLUTIONS.map(r => {
+                    <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.max(1, visibleResolutions.length)}, 1fr)`, gap: '6px' }}>
+                      {visibleResolutions.map(r => {
                         const cost = getModelCredits(activeModel, r.id);
                         const isSelected = resolution === r.id;
                         const isLockedByPlan = RES_ORDER.indexOf(r.id) > maxAllowedIdx;
                         const requiredLabel = r.id === '4K' ? '🔒 Pro+' : '🔒 Starter+';
+                        const tierSubLabel = visibleResolutions.length === 1
+                          ? `Native ${r.id} Output`
+                          : (r.id === '1K' ? 'Standard' : r.id === '2K' ? 'High-Def' : 'Master 4K');
                         return (
                           <button
                             key={r.id}
@@ -1716,7 +1755,7 @@ export default function ThumbnailStudioPage({
                             <span style={{ fontWeight: 800 }}>{r.id}</span>
                             <span style={{ fontSize: '10px', opacity: 0.85 }}>{cost} Credits</span>
                             <span style={{ fontSize: '8.5px', color: isLockedByPlan ? '#f59e0b' : 'var(--text-muted)', fontWeight: isLockedByPlan ? 700 : 500 }}>
-                              {isLockedByPlan ? requiredLabel : (r.id === '1K' ? 'Standard' : r.id === '2K' ? 'High-Def' : 'Master 4K')}
+                              {isLockedByPlan ? requiredLabel : tierSubLabel}
                             </span>
                           </button>
                         );

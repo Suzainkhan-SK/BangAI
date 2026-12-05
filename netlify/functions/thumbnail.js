@@ -595,15 +595,23 @@ export function getAuthHeaders(providerDef, key) {
   return headers;
 }
 
-// Normalize requested resolution against model-specific supportedResolutions
-function pickAllowedResolution(requestedRes, supportedList, fallbackRes = '2K') {
-  const norm = requestedRes || fallbackRes;
-  if (Array.isArray(supportedList) && supportedList.length > 0) {
-    if (supportedList.includes(norm)) return norm;
-    if (supportedList.includes('2K')) return '2K';
-    return supportedList[0];
+// Normalize requested resolution against model-specific supportedResolutions (order-aware: avoids dropping 4K straight to 1K if 2K exists)
+function pickAllowedResolution(requestedRes, supportedList, fallbackRes = '1K') {
+  const ORDER = ['1K', '2K', '4K'];
+  const norm = String(requestedRes || fallbackRes || '1K').trim().toUpperCase();
+  if (!Array.isArray(supportedList) || supportedList.length === 0) return norm;
+  const allowed = supportedList.map(r => String(r || '').trim().toUpperCase()).filter(Boolean);
+  if (allowed.includes(norm)) return norm;
+  const reqIdx = ORDER.indexOf(norm);
+  if (reqIdx >= 0) {
+    for (let i = reqIdx - 1; i >= 0; i--) {
+      if (allowed.includes(ORDER[i])) return ORDER[i];
+    }
+    for (let i = reqIdx + 1; i < ORDER.length; i++) {
+      if (allowed.includes(ORDER[i])) return ORDER[i];
+    }
   }
-  return norm;
+  return allowed[0];
 }
 
 // Upload base64 output (e.g., FastRouter sync b64_json) to Kie CDN for persistent HTTPS preview URL
@@ -840,8 +848,10 @@ export function buildRequestPayload(providerDef, { model, prompt, aspectRatio, r
     } else if (lowerM === 'muse-image') {
       kovPayload.resolution = '2K';
     } else if (lowerM.includes('kling-image-4')) {
-      kovPayload.resolution = effectiveRes === '4K' ? '4K' : '2K';
-    } else if (!lowerM.includes('grok') && !lowerM.includes('glm-image') && !lowerM.includes('z-image')) {
+      kovPayload.resolution = lowerM.includes('long')
+        ? (effectiveRes === '2K' ? '2K' : '1K')
+        : (effectiveRes === '4K' ? '4K' : '2K');
+    } else if (!modelObj?.omitResolution && !lowerM.includes('glm-image') && !lowerM.includes('z-image') && !lowerM.includes('midjourney')) {
       if (effectiveRes) kovPayload.resolution = effectiveRes;
     }
     if (imageArr.length > 0) {
@@ -852,6 +862,17 @@ export function buildRequestPayload(providerDef, { model, prompt, aspectRatio, r
 
   // 5. reAPI
   if (format === 'reapi' || provId.includes('reapi') || genUrl.includes('reapi.ai')) {
+    if (lowerM.includes('seedream-5-0-pro') || lowerM.includes('seedream-5-5')) {
+      const sdPayload = {
+        model: modelId,
+        prompt,
+        aspect_ratio: ratio,
+        size: effectiveRes === '2K' ? '2K' : '1K'
+      };
+      if (imageArr.length > 0) sdPayload.image_urls = imageArr;
+      return sdPayload;
+    }
+
     const rePayload = {
       model: modelId,
       prompt
@@ -861,9 +882,14 @@ export function buildRequestPayload(providerDef, { model, prompt, aspectRatio, r
     } else {
       rePayload.aspect_ratio = ratio;
     }
-    const skipRes = modelObj?.omitResolution || lowerM.includes('z-image') || lowerM.includes('qwen-image-2');
+    const isExactQwen2 = /(?:^|\/)qwen-image-2$/.test(lowerM);
+    const skipRes = modelObj?.omitResolution || lowerM.includes('z-image') || isExactQwen2;
     if (effectiveRes && !skipRes) {
-      rePayload.resolution = modelObj?.resLower ? effectiveRes.toLowerCase() : effectiveRes;
+      if (lowerM.includes('flux-2-pro')) {
+        rePayload.resolution = effectiveRes === '4K' ? '4MP' : (effectiveRes === '2K' ? '2MP' : '1MP');
+      } else {
+        rePayload.resolution = modelObj?.resLower ? effectiveRes.toLowerCase() : effectiveRes;
+      }
     }
     if (imageArr.length > 0) rePayload.image_urls = imageArr;
     return rePayload;
@@ -909,7 +935,22 @@ export function buildRequestPayload(providerDef, { model, prompt, aspectRatio, r
       prompt,
       aspect_ratio: ratio
     };
-    if (effectiveRes) rPayload.resolution = effectiveRes.toLowerCase();
+    if (effectiveRes && !modelObj?.omitResolution) {
+      if (lowerM.includes('seedream-5.0-lite')) {
+        const px2k = {
+          '16:9': '2848*1600', '9:16': '1600*2848', '1:1': '2048*2048',
+          '4:3': '2304*1728', '3:4': '1728*2304'
+        };
+        const px4k = {
+          '16:9': '4096*2304', '9:16': '2304*4096', '1:1': '3072*3072',
+          '4:3': '3456*2592', '3:4': '2592*3456'
+        };
+        rPayload.resolution = (effectiveRes === '4K' ? px4k[ratio] : px2k[ratio]) || px2k['16:9'];
+      } else {
+        const useUpper = Boolean(modelObj?.resUpper) || lowerM.includes('gpt-image-2') || lowerM.includes('seedream-5.0-pro');
+        rPayload.resolution = useUpper ? effectiveRes.toUpperCase() : effectiveRes.toLowerCase();
+      }
+    }
     if (imageArr.length > 0) {
       rPayload.images = imageArr;
       rPayload.image_url = imageArr[0];
@@ -924,7 +965,7 @@ export function buildRequestPayload(providerDef, { model, prompt, aspectRatio, r
       prompt,
       aspect_ratio: ratio
     };
-    if (effectiveRes && !lowerM.includes('z-image') && !lowerM.includes('grok')) {
+    if (effectiveRes && !modelObj?.omitResolution && !lowerM.includes('z-image') && !lowerM.includes('grok')) {
       bPayload.resolution = effectiveRes;
     }
     if (imageArr.length > 0) bPayload.images = imageArr;
@@ -933,12 +974,20 @@ export function buildRequestPayload(providerDef, { model, prompt, aspectRatio, r
 
   // 9. EvoLink AI
   if (format === 'evolink' || provId.includes('evolink') || genUrl.includes('evolink.ai')) {
-    return {
+    const evPayload = {
       model: modelId,
       prompt,
       size: ratio,
       ...(imageArr.length ? { image_urls: imageArr } : {})
     };
+    if (effectiveRes && !modelObj?.omitResolution && !lowerM.includes('z-image') && !lowerM.includes('mj-') && !lowerM.includes('midjourney')) {
+      if (lowerM.includes('gpt-image-2.') || lowerM.includes('gpt-image-2') || lowerM.includes('grok') || lowerM.includes('qwen')) {
+        evPayload.resolution = lowerM === 'gpt-image-2' || lowerM === 'gpt-image-2-beta' ? '1K' : effectiveRes;
+      } else if (!lowerM.includes('gpt-image-1')) {
+        evPayload.quality = effectiveRes;
+      }
+    }
+    return evPayload;
   }
 
   // 10. WaveSpeed AI
@@ -948,7 +997,17 @@ export function buildRequestPayload(providerDef, { model, prompt, aspectRatio, r
       wPayload.size = ratio === '9:16' ? '720*1280' : (ratio === '1:1' ? '1024*1024' : '1280*720');
     } else {
       wPayload.aspect_ratio = ratio;
-      if (effectiveRes) wPayload.resolution = effectiveRes.toLowerCase();
+      if (effectiveRes && !modelObj?.omitResolution) {
+        if (lowerM.includes('vidu/')) {
+          wPayload.resolution = effectiveRes.toUpperCase();
+        } else if (lowerM.includes('bria/fibo')) {
+          wPayload.resolution = effectiveRes === '4K' ? '4mp' : '1mp';
+        } else if (lowerM.includes('runwayml/gen4')) {
+          wPayload.resolution = '1080p';
+        } else {
+          wPayload.resolution = effectiveRes.toLowerCase();
+        }
+      }
     }
     if (imageArr.length > 0) {
       if (modelObj?.inputField === 'image') wPayload.image = imageArr[0];
@@ -960,7 +1019,7 @@ export function buildRequestPayload(providerDef, { model, prompt, aspectRatio, r
   // 11. Crun AI (Crun requires UPPERCASE 1K/2K/4K resolution enum)
   if (format === 'crun' || provId.includes('crun') || genUrl.includes('crun.ai')) {
     const cInput = { prompt, aspect_ratio: ratio };
-    if (effectiveRes && !lowerM.includes('z-image') && !lowerM.includes('flux-1')) {
+    if (effectiveRes && !modelObj?.omitResolution && !lowerM.includes('z-image') && !lowerM.includes('flux-1')) {
       cInput.resolution = effectiveRes;
     }
     if (imageArr.length > 0) cInput.img_urls = imageArr;
@@ -974,8 +1033,14 @@ export function buildRequestPayload(providerDef, { model, prompt, aspectRatio, r
       aspect_ratio: ratio
     };
     if (lowerM.includes('gpt-image')) yInput.output_format = 'png';
-    if (effectiveRes && !lowerM.includes('z-image') && !lowerM.includes('flux')) {
-      yInput.resolution = effectiveRes;
+    if (effectiveRes && !modelObj?.omitResolution) {
+      if (lowerM.includes('seedream-4-5') || lowerM.includes('seedream-5-lite')) {
+        yInput.quality = effectiveRes === '4K' ? 'high' : 'basic';
+      } else if (lowerM.includes('seedream-5-pro')) {
+        yInput.quality = effectiveRes === '2K' ? 'high' : 'basic';
+      } else if (!lowerM.includes('z-image') && !lowerM.includes('flux-kontext') && !lowerM.includes('flux-1')) {
+        yInput.resolution = effectiveRes;
+      }
     }
     if (imageArr.length > 0) {
       const yImgKey = lowerM.includes('nano-banana') ? 'image_input' : 'input_urls';
@@ -984,7 +1049,7 @@ export function buildRequestPayload(providerDef, { model, prompt, aspectRatio, r
     return { modelId, input: yInput };
   }
 
-  // 13. Kie.ai (standard + 4o-image + flux-kontext overrides)
+  // 13. Kie.ai (standard + 4o-image + flux-kontext + Seedream quality/size overrides)
   if (format === 'kie' || provId === 'kie.ai' || genUrl.includes('kie.ai')) {
     if (genUrl.includes('gpt4o-image') || lowerM.includes('4o-image')) {
       return {
@@ -1009,8 +1074,16 @@ export function buildRequestPayload(providerDef, { model, prompt, aspectRatio, r
       prompt,
       aspect_ratio: ratio
     };
-    if (effectiveRes && !lowerM.includes('z-image') && !lowerM.includes('grok')) {
-      kieInput.resolution = effectiveRes;
+    if (effectiveRes && !modelObj?.omitResolution && !lowerM.includes('z-image') && !lowerM.includes('grok')) {
+      if (lowerM.includes('seedream/4.5') || lowerM.includes('seedream/5-lite')) {
+        kieInput.quality = effectiveRes === '4K' ? 'high' : 'basic';
+      } else if (lowerM.includes('seedream/5-pro') && !lowerM.includes('layer-decomposition')) {
+        kieInput.quality = effectiveRes === '2K' ? 'high' : 'basic';
+      } else if (lowerM.includes('seedream/5-5') && !lowerM.includes('layer-decomposition')) {
+        kieInput.size = effectiveRes === '4K' ? '3K' : effectiveRes;
+      } else {
+        kieInput.resolution = effectiveRes;
+      }
     }
     if (imageArr.length > 0) kieInput[imageKey] = imageArr;
     return { model: modelId, input: kieInput };
@@ -1141,14 +1214,33 @@ function rotateKeyForProvider(keys, provider) {
 }
 
 // Cross-Provider Intelligent Failover Model Resolver:
-// Maps a requested model from an exhausted provider to a matching native model object + slug on the fallback provider
-function resolveFailoverModelForProvider(config, targetProvider, originalModelId, originalFoundModel, hasImageInput = false) {
+// Maps a requested model from an exhausted provider to a matching native model object + slug on the fallback provider,
+// prioritizing backup models that support the user's requested resolution tier (so 4K/2K paid jobs don't silently downgrade to 1K).
+function resolveFailoverModelForProvider(
+  config,
+  targetProvider,
+  originalModelId,
+  originalFoundModel,
+  hasImageInput = false,
+  requestedResolution = null
+) {
   const allModels = config.models || [];
   const provModels = allModels.filter(m => m.provider === targetProvider && m.enabled !== false);
   const toTarget = (m) => ({
     resolvedModel: m.providerModelId || m.id,
     failoverModelObj: m
   });
+  const normReqRes = requestedResolution ? String(requestedResolution).trim().toUpperCase() : null;
+  const supportsReqRes = (m) => {
+    if (!normReqRes || normReqRes === '1K') {
+      if (normReqRes === '1K' && Array.isArray(m.supportedResolutions) && m.supportedResolutions.length > 0) {
+        return m.supportedResolutions.some(r => String(r).trim().toUpperCase() === '1K');
+      }
+      return true;
+    }
+    if (!Array.isArray(m.supportedResolutions) || m.supportedResolutions.length === 0) return false;
+    return m.supportedResolutions.some(r => String(r).trim().toUpperCase() === normReqRes);
+  };
 
   // 1. Explicit fallbackModelId
   if (originalFoundModel?.fallbackModelId) {
@@ -1162,42 +1254,59 @@ function resolveFailoverModelForProvider(config, targetProvider, originalModelId
   const origType = (hasImageInput || originalFoundModel?.type === 'image-to-image') ? 'image-to-image' : 'text-to-image';
   const families = ['seedream', 'gpt', 'qwen', 'nano-banana', 'banana', 'flux', 'wan', 'grok', 'imagen', 'dall-e'];
 
+  // Priority 2A: Same family + matching generation type + supports exact requested resolution!
   for (const fam of families) {
     if (origName.includes(fam) || origSlug.includes(fam)) {
-      // Priority 2A: Same family AND matching generation type (I2I -> I2I, T2I -> T2I)
+      const exactFamilyTypeResMatch = provModels.find(m => {
+        const mName = (m.name || '').toLowerCase();
+        const mId = (m.providerModelId || m.id || '').toLowerCase();
+        return (mName.includes(fam) || mId.includes(fam)) && (m.type || 'text-to-image') === origType && supportsReqRes(m);
+      });
+      if (exactFamilyTypeResMatch) {
+        console.log(`[thumbnail.js] Intelligent Failover: Mapped '${originalModelId}' to '${exactFamilyTypeResMatch.id}' [${origType} @ ${normReqRes || 'any'}] on '${targetProvider}'`);
+        return toTarget(exactFamilyTypeResMatch);
+      }
+    }
+  }
+
+  // Priority 2B: Same generation type + supports exact requested resolution (preserves paid 4K/2K fidelity across families)
+  if (normReqRes && normReqRes !== '1K') {
+    const sameTypeExactRes = provModels.find(m => (m.type || 'text-to-image') === origType && supportsReqRes(m));
+    if (sameTypeExactRes) {
+      console.log(`[thumbnail.js] Intelligent Failover: Preserved '${normReqRes}' via '${sameTypeExactRes.id}' [${origType}] on '${targetProvider}'`);
+      return toTarget(sameTypeExactRes);
+    }
+  }
+
+  // Priority 3: Same family + matching type (graceful fallback if backup provider lacks requested res in any model)
+  for (const fam of families) {
+    if (origName.includes(fam) || origSlug.includes(fam)) {
       const familyAndTypeMatch = provModels.find(m => {
         const mName = (m.name || '').toLowerCase();
         const mId = (m.providerModelId || m.id || '').toLowerCase();
         return (mName.includes(fam) || mId.includes(fam)) && (m.type || 'text-to-image') === origType;
       });
       if (familyAndTypeMatch) {
-        console.log(`[thumbnail.js] Intelligent Failover: Mapped '${originalModelId}' to similar family model '${familyAndTypeMatch.id}' (${familyAndTypeMatch.providerModelId}) [${origType}] on provider '${targetProvider}'`);
         return toTarget(familyAndTypeMatch);
       }
-
-      // Priority 2B: Same family (for T2I requests, or models that support image input cleanly)
       if (origType !== 'image-to-image') {
         const familyMatch = provModels.find(m => {
           const mName = (m.name || '').toLowerCase();
           const mId = (m.providerModelId || m.id || '').toLowerCase();
           return mName.includes(fam) || mId.includes(fam);
         });
-        if (familyMatch) {
-          console.log(`[thumbnail.js] Intelligent Failover: Mapped '${originalModelId}' to similar family model '${familyMatch.id}' (${familyMatch.providerModelId}) on provider '${targetProvider}'`);
-          return toTarget(familyMatch);
-        }
+        if (familyMatch) return toTarget(familyMatch);
       }
     }
   }
 
-  // 3. Match by Generation Type (text-to-image vs image-to-image)
+  // Priority 4: Match by Generation Type (text-to-image vs image-to-image)
   const sameTypeModel = provModels.find(m => (m.type || 'text-to-image') === origType);
   if (sameTypeModel) {
-    console.log(`[thumbnail.js] Intelligent Failover: Mapped '${originalModelId}' to top ${origType} model '${sameTypeModel.id}' on provider '${targetProvider}'`);
     return toTarget(sameTypeModel);
   }
 
-  // 3B. If I2I had no explicit image-to-image tagged model on target provider, allow same-family fallback (e.g. dual-mode endpoints)
+  // Priority 4B: Dual-mode I2I family fallback
   if (origType === 'image-to-image') {
     for (const fam of families) {
       if (origName.includes(fam) || origSlug.includes(fam)) {
@@ -1206,15 +1315,12 @@ function resolveFailoverModelForProvider(config, targetProvider, originalModelId
           const mId = (m.providerModelId || m.id || '').toLowerCase();
           return mName.includes(fam) || mId.includes(fam);
         });
-        if (familyAny) {
-          console.log(`[thumbnail.js] Intelligent Failover: Mapped I2I '${originalModelId}' to dual-mode family model '${familyAny.id}' on provider '${targetProvider}'`);
-          return toTarget(familyAny);
-        }
+        if (familyAny) return toTarget(familyAny);
       }
     }
   }
 
-  // 4. Provider's top model or defaultModel
+  // Priority 5: Provider's top model or defaultModel
   if (provModels.length > 0) {
     return toTarget(provModels[0]);
   }
@@ -1335,7 +1441,11 @@ export const handler = async (event, context) => {
 
     // 2. Server-Side Pricing Authority, Tier Resolution Gating & Atomic Reservation
     const requestedModelObj = (config.models || []).find(m => m.id === model || m.providerModelId === model);
-    const reqResolution = String(topResolution || input.resolution || config.defaultResolution || '2K').trim().toUpperCase();
+    const reqResolution = String(
+      topResolution ||
+      input.resolution ||
+      pickAllowedResolution(config.defaultResolution || '2K', requestedModelObj?.supportedResolutions, '1K')
+    ).trim().toUpperCase();
     const isI2I = Boolean(
       effectiveImageUrl ||
       requestedModelObj?.type === 'image-to-image' ||
@@ -1368,7 +1478,8 @@ export const handler = async (event, context) => {
           required: authz.required,
           available: authz.available,
           requiredPlan: authz.requiredPlan,
-          maxResolution: authz.maxResolution
+          maxResolution: authz.maxResolution,
+          ...(authz.supportedResolutions ? { supportedResolutions: authz.supportedResolutions } : {})
         })
       };
     }
@@ -1455,7 +1566,8 @@ export const handler = async (event, context) => {
                 currentProvider,
                 model,
                 requestedModelObj,
-                Boolean(effectiveInput.imageUrl)
+                Boolean(effectiveInput.imageUrl),
+                authz.resolution || reqResolution
               );
               resolvedModel = mapped.resolvedModel;
               effectiveModelObj = mapped.failoverModelObj || null;
@@ -1471,7 +1583,8 @@ export const handler = async (event, context) => {
               currentProvider,
               model,
               { id: model, providerModelId: model, type: isI2I ? 'image-to-image' : 'text-to-image' },
-              Boolean(effectiveInput.imageUrl)
+              Boolean(effectiveInput.imageUrl),
+              authz.resolution || reqResolution
             );
             resolvedModel = mapped.resolvedModel;
             effectiveModelObj = mapped.failoverModelObj || null;

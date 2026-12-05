@@ -2528,6 +2528,26 @@ export async function authorizeThumbnailGeneration(db, {
 
   const rawRes = String(resolution || '1K').trim().toUpperCase();
   const reqRes = THUMBNAIL_RES_ORDER.includes(rawRes) ? rawRes : '1K';
+
+  const thumbModels = Array.isArray(thumbConfig?.models) ? thumbConfig.models : [];
+  const matchedModelObj = thumbModels.find(m => m.id === modelId || m.providerModelId === modelId) || null;
+  const allowedModelRes = (Array.isArray(matchedModelObj?.supportedResolutions) && matchedModelObj.supportedResolutions.length > 0)
+    ? matchedModelObj.supportedResolutions
+      .map(r => String(r || '').trim().toUpperCase())
+      .filter(r => THUMBNAIL_RES_ORDER.includes(r))
+    : null;
+  if (allowedModelRes && allowedModelRes.length > 0 && !allowedModelRes.includes(reqRes)) {
+    return {
+      ok: false,
+      statusCode: 400,
+      error: 'UNSUPPORTED_MODEL_RESOLUTION',
+      feature: 'thumbnail_resolution',
+      requestedResolution: reqRes,
+      supportedResolutions: allowedModelRes,
+      message: `${matchedModelObj.name || modelId} only supports ${allowedModelRes.join(' / ')} resolution (requested ${reqRes}).`
+    };
+  }
+
   const maxRes = unlimited ? '4K' : String(thumbPlan.maxResolution || '1K').trim().toUpperCase();
   const reqIdx = THUMBNAIL_RES_ORDER.indexOf(reqRes);
   const maxIdx = Math.max(0, THUMBNAIL_RES_ORDER.indexOf(maxRes));

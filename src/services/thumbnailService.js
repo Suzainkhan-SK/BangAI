@@ -228,10 +228,11 @@ export const THUMBNAIL_MODELS = [
     name: 'Grok Imagine 2.0 (Text-to-Image)',
     badge: 'POPULAR',
     credits: 4,
-    creditsByResolution: { '1K': 4, '2K': 4, '4K': 4 },
+    creditsByResolution: { '1K': 4 },
     type: 'text-to-image',
     supportsResolution: false,
-    supportedResolutions: [],
+    omitResolution: true,
+    supportedResolutions: ['1K'],
     supportsBackground: false,
     requiresImage: false,
     description: 'Vibrant, high-contrast, razor-sharp textures ideal for eye-catching YouTube video covers.',
@@ -290,10 +291,11 @@ export const THUMBNAIL_MODELS = [
     name: 'Grok Imagine 2.0 (Image Edit)',
     badge: 'EDIT',
     credits: 4,
-    creditsByResolution: { '1K': 4, '2K': 4, '4K': 4 },
+    creditsByResolution: { '1K': 4 },
     type: 'image-to-image',
     supportsResolution: false,
-    supportedResolutions: [],
+    omitResolution: true,
+    supportedResolutions: ['1K'],
     supportsBackground: false,
     requiresImage: true,
     description: 'Modify elements, swap backgrounds, and enhance existing scenes with generative precision.',
@@ -347,6 +349,50 @@ export const RESOLUTIONS = [
   { id: '2K', label: '2K (1440p Quad HD)' },
   { id: '4K', label: '4K (2160p Ultra HD)' }
 ];
+
+const RESOLUTION_ORDER = ['1K', '2K', '4K'];
+
+/**
+ * Returns canonical list of supported resolutions (['1K'], ['1K','2K'], ['2K','4K'], etc.) for any model object or ID.
+ */
+export function getSupportedResolutionsForModel(modelOrId) {
+  let model = modelOrId;
+  if (typeof modelOrId === 'string') {
+    const models = getAvailableModels();
+    model = models.find(m => m.id === modelOrId || m.providerModelId === modelOrId)
+      || THUMBNAIL_MODELS.find(m => m.id === modelOrId || m.providerModelId === modelOrId);
+  }
+  const raw = Array.isArray(model?.supportedResolutions) ? model.supportedResolutions : [];
+  const normalized = RESOLUTION_ORDER.filter(r =>
+    raw.some(item => String(item || '').trim().toUpperCase() === r)
+  );
+  if (normalized.length > 0) return normalized;
+  return (model?.omitResolution || model?.supportsResolution === false) ? ['1K'] : ['1K', '2K', '4K'];
+}
+
+/**
+ * Clamps a resolution selection to the nearest valid resolution supported by the model (respecting plan ceiling when possible).
+ */
+export function pickSupportedResolution(modelOrId, currentResolution = '2K', maxAllowedRes = '4K') {
+  const supported = getSupportedResolutionsForModel(modelOrId);
+  const normCur = String(currentResolution || '2K').trim().toUpperCase();
+  if (supported.includes(normCur)) return normCur;
+
+  const maxIdx = Math.max(0, RESOLUTION_ORDER.indexOf(String(maxAllowedRes || '4K').trim().toUpperCase()));
+  const withinTier = supported.filter(r => RESOLUTION_ORDER.indexOf(r) <= maxIdx);
+  const pool = withinTier.length > 0 ? withinTier : supported;
+
+  const reqIdx = RESOLUTION_ORDER.indexOf(normCur);
+  if (reqIdx >= 0) {
+    for (let i = reqIdx - 1; i >= 0; i--) {
+      if (pool.includes(RESOLUTION_ORDER[i])) return RESOLUTION_ORDER[i];
+    }
+    for (let i = reqIdx + 1; i < RESOLUTION_ORDER.length; i++) {
+      if (pool.includes(RESOLUTION_ORDER[i])) return RESOLUTION_ORDER[i];
+    }
+  }
+  return pool[0];
+}
 
 export const BACKGROUND_MODES = [
   { id: 'auto', label: 'Auto (Intelligent Blend)' },
