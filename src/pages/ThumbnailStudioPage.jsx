@@ -20,8 +20,7 @@ import {
   VIRAL_PRESETS,
   getModelCredits,
   uploadImageToCDN,
-  createThumbnailTask,
-  pollThumbnailTask,
+  generateThumbnailWithFailover,
   enhanceThumbnailPromptWithAI,
   buildModelInput,
   fetchLiveThumbnailConfig,
@@ -561,35 +560,44 @@ export default function ThumbnailStudioPage({
         setRefImageUrl(finalImageUrl);
       }
 
-      // 2. Create task with multi-key failover and automated thumbnail conditioning
-      setGenerationStep('Dispatching neural generation job...');
-      const taskRes = await createThumbnailTask(activeModel.id, {
+      // 2. Dispatch generation with multi-key rotation and automatic cross-engine async failover
+      setGenerationStep('Dispatching Bang AI Vision Engine job...');
+      const pollRes = await generateThumbnailWithFailover(activeModel.id, {
         prompt,
         aspectRatio,
         resolution,
         imageUrl: finalImageUrl,
         provider: activeModel.provider || activeProvider
-      });
-
-      if (taskRes.billing) {
-        updateStoredUserBilling(taskRes.billing);
-      }
-
-      // 3. Poll for result (or resolve instantaneously for sync providers)
-      setGenerationStep(
-        taskRes.state === 'success' && taskRes.resultUrl
-          ? 'Finalizing synchronized render...'
-          : 'Synthesizing high-retention composition & textures...'
-      );
-      const pollRes = await pollThumbnailTask(taskRes.taskId, taskRes.keyUsed, {
+      }, {
         maxSeconds: 300,
-        initialResultUrl: taskRes.state === 'success' ? taskRes.resultUrl : null,
-        onProgress: ({ elapsedSec }) => {
+        maxFailovers: 5,
+        onBillingUpdate: (billing) => {
+          updateStoredUserBilling(billing);
+        },
+        onProgress: ({ elapsedSec, attempt, status }) => {
           setElapsedSec(elapsedSec);
-          if (elapsedSec > 4 && elapsedSec < 10) {
+          if (status === 'dispatching' || status === 'failover') {
+            setGenerationStep(
+              attempt > 0
+                ? 'Primary Bang AI engine busy — seamlessly switching to backup Bang AI engine...'
+                : 'Dispatching Bang AI Vision Engine job...'
+            );
+          } else if (status === 'finalizing') {
+            setGenerationStep('Finalizing synchronized render...');
+          } else if (attempt > 0) {
+            if (elapsedSec > 4 && elapsedSec < 10) {
+              setGenerationStep('Backup Bang AI engine synthesizing ultra-fine textures...');
+            } else if (elapsedSec >= 10) {
+              setGenerationStep('Backup Bang AI engine finalizing render & color grading...');
+            } else {
+              setGenerationStep('Backup Bang AI engine rendering high-retention composition...');
+            }
+          } else if (elapsedSec > 4 && elapsedSec < 10) {
             setGenerationStep('Upscaling ultra-fine visual details & contrast...');
           } else if (elapsedSec >= 10) {
             setGenerationStep('Finalizing render & color grading...');
+          } else {
+            setGenerationStep('Synthesizing high-retention composition & textures...');
           }
         }
       });

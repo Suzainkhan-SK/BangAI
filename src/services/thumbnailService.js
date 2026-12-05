@@ -674,7 +674,10 @@ export async function createThumbnailTask(modelId, params) {
       model: modelId,
       resolution: params?.resolution || input?.resolution || '2K',
       input,
-      provider: params?.provider
+      provider: params?.provider,
+      ...(Array.isArray(params?.excludeProviders) && params.excludeProviders.length > 0
+        ? { excludeProviders: params.excludeProviders }
+        : {})
     })
   });
 
@@ -689,11 +692,14 @@ export async function createThumbnailTask(modelId, params) {
     err.statusCode = res.status;
     err.code = json.error;
     err.billing = json.billing || null;
+    err.refunded = Boolean(json.refunded);
+    err.providerUsed = json.providerUsed || null;
     throw err;
   }
 
   return {
     taskId: json.taskId,
+    providerUsed: json.providerUsed || params?.provider || null,
     keyUsed: 'secure_vault',
     state: json.state || 'waiting',
     resultUrl: json.resultUrl || null,
@@ -704,7 +710,7 @@ export async function createThumbnailTask(modelId, params) {
   };
 }
 
-// Poll task result via secure serverless proxy with failover
+// Poll task result via secure serverless proxy with failover metadata
 export async function pollThumbnailTask(taskId, keyUsed, { onProgress, maxSeconds = 300, initialResultUrl = null } = {}) {
   if (initialResultUrl) {
     return {
@@ -715,6 +721,9 @@ export async function pollThumbnailTask(taskId, keyUsed, { onProgress, maxSecond
     };
   }
 
+  const fallbackProviderFromTaskId = (typeof taskId === 'string' && taskId.includes(':') && !taskId.startsWith('sync:') && !taskId.startsWith('oai:'))
+    ? taskId.split(':')[0]
+    : null;
   const startTime = Date.now();
   const pollIntervalMs = 2500;
 
@@ -738,11 +747,13 @@ export async function pollThumbnailTask(taskId, keyUsed, { onProgress, maxSecond
           updateStoredUserBilling(json.billing);
         }
 
-        // Check for immediate failure from provider
+        // Check for immediate failure from upstream engine
         if (json.state === 'failed' || json.state === 'fail' || json.success === false) {
-          const failErr = new Error(json.error || json.failReason || 'Vision engine task processing failed on provider.');
+          const failErr = new Error(json.error || json.failReason || 'Vision engine task processing failed.');
           failErr.billing = json.billing || null;
           failErr.refunded = Boolean(json.refunded);
+          failErr.providerUsed = json.providerUsed || fallbackProviderFromTaskId;
+          failErr.isAsyncFailoverEligible = Boolean(failErr.providerUsed);
           throw failErr;
         }
 
@@ -760,7 +771,9 @@ export async function pollThumbnailTask(taskId, keyUsed, { onProgress, maxSecond
         }
       } else if (res.status === 401 || res.status === 403) {
         const errJson = await res.json().catch(() => ({}));
-        throw new Error(errJson.message || errJson.error || `Unauthorized (${res.status})`);
+        const authErr = new Error(errJson.message || errJson.error || `Unauthorized (${res.status})`);
+        authErr.statusCode = res.status;
+        throw authErr;
       }
     } catch (pollErr) {
       if (pollErr.message && !pollErr.message.includes('fetch')) {
@@ -772,6 +785,105 @@ export async function pollThumbnailTask(taskId, keyUsed, { onProgress, maxSecond
   }
 
   throw new Error(`Generation timed out after ${maxSeconds} seconds. If the task is still processing in the cluster, please check Telemetry Logs.`);
+}
+
+// High-level orchestrator that automatically fails over across Bang AI backup engines if an async task fails after creation
+export async function generateThumbnailWithFailover(
+  modelId,
+  params,
+  {
+    onProgress,
+    onBillingUpdate,
+    maxSeconds = 300,
+    maxFailovers = 5
+  } = {}
+) {
+  const excludeProviders = Array.isArray(params?.excludeProviders)
+    ? [...params.excludeProviders]
+    : [];
+  let lastError = null;
+
+  for (let attempt = 0; attempt <= maxFailovers; attempt++) {
+    const attemptStart = Date.now();
+    try {
+      if (typeof onProgress === 'function') {
+        onProgress({
+          elapsedSec: 0,
+          attempt,
+          status: attempt > 0 ? 'failover' : 'dispatching'
+        });
+      }
+
+      const taskRes = await createThumbnailTask(modelId, {
+        ...params,
+        excludeProviders
+      });
+
+      if (taskRes.billing && typeof onBillingUpdate === 'function') {
+        onBillingUpdate(taskRes.billing);
+      }
+
+      if (typeof onProgress === 'function') {
+        onProgress({
+          elapsedSec: 0,
+          attempt,
+          status: taskRes.state === 'success' && taskRes.resultUrl ? 'finalizing' : 'processing'
+        });
+      }
+
+      const pollRes = await pollThumbnailTask(taskRes.taskId, taskRes.keyUsed, {
+        maxSeconds,
+        initialResultUrl: taskRes.state === 'success' ? taskRes.resultUrl : null,
+        onProgress: ({ elapsedSec, status }) => {
+          if (typeof onProgress === 'function') {
+            onProgress({
+              elapsedSec,
+              attempt,
+              status
+            });
+          }
+        }
+      });
+
+      return {
+        ...pollRes,
+        taskId: taskRes.taskId,
+        attempt,
+        failoverCount: attempt
+      };
+    } catch (err) {
+      lastError = err;
+      if (err?.billing && typeof onBillingUpdate === 'function') {
+        onBillingUpdate(err.billing);
+      }
+
+      const failedProv = err?.providerUsed;
+      const isNonRetryableStatus = err?.statusCode === 401 || err?.statusCode === 402 || err?.statusCode === 403 || err?.statusCode === 502;
+      const canFailover = Boolean(
+        attempt < maxFailovers &&
+        err?.isAsyncFailoverEligible &&
+        failedProv &&
+        !isNonRetryableStatus &&
+        !excludeProviders.includes(failedProv)
+      );
+
+      if (!canFailover) {
+        throw err;
+      }
+
+      excludeProviders.push(failedProv);
+      if (typeof onProgress === 'function') {
+        onProgress({
+          elapsedSec: Math.round((Date.now() - attemptStart) / 1000),
+          attempt: attempt + 1,
+          status: 'failover'
+        });
+      }
+      await new Promise(r => setTimeout(r, 800));
+    }
+  }
+
+  throw lastError || new Error('Bang AI Vision Engine could not complete the render. Please try again.');
 }
 
 // AI-powered thumbnail prompt enhancer backed by xKiro LLM + Admin Panel KeyVault rotation

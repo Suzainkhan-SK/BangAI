@@ -1141,21 +1141,25 @@ function rotateKeyForProvider(keys, provider) {
 }
 
 // Cross-Provider Intelligent Failover Model Resolver:
-// Maps a requested model from an exhausted provider to a matching native model on the fallback provider
-function resolveFailoverModelForProvider(config, targetProvider, originalModelId, originalFoundModel) {
+// Maps a requested model from an exhausted provider to a matching native model object + slug on the fallback provider
+function resolveFailoverModelForProvider(config, targetProvider, originalModelId, originalFoundModel, hasImageInput = false) {
   const allModels = config.models || [];
   const provModels = allModels.filter(m => m.provider === targetProvider && m.enabled !== false);
+  const toTarget = (m) => ({
+    resolvedModel: m.providerModelId || m.id,
+    failoverModelObj: m
+  });
 
   // 1. Explicit fallbackModelId
   if (originalFoundModel?.fallbackModelId) {
     const directMatch = provModels.find(m => m.id === originalFoundModel.fallbackModelId || m.providerModelId === originalFoundModel.fallbackModelId);
-    if (directMatch) return directMatch.providerModelId || directMatch.id;
+    if (directMatch) return toTarget(directMatch);
   }
 
   // 2. Family / Similarity Match (e.g. seedream, gpt, qwen, nano-banana, flux, wan, grok)
   const origName = (originalFoundModel?.name || originalModelId || '').toLowerCase();
   const origSlug = (originalFoundModel?.providerModelId || originalModelId || '').toLowerCase();
-  const origType = originalFoundModel?.type || 'text-to-image';
+  const origType = (hasImageInput || originalFoundModel?.type === 'image-to-image') ? 'image-to-image' : 'text-to-image';
   const families = ['seedream', 'gpt', 'qwen', 'nano-banana', 'banana', 'flux', 'wan', 'grok', 'imagen', 'dall-e'];
 
   for (const fam of families) {
@@ -1168,18 +1172,20 @@ function resolveFailoverModelForProvider(config, targetProvider, originalModelId
       });
       if (familyAndTypeMatch) {
         console.log(`[thumbnail.js] Intelligent Failover: Mapped '${originalModelId}' to similar family model '${familyAndTypeMatch.id}' (${familyAndTypeMatch.providerModelId}) [${origType}] on provider '${targetProvider}'`);
-        return familyAndTypeMatch.providerModelId || familyAndTypeMatch.id;
+        return toTarget(familyAndTypeMatch);
       }
 
-      // Priority 2B: Same family fallback
-      const familyMatch = provModels.find(m => {
-        const mName = (m.name || '').toLowerCase();
-        const mId = (m.providerModelId || m.id || '').toLowerCase();
-        return mName.includes(fam) || mId.includes(fam);
-      });
-      if (familyMatch) {
-        console.log(`[thumbnail.js] Intelligent Failover: Mapped '${originalModelId}' to similar family model '${familyMatch.id}' (${familyMatch.providerModelId}) on provider '${targetProvider}'`);
-        return familyMatch.providerModelId || familyMatch.id;
+      // Priority 2B: Same family (for T2I requests, or models that support image input cleanly)
+      if (origType !== 'image-to-image') {
+        const familyMatch = provModels.find(m => {
+          const mName = (m.name || '').toLowerCase();
+          const mId = (m.providerModelId || m.id || '').toLowerCase();
+          return mName.includes(fam) || mId.includes(fam);
+        });
+        if (familyMatch) {
+          console.log(`[thumbnail.js] Intelligent Failover: Mapped '${originalModelId}' to similar family model '${familyMatch.id}' (${familyMatch.providerModelId}) on provider '${targetProvider}'`);
+          return toTarget(familyMatch);
+        }
       }
     }
   }
@@ -1188,16 +1194,36 @@ function resolveFailoverModelForProvider(config, targetProvider, originalModelId
   const sameTypeModel = provModels.find(m => (m.type || 'text-to-image') === origType);
   if (sameTypeModel) {
     console.log(`[thumbnail.js] Intelligent Failover: Mapped '${originalModelId}' to top ${origType} model '${sameTypeModel.id}' on provider '${targetProvider}'`);
-    return sameTypeModel.providerModelId || sameTypeModel.id;
+    return toTarget(sameTypeModel);
+  }
+
+  // 3B. If I2I had no explicit image-to-image tagged model on target provider, allow same-family fallback (e.g. dual-mode endpoints)
+  if (origType === 'image-to-image') {
+    for (const fam of families) {
+      if (origName.includes(fam) || origSlug.includes(fam)) {
+        const familyAny = provModels.find(m => {
+          const mName = (m.name || '').toLowerCase();
+          const mId = (m.providerModelId || m.id || '').toLowerCase();
+          return mName.includes(fam) || mId.includes(fam);
+        });
+        if (familyAny) {
+          console.log(`[thumbnail.js] Intelligent Failover: Mapped I2I '${originalModelId}' to dual-mode family model '${familyAny.id}' on provider '${targetProvider}'`);
+          return toTarget(familyAny);
+        }
+      }
+    }
   }
 
   // 4. Provider's top model or defaultModel
   if (provModels.length > 0) {
-    return provModels[0].providerModelId || provModels[0].id;
+    return toTarget(provModels[0]);
   }
 
   const provDef = config.customProviders?.[targetProvider] || DEFAULT_PROVIDER_CONFIGS[targetProvider];
-  return provDef?.defaultModel || 'gpt-image-2.5';
+  return {
+    resolvedModel: provDef?.defaultModel || 'gpt-image-2.5',
+    failoverModelObj: null
+  };
 }
 
 export const handler = async (event, context) => {
@@ -1275,7 +1301,12 @@ export const handler = async (event, context) => {
     const auth = await authenticateThumbnailRequest(event, db, corsHeaders, body);
     if (!auth.ok) return auth.response;
 
-    const { model, input, provider: requestedProvider, resolution: topResolution } = body;
+    const { model, input, provider: requestedProvider, resolution: topResolution, excludeProviders = [] } = body;
+    const excludedSet = new Set(
+      (Array.isArray(excludeProviders) ? excludeProviders : [])
+        .map(p => String(p || '').trim())
+        .filter(Boolean)
+    );
     if (!model || !input) {
       return {
         statusCode: 400,
@@ -1342,14 +1373,19 @@ export const handler = async (event, context) => {
       };
     }
 
-    // 3. Resolve Provider Hierarchy & Failover Chain
+    // 3. Resolve Provider Hierarchy & Failover Chain (honoring excludeProviders from async poll retries)
     const modelExplicitProvider = requestedModelObj?.provider;
     const primaryProvider = requestedProvider || modelExplicitProvider || config.activeProvider || 'kovapi.com';
-    let providerChain = [primaryProvider];
+    let providerChain = [];
+    if (!excludedSet.has(primaryProvider)) {
+      providerChain.push(primaryProvider);
+    }
     if (config.providerRotationEnabled) {
-      const fallbackList = Array.isArray(config.fallbackChain) ? config.fallbackChain : PROVIDER_FALLBACK_ORDER;
+      const fallbackList = Array.isArray(config.fallbackChain) && config.fallbackChain.length > 0
+        ? config.fallbackChain
+        : PROVIDER_FALLBACK_ORDER;
       for (const p of fallbackList) {
-        if (!providerChain.includes(p)) {
+        if (!excludedSet.has(p) && !providerChain.includes(p)) {
           providerChain.push(p);
         }
       }
@@ -1357,6 +1393,21 @@ export const handler = async (event, context) => {
 
     let lastError = null;
     try {
+      if (providerChain.length === 0) {
+        lastError = new Error(
+          config.providerRotationEnabled
+            ? 'All backup Bang AI vision engines in the failover chain were exhausted.'
+            : 'Primary Bang AI vision engine failed and automatic failover rotation is disabled.'
+        );
+      } else if (excludedSet.size > 0) {
+        await logThumbnailActivity({
+          type: 'PROVIDER_FAILOVER',
+          failedProvider: Array.from(excludedSet).join(', '),
+          provider: providerChain[0],
+          model,
+          message: `Async generation failed on [${Array.from(excludedSet).join(', ')}]. Seamlessly failing over to '${providerChain[0]}'.`
+        });
+      }
 
     // Loop through provider chain
     for (const currentProvider of providerChain) {
@@ -1383,22 +1434,49 @@ export const handler = async (event, context) => {
         const maskedKey = `${key.slice(0, 4)}...${key.slice(-4)}`;
 
         try {
-          // Resolve provider-specific model slug & check for per-model endpoint override
+          // Resolve provider-specific model slug, schema metadata & check for per-model endpoint override
           let resolvedModel = model;
+          let effectiveModelObj = requestedModelObj || null;
           let modelEndpointOverride = null;
           let effectiveProviderDef = providerDef;
 
           if (requestedModelObj) {
             if (requestedModelObj.provider === currentProvider) {
               resolvedModel = requestedModelObj.providerModelId || requestedModelObj.id;
+              effectiveModelObj = requestedModelObj;
               if (requestedModelObj.endpointOverride?.enabled) {
                 modelEndpointOverride = requestedModelObj.endpointOverride;
                 console.log(`[thumbnail.js] Using per-model endpoint override for model '${model}'`);
               }
             } else {
-              // Failover to secondary provider! Intelligently map to that provider's native matching model
-              resolvedModel = resolveFailoverModelForProvider(config, currentProvider, model, requestedModelObj);
+              // Failover to secondary provider! Map to that provider's native matching model & schema metadata
+              const mapped = resolveFailoverModelForProvider(
+                config,
+                currentProvider,
+                model,
+                requestedModelObj,
+                Boolean(effectiveInput.imageUrl)
+              );
+              resolvedModel = mapped.resolvedModel;
+              effectiveModelObj = mapped.failoverModelObj || null;
+              if (effectiveModelObj?.endpointOverride?.enabled) {
+                modelEndpointOverride = effectiveModelObj.endpointOverride;
+                console.log(`[thumbnail.js] Failover using endpoint override for '${effectiveModelObj.id}' on '${currentProvider}'`);
+              }
               console.log(`[thumbnail.js] Intelligent Failover: Provider '${currentProvider}' mapped model '${model}' -> '${resolvedModel}'`);
+            }
+          } else if (currentProvider !== primaryProvider || excludedSet.has(primaryProvider)) {
+            const mapped = resolveFailoverModelForProvider(
+              config,
+              currentProvider,
+              model,
+              { id: model, providerModelId: model, type: isI2I ? 'image-to-image' : 'text-to-image' },
+              Boolean(effectiveInput.imageUrl)
+            );
+            resolvedModel = mapped.resolvedModel;
+            effectiveModelObj = mapped.failoverModelObj || null;
+            if (effectiveModelObj?.endpointOverride?.enabled) {
+              modelEndpointOverride = effectiveModelObj.endpointOverride;
             }
           }
           if (!resolvedModel) {
@@ -1465,7 +1543,7 @@ export const handler = async (event, context) => {
             imageUrl: effectiveInput.imageUrl,
             width: effectiveInput.aspect_ratio === '9:16' ? 768 : 1024,
             height: effectiveInput.aspect_ratio === '9:16' ? 1024 : 768,
-            modelObj: requestedModelObj
+            modelObj: effectiveModelObj
           });
 
           const headers = getAuthHeaders(providerDef, key);
@@ -1548,6 +1626,11 @@ export const handler = async (event, context) => {
           }
 
           // ── ASYNC PROVIDER MODE (Returns task ID for polling, or fallback direct sync output) ──
+          const immediateStatus = String(json?.status || json?.state || json?.data?.status || json?.data?.state || '').toLowerCase();
+          if (['failed', 'fail', 'error'].includes(immediateStatus)) {
+            throw new Error(jsonErrMsg || json?.data?.error || `Provider reported immediate status '${immediateStatus}'`);
+          }
+
           const taskId = extractTaskIdFromResponse(json, overriddenPayloadDef);
 
           if (!taskId) {
@@ -1588,7 +1671,8 @@ export const handler = async (event, context) => {
               creditTxRef: authz.referenceId || jobRefId,
               creditCost: authz.creditCost,
               charged: authz.charged,
-              modelId: model,
+              modelId: effectiveModelObj?.id || model,
+              requestedModelId: model,
               resolvedModel,
               providerUsed: currentProvider,
               keyHash: hashApiKey(key),
@@ -1716,6 +1800,7 @@ export const handler = async (event, context) => {
         body: JSON.stringify({
           success: true,
           state: 'success',
+          providerUsed: jobDoc?.providerUsed || null,
           resultUrl: jobDoc?.resultUrl || body.resultUrl || null,
           creditCost: jobDoc?.creditCost ?? null
         })
@@ -1766,7 +1851,21 @@ export const handler = async (event, context) => {
     try {
       const pollRes = await fetch(pollUrl, { headers, signal: AbortSignal.timeout(12000) });
       const pollJson = await pollRes.json().catch(() => ({}));
-      const parsed = await extractAsyncPollResult(pollJson, pollDef, keyDoc);
+      let parsed = await extractAsyncPollResult(pollJson, pollDef, keyDoc);
+
+      if (parsed.state === 'processing' && !pollRes.ok && [400, 401, 403, 410, 422].includes(pollRes.status)) {
+        parsed = {
+          state: 'failed',
+          error: pollJson?.error?.message || pollJson?.error || pollJson?.msg || pollJson?.message || `Upstream polling error HTTP ${pollRes.status}`
+        };
+      }
+
+      if (parsed.state === 'success' && !parsed.resultUrl) {
+        parsed = {
+          state: 'failed',
+          error: 'Vision engine reported completion without returning a valid render image URL.'
+        };
+      }
 
       if (parsed.state === 'success') {
         const resultUrl = parsed.resultUrl;
@@ -1789,6 +1888,7 @@ export const handler = async (event, context) => {
           body: JSON.stringify({
             success: true,
             state: 'success',
+            providerUsed: providerId,
             resultUrl,
             taskData: pollJson
           })
@@ -1814,6 +1914,7 @@ export const handler = async (event, context) => {
           body: JSON.stringify({
             success: false,
             state: 'failed',
+            providerUsed: providerId,
             error: errMsg,
             failReason: errMsg,
             refunded: Boolean(settledFail?.refundedAmount),
@@ -1828,7 +1929,8 @@ export const handler = async (event, context) => {
         headers: corsHeaders,
         body: JSON.stringify({
           success: true,
-          state: 'processing'
+          state: 'processing',
+          providerUsed: providerId
         })
       };
 
