@@ -87,10 +87,10 @@ export const DEFAULT_BILLING_CONFIG = {
         maxSheets: 1
       },
       api: {
-        enabled: false,
-        allowedScopes: [],
-        rpm: 0,
-        maxKeys: 0,
+        enabled: true,
+        allowedScopes: ['read'],
+        rpm: 15,
+        maxKeys: 1,
         webhooksEnabled: false
       }
     },
@@ -153,8 +153,8 @@ export const DEFAULT_BILLING_CONFIG = {
       },
       api: {
         enabled: true,
-        allowedScopes: ['templates', 'jobs'],
-        rpm: 5,
+        allowedScopes: ['read', 'templates', 'jobs'],
+        rpm: 15,
         maxKeys: 1,
         webhooksEnabled: false
       }
@@ -218,8 +218,8 @@ export const DEFAULT_BILLING_CONFIG = {
       },
       api: {
         enabled: true,
-        allowedScopes: ['templates', 'thumbnails', 'video_director', 'jobs'],
-        rpm: 20,
+        allowedScopes: ['read', 'templates', 'thumbnails', 'video_director', 'jobs'],
+        rpm: 40,
         maxKeys: 2,
         webhooksEnabled: false
       }
@@ -283,8 +283,8 @@ export const DEFAULT_BILLING_CONFIG = {
       },
       api: {
         enabled: true,
-        allowedScopes: ['templates', 'thumbnails', 'video_director', 'stock_studio', 'chat', 'jobs'],
-        rpm: 60,
+        allowedScopes: ['read', 'templates', 'thumbnails', 'video_director', 'stock_studio', 'chat', 'jobs'],
+        rpm: 100,
         maxKeys: 5,
         webhooksEnabled: true
       }
@@ -1239,7 +1239,16 @@ export function getPlanEntitlements(userDoc, billingCfg) {
     templatesAllowed: planMeta.templatesAllowed || ['all'],
     autopilot: planMeta.autopilot || {},
     limits: planMeta.limits || {},
-    api: planMeta.api || { enabled: false, allowedScopes: [], rpm: 0, maxKeys: 0 }
+    api: {
+      ...(planMeta.api || {}),
+      enabled: unlimited || Boolean(planMeta.api?.enabled),
+      allowedScopes: unlimited
+        ? [...ALL_API_SCOPES]
+        : Array.from(new Set(planMeta.api?.enabled ? ['read', ...(planMeta.api?.allowedScopes || [])] : (planMeta.api?.allowedScopes || []))),
+      rpm: unlimited ? 300 : Number(planMeta.api?.rpm ?? 0),
+      maxKeys: unlimited ? 20 : Number(planMeta.api?.maxKeys ?? 0),
+      webhooksEnabled: unlimited || Boolean(planMeta.api?.webhooksEnabled)
+    }
   };
 }
 
@@ -2769,7 +2778,65 @@ export async function settleThumbnailJob(db, {
 // PHASE 6: DEVELOPER REST API KEYS, RATE LIMITING, WEBHOOKS & LIVE USAGE SUMMARY
 // =============================================================================
 
-export const ALL_API_SCOPES = ['templates', 'jobs', 'thumbnails', 'video_director', 'stock_studio', 'chat'];
+export const ALL_API_SCOPES = ['read', 'templates', 'jobs', 'thumbnails', 'video_director', 'stock_studio', 'chat'];
+
+/**
+ * Shared scope & plan gate validator used by both REST /api/v1 routes and MCP tools/call.
+ */
+export function authorizeApiScope({ planMeta, userDoc, keyDoc = null, cfg = DEFAULT_BILLING_CONFIG }, requiredScope = null) {
+  const unlimited = Boolean(userDoc?.unlimitedCredits);
+  const apiPlan = planMeta?.api || {};
+  const planScopesRaw = Array.isArray(apiPlan.allowedScopes) ? apiPlan.allowedScopes : [];
+  const allowedScopes = unlimited
+    ? [...ALL_API_SCOPES]
+    : Array.from(new Set(apiPlan.enabled ? ['read', ...planScopesRaw] : planScopesRaw));
+
+  if (!requiredScope) {
+    return { ok: true, allowedScopes };
+  }
+
+  const scopeOptions = Array.isArray(requiredScope) ? requiredScope : [requiredScope];
+  const isReadOnlyCheck = scopeOptions.length === 1 && scopeOptions[0] === 'read';
+  const hasPlanScope = unlimited || (isReadOnlyCheck ? (Boolean(apiPlan.enabled) || allowedScopes.includes('read')) : scopeOptions.some(s => allowedScopes.includes(s)));
+
+  if (!hasPlanScope) {
+    const primaryScope = scopeOptions[0];
+    const reqPlan = ['stock_studio', 'chat'].includes(primaryScope)
+      ? 'agency'
+      : (['thumbnails', 'video_director'].includes(primaryScope) ? 'pro' : 'starter');
+    const reqPlanName = getPlanMeta(cfg, reqPlan)?.name || reqPlan;
+    return {
+      ok: false,
+      statusCode: 403,
+      error: 'API_SCOPE_FORBIDDEN',
+      requiredScope: scopeOptions.length === 1 ? primaryScope : scopeOptions,
+      requiredPlan: reqPlan,
+      allowedScopes,
+      message: `Scope '${scopeOptions.join(' or ')}' unlocks on the ${reqPlanName} plan. Your ${planMeta?.name || 'current'} plan allows: ${allowedScopes.join(', ') || 'none'}.`
+    };
+  }
+
+  if (keyDoc && Array.isArray(keyDoc.scopes)) {
+    // Any non-revoked API key grants 'read' discovery access unless the key is completely empty.
+    const keyScopes = keyDoc.scopes.length > 0 ? Array.from(new Set(['read', ...keyDoc.scopes])) : [];
+    const hasKeyScope = isReadOnlyCheck
+      ? keyScopes.includes('read')
+      : scopeOptions.some(s => keyScopes.includes(s));
+
+    if (!hasKeyScope) {
+      return {
+        ok: false,
+        statusCode: 403,
+        error: 'API_KEY_MISSING_SCOPE',
+        requiredScope: scopeOptions.length === 1 ? scopeOptions[0] : scopeOptions,
+        allowedScopes,
+        message: `This API key lacks required scope (${scopeOptions.join(' or ')}). Create a key with the needed scope in Bang AI API Hub.`
+      };
+    }
+  }
+
+  return { ok: true, allowedScopes };
+}
 
 export function createInternalUserJwt(userDoc) {
   const secret = process.env.JWT_SECRET || 'bang-ai-jwt-production-secret-9a8b7c6d5e4f3a2b1c0';
@@ -2839,7 +2906,7 @@ export async function createUserApiKey(db, { userId, email, name = 'Production K
       error: 'TIER_UPGRADE_REQUIRED',
       feature: 'api_keys',
       requiredPlan: 'starter',
-      message: 'Developer API access starts on the Starter plan (templates & jobs). Upgrade to generate live bg_live_ API keys.'
+      message: 'Developer API key creation is not enabled on your current plan. Upgrade to create bg_live_ keys.'
     };
   }
 
@@ -2856,9 +2923,15 @@ export async function createUserApiKey(db, { userId, email, name = 'Production K
     };
   }
 
-  const allowedScopes = unlimited ? ALL_API_SCOPES : (Array.isArray(apiPlan.allowedScopes) ? apiPlan.allowedScopes : []);
+  const rawPlanScopes = Array.isArray(apiPlan.allowedScopes) ? apiPlan.allowedScopes : [];
+  const allowedScopes = unlimited
+    ? [...ALL_API_SCOPES]
+    : Array.from(new Set(['read', ...rawPlanScopes]));
   const requestedScopes = Array.isArray(scopes) && scopes.length > 0 ? scopes : allowedScopes;
-  const effectiveScopes = requestedScopes.filter(s => allowedScopes.includes(s));
+  const filteredScopes = requestedScopes.filter(s => allowedScopes.includes(s));
+  const effectiveScopes = filteredScopes.length > 0
+    ? Array.from(new Set(['read', ...filteredScopes]))
+    : [];
   if (effectiveScopes.length === 0) {
     return {
       ok: false,
@@ -2983,36 +3056,14 @@ export async function verifyApiPrincipal(db, {
     };
   }
 
-  const allowedScopes = unlimited ? ALL_API_SCOPES : (Array.isArray(apiPlan.allowedScopes) ? apiPlan.allowedScopes : []);
-  if (requiredScope) {
-    if (!allowedScopes.includes(requiredScope)) {
-      const reqPlan = ['stock_studio', 'chat'].includes(requiredScope)
-        ? 'agency'
-        : (['thumbnails', 'video_director'].includes(requiredScope) ? 'pro' : 'starter');
-      const reqPlanName = getPlanMeta(cfg, reqPlan)?.name || reqPlan;
-      return {
-        ok: false,
-        statusCode: 403,
-        error: 'API_SCOPE_FORBIDDEN',
-        requiredScope,
-        requiredPlan: reqPlan,
-        allowedScopes,
-        message: `Scope '${requiredScope}' unlocks on the ${reqPlanName} plan. Your ${planMeta.name} plan allows: ${allowedScopes.join(', ') || 'none'}.`
-      };
-    }
-    if (keyDoc && Array.isArray(keyDoc.scopes) && !keyDoc.scopes.includes(requiredScope)) {
-      return {
-        ok: false,
-        statusCode: 403,
-        error: 'API_KEY_MISSING_SCOPE',
-        requiredScope,
-        message: `This API key lacks scope '${requiredScope}'. Generate a key with '${requiredScope}' scope.`
-      };
-    }
+  const scopeCheck = authorizeApiScope({ planMeta, userDoc, keyDoc, cfg }, requiredScope);
+  if (!scopeCheck.ok) {
+    return scopeCheck;
   }
+  const allowedScopes = scopeCheck.allowedScopes;
 
   // Sliding 60-second per-user RPM check
-  const rpmLimit = unlimited ? 300 : Math.max(1, Number(apiPlan.rpm || (allowFreeReadOnly ? 10 : 5)));
+  const rpmLimit = unlimited ? 300 : Math.max(1, Number(apiPlan.rpm || 5));
   let remainingRpm = rpmLimit;
   if (consumeRateLimit) {
     const bucketKey = `${uid}:${Math.floor(Date.now() / 60000)}`;

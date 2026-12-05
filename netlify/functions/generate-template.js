@@ -1028,7 +1028,7 @@ export const handler = async (event) => {
     console.log(`[generate-template] n8n response: status ${res.status}, body: ${respText.slice(0, 150)}`);
 
     if (!res.ok) {
-      let readableErr = `n8n template webhook returned HTTP ${res.status}. Any reserved credits were automatically refunded.`;
+      let readableErr = `Bang AI render engine returned HTTP ${res.status}. Any reserved credits were automatically refunded.`;
       let rawErrCode = 'WORKFLOW_INACTIVE';
       try {
         const parsedResp = JSON.parse(respText);

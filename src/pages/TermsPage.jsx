@@ -154,12 +154,10 @@ export default function TermsPage({ onNavigateToLanding, onNavigateToDashboard }
 
         <section className="saas-card" style={cardStyle}>
           <h2 style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '12px' }}>
-            4. Developer REST API v1 & 24h Autopilot Rules
+            4. Developer REST API v1, MCP & 24h Autopilot Rules
           </h2>
           <p style={{ margin: 0 }}>
-            Programmatic access via <code>/api/v1/*</code> requires a qualifying plan (Starter or higher for scoped automation, Pro+ for thumbnails &amp; video director, Studio Agency
-            for full studio scopes and webhooks) and must respect assigned per-minute RPM rate limits (5 / 20 / 60 RPM). You are responsible for all credit consumption initiated
-            through your active API keys or 24-hour Autopilot schedules. You can pause Autopilot slots or revoke API keys at any time.
+            Programmatic access via <code>/api/v1/*</code> and <code>/mcp</code> includes Free Discovery access (15 RPM, read-only), and expands on qualifying plans (Starter for templates &amp; jobs at 15 RPM, Pro for thumbnails &amp; director at 40 RPM, Studio Agency for full studio scopes and webhooks at 100 RPM). You are responsible for all credit consumption initiated through your active API keys or 24-hour Autopilot schedules. You can pause Autopilot slots or revoke API keys at any time.
           </p>
         </section>
 

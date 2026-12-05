@@ -1137,7 +1137,7 @@ export async function handler(event, context) {
             success: true,
             ...runResult,
             automation: refreshed,
-            message: `🚀 Video for "${runResult.topic}" successfully dispatched to Modal GPU cluster! YouTube Auto-Upload: ${runResult.autoUploadToYouTube ? 'Active' : 'Disabled'}.`
+            message: `🚀 Video for "${runResult.topic}" successfully dispatched to Bang AI Cloud Compute! YouTube Auto-Upload: ${runResult.autoUploadToYouTube ? 'Active' : 'Disabled'}.`
           })
         };
       }

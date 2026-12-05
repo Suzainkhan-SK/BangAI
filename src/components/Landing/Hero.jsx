@@ -348,7 +348,7 @@ export default function Hero({ onStartCreation, onOpenDemoPreset }) {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
             {[
               { icon: Zap, title: '6 Production AI Templates', desc: 'World Mysteries, Last 24 Hours, 3-AM Horror, Time Travel Influencer, Ghar Ki Kahani, Islamic Stories.' },
-              { icon: Layers, title: 'Stock Studio (Modal GPU)', desc: 'Run with Bang API Credits or bring personal BYOK keys (Starter+).' },
+              { icon: Layers, title: 'Stock Studio (Bang Cloud)', desc: 'Run with Bang API Credits or bring personal BYOK keys (Starter+).' },
               { icon: Radio, title: '24h Autonomous Autopilot', desc: 'Scheduled YouTube publishing with Google Sheets topic anti-repeat lock.' },
               { icon: ShieldCheck, title: 'Automatic Credit Refunds', desc: 'Failed renders refund reserved credits & BYOK monthly slots automatically.' }
             ].map((item, i) => {

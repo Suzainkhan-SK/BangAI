@@ -11,6 +11,7 @@ import ThumbnailStudioPage from './pages/ThumbnailStudioPage';
 import ProfilePage from './pages/ProfilePage';
 import SettingsPage from './pages/SettingsPage';
 import ApiDocsPage from './pages/ApiDocsPage';
+import DeveloperDocsPage from './pages/DeveloperDocsPage';
 import PricingPage from './pages/PricingPage';
 import WalletPage from './pages/WalletPage';
 import ChatPage from './pages/ChatPage';
@@ -188,7 +189,7 @@ function AppContent() {
     // Ensure document body scroll lock is always cleared on route change
     if (typeof document !== 'undefined') {
       document.body.classList.remove('no-scroll');
-      const isScrollable = ['landing', 'login', 'register', 'pricing', 'api', 'admin', 'privacy', 'terms', 'compliance', 'about', 'profile', 'settings', 'wallet'].includes(currentRoute?.view);
+      const isScrollable = ['landing', 'login', 'register', 'pricing', 'api', 'docs', 'admin', 'privacy', 'terms', 'compliance', 'about', 'profile', 'settings', 'wallet'].includes(currentRoute?.view);
       if (isScrollable) {
         document.body.style.overflow = '';
         document.documentElement.style.overflow = '';
@@ -286,7 +287,7 @@ function AppContent() {
   const { isMobile } = useBreakpoint();
   const currentView = currentRoute?.view || 'landing';
   const currentRoutePath = currentRoute?.path || '';
-  const isScrollPage = ['landing', 'login', 'register', 'pricing', 'api', 'admin', 'privacy', 'terms', 'compliance', 'about', 'profile', 'settings', 'wallet'].includes(currentView);
+  const isScrollPage = ['landing', 'login', 'register', 'pricing', 'api', 'docs', 'admin', 'privacy', 'terms', 'compliance', 'about', 'profile', 'settings', 'wallet'].includes(currentView);
   const lockViewport = !isScrollPage && !isMobile;
 
   return (
@@ -512,6 +513,16 @@ function AppContent() {
           <ApiDocsPage
             user={user}
             onNavigateToDashboard={() => handleNavigate('dashboard')}
+            onNavigate={handleNavigate}
+          />
+        )}
+
+        {currentView === 'docs' && (
+          <DeveloperDocsPage
+            user={user}
+            docSlug={currentRoute?.params?.docSlug || 'getting-started'}
+            theme={theme}
+            onToggleTheme={handleToggleTheme}
             onNavigate={handleNavigate}
           />
         )}

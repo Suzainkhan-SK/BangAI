@@ -3,7 +3,7 @@ import {
   Sparkles, Sun, Moon, Zap, User, ArrowRight,
   ChevronDown, Menu, LogOut, Settings as SettingsIcon,
   Video, LayoutDashboard, X, PanelLeft, Film, Bot,
-  Mic2, Type, Music, Code2, CreditCard, Image as ImageIcon,
+  Mic2, Type, Music, Code2, BookOpen, CreditCard, Image as ImageIcon,
   Palette, Wallet
 } from 'lucide-react';
 import { audioEngine } from '../audio/audioEngine';
@@ -80,12 +80,14 @@ export default function Navbar({
         { label: 'Thumbnail Studio', view: 'thumbnails', icon: ImageIcon, badge: 'HOT' },
         { label: 'Design Studio', view: 'studio/voices', icon: Palette },
         { label: 'API', view: 'api', icon: Code2 },
+        { label: 'Docs', view: 'docs', icon: BookOpen },
         { label: 'Chat', view: 'chat', icon: Bot, badge: '4.5' },
       ]
     : [
         { label: 'Home', view: 'landing' },
         { label: 'Design Studio', view: 'studio/voices', icon: Palette },
         { label: 'API', view: 'api', icon: Code2 },
+        { label: 'Docs', view: 'docs', icon: BookOpen },
         { label: 'AI Chat', view: 'chat', icon: Bot, badge: '4.5' },
         { label: 'Features', view: 'landing', anchor: '#features' },
         { label: 'Showcase', view: 'landing', anchor: '#showcase' },
@@ -703,6 +705,7 @@ export default function Navbar({
                   { label: 'Profile', view: 'profile' },
                   { label: 'Settings', view: 'settings' },
                   { label: 'API Keys', view: 'api' },
+                  { label: 'API Docs', view: 'docs' },
                   { label: 'Plans & Pricing', view: 'pricing' },
                 ].map(item => (
                   <button

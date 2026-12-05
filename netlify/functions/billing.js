@@ -304,6 +304,36 @@ export const handler = async (event) => {
       };
     }
 
+    if (action === 'webhook-logs') {
+      const logs = await db.collection('webhook_deliveries')
+        .find({ userId: resolvedUid })
+        .sort({ createdAt: -1 })
+        .limit(25)
+        .toArray()
+        .catch(() => []);
+      const s = userDoc.settings || {};
+      return {
+        statusCode: 200,
+        headers: corsHeaders,
+        body: JSON.stringify({
+          success: true,
+          webhookUrl: s.webhookUrl || '',
+          webhookSecret: s.webhookSecret || '',
+          webhookEvents: Array.isArray(s.webhookEvents) ? s.webhookEvents : ['job.completed', 'job.failed'],
+          logs: logs.map(l => ({
+            id: String(l._id || ''),
+            event: l.event || '',
+            targetUrl: l.targetUrl || '',
+            statusCode: l.statusCode ?? 0,
+            ok: Boolean(l.ok),
+            latencyMs: l.latencyMs ?? 0,
+            testMode: Boolean(l.testMode),
+            createdAt: l.createdAt || null
+          }))
+        })
+      };
+    }
+
     return {
       statusCode: 400,
       headers: corsHeaders,

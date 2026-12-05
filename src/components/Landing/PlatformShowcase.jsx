@@ -47,10 +47,10 @@ export default function PlatformShowcase({ onSelectPreset }) {
     },
     {
       id: 'api',
-      title: 'Developer REST API & Webhooks',
-      subtitle: 'Trigger videos headlessly from your backend, automations, or custom apps.',
+      title: 'Developer REST API, MCP & Webhooks',
+      subtitle: 'Trigger videos & thumbnails headlessly from code, automations, or AI agents.',
       points: [
-        'Starts on Starter plan (Templates & Jobs @ 5 RPM)',
+        'Free Discovery API & read-only MCP; Templates & Jobs unlock on Starter (15 RPM)',
         'Pro unlocks 4K Thumbnails & AI Director; Agency unlocks Stock Studio & Chat',
         'HMAC-SHA256 signed job.completed & job.failed webhook callbacks'
       ],

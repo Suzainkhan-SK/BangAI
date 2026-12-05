@@ -1107,7 +1107,7 @@ export function buildRequestPayload(providerDef, { model, prompt, aspectRatio, r
   return oaiPayload;
 }
 
-async function getThumbnailConfig(forceFresh = false) {
+export async function getThumbnailConfig(forceFresh = false) {
   const now = Date.now();
   if (!forceFresh && cachedConfig && (now - lastConfigFetchTime < CACHE_TTL_MS)) {
     return cachedConfig;

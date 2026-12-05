@@ -170,7 +170,7 @@ export default function BentoGrid() {
           {[
             {
               icon: Film, color: '#38bdf8', title: 'AI Director & Stock Studio',
-              desc: 'Custom 5-scene AI Director storyboard approvals (75 Cr 1080p / 95 Cr 4K) plus Modal GPU Stock Studio with Bang Credits (12/22 Cr) or BYOK keys on Starter+.'
+              desc: 'Custom 5-scene AI Director storyboard approvals (75 Cr 1080p / 95 Cr 4K) plus Bang Cloud Stock Studio with Bang Credits (12/22 Cr) or BYOK keys on Starter+.'
             },
             {
               icon: ImageIcon, color: '#a855f7', title: '4K Thumbnail & Design Studios',
@@ -181,8 +181,8 @@ export default function BentoGrid() {
               desc: 'Daily free AI Chat scriptwriting on all plans (10–1,000 msgs/day) and multi-model Fiesta side-by-side comparison starting on Creator Pro.'
             },
             {
-              icon: Code2, color: '#ff6d2b', title: 'REST API v1 & Signed Webhooks',
-              desc: 'Trigger AI Templates from Starter (5 RPM), expand to Thumbnails & Director on Pro (20 RPM), or run full headless agencies at 60 RPM with HMAC webhooks.'
+              icon: Code2, color: '#ff6d2b', title: 'REST API v1, MCP & Webhooks',
+              desc: 'Start free with Discovery API & read-only MCP (15 RPM), unlock Templates on Starter (15 RPM), Pro (40 RPM), or Agency at 100 RPM with HMAC webhooks.'
             }
           ].map((item, idx) => {
             const Icon = item.icon;

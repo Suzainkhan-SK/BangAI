@@ -1,0 +1,554 @@
+// netlify/functions/lib/bang-api-specs.js
+// Generates machine-readable OpenAPI 3.1.0, /llms.txt, and clean Markdown reference
+// documentation directly from live sanitized Bang AI catalog state.
+
+export function generateLlmsTxt(origin = 'https://bangai.netlify.app', { mcpTools = [] } = {}) {
+  const base = origin.replace(/\/+$/, '');
+  const mcpToolLines = mcpTools.length
+    ? mcpTools.map(t => `- \`${t.name}\`: ${t.description}`).join('\n')
+    : '- Full catalog, credit estimation, video generation, AI Director approval, thumbnails, YouTube publish, and job status tools.';
+
+  return `# Bang AI — Autonomous Shorts, Thumbnails & Creator API
+
+> Bang AI is an end-to-end AI video & visual creation platform providing autonomous 1080p Shorts templates, interactive 2-stage AI Video Director pipelines, Stock Studio cloud renders, multi-resolution Neural Thumbnails (1K/2K/4K), 1-click YouTube attachment/publishing, and Bang AI Chat completions under a single Bearer API key (\`bg_live_...\`) and atomic credit ledger with automatic refunds on failures.
+
+- Base URL: \`${base}/api/v1\`
+- Interactive Docs Portal: \`${base}/#/docs\`
+- Developer Console & Key Manager: \`${base}/#/api\`
+- OpenAPI 3.1 JSON Spec: \`${base}/openapi.json\`
+- Raw Markdown Docs Export: \`${base}/api/v1/docs.md\`
+- Streamable HTTP MCP Endpoint: \`${base}/mcp\` (or \`${base}/api/v1/mcp\`)
+
+## Authentication & Plan Tiers
+Pass your key in \`Authorization: Bearer bg_live_...\` (or \`X-API-Key: bg_live_...\`).
+
+- **Free Sandbox (15 RPM, 1 key, \`read\` scope):** Inspect \`/me\`, \`/usage\`, \`/models\`, \`/templates\`, \`/voices\`, \`/music\`, \`/channels\`, \`/jobs\`, and \`POST /credits/estimate\`.
+- **Starter (15 RPM, 1 key, \`templates\`, \`jobs\`, \`read\`):** All Free endpoints + autonomous 1080p Templates, direct YouTube upload, media upload, and async job cancellation.
+- **Creator Pro (40 RPM, 2 keys, +\`thumbnails\`, \`video_director\`):** Adds Neural Thumbnail Studio (1K/2K/4K), AI Prompt Architect, 1-click YouTube thumbnail attach, and interactive 2-stage AI Video Director (\`/videos/generate\` + \`/videos/approve\`).
+- **Studio Agency (100 RPM, 5 keys, +\`stock_studio\`, \`chat\`, Webhooks):** Full suite including Cloud Stock Studio Shorts, Bang AI 4.5 Chat Completions, and HMAC-SHA256 signed event webhooks (\`job.completed\`, \`job.failed\`, \`job.awaiting_approval\`).
+
+## Core Endpoints
+- \`GET ${base}/api/v1/health\` — Public API health check (no auth required)
+- \`GET ${base}/api/v1/me\` — Account tier, credit buckets, allowed scopes, RPM limits
+- \`GET ${base}/api/v1/usage\` — Monthly credit consumption, refunds, quotas, and recent ledger entries
+- \`GET ${base}/api/v1/models\` — Sanitized Bang AI Vision (\`bang/...\`) and Bang AI 4.5 Chat models with resolution pricing
+- \`GET ${base}/api/v1/templates\` — All 7 autonomous 1080p video templates & pricing
+- \`GET ${base}/api/v1/voices\` — Narrator voice catalog
+- \`GET ${base}/api/v1/music\` — Royalty-free soundtrack tracks (\`?q=\`)
+- \`GET ${base}/api/v1/channels\` — Connected YouTube channels (metadata only, zero tokens exposed)
+- \`POST ${base}/api/v1/credits/estimate\` — Zero-cost pre-flight credit estimate before queuing a job
+- \`POST ${base}/api/v1/templates/generate\` — Queue 1-click autonomous 1080p Short (\`world-mysteries\`, \`last-24-hours\`, \`3am-horror\`, \`time-travel-influencer\`, \`family-micro-drama\`, \`islamic-stories-hindi\`, \`islamic-stories-60s\`)
+- \`POST ${base}/api/v1/videos/generate\` — Start 2-stage interactive AI Video Director storyboard & video pipeline
+- \`POST ${base}/api/v1/videos/approve\` — Approve or refine storyboard/scenes (\`APPROVE\`, \`APPROVE_SCENES\`, \`REFINE_STORY\`, \`REFINE_SCENES\`, \`CANCEL\`)
+- \`POST ${base}/api/v1/videos/upload\` — Publish completed Short to a connected YouTube channel
+- \`POST ${base}/api/v1/stock-studio/generate\` — Dispatch Cloud Stock Studio Short
+- \`POST ${base}/api/v1/thumbnails/generate\` — Generate 1K/2K/4K thumbnail with automatic multi-engine failover & resolution protection
+- \`POST ${base}/api/v1/thumbnails/enhance-prompt\` — AI high-CTR prompt architect
+- \`POST ${base}/api/v1/thumbnails/attach\` — 1-click attach generated image to a YouTube video
+- \`POST ${base}/api/v1/media/upload\` — Upload base64 reference image for Image-to-Image workflows
+- \`POST ${base}/api/v1/chat/completions\` — Chat completions with \`bang-ai-auto\`, \`bang-ai-ultra\`, \`bang-ai-thinking\`, \`bang-ai-search\`, \`bang-ai-coder\`, etc.
+- \`GET ${base}/api/v1/jobs\` — List recent API jobs (\`?status=\`, \`?type=\`, \`?limit=\`)
+- \`GET ${base}/api/v1/jobs/:jobId\` — Poll unified job completion (triggers transparent backup vision engine failover when needed)
+- \`DELETE ${base}/api/v1/jobs/:jobId\` — Cancel eligible active job & apply refund rules
+- \`GET ${base}/api/v1/webhooks/logs\` & \`POST ${base}/api/v1/webhooks/test\` — Inspect delivery logs & send signed test event
+
+## Native MCP Server Tools (${base}/mcp)
+${mcpToolLines}
+
+## Webhook Signature Verification
+Verify \`X-BangAI-Signature: sha256=<hex>\` by computing \`HMAC_SHA256(webhookSecret, "\${X-BangAI-Timestamp}.\${rawBody}")\`.
+`;
+}
+
+export function generateOpenApiSpec(origin = 'https://bangai.netlify.app', { templates = [], visionModels = [] } = {}) {
+  const base = origin.replace(/\/+$/, '');
+  const tplEnum = templates.length ? templates.map(t => t.id) : [
+    'world-mysteries', 'last-24-hours', '3am-horror', 'time-travel-influencer',
+    'family-micro-drama', 'islamic-stories-hindi', 'islamic-stories-60s'
+  ];
+  const sampleModel = visionModels[0]?.id || 'bang/gpt-image-2.6-ext';
+
+  const errorRef = { $ref: '#/components/schemas/ApiError' };
+  const standardErrors = {
+    400: { description: 'Validation error (e.g., unsupported model resolution)', content: { 'application/json': { schema: errorRef } } },
+    401: { description: 'Missing or invalid Bearer API key', content: { 'application/json': { schema: errorRef } } },
+    402: { description: 'Insufficient Bang Credits', content: { 'application/json': { schema: errorRef } } },
+    403: { description: 'Plan tier or key scope forbids this endpoint', content: { 'application/json': { schema: errorRef } } },
+    429: { description: 'Per-minute RPM limit exceeded', content: { 'application/json': { schema: errorRef } } }
+  };
+  const sec = [{ BearerAuth: [] }, { ApiKeyHeader: [] }];
+
+  return {
+    openapi: '3.1.0',
+    info: {
+      title: 'Bang AI Developer REST API v1 & MCP',
+      version: '1.1.0',
+      description: 'Autonomous AI Shorts, Interactive AI Director, Stock Studio, Neural Thumbnails (1K/2K/4K), YouTube Auto-Publishing, Bang AI Chat, and Model Context Protocol (MCP).'
+    },
+    servers: [{ url: `${base}/api/v1`, description: 'Bang AI Production API v1' }],
+    security: sec,
+    components: {
+      securitySchemes: {
+        BearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'bg_live_...' },
+        ApiKeyHeader: { type: 'apiKey', in: 'header', name: 'X-API-Key' }
+      },
+      schemas: {
+        ApiError: {
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            error: { type: 'string' },
+            code: { type: 'string' },
+            message: { type: 'string' },
+            retryable: { type: 'boolean' },
+            requestId: { type: 'string' }
+          }
+        },
+        JobAccepted: {
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: true },
+            jobId: { type: 'string', example: 'job_8b91c2a0f4d1e2a3' },
+            status: { type: 'string', example: 'PROCESSING' },
+            creditCost: { type: 'number', nullable: true },
+            statusEndpoint: { type: 'string', example: '/api/v1/jobs/job_8b91c2a0f4d1e2a3' }
+          }
+        }
+      }
+    },
+    paths: {
+      '/health': {
+        get: {
+          tags: ['Public'],
+          security: [],
+          summary: 'Public API Gateway Health',
+          responses: { 200: { description: 'Gateway status ok' } }
+        }
+      },
+      '/me': {
+        get: { tags: ['Account & Discovery'], summary: 'Get Account, Credits & Scopes', responses: { 200: { description: 'Account summary' }, ...standardErrors } }
+      },
+      '/usage': {
+        get: { tags: ['Account & Discovery'], summary: 'Get Monthly Credit Usage & Ledger', responses: { 200: { description: 'Usage telemetry' }, ...standardErrors } }
+      },
+      '/models': {
+        get: {
+          tags: ['Account & Discovery'],
+          summary: 'List White-Label Bang AI Vision & Chat Models',
+          parameters: [
+            { name: 'type', in: 'query', schema: { type: 'string', enum: ['all', 'vision', 'chat'] } },
+            { name: 'mode', in: 'query', schema: { type: 'string', enum: ['text-to-image', 'image-to-image'] } },
+            { name: 'resolution', in: 'query', schema: { type: 'string', enum: ['1K', '2K', '4K'] } },
+            { name: 'q', in: 'query', schema: { type: 'string' } }
+          ],
+          responses: { 200: { description: 'Sanitized vision & chat models' }, ...standardErrors }
+        }
+      },
+      '/templates': {
+        get: { tags: ['Account & Discovery'], summary: 'List Autonomous Video Templates', responses: { 200: { description: '7 templates with credit prices' }, ...standardErrors } }
+      },
+      '/voices': {
+        get: { tags: ['Account & Discovery'], summary: 'List Studio Narrator Voices', responses: { 200: { description: 'Voice list' }, ...standardErrors } }
+      },
+      '/music': {
+        get: {
+          tags: ['Account & Discovery'],
+          summary: 'List & Search Soundtrack Tracks',
+          parameters: [{ name: 'q', in: 'query', schema: { type: 'string' } }],
+          responses: { 200: { description: 'Curated & search tracks' }, ...standardErrors }
+        }
+      },
+      '/channels': {
+        get: { tags: ['Account & Discovery'], summary: 'List Connected YouTube Channels', responses: { 200: { description: 'Connected channels metadata' }, ...standardErrors } }
+      },
+      '/credits/estimate': {
+        post: {
+          tags: ['Account & Discovery'],
+          summary: 'Zero-Cost Pre-Flight Credit Calculator',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['type'],
+                  properties: {
+                    type: { type: 'string', enum: ['template', 'video_director', 'thumbnail', 'thumbnail_attach', 'stock_studio', 'chat'] },
+                    templateId: { type: 'string', enum: tplEnum },
+                    model: { type: 'string', example: sampleModel },
+                    resolution: { type: 'string', enum: ['1K', '2K', '4K', '1080p', '4K_VIDEO'] },
+                    paidVoice: { type: 'boolean' }
+                  }
+                }
+              }
+            }
+          },
+          responses: { 200: { description: 'Exact credit estimate and affordability check' }, ...standardErrors }
+        }
+      },
+      '/templates/generate': {
+        post: {
+          tags: ['Video Pipelines'],
+          summary: 'Create 1-Click Autonomous 1080p Template Short',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['templateId'],
+                  properties: {
+                    templateId: { type: 'string', enum: tplEnum },
+                    topic: { type: 'string' },
+                    autoUploadToYouTube: { type: 'boolean', default: false },
+                    selectedChannelId: { type: 'string' },
+                    youtubePrivacy: { type: 'string', enum: ['public', 'unlisted', 'private'] },
+                    webhookUrl: { type: 'string', format: 'uri' }
+                  }
+                }
+              }
+            }
+          },
+          responses: { 200: { description: 'Job queued', content: { 'application/json': { schema: { $ref: '#/components/schemas/JobAccepted' } } } }, ...standardErrors }
+        }
+      },
+      '/videos/generate': {
+        post: {
+          tags: ['Video Pipelines'],
+          summary: 'Launch Interactive AI Video Director',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['prompt'],
+                  properties: {
+                    prompt: { type: 'string' },
+                    aspectRatio: { type: 'string', enum: ['9:16', '16:9', '1:1'], default: '9:16' },
+                    resolution: { type: 'string', enum: ['1080p', '4K'], default: '1080p' },
+                    voiceId: { type: 'string' },
+                    visualStyle: { type: 'string' },
+                    subtitleStyle: { type: 'string' },
+                    musicId: { type: 'string' },
+                    language: { type: 'string', default: 'English' },
+                    selectedChannelId: { type: 'string' },
+                    autoUploadToYouTube: { type: 'boolean', default: false },
+                    autoApprove: { type: 'boolean', default: false },
+                    webhookUrl: { type: 'string', format: 'uri' }
+                  }
+                }
+              }
+            }
+          },
+          responses: { 200: { description: 'AI Director task dispatched' }, ...standardErrors }
+        }
+      },
+      '/videos/approve': {
+        post: {
+          tags: ['Video Pipelines'],
+          summary: 'Approve, Refine, or Cancel AI Director Stage',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['threadId', 'action'],
+                  properties: {
+                    threadId: { type: 'string' },
+                    action: { type: 'string', enum: ['APPROVE', 'APPROVE_SCENES', 'REFINE_STORY', 'REFINE_SCENES', 'CANCEL'] },
+                    feedback: { type: 'string' },
+                    editedScenes: { type: 'array', items: { type: 'object' } }
+                  }
+                }
+              }
+            }
+          },
+          responses: { 200: { description: 'Checkpoint transition applied' }, ...standardErrors }
+        }
+      },
+      '/videos/upload': {
+        post: {
+          tags: ['Video Pipelines'],
+          summary: 'Upload Rendered Video to Connected YouTube Channel',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['videoUrl'],
+                  properties: {
+                    threadId: { type: 'string' },
+                    videoUrl: { type: 'string', format: 'uri' },
+                    channelId: { type: 'string' },
+                    title: { type: 'string' },
+                    description: { type: 'string' },
+                    tags: { type: 'array', items: { type: 'string' } },
+                    privacy: { type: 'string', enum: ['public', 'unlisted', 'private'] }
+                  }
+                }
+              }
+            }
+          },
+          responses: { 200: { description: 'YouTube upload queued' }, ...standardErrors }
+        }
+      },
+      '/stock-studio/generate': {
+        post: {
+          tags: ['Video Pipelines'],
+          summary: 'Generate Cloud Stock Studio Short',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['topic'],
+                  properties: {
+                    topic: { type: 'string' },
+                    creditMode: { type: 'string', enum: ['bang_credits', 'byok'], default: 'bang_credits' },
+                    selectedChannelId: { type: 'string' },
+                    autoUploadToYouTube: { type: 'boolean', default: false },
+                    settings: { type: 'object' }
+                  }
+                }
+              }
+            }
+          },
+          responses: { 200: { description: 'Stock Studio render queued' }, ...standardErrors }
+        }
+      },
+      '/thumbnails/generate': {
+        post: {
+          tags: ['Thumbnail Studio & Media'],
+          summary: 'Generate 1K/2K/4K Viral Thumbnail',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['prompt'],
+                  properties: {
+                    model: { type: 'string', example: sampleModel },
+                    prompt: { type: 'string' },
+                    resolution: { type: 'string', enum: ['1K', '2K', '4K'], default: '2K' },
+                    aspectRatio: { type: 'string', default: '16:9' },
+                    imageUrl: { type: 'string', format: 'uri', description: 'Optional reference image URL for Image-to-Image' },
+                    webhookUrl: { type: 'string', format: 'uri' }
+                  }
+                }
+              }
+            }
+          },
+          responses: { 200: { description: 'Thumbnail task queued or completed' }, ...standardErrors }
+        }
+      },
+      '/thumbnails/enhance-prompt': {
+        post: {
+          tags: ['Thumbnail Studio & Media'],
+          summary: 'AI High-CTR Thumbnail Prompt Architect',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    prompt: { type: 'string' },
+                    aspectRatio: { type: 'string', default: '16:9' },
+                    generationMode: { type: 'string', enum: ['all', 'text-to-image', 'image-to-image'] },
+                    hasReferenceImage: { type: 'boolean' }
+                  }
+                }
+              }
+            }
+          },
+          responses: { 200: { description: 'Enhanced prompt' }, ...standardErrors }
+        }
+      },
+      '/thumbnails/attach': {
+        post: {
+          tags: ['Thumbnail Studio & Media'],
+          summary: '1-Click Attach Thumbnail to Uploaded YouTube Video',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    videoId: { type: 'string' },
+                    youtubeUrl: { type: 'string' },
+                    imageUrl: { type: 'string', format: 'uri' },
+                    jpegBase64: { type: 'string' },
+                    channelId: { type: 'string' }
+                  }
+                }
+              }
+            }
+          },
+          responses: { 200: { description: 'Attached cleanly' }, ...standardErrors }
+        }
+      },
+      '/media/upload': {
+        post: {
+          tags: ['Thumbnail Studio & Media'],
+          summary: 'Upload Base64 Reference Image for I2I',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['base64Data'],
+                  properties: {
+                    base64Data: { type: 'string' },
+                    fileName: { type: 'string', default: 'reference.png' }
+                  }
+                }
+              }
+            }
+          },
+          responses: { 200: { description: 'Hosted HTTPS imageUrl returned' }, ...standardErrors }
+        }
+      },
+      '/chat/completions': {
+        post: {
+          tags: ['Intelligence'],
+          summary: 'Bang AI 4.5 Conversational Completion',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    model: { type: 'string', default: 'bang-ai-auto' },
+                    message: { type: 'string' },
+                    messages: { type: 'array', items: { type: 'object' } }
+                  }
+                }
+              }
+            }
+          },
+          responses: { 200: { description: 'Assistant reply' }, ...standardErrors }
+        }
+      },
+      '/jobs': {
+        get: {
+          tags: ['Jobs & Webhooks'],
+          summary: 'List Recent API Jobs',
+          parameters: [
+            { name: 'limit', in: 'query', schema: { type: 'integer', default: 25 } },
+            { name: 'status', in: 'query', schema: { type: 'string' } },
+            { name: 'type', in: 'query', schema: { type: 'string' } }
+          ],
+          responses: { 200: { description: 'Paginated job list' }, ...standardErrors }
+        }
+      },
+      '/jobs/{jobId}': {
+        get: {
+          tags: ['Jobs & Webhooks'],
+          summary: 'Poll Job Status (with Transparent Vision Failover)',
+          parameters: [{ name: 'jobId', in: 'path', required: true, schema: { type: 'string' } }],
+          responses: { 200: { description: 'Normalized job result' }, ...standardErrors }
+        },
+        delete: {
+          tags: ['Jobs & Webhooks'],
+          summary: 'Cancel Active Job & Apply Eligible Refund',
+          parameters: [{ name: 'jobId', in: 'path', required: true, schema: { type: 'string' } }],
+          responses: { 200: { description: 'Cancellation result' }, ...standardErrors }
+        }
+      },
+      '/webhooks/logs': {
+        get: { tags: ['Jobs & Webhooks'], summary: 'Inspect Webhook Delivery Logs', responses: { 200: { description: 'Recent webhook deliveries' }, ...standardErrors } }
+      },
+      '/webhooks/test': {
+        post: { tags: ['Jobs & Webhooks'], summary: 'Send Signed Webhook Test Event', responses: { 200: { description: 'Test delivery attempt result' }, ...standardErrors } }
+      },
+      '/mcp': {
+        post: {
+          tags: ['AI Agents & MCP'],
+          summary: 'Model Context Protocol (MCP) JSON-RPC 2.0 Streamable Endpoint',
+          responses: { 200: { description: 'JSON-RPC 2.0 MCP response' }, ...standardErrors }
+        }
+      }
+    }
+  };
+}
+
+export function generateDocsMarkdown(origin = 'https://bangai.netlify.app', section = 'all', { templates = [], visionModels = [], mcpTools = [] } = {}) {
+  const base = origin.replace(/\/+$/, '');
+  const s = String(section || 'all').toLowerCase().trim();
+
+  if (s === 'quickstart' || s === 'getting-started') {
+    return `# Getting Started with Bang AI API v1
+
+Welcome to **Bang AI Developer API** (\`${base}/api/v1\`).
+
+## 1. Authentication
+Pass your secret key (\`bg_live_...\`) using either:
+- \`Authorization: Bearer bg_live_...\`
+- \`X-API-Key: bg_live_...\`
+
+## 2. Plan Access Matrix
+- **Free Sandbox (15 RPM, 1 key, \`read\`):** Read \`/me\`, \`/usage\`, \`/models\`, \`/templates\`, \`/voices\`, \`/music\`, \`/channels\`, \`/jobs\`, and \`POST /credits/estimate\`.
+- **Starter (15 RPM, 1 key, \`templates\`, \`jobs\`):** Trigger autonomous 1080p templates, media uploads, direct YouTube uploads, and job polling.
+- **Creator Pro (40 RPM, 2 keys, +\`thumbnails\`, \`video_director\`):** Adds Neural Thumbnail Studio (1K/2K/4K), AI Prompt Architect, YouTube thumbnail attachment, and Interactive AI Director.
+- **Studio Agency (100 RPM, 5 keys, +\`stock_studio\`, \`chat\`, Webhooks):** Full Cloud Stock Studio Shorts, Bang AI 4.5 Chat Completions, and HMAC-SHA256 webhooks.
+
+## 3. Quick cURL Example
+\`\`\`bash
+curl -X POST "${base}/api/v1/templates/generate" \\
+  -H "Authorization: Bearer bg_live_YOUR_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "templateId": "world-mysteries",
+    "topic": "Secret underwater ruins off Okinawa",
+    "autoUploadToYouTube": false
+  }'
+\`\`\`
+`;
+  }
+
+  if (s === 'mcp' || s === 'ai-agents') {
+    return `# Bang AI Model Context Protocol (MCP) Server
+
+Endpoint: \`${base}/mcp\` (or \`${base}/api/v1/mcp\`)
+Transport: Streamable HTTP (JSON-RPC 2.0)
+
+## Claude Desktop / Cursor / Windsurf Config
+\`\`\`json
+{
+  "mcpServers": {
+    "bang-ai": {
+      "type": "http",
+      "url": "${base}/mcp",
+      "headers": {
+        "Authorization": "Bearer bg_live_YOUR_API_KEY"
+      }
+    }
+  }
+}
+\`\`\`
+
+## Available MCP Tools (${mcpTools.length})
+${mcpTools.map(t => `- \`${t.name}\` (${t.requiredScope || 'read'}): ${t.description}`).join('\n')}
+`;
+  }
+
+  const tplBlock = templates.slice(0, 12).map(t => `- \`${t.id}\` — **${t.label}** (${t.credits} Cr)`).join('\n');
+  const modelBlock = visionModels.slice(0, 25).map(m => `- \`${m.id}\` — ${m.name} [${(m.supportedResolutions || []).join('/')}] (${m.credits} Cr+)`).join('\n');
+
+  return `${generateLlmsTxt(origin, { mcpTools })}
+
+## Templates Sample
+${tplBlock}
+
+## Bang AI Vision Models Sample (showing ${Math.min(25, visionModels.length)} of ${visionModels.length})
+${modelBlock}
+`;
+}

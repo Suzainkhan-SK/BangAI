@@ -12,7 +12,7 @@ export default function ComparisonSection() {
     { feature: 'Stock Footage Rendering Cost', traditional: 'Fixed high agency overhead', bangai: 'Bang Credits or Starter+ BYOK keys' },
     { feature: 'Failed Render Protection', traditional: 'Lost API spend & manual retries', bangai: 'Automatic credit & BYOK slot refund' },
     { feature: 'YouTube & Google Sheets Sync', traditional: 'Manual downloads & spreadsheets', bangai: 'Direct OAuth upload & auto-logging' },
-    { feature: 'Headless API & Webhooks', traditional: 'Not included', bangai: 'REST /api/v1/* starting on Starter' }
+    { feature: 'Headless API & Webhooks', traditional: 'Not included', bangai: 'Free Discovery + REST /api/v1/* + MCP' }
   ];
 
   return (

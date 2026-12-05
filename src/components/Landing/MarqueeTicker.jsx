@@ -4,7 +4,7 @@ export default function MarqueeTicker() {
   const capabilities = [
     '6 Active AI Video Templates',
     'AI Director 1080p & 4K Pipelines',
-    'Modal Cloud Stock Studio (Bang Cr & BYOK)',
+    'Bang Cloud Stock Studio (Bang Cr & BYOK)',
     '4K AI Thumbnail Studio (T2I & I2I)',
     'Voice & Subtitle Design Studios',
     'BangAI Fiesta Multi-Model Chat',

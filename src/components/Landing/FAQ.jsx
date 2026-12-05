@@ -17,8 +17,8 @@ const FAQS = [
     a: 'In Bang Credits mode, Bang AI GPU renders use platform compute (12 Cr Standard Voice, 22 Cr Studio Pro Voice, +8 Cr per 60s above 90s). Starting on Starter, BYOK mode lets you run your personal API keys at low GPU compute fees (2 Cr Starter, 1 Cr Pro, 0 Cr Agency).'
   },
   {
-    q: 'Which plans include REST API & 24-Hour Autopilot?',
-    a: 'Starter unlocks 1 active 24h Autopilot slot and REST API access for Templates & Job Polling (5 RPM). Creator Pro unlocks 3 Autopilot slots plus Thumbnails & AI Director APIs (20 RPM). Studio Agency includes 10 Autopilot slots, Full API access (60 RPM), and HMAC Webhooks.'
+    q: 'Which plans include REST API, MCP & 24-Hour Autopilot?',
+    a: 'Free Sandbox unlocks a 1-key discovery API + read-only MCP (15 RPM). Starter unlocks Templates & Jobs APIs + 1 Autopilot slot (15 RPM). Creator Pro unlocks Thumbnails, AI Director & 3 Autopilot slots (40 RPM). Studio Agency adds Stock Studio, Chat, 10 Autopilot slots (100 RPM), and HMAC Webhooks.'
   }
 ];
 

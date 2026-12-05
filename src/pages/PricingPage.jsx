@@ -210,9 +210,9 @@ export default function PricingPage({ user, onNavigateToRegister, onNavigateToDa
           agency: `${pAgency.autopilot?.maxActiveSlots ?? 10} Slots`
         },
         {
-          name: 'Developer REST API (/api/v1/*)',
-          free: false,
-          starter: pStarter.api?.enabled ? `${pStarter.api.rpm} RPM (${(pStarter.api.allowedScopes || []).join(', ')})` : false,
+          name: 'Developer REST API (/api/v1/* & MCP)',
+          free: pFree.api?.enabled ? `${pFree.api.rpm} RPM (Discovery & MCP Read)` : false,
+          starter: pStarter.api?.enabled ? `${pStarter.api.rpm} RPM (Templates, Uploads & Jobs)` : false,
           pro: pPro.api?.enabled ? `${pPro.api.rpm} RPM (+Thumbnails & Director)` : false,
           agency: pAgency.api?.enabled ? `${pAgency.api.rpm} RPM (Full Studio + Chat)` : false
         },
@@ -237,8 +237,8 @@ export default function PricingPage({ user, onNavigateToRegister, onNavigateToDa
       a: 'BangAI automatically refunds reserved credits for failed Generations, Thumbnails, AI Director renders, and Stock Studio jobs (and restores BYOK monthly slots on failed BYOK runs).'
     },
     {
-      q: 'Where does Developer API access begin?',
-      a: 'Starter unlocks /api/v1/templates and /api/v1/jobs at 5 RPM. Creator Pro unlocks AI Thumbnails & AI Director (20 RPM). Studio Agency adds Stock Studio, Chat Completions, and HMAC-SHA256 Event Webhooks (60 RPM).'
+      q: 'Where does Developer API & MCP access begin?',
+      a: 'Free Sandbox gives you 1 API key (15 RPM) for catalog discovery, cost estimation, and read-only MCP. Starter unlocks Templates, Media Upload & Jobs (15 RPM). Creator Pro adds 4K Thumbnails & AI Director (40 RPM). Studio Agency adds Stock Studio, Chat & HMAC Webhooks (100 RPM).'
     },
     {
       q: 'Can I preview costs in INR, USD, or USDT?',

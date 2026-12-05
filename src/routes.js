@@ -7,6 +7,8 @@ export const ROUTES = [
   { path: 'register',              view: 'register',         private: false },
   { path: 'pricing',               view: 'pricing',          private: false },
   { path: 'api',                   view: 'api',              private: false },
+  { path: 'docs',                  view: 'docs',             private: false },
+  { path: 'docs/:docSlug',         view: 'docs',             private: false, param: 'docSlug' },
   { path: 'dashboard',             view: 'dashboard',        private: true  },
   { path: 'dashboard/t/:threadId', view: 'dashboard',        private: true, param: 'threadId' },
   { path: 'studio',                view: 'studio',           private: true, redirect: 'studio/voices' },
