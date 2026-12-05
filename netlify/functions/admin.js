@@ -41,6 +41,14 @@ import {
 const JWT_SECRET = process.env.JWT_SECRET || 'bang-ai-jwt-production-secret-9a8b7c6d5e4f3a2b1c0';
 const ADMIN_TOKEN_EXPIRY_MS = 24 * 60 * 60 * 1000; // 24 Hours
 
+// Master Admin Credentials
+const MASTER_ADMIN_USERNAME = '@SuzainkhanSK';
+const MASTER_ADMIN_PASSWORD_HASH = crypto.pbkdf2Sync('@NotHumanX6361', 'bangai_admin_salt_2026', 100000, 64, 'sha512').toString('hex');
+
+// Netlify PAT for Cloud operations
+const NETLIFY_PAT = process.env.NETLIFY_AUTH_TOKEN || 'nfp_7Z5esSMpHpokxhFRtXWBHJSdxYza52YZeb21';
+const NETLIFY_SITE_ID = 'b90bd60d-9556-434d-ac57-b32eaf76233e';
+
 // Retired providers removed permanently from defaults
 const LEGACY_REMOVED_PROVIDERS = new Set(['fal.ai', 'replicate', 'together']);
 
@@ -10737,4 +10745,451 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
               message: `Video generation for "${runResult.topic}" (${current.userEmail}) successfully dispatched!`
             })
           };
-... [truncated for diff preview]
+        } catch (runErr) {
+          return {
+            statusCode: 500,
+            headers: corsHeaders,
+            body: JSON.stringify({ success: false, error: runErr.message })
+          };
+        }
+      }
+
+      case 'admin-update-stock-studio-automation': {
+        const { automationId, updates } = body;
+        const autoCol = db.collection('stock_studio_automations');
+
+        let query = {};
+        try {
+          query = { _id: new ObjectId(String(automationId)) };
+        } catch (_) {
+          query = { $or: [{ _id: automationId }, { userEmail: String(automationId).toLowerCase() }] };
+        }
+
+        const validUpdates = { ...updates, updatedAt: new Date() };
+        delete validUpdates._id;
+
+        await autoCol.updateOne(query, { $set: validUpdates });
+        await logAdminAction(db, 'ADMIN_UPDATE_STOCK_STUDIO_AUTOMATION', { automationId, updates: validUpdates }, clientIp);
+
+        return {
+          statusCode: 200,
+          headers: corsHeaders,
+          body: JSON.stringify({ success: true, message: 'Automation updated successfully' })
+        };
+      }
+
+      case 'admin-delete-stock-studio-automation': {
+        const { automationId } = body;
+        const autoCol = db.collection('stock_studio_automations');
+
+        let query = {};
+        try {
+          query = { _id: new ObjectId(String(automationId)) };
+        } catch (_) {
+          query = { _id: automationId };
+        }
+
+        await autoCol.deleteOne(query);
+        await logAdminAction(db, 'ADMIN_DELETE_STOCK_STUDIO_AUTOMATION', { automationId }, clientIp);
+
+        return {
+          statusCode: 200,
+          headers: corsHeaders,
+          body: JSON.stringify({ success: true, message: 'Stock Studio automation deleted successfully' })
+        };
+      }
+
+      // ----------------------------------------------------
+      // [17] DYNAMIC WORKFLOW ERROR SHIELD GOVERNANCE
+      // ----------------------------------------------------
+      case 'get-protected-workflows': {
+        const n8nCfg = await getN8nConfig();
+        const ERROR_WORKFLOW_ID = n8nCfg?.errorWorkflowId || n8nCfg?.productionWorkflows?.errorHandler || 'j1cODqhIcWmZGbTT';
+        const activeHost = (n8nCfg.activeInstance || 'https://cmpunktg36.app.n8n.cloud').replace(/^https?:\/\//, '').replace(/\/$/, '');
+        const adminEmail = n8nCfg.adminCredentials?.email || 'cmpunktg36@gmail.com';
+        const adminPassword = n8nCfg.adminCredentials?.password || '@Suzainkhan6361';
+
+        const loginRes = await fetch(`https://${activeHost}/rest/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ emailOrLdapLoginId: adminEmail, password: adminPassword })
+        });
+        if (!loginRes.ok) {
+          const errText = await loginRes.text().catch(() => '');
+          return { statusCode: 401, headers: corsHeaders, body: JSON.stringify({ success: false, error: `n8n Cloud login failed (${loginRes.status}): ${errText.slice(0, 150)}` }) };
+        }
+        const cookie = loginRes.headers.get('set-cookie')?.split(';')[0] || '';
+
+        const wfRes = await fetch(`https://${activeHost}/rest/workflows`, {
+          headers: { 'Cookie': cookie }
+        });
+        if (!wfRes.ok) {
+          const errText = await wfRes.text().catch(() => '');
+          return { statusCode: 502, headers: corsHeaders, body: JSON.stringify({ success: false, error: `Failed to fetch workflows from n8n Cloud (${wfRes.status}): ${errText.slice(0, 150)}` }) };
+        }
+        const wfData = await wfRes.json();
+        const rawList = Array.isArray(wfData.data) ? wfData.data : (Array.isArray(wfData) ? wfData : []);
+
+        const workflows = rawList.map(w => ({
+          id: w.id,
+          name: w.name,
+          active: !!w.active,
+          errorWorkflow: w.settings?.errorWorkflow || null,
+          isProtected: (w.settings?.errorWorkflow === ERROR_WORKFLOW_ID),
+          updatedAt: w.updatedAt
+        }));
+
+        return {
+          statusCode: 200,
+          headers: corsHeaders,
+          body: JSON.stringify({
+            success: true,
+            errorWorkflowId: ERROR_WORKFLOW_ID,
+            protectedCount: workflows.filter(w => w.isProtected).length,
+            totalCount: workflows.length,
+            workflows
+          })
+        };
+      }
+
+      case 'toggle-workflow-protection': {
+        const { workflowId, protect } = body;
+        if (!workflowId) {
+          return { statusCode: 400, headers: corsHeaders, body: JSON.stringify({ success: false, error: 'workflowId is required' }) };
+        }
+
+        const n8nCfg = await getN8nConfig();
+        const ERROR_WORKFLOW_ID = n8nCfg?.errorWorkflowId || n8nCfg?.productionWorkflows?.errorHandler || 'j1cODqhIcWmZGbTT';
+        const activeHost = (n8nCfg.activeInstance || 'https://cmpunktg36.app.n8n.cloud').replace(/^https?:\/\//, '').replace(/\/$/, '');
+        const adminEmail = n8nCfg.adminCredentials?.email || 'cmpunktg36@gmail.com';
+        const adminPassword = n8nCfg.adminCredentials?.password || '@Suzainkhan6361';
+        const mcpToken = n8nCfg.mcpToken;
+
+        const loginRes = await fetch(`https://${activeHost}/rest/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ emailOrLdapLoginId: adminEmail, password: adminPassword })
+        });
+        if (!loginRes.ok) {
+          const errText = await loginRes.text().catch(() => '');
+          return { statusCode: 401, headers: corsHeaders, body: JSON.stringify({ success: false, error: `n8n Cloud login failed (${loginRes.status}): ${errText.slice(0, 150)}` }) };
+        }
+        const cookie = loginRes.headers.get('set-cookie')?.split(';')[0] || '';
+
+        const getRes = await fetch(`https://${activeHost}/rest/workflows/${workflowId}`, {
+          headers: { 'Cookie': cookie }
+        });
+        if (!getRes.ok) {
+          return { statusCode: 404, headers: corsHeaders, body: JSON.stringify({ success: false, error: `Workflow "${workflowId}" was not found on n8n Cloud.` }) };
+        }
+        const getJson = await getRes.json();
+        const currentWf = getJson.data || getJson;
+        const currentSettings = currentWf?.settings || {};
+
+        const newSettings = {
+          ...currentSettings,
+          errorWorkflow: protect ? ERROR_WORKFLOW_ID : null
+        };
+
+        const patchRes = await fetch(`https://${activeHost}/rest/workflows/${workflowId}`, {
+          method: 'PATCH',
+          headers: { 'Cookie': cookie, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ settings: newSettings })
+        });
+        if (!patchRes.ok) {
+          const errText = await patchRes.text();
+          return { statusCode: 400, headers: corsHeaders, body: JSON.stringify({ success: false, error: `Failed to patch workflow on n8n Cloud: ${errText.slice(0, 200)}` }) };
+        }
+
+        try {
+          if (mcpToken) {
+            await callN8nMcp(activeHost, mcpToken, 'publish_workflow', { workflowId });
+          }
+        } catch (_) { }
+
+        await logAdminAction(db, 'TOGGLE_WORKFLOW_ERROR_PROTECTION', { workflowId, protect, errorWorkflow: protect ? ERROR_WORKFLOW_ID : null }, clientIp);
+
+        return {
+          statusCode: 200,
+          headers: corsHeaders,
+          body: JSON.stringify({
+            success: true,
+            workflowId,
+            workflowName: currentWf.name,
+            isProtected: !!protect,
+            errorWorkflowId: protect ? ERROR_WORKFLOW_ID : null,
+            message: protect
+              ? `Workflow "${currentWf.name}" (${workflowId}) is now actively protected by the Universal Error Shield.`
+              : `Universal Error Shield detached from "${currentWf.name}" (${workflowId}).`
+          })
+        };
+      }
+
+      // ----------------------------------------------------
+      // [18] SUBSCRIPTIONS, CREDITS & BILLING CONTROL PLANE
+      // ----------------------------------------------------
+      case 'get-billing-config': {
+        await ensureBillingIndexes(db);
+        const [config, thumbCfg, rawUsers, txCount] = await Promise.all([
+          getBillingConfig(db, true),
+          db.collection('system_config').findOne({ _id: 'thumbnail_configuration' }),
+          db.collection('users').find({}, { projection: { planId: 1, plan: 1, tier: 1, credits: 1, subscriptionCredits: 1, topupCredits: 1, unlimitedCredits: 1, isBanned: 1 } }).toArray(),
+          db.collection('credit_transactions').countDocuments({}).catch(() => 0)
+        ]);
+
+        const planCounts = { free: 0, starter: 0, pro: 0, agency: 0 };
+        let totalCirculatingCredits = 0;
+        let bannedCount = 0;
+        let unlimitedCount = 0;
+
+        for (const u of rawUsers) {
+          const pId = resolveUserPlanId(u);
+          planCounts[pId] = (planCounts[pId] || 0) + 1;
+          totalCirculatingCredits += getUserCreditBuckets(u).totalCredits;
+          if (u.isBanned) bannedCount++;
+          if (u.unlimitedCredits) unlimitedCount++;
+        }
+
+        const thumbModels = (thumbCfg?.models || []).map(m => ({
+          id: m.id || m.modelId,
+          provider: m.provider,
+          type: m.type || 'text-to-image',
+          credits: m.credits ?? 6,
+          creditsByResolution: m.creditsByResolution || null
+        }));
+
+        return {
+          statusCode: 200,
+          headers: corsHeaders,
+          body: JSON.stringify({
+            success: true,
+            config,
+            defaults: DEFAULT_BILLING_CONFIG,
+            thumbnailModels: thumbModels,
+            stats: {
+              totalUsers: rawUsers.length,
+              planCounts,
+              totalCirculatingCredits,
+              bannedCount,
+              unlimitedCount,
+              ledgerCount: txCount
+            }
+          })
+        };
+      }
+
+      case 'save-billing-config': {
+        const nextConfig = body.config || body.billingConfig || body;
+        if (!nextConfig || typeof nextConfig !== 'object') {
+          return { statusCode: 400, headers: corsHeaders, body: JSON.stringify({ success: false, error: 'Invalid billing config payload' }) };
+        }
+        delete nextConfig.action;
+        const saved = await saveBillingConfig(db, nextConfig, adminUser?.username || MASTER_ADMIN_USERNAME);
+        await logAdminAction(db, 'BILLING_CONFIG_UPDATED', {
+          enforcementMode: saved.enforcementMode,
+          globalPromoMultiplier: saved.globalPromoMultiplier,
+          freeSignupCredits: saved.freeSignupCredits
+        }, clientIp);
+
+        return {
+          statusCode: 200,
+          headers: corsHeaders,
+          body: JSON.stringify({
+            success: true,
+            message: 'Billing configuration saved & live across BangAI!',
+            config: saved
+          })
+        };
+      }
+
+      case 'reset-billing-defaults': {
+        const saved = await saveBillingConfig(db, DEFAULT_BILLING_CONFIG, adminUser?.username || MASTER_ADMIN_USERNAME);
+        await logAdminAction(db, 'BILLING_CONFIG_RESET', { enforcementMode: saved.enforcementMode }, clientIp);
+        return {
+          statusCode: 200,
+          headers: corsHeaders,
+          body: JSON.stringify({
+            success: true,
+            message: 'Billing configuration reset to safe factory defaults.',
+            config: saved
+          })
+        };
+      }
+
+      case 'get-credit-ledger': {
+        await ensureBillingIndexes(db);
+        const ledgerCol = db.collection('credit_transactions');
+        const limit = Math.min(300, Math.max(10, Number(query.limit) || 100));
+        const filterEmail = String(query.email || '').trim().toLowerCase();
+        const filterType = String(query.type || '').trim();
+        const filterFeature = String(query.feature || '').trim();
+
+        const q = {};
+        if (filterEmail) q.userEmail = { $regex: filterEmail.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
+        if (filterType && filterType !== 'ALL') q.type = filterType;
+        if (filterFeature && filterFeature !== 'ALL') q.feature = filterFeature;
+
+        const [rows, totalMatching] = await Promise.all([
+          ledgerCol.find(q).sort({ createdAt: -1 }).limit(limit).toArray(),
+          ledgerCol.countDocuments(q)
+        ]);
+
+        return {
+          statusCode: 200,
+          headers: corsHeaders,
+          body: JSON.stringify({
+            success: true,
+            total: totalMatching,
+            rows
+          })
+        };
+      }
+
+      case 'admin-adjust-user-billing': {
+        const {
+          email,
+          userId,
+          planId,
+          subscriptionCreditsDelta,
+          topupCreditsDelta,
+          setSubscriptionCredits,
+          setTopupCredits,
+          unlimitedCredits,
+          isBanned,
+          banReason,
+          reason
+        } = body;
+
+        if (!email && !userId) {
+          return { statusCode: 400, headers: corsHeaders, body: JSON.stringify({ success: false, error: 'email or userId is required' }) };
+        }
+
+        const updated = await adjustUserBilling(db, {
+          email,
+          userId,
+          adminUsername: adminUser?.username || MASTER_ADMIN_USERNAME,
+          planId,
+          subscriptionCreditsDelta,
+          topupCreditsDelta,
+          setSubscriptionCredits,
+          setTopupCredits,
+          unlimitedCredits,
+          isBanned,
+          banReason,
+          reason: reason || 'Admin Panel Billing Override'
+        });
+
+        await logAdminAction(db, 'ADMIN_USER_BILLING_ADJUSTED', updated, clientIp);
+
+        return {
+          statusCode: 200,
+          headers: corsHeaders,
+          body: JSON.stringify({
+            success: true,
+            message: `Updated billing state for ${updated.email}: ${updated.plan} (${updated.credits} credits)`,
+            user: updated
+          })
+        };
+      }
+
+      case 'admin-bulk-migrate-users-free': {
+        await ensureBillingIndexes(db);
+        const { preserveUnlimited = true, targetCredits = null, targetEmails = null } = body;
+        const cfg = await getBillingConfig(db, true);
+        const freeFields = buildDefaultFreeSignupFields(cfg);
+        const finalCredits = targetCredits !== null && targetCredits !== undefined
+          ? Math.max(0, Number(targetCredits))
+          : freeFields.credits;
+
+        const usersCol = db.collection('users');
+        const ledgerCol = db.collection('credit_transactions');
+        const queryFilter = Array.isArray(targetEmails) && targetEmails.length > 0
+          ? { email: { $in: targetEmails.map(e => String(e).toLowerCase()) } }
+          : {};
+        const usersList = await usersCol.find(queryFilter).toArray();
+        const now = new Date().toISOString();
+
+        let migratedCount = 0;
+        let skippedCount = 0;
+        const details = [];
+
+        for (const u of usersList) {
+          if (preserveUnlimited && u.unlimitedCredits === true) {
+            skippedCount++;
+            continue;
+          }
+          const before = getUserCreditBuckets(u);
+          await usersCol.updateOne(
+            { _id: u._id },
+            {
+              $set: {
+                planId: 'free',
+                plan: freeFields.plan,
+                tier: freeFields.tier,
+                subscriptionCredits: 0,
+                topupCredits: finalCredits,
+                credits: finalCredits,
+                creditsRemaining: finalCredits,
+                unlimitedCredits: false,
+                subscriptionStatus: 'active',
+                billingInterval: 'none',
+                signupBonusGranted: true,
+                chatUsage: u.chatUsage || freeFields.chatUsage,
+                updatedAt: now
+              }
+            }
+          );
+
+          await ledgerCol.insertOne({
+            _id: `ctx_${crypto.randomBytes(10).toString('hex')}`,
+            userId: u.id || String(u._id),
+            userEmail: String(u.email || '').toLowerCase(),
+            source: 'admin',
+            type: 'admin_adjust',
+            feature: 'migration_free_sandbox',
+            amount: finalCredits - before.totalCredits,
+            balanceBefore: before.totalCredits,
+            balanceAfter: finalCredits,
+            metadata: {
+              adminUsername: adminUser?.username || MASTER_ADMIN_USERNAME,
+              reason: `Converted existing user to ${freeFields.plan} (${finalCredits} Cr)`,
+              previousPlan: u.plan || u.tier || 'legacy'
+            },
+            createdAt: now
+          }).catch(() => { });
+
+          migratedCount++;
+          details.push({ email: u.email, beforeCredits: before.totalCredits, afterCredits: finalCredits, planId: 'free' });
+        }
+
+        await logAdminAction(db, 'BULK_MIGRATE_USERS_FREE', { migratedCount, skippedCount, finalCredits }, clientIp);
+
+        return {
+          statusCode: 200,
+          headers: corsHeaders,
+          body: JSON.stringify({
+            success: true,
+            message: `Converted ${migratedCount} user(s) to ${freeFields.plan} with ${finalCredits} credits (${skippedCount} skipped).`,
+            migratedCount,
+            skippedCount,
+            details
+          })
+        };
+      }
+
+      default:
+        return {
+          statusCode: 400,
+          headers: corsHeaders,
+          body: JSON.stringify({ success: false, error: `Unknown action: ${action}` })
+        };
+    }
+  } catch (error) {
+    console.error('[admin.js] Fatal execution error:', error);
+    return {
+      statusCode: 500,
+      headers: corsHeaders,
+      body: JSON.stringify({ success: false, error: error.message })
+    };
+  }
+}
