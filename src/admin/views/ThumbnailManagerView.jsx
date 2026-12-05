@@ -1,8 +1,91 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { adminService } from '../adminService';
 
-// Comprehensive Default Providers Specifications
+// Comprehensive Default Providers Specifications (All 14 Verified Multi-Provider Engines)
+const DEFAULT_FALLBACK_ORDER = [
+  'kovapi.com',
+  'reapi.ai',
+  'kie.ai',
+  'topview.ai',
+  'wizzx.ai',
+  'fastrouter.ai',
+  'nanobananaapi.ai',
+  'renderful.ai',
+  'beatapi.io',
+  'evolink.ai',
+  'wavespeed.ai',
+  'crun.ai',
+  'you.bot',
+  'openai'
+];
+
+const REMOVED_LEGACY_PROVIDERS = new Set(['fal.ai', 'replicate', 'together']);
+
 const DEFAULT_PROVIDERS = [
+  {
+    id: 'kovapi.com',
+    name: 'KovAPI Vision',
+    icon: '💎',
+    desc: 'Primary multi-model image API (GPT Image 2.6 Ext, Nano Banana 2, Seedream 5.5, Kling 4, Flux 2, Imagen 4).',
+    mode: 'async',
+    authHeaderType: 'Bearer',
+    generateUrl: 'https://kovapi.com/v1/images/generations',
+    generateMethod: 'POST',
+    payloadFormat: 'kovapi',
+    defaultModel: 'gpt-image-2.6-ext',
+    responseTaskIdPath: 'id',
+    pollUrlTemplate: 'https://kovapi.com/v1/images/jobs/{{taskId}}',
+    pollStatusPath: 'status',
+    pollSuccessValue: 'succeeded',
+    pollResultUrlPath: 'data[0].url',
+    balanceUrl: 'https://kovapi.com/v1/usage',
+    balanceMethod: 'GET',
+    balanceValuePath: 'balance.usd',
+    balanceUnit: 'USD',
+    modelsListUrl: 'https://kovapi.com/v1/models'
+  },
+  {
+    id: 'reapi.ai',
+    name: 'reAPI Studio',
+    icon: '🔷',
+    desc: 'High-speed unified image gateway (Z-Image, Flux 2, Seedream 5, GPT Image 2.5, Qwen Image).',
+    mode: 'async',
+    authHeaderType: 'Bearer',
+    generateUrl: 'https://api.reapi.ai/v1/images/generations',
+    generateMethod: 'POST',
+    payloadFormat: 'reapi',
+    defaultModel: 'z-image',
+    responseTaskIdPath: 'id',
+    pollUrlTemplate: 'https://api.reapi.ai/v1/tasks/{{taskId}}',
+    pollStatusPath: 'status',
+    pollSuccessValue: 'completed',
+    pollResultUrlPath: 'output.image_urls[0]',
+    balanceUrl: 'https://api.reapi.ai/v1/balance',
+    balanceMethod: 'GET',
+    balanceValuePath: 'balance',
+    balanceUnit: 'Credits'
+  },
+  {
+    id: 'kie.ai',
+    name: 'Kie.ai Vision Engine',
+    icon: '⚡',
+    desc: '4K high-CTR vision market with Seedream, Nano Banana, GPT Image, Flux, Imagen, Grok & Ideogram.',
+    mode: 'async',
+    authHeaderType: 'Bearer',
+    generateUrl: 'https://api.kie.ai/api/v1/jobs/createTask',
+    generateMethod: 'POST',
+    payloadFormat: 'kie',
+    defaultModel: 'gpt-image/2.5-flare',
+    responseTaskIdPath: 'data.taskId',
+    pollUrlTemplate: 'https://api.kie.ai/api/v1/jobs/recordInfo?taskId={{taskId}}',
+    pollStatusPath: 'data.state',
+    pollSuccessValue: 'SUCCESS',
+    pollResultUrlPath: 'data.resultUrl',
+    balanceUrl: 'https://api.kie.ai/api/v1/chat/credit',
+    balanceMethod: 'GET',
+    balanceValuePath: 'data',
+    balanceUnit: 'Credits'
+  },
   {
     id: 'topview.ai',
     name: 'Topview AI',
@@ -26,27 +109,6 @@ const DEFAULT_PROVIDERS = [
     balanceUnit: 'USD'
   },
   {
-    id: 'kie.ai',
-    name: 'Kie.ai Vision Engine',
-    icon: '⚡',
-    desc: 'Primary 4K high-CTR vision API with multi-key failover and CDN storage.',
-    mode: 'async',
-    authHeaderType: 'Bearer',
-    generateUrl: 'https://api.kie.ai/api/v1/jobs/createTask',
-    generateMethod: 'POST',
-    payloadFormat: 'kie',
-    defaultModel: 'gpt-image/2.5-flare',
-    responseTaskIdPath: 'data.taskId',
-    pollUrlTemplate: 'https://api.kie.ai/api/v1/jobs/recordInfo?taskId={{taskId}}',
-    pollStatusPath: 'data.state',
-    pollSuccessValue: 'SUCCESS',
-    pollResultUrlPath: 'data.resultUrl',
-    balanceUrl: 'https://api.kie.ai/api/v1/chat/credit',
-    balanceMethod: 'GET',
-    balanceValuePath: 'data',
-    balanceUnit: 'Credits'
-  },
-  {
     id: 'wizzx.ai',
     name: 'Wizzx AI',
     icon: '✨',
@@ -63,27 +125,184 @@ const DEFAULT_PROVIDERS = [
     pollStatusPath: 'data.status',
     pollSuccessValue: 'SUCCEEDED',
     pollResultUrlPath: 'data.result_urls[0]',
-    balanceUrl: 'https://api.wizzx.ai/api/v1/models',
+    balanceUrl: 'https://api.wizzx.ai/api/v1/credits/balance',
     balanceMethod: 'GET',
-    balanceValuePath: 'data.count',
-    balanceUnit: 'Models'
+    balanceValuePath: 'data.balance',
+    balanceUnit: 'Credits'
   },
   {
-    id: 'together',
-    name: 'Together AI',
-    icon: '🧠',
-    desc: 'High-throughput cloud GPU engine with instant sync image synthesis.',
-    mode: 'sync',
+    id: 'fastrouter.ai',
+    name: 'FastRouter Vision',
+    icon: '🚦',
+    desc: 'Unified router for 36 image models (Imagen 4, GPT Image 2.6, Flux 2 Pro, Leonardo, Seedream, Ideogram).',
+    mode: 'async',
     authHeaderType: 'Bearer',
-    generateUrl: 'https://api.together.xyz/v1/images/generations',
+    generateUrl: 'https://api.fastrouter.ai/api/v1/images/generations',
     generateMethod: 'POST',
-    payloadFormat: 'openai',
-    defaultModel: 'black-forest-labs/FLUX.1-schnell-Free',
+    payloadFormat: 'fastrouter',
+    defaultModel: 'google/gemini-2.5-flash-image',
+    responseTaskIdPath: 'taskId',
     responseImageUrlPath: 'data[0].url',
-    balanceUrl: 'https://api.together.xyz/v1/models',
-    balanceMethod: 'GET',
+    pollUrlTemplate: 'https://api.fastrouter.ai/api/v1/images/{{taskId}}?model={{model}}',
+    pollStatusPath: 'status',
+    pollSuccessValue: 'completed',
+    pollResultUrlPath: 'data[0].url',
+    balanceUrl: 'https://api.fastrouter.ai/api/v1/chat/completions',
+    balanceMethod: 'POST',
     balanceValuePath: '',
-    balanceUnit: 'Status'
+    balanceUnit: 'Status',
+    modelsListUrl: 'https://api.fastrouter.ai/api/v1/models'
+  },
+  {
+    id: 'nanobananaapi.ai',
+    name: 'NanoBanana API',
+    icon: '🍌',
+    desc: 'Dedicated Nano Banana, Nano Banana 2 & Nano Banana Pro image cluster.',
+    mode: 'async',
+    authHeaderType: 'Bearer',
+    generateUrl: 'https://api.nanobananaapi.ai/api/v1/nanobanana/generate-2',
+    generateMethod: 'POST',
+    payloadFormat: 'nanobanana',
+    defaultModel: 'nano-banana-2',
+    responseTaskIdPath: 'data.taskId',
+    pollUrlTemplate: 'https://api.nanobananaapi.ai/api/v1/nanobanana/record-info?taskId={{taskId}}',
+    pollStatusPath: 'data.successFlag',
+    pollSuccessValue: '1',
+    pollResultUrlPath: 'data.response.resultImageUrl',
+    balanceUrl: 'https://api.nanobananaapi.ai/api/v1/common/credit',
+    balanceMethod: 'GET',
+    balanceValuePath: 'data',
+    balanceUnit: 'Credits'
+  },
+  {
+    id: 'renderful.ai',
+    name: 'Renderful AI',
+    icon: '🎨',
+    desc: '43 unified T2I & I2I models (Seedream, Flux, GPT Image, Kling, Grok, Qwen, Recraft).',
+    mode: 'async',
+    authHeaderType: 'Bearer',
+    generateUrl: 'https://api.renderful.ai/api/v1/generations',
+    generateMethod: 'POST',
+    payloadFormat: 'renderful',
+    defaultModel: 'z-image',
+    responseTaskIdPath: 'id',
+    pollUrlTemplate: 'https://api.renderful.ai/api/v1/generations/{{taskId}}',
+    pollStatusPath: 'status',
+    pollSuccessValue: 'completed',
+    pollResultUrlPath: 'outputs[0]',
+    balanceUrl: 'https://api.renderful.ai/api/v1/account/balance',
+    balanceMethod: 'GET',
+    balanceValuePath: 'balance_available',
+    balanceUnit: 'USD',
+    modelsListUrl: 'https://api.renderful.ai/api/v1/models'
+  },
+  {
+    id: 'beatapi.io',
+    name: 'BeatAPI Vision',
+    icon: '🎵',
+    desc: '29 live image engines including GPT Image 2.6 Flare, Seedream 5.5, Flux 2, and Nano Banana 2.',
+    mode: 'async',
+    authHeaderType: 'Bearer',
+    generateUrl: 'https://api.beatapi.io/v1/images/tasks',
+    generateMethod: 'POST',
+    payloadFormat: 'beatapi',
+    defaultModel: 'nano-banana-2',
+    responseTaskIdPath: 'data.id',
+    pollUrlTemplate: 'https://api.beatapi.io/v1/tasks/{{taskId}}',
+    pollStatusPath: 'data.status',
+    pollSuccessValue: 'succeeded',
+    pollResultUrlPath: 'data.output.media[0].url',
+    balanceUrl: 'https://api.beatapi.io/v1/usage',
+    balanceMethod: 'GET',
+    balanceValuePath: 'data.credit_balance',
+    balanceUnit: 'USD',
+    modelsListUrl: 'https://api.beatapi.io/v1/models'
+  },
+  {
+    id: 'evolink.ai',
+    name: 'EvoLink AI',
+    icon: '🧬',
+    desc: 'Async REST gateway for GPT Image 2.6, MiniMax H3, and Nano Banana 2.1.',
+    mode: 'async',
+    authHeaderType: 'Bearer',
+    generateUrl: 'https://api.evolink.ai/v1/images/generations',
+    generateMethod: 'POST',
+    payloadFormat: 'evolink',
+    defaultModel: 'gpt-image-2.5-flare',
+    responseTaskIdPath: 'id',
+    pollUrlTemplate: 'https://api.evolink.ai/v1/tasks/{{taskId}}',
+    pollStatusPath: 'status',
+    pollSuccessValue: 'completed',
+    pollResultUrlPath: 'results[0]',
+    balanceUrl: 'https://api.evolink.ai/v1/credits',
+    balanceMethod: 'GET',
+    balanceValuePath: 'data.user.remaining_credits',
+    balanceUnit: 'Credits'
+  },
+  {
+    id: 'wavespeed.ai',
+    name: 'WaveSpeed AI',
+    icon: '🌊',
+    desc: 'Ultra-fast GPU inference hub hosting 300+ Seedream, Flux, Qwen, MiniMax, and Z-Image models.',
+    mode: 'async',
+    authHeaderType: 'Bearer',
+    generateUrl: 'https://api.wavespeed.ai/api/v3/{{model}}',
+    generateMethod: 'POST',
+    payloadFormat: 'wavespeed',
+    defaultModel: 'bytedance/seedream-v5.0-lite',
+    responseTaskIdPath: 'data.id',
+    pollUrlTemplate: 'https://api.wavespeed.ai/api/v3/predictions/{{taskId}}/result',
+    pollStatusPath: 'data.status',
+    pollSuccessValue: 'completed',
+    pollResultUrlPath: 'data.outputs[0]',
+    balanceUrl: 'https://api.wavespeed.ai/api/v3/balance',
+    balanceMethod: 'GET',
+    balanceValuePath: 'data.balance',
+    balanceUnit: 'USD',
+    modelsListUrl: 'https://api.wavespeed.ai/api/v3/models'
+  },
+  {
+    id: 'crun.ai',
+    name: 'Crun AI',
+    icon: '🪙',
+    desc: 'x-api-key async task platform for Nano Banana 2, Seedream 5, GPT Image 2.5, Kling & Wan.',
+    mode: 'async',
+    authHeaderType: 'x-api-key',
+    customHeaderName: 'x-api-key',
+    generateUrl: 'https://api.crun.ai/api/v1/client/job/CreateTask',
+    generateMethod: 'POST',
+    payloadFormat: 'crun',
+    defaultModel: 'google/nano-banana-2',
+    responseTaskIdPath: 'data.task_id',
+    pollUrlTemplate: 'https://api.crun.ai/api/v1/client/job/TaskInfo?task_id={{taskId}}',
+    pollStatusPath: 'data.status',
+    pollSuccessValue: 'success',
+    pollResultUrlPath: 'data.result.media_urls[0]',
+    balanceUrl: 'https://api.crun.ai/api/v1/client/account/balance',
+    balanceMethod: 'GET',
+    balanceValuePath: 'data.balance',
+    balanceUnit: 'Credits'
+  },
+  {
+    id: 'you.bot',
+    name: 'You.bot Vision',
+    icon: '🤖',
+    desc: '45 image generation & editing models with query-param model polling and high-res PNG output.',
+    mode: 'async',
+    authHeaderType: 'Bearer',
+    generateUrl: 'https://you.bot/api/v1/generate',
+    generateMethod: 'POST',
+    payloadFormat: 'youbot',
+    defaultModel: 'nano-banana-2',
+    responseTaskIdPath: 'taskId',
+    pollUrlTemplate: 'https://you.bot/api/v1/task/{{taskId}}?model={{model}}',
+    pollStatusPath: 'state',
+    pollSuccessValue: 'success',
+    pollResultUrlPath: 'resultUrls[0]',
+    balanceUrl: 'https://you.bot/api/v1/credits',
+    balanceMethod: 'GET',
+    balanceValuePath: 'credits',
+    balanceUnit: 'Credits'
   },
   {
     id: 'openai',
@@ -101,48 +320,6 @@ const DEFAULT_PROVIDERS = [
     balanceMethod: 'GET',
     balanceValuePath: '',
     balanceUnit: 'Status'
-  },
-  {
-    id: 'fal.ai',
-    name: 'Fal.ai Fast Vision',
-    icon: '🚀',
-    desc: 'Ultra-fast inference queue API supporting FLUX, Recraft, and Ideogram.',
-    mode: 'async',
-    authHeaderType: 'Key',
-    generateUrl: 'https://queue.fal.run/{{model}}',
-    generateMethod: 'POST',
-    payloadFormat: 'fal',
-    defaultModel: 'fal-ai/flux/schnell',
-    responseTaskIdPath: 'request_id',
-    pollUrlTemplate: 'https://queue.fal.run/{{model}}/requests/{{taskId}}/status',
-    pollStatusPath: 'status',
-    pollSuccessValue: 'COMPLETED',
-    pollResultUrlPath: 'images[0].url',
-    balanceUrl: 'https://rest.alpha.fal.ai/keys/current',
-    balanceMethod: 'GET',
-    balanceValuePath: '',
-    balanceUnit: 'Status'
-  },
-  {
-    id: 'replicate',
-    name: 'Replicate',
-    icon: '🔄',
-    desc: 'Flagship open-source model hub hosting FLUX Schnell, Dev, and SDXL.',
-    mode: 'async',
-    authHeaderType: 'Bearer',
-    generateUrl: 'https://api.replicate.com/v1/models/{{model}}/predictions',
-    generateMethod: 'POST',
-    payloadFormat: 'replicate',
-    defaultModel: 'black-forest-labs/flux-schnell',
-    responseTaskIdPath: 'id',
-    pollUrlTemplate: 'https://api.replicate.com/v1/predictions/{{taskId}}',
-    pollStatusPath: 'status',
-    pollSuccessValue: 'succeeded',
-    pollResultUrlPath: 'output[0]',
-    balanceUrl: 'https://api.replicate.com/v1/account',
-    balanceMethod: 'GET',
-    balanceValuePath: 'username',
-    balanceUnit: 'User'
   }
 ];
 
@@ -187,9 +364,9 @@ export default function ThumbnailManagerView() {
   };
   const initialAdminCfg = React.useMemo(() => getCachedAdminCfg(), []);
 
-  const [activeProvider, setActiveProvider] = useState(() => initialAdminCfg?.activeProvider || 'wizzx.ai');
+  const [activeProvider, setActiveProvider] = useState(() => initialAdminCfg?.activeProvider || 'kovapi.com');
   const [providerRotationEnabled, setProviderRotationEnabled] = useState(() => initialAdminCfg?.providerRotationEnabled ?? true);
-  const [fallbackChain, setFallbackChain] = useState(() => initialAdminCfg?.fallbackChain || ['wizzx.ai', 'kie.ai', 'fal.ai', 'replicate', 'together', 'openai']);
+  const [fallbackChain, setFallbackChain] = useState(() => (initialAdminCfg?.fallbackChain || DEFAULT_FALLBACK_ORDER).filter(p => !REMOVED_LEGACY_PROVIDERS.has(p)));
   const [systemPrompt, setSystemPrompt] = useState('');
   const [systemPromptEnabled, setSystemPromptEnabled] = useState(false);
   const [negativePrompt, setNegativePrompt] = useState('--no watermark, no blur, no low resolution, no deformed faces');
@@ -206,16 +383,16 @@ export default function ThumbnailManagerView() {
   const [styles, setStyles] = useState([]);
 
   // ── Provider Keys State ──
-  const [keysByProvider, setKeysByProvider] = useState({
-    'kie.ai': { name: 'Kie.ai Vision Engine', icon: '⚡', keys: [], enabled: true },
-    'fal.ai': { name: 'Fal.ai Fast Vision', icon: '🚀', keys: [], enabled: true },
-    'replicate': { name: 'Replicate', icon: '🔄', keys: [], enabled: true },
-    'together': { name: 'Together AI', icon: '🧠', keys: [], enabled: true },
-    'openai': { name: 'OpenAI / Custom Compatible', icon: '🌐', baseUrl: 'https://api.openai.com/v1', keys: [], enabled: true }
+  const [keysByProvider, setKeysByProvider] = useState(() => {
+    const init = {};
+    for (const p of DEFAULT_PROVIDERS) {
+      init[p.id] = { name: p.name, icon: p.icon, ...(p.id === 'openai' ? { baseUrl: 'https://api.openai.com/v1' } : {}), keys: [], enabled: true };
+    }
+    return init;
   });
 
   // ── Balance Checking State (Tab 2) ──
-  const [selectedBalanceProvider, setSelectedBalanceProvider] = useState('kie.ai');
+  const [selectedBalanceProvider, setSelectedBalanceProvider] = useState('kovapi.com');
   const [keyBalances, setKeyBalances] = useState({});
   const [checkingKey, setCheckingKey] = useState({});
   const [checkingAll, setCheckingAll] = useState(false);
@@ -320,7 +497,7 @@ export default function ThumbnailManagerView() {
 
   // ── AI Provider Architect State ──
   const [architectMessages, setArchitectMessages] = useState([
-    { role: 'assistant', content: JSON.stringify({ reply: "👋 Hello! I'm the **Bang AI Provider Architect**. I can configure any image generation service for your Thumbnail Studio automatically.\n\nJust paste in the API documentation, a cURL example, or describe the service you want to add (like \"I want to add Ideogram AI\" or \"Add Fal.ai with my key: xyz123\").\n\nI'll extract all the endpoints, authentication headers, and model slugs for you, test the connection, and apply the configuration with one click!", action: 'need_more_info', extractedConfig: null, confidence: 100 }) }
+    { role: 'assistant', content: JSON.stringify({ reply: "👋 Hello! I'm the **Bang AI Autonomous Copilot & Provider Architect**.\n\nI can execute ANY single or batched administrative action directly on your live MongoDB Atlas configuration:\n• **Providers & Failover**: Add, edit, remove, switch primary engine, or reorder your 14-provider fallback chain\n• **API Keys & Balances**: Add multiple API keys, remove specific/exhausted keys, or live-check balances across all providers\n• **Pricing & Credits**: Change global `1K/2K/4K` billing multipliers, `globalMultiplier`, prompt enhancer / YouTube attach prices, or bulk-scale model credits\n• **Models & Endpoints**: Add, edit, segregate (T2I/I2I), remove, or override per-model endpoints from pasted docs or cURL", action: 'CHAT' }) }
   ]);
   const [architectInput, setArchitectInput] = useState('');
   const [architectLoading, setArchitectLoading] = useState(false);
@@ -355,9 +532,9 @@ export default function ThumbnailManagerView() {
       const res = await adminService.getThumbnailConfig();
       if (res.success && res.config) {
         const c = res.config;
-        setActiveProvider(c.activeProvider || 'kie.ai');
+        setActiveProvider(c.activeProvider || 'kovapi.com');
         setProviderRotationEnabled(c.providerRotationEnabled ?? true);
-        setFallbackChain(c.fallbackChain || ['kie.ai', 'fal.ai', 'replicate', 'together', 'openai']);
+        setFallbackChain((c.fallbackChain || DEFAULT_FALLBACK_ORDER).filter(p => !REMOVED_LEGACY_PROVIDERS.has(p)));
         setSystemPrompt(c.systemPrompt || '');
         setSystemPromptEnabled(Boolean(c.systemPromptEnabled));
         setNegativePrompt(c.negativePrompt || '');
@@ -377,7 +554,10 @@ export default function ThumbnailManagerView() {
         }
 
         // Merge default and custom providers into providersList, filtering out any deleted providers
-        const deletedSet = new Set(Array.isArray(c.deletedProviders) ? c.deletedProviders : []);
+        const deletedSet = new Set([
+          ...REMOVED_LEGACY_PROVIDERS,
+          ...(Array.isArray(c.deletedProviders) ? c.deletedProviders : [])
+        ]);
         const merged = DEFAULT_PROVIDERS.filter(dp => !deletedSet.has(dp.id));
         const existingIds = new Set(merged.map(p => p.id));
 
@@ -683,58 +863,82 @@ export default function ThumbnailManagerView() {
         balanceValuePath: 'data',
         balanceUnit: 'Credits'
       }));
-    } else if (tplType === 'fal') {
-      setProviderForm(prev => ({
-        ...prev,
-        mode: 'async',
-        authHeaderType: 'Key',
-        generateUrl: 'https://queue.fal.run/{{model}}',
-        generateMethod: 'POST',
-        payloadFormat: 'fal',
-        defaultModel: 'fal-ai/flux/schnell',
-        responseTaskIdPath: 'request_id',
-        pollUrlTemplate: 'https://queue.fal.run/{{model}}/requests/{{taskId}}/status',
-        pollStatusPath: 'status',
-        pollSuccessValue: 'COMPLETED',
-        pollResultUrlPath: 'images[0].url',
-        balanceUrl: 'https://rest.alpha.fal.ai/keys/current',
-        balanceMethod: 'GET',
-        balanceValuePath: '',
-        balanceUnit: 'Status'
-      }));
-    } else if (tplType === 'replicate') {
+    } else if (tplType === 'kovapi') {
       setProviderForm(prev => ({
         ...prev,
         mode: 'async',
         authHeaderType: 'Bearer',
-        generateUrl: 'https://api.replicate.com/v1/models/{{model}}/predictions',
+        generateUrl: 'https://kovapi.com/v1/images/generations',
         generateMethod: 'POST',
-        payloadFormat: 'replicate',
-        defaultModel: 'black-forest-labs/flux-schnell',
+        payloadFormat: 'kovapi',
+        defaultModel: 'gpt-image-2.6-ext',
         responseTaskIdPath: 'id',
-        pollUrlTemplate: 'https://api.replicate.com/v1/predictions/{{taskId}}',
+        pollUrlTemplate: 'https://kovapi.com/v1/images/jobs/{{taskId}}',
         pollStatusPath: 'status',
         pollSuccessValue: 'succeeded',
-        pollResultUrlPath: 'output[0]',
-        balanceUrl: 'https://api.replicate.com/v1/account',
+        pollResultUrlPath: 'data[0].url',
+        balanceUrl: 'https://kovapi.com/v1/usage',
         balanceMethod: 'GET',
-        balanceValuePath: 'username',
-        balanceUnit: 'User'
+        balanceValuePath: 'balance.usd',
+        balanceUnit: 'USD'
       }));
-    } else if (tplType === 'together') {
+    } else if (tplType === 'reapi') {
       setProviderForm(prev => ({
         ...prev,
-        mode: 'sync',
+        mode: 'async',
         authHeaderType: 'Bearer',
-        generateUrl: 'https://api.together.xyz/v1/images/generations',
+        generateUrl: 'https://api.reapi.ai/v1/images/generations',
         generateMethod: 'POST',
-        payloadFormat: 'openai',
-        defaultModel: 'black-forest-labs/FLUX.1-schnell-Free',
-        responseImageUrlPath: 'data[0].url',
-        balanceUrl: 'https://api.together.xyz/v1/models',
+        payloadFormat: 'reapi',
+        defaultModel: 'z-image',
+        responseTaskIdPath: 'id',
+        pollUrlTemplate: 'https://api.reapi.ai/v1/tasks/{{taskId}}',
+        pollStatusPath: 'status',
+        pollSuccessValue: 'completed',
+        pollResultUrlPath: 'output.image_urls[0]',
+        balanceUrl: 'https://api.reapi.ai/v1/balance',
         balanceMethod: 'GET',
-        balanceValuePath: '',
-        balanceUnit: 'Status'
+        balanceValuePath: 'balance',
+        balanceUnit: 'Credits'
+      }));
+    } else if (tplType === 'wavespeed') {
+      setProviderForm(prev => ({
+        ...prev,
+        mode: 'async',
+        authHeaderType: 'Bearer',
+        generateUrl: 'https://api.wavespeed.ai/api/v3/{{model}}',
+        generateMethod: 'POST',
+        payloadFormat: 'wavespeed',
+        defaultModel: 'bytedance/seedream-v5.0-lite',
+        responseTaskIdPath: 'data.id',
+        pollUrlTemplate: 'https://api.wavespeed.ai/api/v3/predictions/{{taskId}}/result',
+        pollStatusPath: 'data.status',
+        pollSuccessValue: 'completed',
+        pollResultUrlPath: 'data.outputs[0]',
+        balanceUrl: 'https://api.wavespeed.ai/api/v3/balance',
+        balanceMethod: 'GET',
+        balanceValuePath: 'data.balance',
+        balanceUnit: 'USD'
+      }));
+    } else if (tplType === 'crun') {
+      setProviderForm(prev => ({
+        ...prev,
+        mode: 'async',
+        authHeaderType: 'x-api-key',
+        customHeaderName: 'x-api-key',
+        generateUrl: 'https://api.crun.ai/api/v1/client/job/CreateTask',
+        generateMethod: 'POST',
+        payloadFormat: 'crun',
+        defaultModel: 'google/nano-banana-2',
+        responseTaskIdPath: 'data.task_id',
+        pollUrlTemplate: 'https://api.crun.ai/api/v1/client/job/TaskInfo?task_id={{taskId}}',
+        pollStatusPath: 'data.status',
+        pollSuccessValue: 'success',
+        pollResultUrlPath: 'data.result.media_urls[0]',
+        balanceUrl: 'https://api.crun.ai/api/v1/client/account/balance',
+        balanceMethod: 'GET',
+        balanceValuePath: 'data.balance',
+        balanceUnit: 'Credits'
       }));
     }
   };
@@ -2161,7 +2365,7 @@ export default function ThumbnailManagerView() {
                   <label style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--admin-text-sub)', display: 'block', marginBottom: '4px' }}>Auth Type:</label>
                   <select value={importerAuth} onChange={e => setImporterAuth(e.target.value)} className="admin-input" style={{ width: '100%', fontSize: '12px' }}>
                     <option value="Bearer">Bearer</option>
-                    <option value="Key">Key (Fal.ai)</option>
+                    <option value="Key">Key (Authorization: Key)</option>
                     <option value="Token">Token</option>
                     <option value="x-api-key">x-api-key</option>
                   </select>
@@ -2179,7 +2383,7 @@ export default function ThumbnailManagerView() {
               <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '8px', marginBottom: '10px' }}>
                 <div>
                   <label style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--admin-text-sub)', display: 'block', marginBottom: '4px' }}>Models Listing URL:</label>
-                  <input type="text" value={importerUrl} onChange={e => setImporterUrl(e.target.value)} placeholder="e.g. https://api.together.xyz/v1/models" className="admin-input" style={{ width: '100%', fontSize: '12px', fontFamily: 'monospace' }} />
+                  <input type="text" value={importerUrl} onChange={e => setImporterUrl(e.target.value)} placeholder="e.g. https://kovapi.com/v1/models" className="admin-input" style={{ width: '100%', fontSize: '12px', fontFamily: 'monospace' }} />
                 </div>
                 <div>
                   <label style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--admin-text-sub)', display: 'block', marginBottom: '4px' }}>Response Path (optional):</label>
@@ -2717,10 +2921,12 @@ export default function ThumbnailManagerView() {
                           {/* 1-Click Endpoint Templates */}
                           <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', marginBottom: '2px' }}>
                             {[
-                              { label: '🌐 OpenAI Sync', fmt: 'openai', method: 'POST', url: 'https://api.openai.com/v1/images/generations' },
-                              { label: '🚀 Fal Queue', fmt: 'fal', method: 'POST', url: `https://queue.fal.run/${m.providerModelId || m.id}` },
-                              { label: '🔄 Replicate', fmt: 'replicate', method: 'POST', url: `https://api.replicate.com/v1/models/${m.providerModelId || m.id}/predictions` },
+                              { label: '💎 KovAPI', fmt: 'kovapi', method: 'POST', url: 'https://kovapi.com/v1/images/generations' },
+                              { label: '🔷 reAPI', fmt: 'reapi', method: 'POST', url: 'https://api.reapi.ai/v1/images/generations' },
                               { label: '⚡ Kie.ai', fmt: 'kie', method: 'POST', url: 'https://api.kie.ai/api/v1/jobs/createTask' },
+                              { label: '🍌 NanoBanana', fmt: 'nanobanana', method: 'POST', url: 'https://api.nanobananaapi.ai/api/v1/nanobanana/generate-2' },
+                              { label: '🌊 WaveSpeed', fmt: 'wavespeed', method: 'POST', url: `https://api.wavespeed.ai/api/v3/${m.providerModelId || m.id}` },
+                              { label: '🌐 OpenAI Sync', fmt: 'openai', method: 'POST', url: 'https://api.openai.com/v1/images/generations' },
                               { label: '⚙️ Custom', fmt: 'custom', method: 'POST', url: '' }
                             ].map(tpl => (
                               <button
@@ -2755,8 +2961,20 @@ export default function ThumbnailManagerView() {
                           </div>
                           <div>
                             <label style={{ fontSize: '9.5px', color: 'var(--admin-text-sub)', display: 'block', marginBottom: '2px' }}>Payload Format:</label>
-                            <select value={m.endpointOverride?.payloadFormat || 'openai'} onChange={e => handleUpdateModelField(m.id, 'endpointOverride', { ...(m.endpointOverride || {}), payloadFormat: e.target.value })} className="admin-input" style={{ fontSize: '11px', width: '160px' }}>
-                              <option value="openai">OpenAI Compatible</option><option value="kie">Kie.ai Format</option><option value="fal">Fal.ai Queue</option><option value="replicate">Replicate</option><option value="custom">Custom JSON Template</option>
+                            <select value={m.endpointOverride?.payloadFormat || 'openai'} onChange={e => handleUpdateModelField(m.id, 'endpointOverride', { ...(m.endpointOverride || {}), payloadFormat: e.target.value })} className="admin-input" style={{ fontSize: '11px', width: '210px' }}>
+                              <option value="kovapi">KovAPI Format</option>
+                              <option value="reapi">reAPI Format</option>
+                              <option value="kie">Kie.ai Format</option>
+                              <option value="nanobanana">NanoBanana Format</option>
+                              <option value="renderful">Renderful Format</option>
+                              <option value="beatapi">BeatAPI Format</option>
+                              <option value="evolink">EvoLink Format</option>
+                              <option value="wavespeed">WaveSpeed Format</option>
+                              <option value="crun">Crun AI Format</option>
+                              <option value="youbot">You.bot Format</option>
+                              <option value="fastrouter">FastRouter Format</option>
+                              <option value="openai">OpenAI Compatible</option>
+                              <option value="custom">Custom JSON Template</option>
                             </select>
                           </div>
                           {m.endpointOverride?.payloadFormat === 'custom' && (
@@ -3335,6 +3553,32 @@ export default function ThumbnailManagerView() {
                             </div>
                           )}
 
+                          {/* Multi-Provider Live Balance Table (CHECK_BALANCE allProviders) */}
+                          {Array.isArray(parsed.executed.balances) && parsed.executed.balances.length > 0 && (
+                            <div style={{ marginTop: '10px', overflowX: 'auto', borderRadius: '6px', border: '1px solid var(--admin-border-glass)', background: 'rgba(0,0,0,0.25)' }}>
+                              <table style={{ width: '100%', fontSize: '11px', borderCollapse: 'collapse', textAlign: 'left' }}>
+                                <thead>
+                                  <tr style={{ background: 'rgba(255,255,255,0.06)', borderBottom: '1px solid var(--admin-border-glass)' }}>
+                                    <th style={{ padding: '6px 10px' }}>Provider</th>
+                                    <th style={{ padding: '6px 10px' }}>Key</th>
+                                    <th style={{ padding: '6px 10px' }}>Balance</th>
+                                    <th style={{ padding: '6px 10px' }}>Status</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {parsed.executed.balances.map((b, bIdx) => (
+                                    <tr key={bIdx} style={{ borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
+                                      <td style={{ padding: '5px 10px', fontWeight: 700 }}>{b.provider}</td>
+                                      <td style={{ padding: '5px 10px', fontFamily: 'monospace', color: 'var(--admin-text-sub)' }}>{b.keyMasked || '-'}</td>
+                                      <td style={{ padding: '5px 10px', color: '#38bdf8', fontWeight: 600 }}>{b.balanceFormatted}</td>
+                                      <td style={{ padding: '5px 10px', fontWeight: 700, color: b.status === 'active' ? '#10b981' : (b.status === 'low' ? '#f59e0b' : '#ef4444') }}>{(b.status || '').toUpperCase()}</td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
+
                           {/* Live Discovered Models Chips & Structured Pricing Table */}
                           {parsed.executed.models && Array.isArray(parsed.executed.models) && (
                             <div style={{ marginTop: '12px' }}>
@@ -3452,15 +3696,14 @@ export default function ThumbnailManagerView() {
             <div style={{ fontSize: '11px', fontWeight: 800, color: 'var(--admin-text-sub)', textTransform: 'uppercase', marginBottom: '10px' }}>⚡ Copilot Autonomous Directives & Presets:</div>
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
               {[
+                { label: '💰 Check All Provider Balances', prompt: 'Check the live credit balance and key status for all configured providers right now.' },
                 { label: '📊 List Studio Models by Provider', prompt: 'List all the models currently configured in the studio database grouped by provider with their resolution prices.' },
-                { label: '🔍 Segregate Models (T2I & I2I)', prompt: 'Segregate all models in the studio into text-to-image and image-to-image categories with accurate badge indicators.' },
-                { label: '💰 Check Resolution Pricing', prompt: 'Show me the credit pricing for all models across 1K, 2K, and 4K resolutions.' },
-                { label: '🔄 Provider Rotation & Priority', prompt: 'What is our current provider failover priority chain and active primary engine?' },
-                { label: '⚡ Configure Fal.ai', prompt: 'I want to add Fal.ai as a provider. Their API uses Authorization: Key <KEY>, the generation endpoint for FLUX Schnell is POST https://queue.fal.run/fal-ai/flux/schnell. It is async — returns request_id, polling URL is https://queue.fal.run/fal-ai/flux/schnell/requests/{request_id}/status and completed when status == "COMPLETED", result at images[0].url.' },
-                { label: '🎨 Configure Ideogram', prompt: 'Configure Ideogram AI. API endpoint: POST https://api.ideogram.ai/generate. Headers: Api-Key: <KEY>. It is synchronous and returns images[0].url. The models are ideogram-v2 and ideogram-v2-turbo. Balance check: GET https://api.ideogram.ai/manage/api/account returns credit_balance.' },
-                { label: '🔵 Configure Stability AI', prompt: 'Add Stability AI. Endpoint: POST https://api.stability.ai/v2beta/stable-image/generate/ultra. Auth: Authorization: Bearer <KEY>. It returns a base64 image directly in the response body. The model is stable-ultra.' },
-                { label: '🟢 OpenAI Compatible', prompt: 'I have a custom OpenAI-compatible API at https://my-custom-api.com/v1/images/generations. It uses Bearer auth and returns data[0].url. Set it up as "My Custom API".' },
-                { label: '🔄 Configure Replicate', prompt: 'Configure Replicate API. Auth: Bearer. Endpoint is POST https://api.replicate.com/v1/models/{owner}/{model}/predictions. It is async — returns id, poll at GET https://api.replicate.com/v1/predictions/{id}, succeeded when status == "succeeded", image at output[0].' }
+                { label: '💲 Update Multiplier / Pricing', prompt: 'Show current global billing multipliers (1K/2K/4K, globalMultiplier, promptEnhancerCredits, youtubeAttachCredits) so I can adjust them.' },
+                { label: '🔄 Failover Priority & Primary', prompt: 'Show our current active primary provider and complete fallbackChain order.' },
+                { label: '🔑 Add / Remove Provider API Key', prompt: 'Add this API key to kovapi.com: sk-YOUR_NEW_KEY' },
+                { label: '🔍 Segregate Models (T2I & I2I)', prompt: 'Segregate all models in the studio into text-to-image and image-to-image categories cleanly.' },
+                { label: '🎨 Configure Custom REST Provider', prompt: 'Configure Ideogram AI. API endpoint: POST https://api.ideogram.ai/generate. Headers: Api-Key: <KEY>. It is synchronous and returns images[0].url. Balance check: GET https://api.ideogram.ai/manage/api/account.' },
+                { label: '🧪 Live Test KovAPI / Any Provider', prompt: 'Run a live test generation on kovapi.com using gpt-image-2.6-ext with prompt: Cinematic YouTube thumbnail of a glowing diamond vault.' }
               ].map(q => (
                 <button key={q.label} type="button" className="admin-btn admin-btn-sm" style={{ fontSize: '11px', fontWeight: 600 }} onClick={() => setArchitectInput(q.prompt)}>
                   {q.label}
@@ -3512,11 +3755,12 @@ export default function ThumbnailManagerView() {
               </div>
               <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                 {[
-                  { id: 'openai', label: '🌐 OpenAI Compatible (DALL-E)' },
-                  { id: 'kie', label: '⚡ Kie.ai Async Task' },
-                  { id: 'together', label: '🧠 Together AI Sync' },
-                  { id: 'fal', label: '🚀 Fal.ai Queue' },
-                  { id: 'replicate', label: '🔄 Replicate Predictions' }
+                  { id: 'kovapi', label: '💎 KovAPI Async' },
+                  { id: 'reapi', label: '🔷 reAPI Async' },
+                  { id: 'kie', label: '⚡ Kie.ai Async' },
+                  { id: 'wavespeed', label: '🌊 WaveSpeed v3' },
+                  { id: 'crun', label: '🪙 Crun AI' },
+                  { id: 'openai', label: '🌐 OpenAI Compatible' }
                 ].map(tpl => (
                   <button
                     key={tpl.id}
@@ -3607,7 +3851,7 @@ export default function ThumbnailManagerView() {
                     style={{ width: '100%', fontSize: '12px' }}
                   >
                     <option value="Bearer">Authorization: Bearer &lt;KEY&gt;</option>
-                    <option value="Key">Authorization: Key &lt;KEY&gt; (Fal.ai)</option>
+                    <option value="Key">Authorization: Key &lt;KEY&gt;</option>
                     <option value="Token">Authorization: Token &lt;KEY&gt;</option>
                     <option value="x-api-key">x-api-key: &lt;KEY&gt;</option>
                     <option value="Custom">Custom Header</option>
@@ -3693,10 +3937,18 @@ export default function ThumbnailManagerView() {
                       className="admin-input"
                       style={{ width: '100%', fontSize: '12px' }}
                     >
-                      <option value="openai">OpenAI Format (model, prompt, size, n)</option>
+                      <option value="kovapi">KovAPI Async Format</option>
+                      <option value="reapi">reAPI Async Format</option>
                       <option value="kie">Kie.ai Format (model, input: &#123; prompt, aspect_ratio, resolution &#125;)</option>
-                      <option value="fal">Fal.ai Format (prompt, image_size, num_inference_steps)</option>
-                      <option value="replicate">Replicate Format (input: &#123; prompt, aspect_ratio &#125;)</option>
+                      <option value="nanobanana">NanoBanana API Format</option>
+                      <option value="renderful">Renderful AI Format</option>
+                      <option value="beatapi">BeatAPI Format</option>
+                      <option value="evolink">EvoLink AI Format</option>
+                      <option value="wavespeed">WaveSpeed v3 Format</option>
+                      <option value="crun">Crun AI Format</option>
+                      <option value="youbot">You.bot Format</option>
+                      <option value="fastrouter">FastRouter Format</option>
+                      <option value="openai">OpenAI Compatible (model, prompt, size, n)</option>
                       <option value="custom">Custom JSON Payload Template</option>
                     </select>
                   </div>
@@ -4120,10 +4372,12 @@ export default function ThumbnailManagerView() {
                     {/* 1-Click Endpoint Templates in Add Model Modal */}
                     <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', marginBottom: '2px' }}>
                       {[
-                        { label: '🌐 OpenAI Sync', fmt: 'openai', method: 'POST', url: 'https://api.openai.com/v1/images/generations' },
-                        { label: '🚀 Fal Queue', fmt: 'fal', method: 'POST', url: `https://queue.fal.run/${newModel.providerModelId || newModel.id || 'model'}` },
-                        { label: '🔄 Replicate', fmt: 'replicate', method: 'POST', url: `https://api.replicate.com/v1/models/${newModel.providerModelId || newModel.id || 'model'}/predictions` },
+                        { label: '💎 KovAPI', fmt: 'kovapi', method: 'POST', url: 'https://kovapi.com/v1/images/generations' },
+                        { label: '🔷 reAPI', fmt: 'reapi', method: 'POST', url: 'https://api.reapi.ai/v1/images/generations' },
                         { label: '⚡ Kie.ai', fmt: 'kie', method: 'POST', url: 'https://api.kie.ai/api/v1/jobs/createTask' },
+                        { label: '🍌 NanoBanana', fmt: 'nanobanana', method: 'POST', url: 'https://api.nanobananaapi.ai/api/v1/nanobanana/generate-2' },
+                        { label: '🌊 WaveSpeed', fmt: 'wavespeed', method: 'POST', url: `https://api.wavespeed.ai/api/v3/${newModel.providerModelId || newModel.id || 'model'}` },
+                        { label: '🌐 OpenAI Sync', fmt: 'openai', method: 'POST', url: 'https://api.openai.com/v1/images/generations' },
                         { label: '⚙️ Custom', fmt: 'custom', method: 'POST', url: '' }
                       ].map(tpl => (
                         <button
@@ -4167,7 +4421,7 @@ export default function ThumbnailManagerView() {
                         <label style={{ fontSize: '9.5px', color: 'var(--admin-text-sub)', display: 'block', marginBottom: '2px' }}>Custom Generation URL:</label>
                         <input
                           type="text"
-                          placeholder="https://queue.fal.run/fal-ai/flux/schnell"
+                          placeholder="https://kovapi.com/v1/images/generations"
                           value={newModel.endpointOverride?.generateUrl || ''}
                           onChange={e => setNewModel({
                             ...newModel,
@@ -4187,12 +4441,20 @@ export default function ThumbnailManagerView() {
                           endpointOverride: { ...(newModel.endpointOverride || {}), payloadFormat: e.target.value }
                         })}
                         className="admin-input"
-                        style={{ fontSize: '11px', width: '160px' }}
+                        style={{ fontSize: '11px', width: '210px' }}
                       >
-                        <option value="openai">OpenAI Compatible</option>
+                        <option value="kovapi">KovAPI Format</option>
+                        <option value="reapi">reAPI Format</option>
                         <option value="kie">Kie.ai Format</option>
-                        <option value="fal">Fal.ai Queue</option>
-                        <option value="replicate">Replicate</option>
+                        <option value="nanobanana">NanoBanana Format</option>
+                        <option value="renderful">Renderful Format</option>
+                        <option value="beatapi">BeatAPI Format</option>
+                        <option value="evolink">EvoLink Format</option>
+                        <option value="wavespeed">WaveSpeed Format</option>
+                        <option value="crun">Crun AI Format</option>
+                        <option value="youbot">You.bot Format</option>
+                        <option value="fastrouter">FastRouter Format</option>
+                        <option value="openai">OpenAI Compatible</option>
                         <option value="custom">Custom JSON Template</option>
                       </select>
                     </div>

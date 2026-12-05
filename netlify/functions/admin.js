@@ -26,17 +26,663 @@ import {
   verifyModalHmac,
   signModalHeaders
 } from './lib/billing-engine.js';
+import {
+  DEFAULT_PROVIDER_CONFIGS,
+  PROVIDER_FALLBACK_ORDER,
+  getProviderDef as getSharedProviderDef,
+  getAuthHeaders as getSharedAuthHeaders,
+  buildRequestPayload as buildSharedRequestPayload,
+  getValueByPath as getSharedValueByPath,
+  resolveImageOutputToUrl,
+  extractTaskIdFromResponse,
+  extractAsyncPollResult
+} from './thumbnail.js';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'bang-ai-jwt-production-secret-9a8b7c6d5e4f3a2b1c0';
 const ADMIN_TOKEN_EXPIRY_MS = 24 * 60 * 60 * 1000; // 24 Hours
 
-// Master Admin Credentials
-const MASTER_ADMIN_USERNAME = '@SuzainkhanSK';
-const MASTER_ADMIN_PASSWORD_HASH = crypto.pbkdf2Sync('@NotHumanX6361', 'bangai_admin_salt_2026', 100000, 64, 'sha512').toString('hex');
+// Retired providers removed permanently from defaults
+const LEGACY_REMOVED_PROVIDERS = new Set(['fal.ai', 'replicate', 'together']);
 
-// Netlify PAT for Cloud operations
-const NETLIFY_PAT = process.env.NETLIFY_AUTH_TOKEN || 'nfp_7Z5esSMpHpokxhFRtXWBHJSdxYza52YZeb21';
-const NETLIFY_SITE_ID = 'b90bd60d-9556-434d-ac57-b32eaf76233e';
+// Shared helper: Verify API key & read live credit/USD balance across all 14 built-in + custom providers
+async function checkProviderKeyBalanceHelper({ db, provider = 'kovapi.com', key, overrideConfig = {} }) {
+  const trimmedKey = String(key || '').trim();
+  const maskedKey = trimmedKey.length > 8 ? `${trimmedKey.slice(0, 4)}...${trimmedKey.slice(-4)}` : '****';
+  if (!trimmedKey) {
+    return {
+      success: false,
+      provider,
+      keyMasked: maskedKey,
+      balance: 0,
+      balanceFormatted: 'Missing Key',
+      status: 'invalid',
+      details: 'Missing API key to check',
+      lastChecked: new Date().toISOString()
+    };
+  }
+
+  let sysDoc = null;
+  try {
+    sysDoc = await db.collection('system_config').findOne({ _id: 'thumbnail_configuration' });
+  } catch {}
+
+  const baseDef = getSharedProviderDef(sysDoc, null, provider);
+  const effectiveDef = {
+    ...baseDef,
+    ...(overrideConfig.authHeaderType ? { authHeaderType: overrideConfig.authHeaderType } : {}),
+    ...(overrideConfig.customHeaderName ? { customHeaderName: overrideConfig.customHeaderName } : {}),
+    ...(overrideConfig.authPrefix !== undefined && overrideConfig.authPrefix !== null ? { authPrefix: overrideConfig.authPrefix } : {}),
+    ...(overrideConfig.baseUrl ? { baseUrl: overrideConfig.baseUrl } : {})
+  };
+
+  let effectiveBalanceUrl = overrideConfig.balanceUrl || effectiveDef.balanceUrl;
+  let effectiveMethod = overrideConfig.balanceMethod || effectiveDef.balanceMethod || 'GET';
+  let effectiveValuePath = overrideConfig.balanceValuePath || effectiveDef.balanceValuePath || 'data';
+  let effectiveUnit = overrideConfig.balanceUnit || effectiveDef.balanceUnit || 'Credits';
+
+  if (provider === 'topview.ai' || provider === 'topview' || (effectiveBalanceUrl && effectiveBalanceUrl.includes('topview.ai'))) {
+    effectiveBalanceUrl = 'https://platform-backend.topview.ai/api/v1/predictions/quote';
+    effectiveMethod = 'POST';
+    effectiveValuePath = 'data.reserveUsd';
+    effectiveUnit = 'USD';
+  }
+
+  let balance = 0;
+  let balanceFormatted = 'Unknown';
+  let status = 'unknown';
+  let details = '';
+
+  const headers = getSharedAuthHeaders(effectiveDef, trimmedKey);
+
+  try {
+    // 1. KovAPI (/v1/usage -> balance.usd & balance.credits)
+    if (provider === 'kovapi.com' || effectiveBalanceUrl?.includes('kovapi.com')) {
+      const res = await fetch(effectiveBalanceUrl || 'https://kovapi.com/v1/usage', {
+        headers,
+        signal: AbortSignal.timeout(10000)
+      });
+      if (res.status === 200) {
+        const j = await res.json().catch(() => ({}));
+        const usd = Number(j.balance?.usd ?? j.total_available ?? 0);
+        const credits = Number(j.balance?.credits ?? Math.round(usd * 200));
+        balance = usd;
+        balanceFormatted = `$${usd.toFixed(4)} USD (${credits} cr)`;
+        status = usd > 0.05 ? 'active' : (usd > 0 ? 'low' : 'exhausted');
+        details = `KovAPI balance verified: $${usd.toFixed(4)} USD (${credits} credits)`;
+      } else if (res.status === 401 || res.status === 403) {
+        status = 'invalid';
+        details = `Invalid KovAPI Key (HTTP ${res.status})`;
+      } else if (res.status === 402 || res.status === 429) {
+        status = 'exhausted';
+        details = `KovAPI credit exhausted / rate-limited (HTTP ${res.status})`;
+      } else {
+        status = 'unknown';
+        details = `KovAPI returned HTTP ${res.status}`;
+      }
+    }
+    // 2. reAPI (/v1/balance -> balance)
+    else if (provider === 'reapi.ai' || effectiveBalanceUrl?.includes('reapi.ai')) {
+      const res = await fetch(effectiveBalanceUrl || 'https://api.reapi.ai/v1/balance', {
+        headers,
+        signal: AbortSignal.timeout(10000)
+      });
+      const j = await res.json().catch(() => ({}));
+      if (res.status === 200) {
+        const val = Number(j.balance ?? 0);
+        balance = val;
+        balanceFormatted = `${val} Credits`;
+        status = val > 5 ? 'active' : (val > 0 ? 'low' : 'exhausted');
+        details = `reAPI balance verified: ${val} credits`;
+      } else if (res.status === 401 || res.status === 403) {
+        status = 'invalid';
+        details = j.detail || `Invalid reAPI Key (HTTP ${res.status})`;
+      } else {
+        status = 'exhausted';
+        details = j.detail || `HTTP ${res.status}`;
+      }
+    }
+    // 3. Kie.ai (/api/v1/chat/credit -> data)
+    else if (provider === 'kie.ai') {
+      const res = await fetch('https://api.kie.ai/api/v1/chat/credit', {
+        headers: { 'Authorization': `Bearer ${trimmedKey}` },
+        signal: AbortSignal.timeout(10000)
+      });
+      if (res.status === 200) {
+        const j = await res.json().catch(() => ({}));
+        const val = typeof j.data === 'number' ? j.data : (parseFloat(j.data) || 0);
+        balance = val;
+        balanceFormatted = `${val} Credits`;
+        status = val > 5 ? 'active' : (val > 0 ? 'low' : 'exhausted');
+        details = `Kie.ai balance verified: ${val} credits`;
+      } else if (res.status === 401 || res.status === 403) {
+        status = 'invalid';
+        details = `Invalid Kie.ai API Key (HTTP ${res.status})`;
+      } else {
+        status = 'exhausted';
+        details = `HTTP ${res.status}`;
+      }
+    }
+    // 4. NanoBanana API (/api/v1/common/credit -> data)
+    else if (provider === 'nanobananaapi.ai' || effectiveBalanceUrl?.includes('nanobananaapi.ai')) {
+      const res = await fetch(effectiveBalanceUrl || 'https://api.nanobananaapi.ai/api/v1/common/credit', {
+        headers,
+        signal: AbortSignal.timeout(10000)
+      });
+      const j = await res.json().catch(() => ({}));
+      if (res.status === 200 && (j.code === 200 || j.data !== undefined)) {
+        const val = parseFloat(j.data) || 0;
+        balance = val;
+        balanceFormatted = `${val} Credits`;
+        status = val > 5 ? 'active' : (val > 0 ? 'low' : 'exhausted');
+        details = `NanoBanana balance verified: ${val} credits`;
+      } else if (res.status === 401 || res.status === 403 || j.code === 401) {
+        status = 'invalid';
+        details = j.msg || `Invalid NanoBanana API Key (HTTP ${res.status})`;
+      } else {
+        status = 'exhausted';
+        details = j.msg || `HTTP ${res.status}`;
+      }
+    }
+    // 5. Renderful AI (/api/v1/account/balance or /agents/balance for rf_ keys)
+    else if (provider === 'renderful.ai' || effectiveBalanceUrl?.includes('renderful.ai')) {
+      const rfUrl = trimmedKey.startsWith('rf_')
+        ? 'https://api.renderful.ai/api/v1/agents/balance'
+        : (effectiveBalanceUrl || 'https://api.renderful.ai/api/v1/account/balance');
+      const res = await fetch(rfUrl, { headers, signal: AbortSignal.timeout(10000) });
+      const j = await res.json().catch(() => ({}));
+      if (res.status === 200) {
+        const usd = parseFloat(j.balance_available ?? j.balance ?? 0) || 0;
+        balance = usd;
+        balanceFormatted = `$${usd.toFixed(4)} ${j.currency || 'USD'}`;
+        status = usd > 0.05 ? 'active' : (usd > 0 ? 'low' : 'exhausted');
+        details = `Renderful AI balance verified: $${usd.toFixed(4)} ${j.currency || 'USD'}`;
+      } else if (res.status === 401 || res.status === 403) {
+        status = 'invalid';
+        details = j.error || j.message || `Invalid Renderful Key (HTTP ${res.status})`;
+      } else {
+        status = 'unknown';
+        details = j.error || `Renderful returned HTTP ${res.status}`;
+      }
+    }
+    // 6. BeatAPI (/v1/usage -> data.credit_balance)
+    else if (provider === 'beatapi.io' || effectiveBalanceUrl?.includes('beatapi.io')) {
+      const res = await fetch('https://api.beatapi.io/v1/usage', {
+        headers,
+        signal: AbortSignal.timeout(10000)
+      });
+      const j = await res.json().catch(() => ({}));
+      if (res.status === 200) {
+        const usd = parseFloat(j.data?.credit_balance ?? j.credit_balance ?? 0) || 0;
+        balance = usd;
+        balanceFormatted = `$${usd.toFixed(4)} USD`;
+        status = usd > 0.05 ? 'active' : (usd > 0 ? 'low' : 'exhausted');
+        details = `BeatAPI balance verified: $${usd.toFixed(4)} USD`;
+      } else if (res.status === 401 || res.status === 403) {
+        status = 'invalid';
+        details = j.error?.message || `Invalid BeatAPI Key (HTTP ${res.status})`;
+      } else {
+        status = 'exhausted';
+        details = j.error?.message || `HTTP ${res.status}`;
+      }
+    }
+    // 7. EvoLink AI (/v1/credits -> data.user.remaining_credits)
+    else if (provider === 'evolink.ai' || effectiveBalanceUrl?.includes('evolink.ai')) {
+      const res = await fetch(effectiveBalanceUrl || 'https://api.evolink.ai/v1/credits', {
+        headers,
+        signal: AbortSignal.timeout(10000)
+      });
+      const j = await res.json().catch(() => ({}));
+      if (res.status === 200) {
+        const val = parseFloat(j.data?.user?.remaining_credits ?? j.data?.token?.remaining_credits ?? j.credits ?? 0) || 0;
+        balance = val;
+        balanceFormatted = `${val} Credits`;
+        status = val > 5 ? 'active' : (val > 0 ? 'low' : 'exhausted');
+        details = `EvoLink balance verified: ${val} credits`;
+      } else if (res.status === 401 || res.status === 403) {
+        status = 'invalid';
+        details = j.error?.message || j.message || `Invalid EvoLink API Key (HTTP ${res.status})`;
+      } else {
+        status = 'exhausted';
+        details = j.error?.message || `HTTP ${res.status}`;
+      }
+    }
+    // 8. WaveSpeed AI (/api/v3/balance -> data.balance)
+    else if (provider === 'wavespeed.ai' || effectiveBalanceUrl?.includes('wavespeed.ai')) {
+      const res = await fetch(effectiveBalanceUrl || 'https://api.wavespeed.ai/api/v3/balance', {
+        headers,
+        signal: AbortSignal.timeout(10000)
+      });
+      const j = await res.json().catch(() => ({}));
+      if (res.status === 200) {
+        const usd = parseFloat(j.data?.balance ?? j.balance ?? 0) || 0;
+        balance = usd;
+        balanceFormatted = `$${usd.toFixed(4)} USD`;
+        status = usd > 0.05 ? 'active' : (usd > 0 ? 'low' : 'exhausted');
+        details = `WaveSpeed AI balance verified: $${usd.toFixed(4)} USD`;
+      } else if (res.status === 401 || res.status === 403) {
+        status = 'invalid';
+        details = j.message || `Invalid WaveSpeed Key (HTTP ${res.status})`;
+      } else {
+        status = 'exhausted';
+        details = j.message || `HTTP ${res.status}`;
+      }
+    }
+    // 9. Crun AI (/api/v1/client/account/balance with x-api-key header)
+    else if (provider === 'crun.ai' || effectiveBalanceUrl?.includes('crun.ai')) {
+      const res = await fetch(effectiveBalanceUrl || 'https://api.crun.ai/api/v1/client/account/balance', {
+        headers: { 'x-api-key': trimmedKey, 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(10000)
+      });
+      const j = await res.json().catch(() => ({}));
+      if (res.status === 200 && (j.code === 200 || j.data?.balance !== undefined)) {
+        const val = parseFloat(j.data?.balance ?? 0) || 0;
+        balance = val;
+        balanceFormatted = `${val} Credits`;
+        status = val > 5 ? 'active' : (val > 0 ? 'low' : 'exhausted');
+        details = `Crun AI balance verified: ${val} credits`;
+      } else if (res.status === 401 || res.status === 403) {
+        status = 'invalid';
+        details = j.msg || j.message || `Invalid Crun API Key (HTTP ${res.status})`;
+      } else {
+        status = 'exhausted';
+        details = j.msg || `HTTP ${res.status}`;
+      }
+    }
+    // 10. You.bot (/api/v1/credits -> credits)
+    else if (provider === 'you.bot' || effectiveBalanceUrl?.includes('you.bot')) {
+      const res = await fetch(effectiveBalanceUrl || 'https://you.bot/api/v1/credits', {
+        headers,
+        signal: AbortSignal.timeout(10000)
+      });
+      const j = await res.json().catch(() => ({}));
+      if (res.status === 200) {
+        const val = parseFloat(j.credits ?? 0) || 0;
+        balance = val;
+        balanceFormatted = `${val} Credits`;
+        status = val > 2 ? 'active' : (val > 0 ? 'low' : 'exhausted');
+        details = `You.bot balance verified: ${val} credits`;
+      } else if (res.status === 401 || res.status === 403) {
+        status = 'invalid';
+        details = j.error || `Invalid You.bot Key (HTTP ${res.status})`;
+      } else {
+        status = 'exhausted';
+        details = j.error || `HTTP ${res.status}`;
+      }
+    }
+    // 11. FastRouter (No public GET balance API; authenticated probe differentiates valid vs invalid vs exhausted)
+    else if (provider === 'fastrouter.ai' || effectiveBalanceUrl?.includes('fastrouter.ai')) {
+      const res = await fetch('https://api.fastrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${trimmedKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: '__bangai_key_probe__', messages: [{ role: 'user', content: 'hi' }], max_tokens: 1 }),
+        signal: AbortSignal.timeout(10000)
+      });
+      const j = await res.json().catch(() => ({}));
+      const errCode = String(j.error?.code || '').toLowerCase();
+      if (res.status === 401 || res.status === 403 || errCode === 'invalid_api_key') {
+        status = 'invalid';
+        details = j.error?.message || `Invalid FastRouter API Key (HTTP ${res.status})`;
+      } else if (res.status === 402 || /insufficient|credit|balance/i.test(j.error?.message || '')) {
+        balance = 0;
+        status = 'exhausted';
+        balanceFormatted = 'Exhausted ($0)';
+        details = j.error?.message || 'FastRouter credits exhausted (HTTP 402)';
+      } else {
+        balance = 100;
+        status = 'active';
+        balanceFormatted = 'Active (Verified)';
+        details = 'FastRouter key authenticated & operational (FastRouter dashboard manages USD balance)';
+      }
+    }
+    // 12. OpenAI Compatible (/models auth check)
+    else if (provider === 'openai') {
+      const apiBase = overrideConfig.baseUrl || effectiveDef.baseUrl || 'https://api.openai.com/v1';
+      const res = await fetch(`${apiBase}/models`, {
+        headers: { 'Authorization': `Bearer ${trimmedKey}` },
+        signal: AbortSignal.timeout(10000)
+      });
+      if (res.status === 200) {
+        status = 'active';
+        balance = 100;
+        balanceFormatted = 'Active / Operational';
+        details = 'OpenAI Compatible Key Authenticated';
+      } else {
+        status = 'invalid';
+        details = `OpenAI error (HTTP ${res.status})`;
+      }
+    }
+    // 13. Wizzx, Topview, & Any Generic Custom Provider
+    else if (effectiveBalanceUrl) {
+      const isPost = effectiveMethod === 'POST' || effectiveBalanceUrl.includes('predictions/quote');
+      let checkBody;
+      if (isPost) {
+        checkBody = effectiveBalanceUrl.includes('predictions/quote')
+          ? JSON.stringify({ modelKey: effectiveDef.defaultModel || 'bytedance/seedream-v5.0-pro', input: { prompt: 'health-check' } })
+          : JSON.stringify(effectiveDef.balancePayload || {});
+      }
+      const res = await fetch(effectiveBalanceUrl, {
+        method: isPost ? 'POST' : 'GET',
+        headers,
+        body: checkBody,
+        signal: AbortSignal.timeout(10000)
+      });
+      if (res.status === 200) {
+        const j = await res.json().catch(() => ({}));
+        const cur = getSharedValueByPath(j, effectiveValuePath || 'data');
+        const usdEq = j.data?.usd_equivalent != null ? ` ($${j.data.usd_equivalent} USD)` : '';
+        if (typeof cur === 'number' || (!isNaN(parseFloat(cur)) && isFinite(cur))) {
+          const numVal = parseFloat(cur);
+          balance = numVal;
+          const isUsd = (effectiveUnit || '').toUpperCase() === 'USD' || effectiveBalanceUrl.includes('topview.ai');
+          balanceFormatted = isUsd ? `$${numVal.toFixed(4)} USD` : `${numVal} ${effectiveUnit}${usdEq}`;
+          status = numVal > 0 ? 'active' : 'exhausted';
+          details = `${effectiveDef.name || provider} verified: ${balanceFormatted}`;
+        } else if (typeof cur === 'string') {
+          status = 'active';
+          balanceFormatted = cur;
+          details = 'Balance response: ' + cur;
+        } else {
+          balance = 100;
+          status = 'active';
+          balanceFormatted = effectiveBalanceUrl.includes('topview.ai') ? 'Active / Operational' : 'Active / Verified';
+          details = effectiveBalanceUrl.includes('topview.ai')
+            ? 'Topview AI verified: Key active & operational (Pay-as-you-go)'
+            : 'Key verified via endpoint HTTP 200';
+        }
+      } else if (res.status === 401 || res.status === 403) {
+        status = 'invalid';
+        details = `Invalid API Key (HTTP ${res.status})`;
+      } else if (res.status === 402 || res.status === 429) {
+        status = 'exhausted';
+        details = `Balance exhausted / Rate limited (HTTP ${res.status})`;
+      } else {
+        status = 'unknown';
+        details = `Endpoint returned HTTP ${res.status}`;
+      }
+    } else {
+      status = 'active';
+      balanceFormatted = 'Configured';
+      details = 'Provider key saved in vault';
+    }
+  } catch (err) {
+    status = 'invalid';
+    details = err.message || 'Check request failed';
+  }
+
+  return {
+    success: true,
+    provider,
+    keyMasked: maskedKey,
+    balance,
+    balanceFormatted,
+    status,
+    details,
+    lastChecked: new Date().toISOString()
+  };
+}
+
+// Shared helper: Live test image generation across all 14 built-in + custom providers
+async function runTestGenerationHelper({
+  db,
+  provider = 'kovapi.com',
+  model = '',
+  prompt = 'Cinematic 4K YouTube thumbnail of a creator inside a glowing golden vault, dramatic rim lighting',
+  aspectRatio = '16:9',
+  resolution = '1K',
+  apiKey = null,
+  imageUrl = null,
+  maxPollAttempts = 12,
+  pollDelayMs = 1500
+}) {
+  const [configDoc, keysDoc] = await Promise.all([
+    db.collection('system_config').findOne({ _id: 'thumbnail_configuration' }).catch(() => null),
+    db.collection('api_keys').findOne({ _id: 'thumbnail_keys' }).catch(() => null)
+  ]);
+
+  const allModels = configDoc?.models || [];
+  const normModel = String(model || '').toLowerCase().trim();
+  let foundModel = null;
+  if (normModel) {
+    foundModel = allModels.find(
+      m => m.id?.toLowerCase() === normModel ||
+        m.providerModelId?.toLowerCase() === normModel ||
+        m.name?.toLowerCase() === normModel
+    ) || allModels.find(
+      m => m.id?.toLowerCase().includes(normModel) ||
+        m.providerModelId?.toLowerCase().includes(normModel) ||
+        m.name?.toLowerCase().includes(normModel)
+    );
+  }
+
+  const effectiveProvider = provider || foundModel?.provider || configDoc?.activeProvider || 'kovapi.com';
+  const providerDef = getSharedProviderDef(configDoc, keysDoc, effectiveProvider);
+  const provKeys = keysDoc?.providers?.[effectiveProvider]?.keys || (effectiveProvider === 'kie.ai' ? keysDoc?.pool : []);
+  const rawFirstKey = provKeys?.[0];
+  const vaultKey = typeof rawFirstKey === 'string' ? rawFirstKey.trim() : rawFirstKey?.key;
+  const keyToUse = (apiKey && String(apiKey).trim()) || vaultKey;
+
+  if (!keyToUse) {
+    return {
+      success: false,
+      providerUsed: effectiveProvider,
+      error: `No active API key found for provider '${effectiveProvider}'. Please add a key in the vault.`
+    };
+  }
+
+  const resolvedModel = (foundModel?.provider === effectiveProvider ? (foundModel.providerModelId || foundModel.id) : null)
+    || model
+    || providerDef.defaultModel
+    || 'gpt-image-2.6-ext';
+  const modelDisplayName = foundModel?.name || resolvedModel;
+
+  const modelOverride = (foundModel?.provider === effectiveProvider && foundModel?.endpointOverride?.enabled)
+    ? foundModel.endpointOverride
+    : null;
+  const effectiveDef = modelOverride ? { ...providerDef, ...modelOverride } : providerDef;
+
+  const safeSlug = resolvedModel.split('/').map(encodeURIComponent).join('/');
+  const submitUrl = (effectiveDef.generateUrl || `${effectiveDef.baseUrl || 'https://api.openai.com/v1'}/images/generations`)
+    .replace(/\{\{model\}\}/g, safeSlug)
+    .replace(/\{\{modelId\}\}/g, safeSlug)
+    .replace(/\{modelId\}/g, safeSlug)
+    .replace(/\{model\}/g, safeSlug);
+
+  const isI2I = foundModel?.type === 'image-to-image' || /edit|image-to-image|kontext/i.test(resolvedModel);
+  const refImg = imageUrl || (isI2I ? 'https://tempfile.redpandaai.co/kieai/12104236/images/test.png' : null);
+
+  const payload = buildSharedRequestPayload(effectiveDef, {
+    model: resolvedModel,
+    prompt,
+    aspectRatio,
+    resolution,
+    imageUrl: refImg,
+    width: aspectRatio === '9:16' ? 768 : 1024,
+    height: aspectRatio === '9:16' ? 1024 : 768,
+    modelObj: foundModel
+  });
+  const headers = getSharedAuthHeaders(effectiveDef, keyToUse);
+  const startTime = Date.now();
+  let taskId = null;
+
+  try {
+    const sRes = await fetch(submitUrl, {
+      method: effectiveDef.generateMethod || 'POST',
+      headers,
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(18000)
+    });
+    const sJson = await sRes.json().catch(() => ({}));
+    const sErr = sJson.error?.message || sJson.message || sJson.msg || (typeof sJson.error === 'string' ? sJson.error : null);
+
+    if (!sRes.ok) {
+      return {
+        success: false,
+        providerUsed: effectiveProvider,
+        resolvedModel,
+        modelDisplayName,
+        error: sErr || `HTTP ${sRes.status}`,
+        costTime: Math.round((Date.now() - startTime) / 1000)
+      };
+    }
+
+    const syncUrl = await resolveImageOutputToUrl(sJson, effectiveDef, keysDoc);
+    if (syncUrl) {
+      return {
+        success: true,
+        state: 'success',
+        imageUrl: syncUrl,
+        taskId: `sync-${Date.now()}`,
+        providerUsed: effectiveProvider,
+        resolvedModel,
+        modelDisplayName,
+        costTime: Math.round((Date.now() - startTime) / 1000)
+      };
+    }
+
+    taskId = extractTaskIdFromResponse(sJson, effectiveDef);
+    if (!taskId) {
+      return {
+        success: false,
+        providerUsed: effectiveProvider,
+        resolvedModel,
+        modelDisplayName,
+        error: sErr || 'No task ID or direct image URL returned',
+        costTime: Math.round((Date.now() - startTime) / 1000)
+      };
+    }
+
+    const pollUrl = (effectiveDef.pollUrlTemplate || 'https://api.kie.ai/api/v1/jobs/recordInfo?taskId={{taskId}}')
+      .replace(/\{\{taskId\}\}/g, encodeURIComponent(taskId))
+      .replace(/\{taskId\}/g, encodeURIComponent(taskId))
+      .replace(/\{\{model\}\}/g, encodeURIComponent(resolvedModel));
+
+    for (let i = 0; i < maxPollAttempts; i++) {
+      await new Promise(r => setTimeout(r, pollDelayMs));
+      let pJson = {};
+      try {
+        const pRes = await fetch(pollUrl, { headers, signal: AbortSignal.timeout(10000) });
+        pJson = await pRes.json().catch(() => ({}));
+      } catch {
+        continue;
+      }
+      const parsed = await extractAsyncPollResult(pJson, effectiveDef, keysDoc);
+      if (parsed.state === 'success' && parsed.resultUrl) {
+        return {
+          success: true,
+          state: 'success',
+          imageUrl: parsed.resultUrl,
+          taskId,
+          providerUsed: effectiveProvider,
+          resolvedModel,
+          modelDisplayName,
+          costTime: Math.round((Date.now() - startTime) / 1000)
+        };
+      }
+      if (parsed.state === 'failed') {
+        return {
+          success: false,
+          state: 'failed',
+          taskId,
+          providerUsed: effectiveProvider,
+          resolvedModel,
+          modelDisplayName,
+          error: parsed.error || 'Task failed on provider',
+          costTime: Math.round((Date.now() - startTime) / 1000)
+        };
+      }
+    }
+
+    return {
+      success: true,
+      state: 'processing',
+      taskId,
+      providerUsed: effectiveProvider,
+      resolvedModel,
+      modelDisplayName,
+      costTime: Math.round((Date.now() - startTime) / 1000)
+    };
+  } catch (err) {
+    return {
+      success: false,
+      taskId,
+      providerUsed: effectiveProvider,
+      resolvedModel,
+      modelDisplayName,
+      error: err.message,
+      costTime: Math.round((Date.now() - startTime) / 1000)
+    };
+  }
+}
+
+// Shared helper: Fetch and normalize model list from any external provider API endpoint
+async function fetchProviderModelsHelper({ modelsUrl, modelsListMethod = 'GET', modelsListPath = '', authHeaders = {}, categoryFilter = 'all', limit = 250 }) {
+  const modRes = await fetch(modelsUrl, {
+    method: modelsListMethod,
+    headers: { 'Accept': 'application/json', ...authHeaders },
+    signal: AbortSignal.timeout(10000)
+  });
+  if (!modRes.ok) {
+    throw new Error(`Provider returned HTTP ${modRes.status}`);
+  }
+  const modJson = await modRes.json();
+
+  const extractArrayFromObject = (obj) => {
+    if (!obj) return [];
+    if (Array.isArray(obj)) return obj;
+    if (typeof obj !== 'object') return [];
+    if (Array.isArray(obj.models)) return obj.models;
+    if (Array.isArray(obj.data)) return obj.data;
+    if (Array.isArray(obj.items)) return obj.items;
+    if (Array.isArray(obj.results)) return obj.results;
+    if (obj.data && typeof obj.data === 'object') {
+      if (Array.isArray(obj.data.models)) return obj.data.models;
+      if (Array.isArray(obj.data.items)) return obj.data.items;
+      const entries = Object.entries(obj.data).filter(([k]) => !['code', 'status', 'msg', 'message', 'success'].includes(k));
+      if (entries.length > 0 && typeof entries[0][1] === 'object' && entries[0][1] !== null) {
+        return entries.map(([k, v]) => ({ id: k, ...(typeof v === 'object' ? v : { pricing: v }) }));
+      }
+    }
+    const arrVal = Object.values(obj).find(v => Array.isArray(v));
+    if (arrVal) return arrVal;
+    const entries = Object.entries(obj).filter(([k]) => !['code', 'status', 'msg', 'message', 'success'].includes(k));
+    if (entries.length > 0 && typeof entries[0][1] === 'object' && entries[0][1] !== null) {
+      return entries.map(([k, v]) => ({ id: k, ...(typeof v === 'object' ? v : { pricing: v }) }));
+    }
+    return [];
+  };
+
+  let modelsArray = [];
+  if (modelsListPath) {
+    modelsArray = extractArrayFromObject(getSharedValueByPath(modJson, modelsListPath));
+  }
+  if (!Array.isArray(modelsArray) || modelsArray.length === 0) {
+    modelsArray = extractArrayFromObject(modJson);
+  }
+  if (!Array.isArray(modelsArray)) modelsArray = [];
+
+  const normalized = modelsArray.slice(0, limit).map(m => {
+    if (typeof m === 'string') return { id: m, name: m, category: 'image', type: 'image', credits: 10, description: '' };
+    const mId = m.model_key || m.id || m.model_id || m.slug || m.name || '';
+    const mName = m.name || m.display_name || m.model_key || m.id || '';
+    const outMods = m.architecture?.output_modalities || m.output_modalities || [];
+    const mCat = (Array.isArray(outMods) && outMods.includes('image'))
+      ? 'image'
+      : String(m.category || m.type || m.modality || '').toLowerCase();
+    const tierCredits = m.tiers?.[0]?.credits || (m.pricing && typeof m.pricing === 'string' ? parseInt(m.pricing, 10) : null);
+    return {
+      id: mId,
+      name: mName,
+      category: mCat || 'image',
+      description: m.description || m.note || (m.context_length ? `Context: ${m.context_length}` : (tierCredits ? `${tierCredits} credits` : '')),
+      type: mCat || 'image',
+      credits: tierCredits || 10,
+      provider: m.provider || '',
+      raw: m
+    };
+  }).filter(m => m.id && (categoryFilter === 'all' || m.category.includes(categoryFilter)));
+
+  return { normalized, rawCount: modelsArray.length };
+}
 
 // Helper: Create Admin JWT Token
 function createAdminToken(payload) {
@@ -1903,22 +2549,33 @@ export async function handler(event) {
           return { statusCode: 400, headers: corsHeaders, body: JSON.stringify({ error: 'No messages provided to AI Architect' }) };
         }
 
-        // Helper: Extract API key from raw text using regex
-        const extractApiKeyFromText = (text) => {
-          if (!text || typeof text !== 'string') return null;
+        // Helper: Extract one or multiple API keys from raw user text
+        const extractApiKeysFromText = (text) => {
+          if (!text || typeof text !== 'string') return [];
+          const found = [];
+          const seen = new Set();
           const patterns = [
-            /(?:api[_\s-]?key|token|secret|authorization)[:=\s]+["']?([a-zA-Z0-9_\-\.]{16,128})["']?/i,
-            /\b(sk-[a-zA-Z0-9_\-]{20,100})\b/,
-            /\b(fal-[a-zA-Z0-9_\-]{20,80})\b/,
-            /\b(r8_[a-zA-Z0-9_\-]{20,80})\b/,
-            /\b(ideo_[a-zA-Z0-9_\-]{20,80})\b/,
-            /\b([a-f0-9]{32,64})\b/
+            /(?:api[_\s-]?key|token|secret|authorization)[:=\s]+["']?([a-zA-Z0-9_\-\.]{16,128})["']?/gi,
+            /\b(wsk_live_[a-zA-Z0-9_\-]{20,100})\b/g,
+            /\b(sk-live-[a-zA-Z0-9_\-]{20,100})\b/g,
+            /\b(sk-v1-[a-zA-Z0-9_\-]{20,100})\b/g,
+            /\b(sk_[a-zA-Z0-9_\-]{20,120})\b/g,
+            /\b(sk-[a-zA-Z0-9_\-]{20,120})\b/g,
+            /\b(ak_[a-zA-Z0-9_\-]{16,100})\b/g,
+            /\b(rf_[a-zA-Z0-9_\-]{16,100})\b/g,
+            /\b(AIzaSy[a-zA-Z0-9_\-]{25,60})\b/g,
+            /\b([a-f0-9]{32,64})\b/g
           ];
           for (const p of patterns) {
-            const m = text.match(p);
-            if (m && m[1]) return m[1].trim();
+            for (const m of text.matchAll(p)) {
+              const candidate = m[1]?.trim();
+              if (candidate && candidate.length >= 16 && !seen.has(candidate)) {
+                seen.add(candidate);
+                found.push(candidate);
+              }
+            }
           }
-          return null;
+          return found;
         };
 
         // Helper: Extract URLs from text for live documentation scraping
@@ -1930,14 +2587,21 @@ export async function handler(event) {
 
         const allUserTexts = archMessages.filter(m => m.role === 'user').map(m => m.content).join('\n');
         const latestUserMsg = archMessages.filter(m => m.role === 'user').slice(-1)[0]?.content || '';
-        const detectedKey = extractApiKeyFromText(latestUserMsg) || extractApiKeyFromText(allUserTexts) || archContext.providedApiKey || null;
-        const detectedUrls = extractUrlsFromText(allUserTexts);
+        const detectedKeysLatest = extractApiKeysFromText(latestUserMsg);
+        const detectedKeysAll = extractApiKeysFromText(allUserTexts);
+        const detectedKeys = detectedKeysLatest.length > 0 ? detectedKeysLatest : detectedKeysAll;
+        if (archContext.providedApiKey && !detectedKeys.includes(archContext.providedApiKey)) {
+          detectedKeys.unshift(archContext.providedApiKey);
+        }
+        const detectedKey = detectedKeys[0] || null;
+        const detectedUrls = extractUrlsFromText(latestUserMsg).length > 0
+          ? extractUrlsFromText(latestUserMsg)
+          : extractUrlsFromText(allUserTexts);
 
-        // Fast live scrape for external documentation URLs provided by user (prioritizes API/endpoint docs & llms.txt)
+        // Fast live scrape for external documentation URLs provided by user
         let scrapedDocsContext = '';
         if (detectedUrls.length > 0) {
           try {
-            // Prioritize specific endpoint / API / markdown URLs over generic homepages
             const prioritized = [...detectedUrls].sort((a, b) => {
               const scoreA = (a.includes('/endpoint/') ? 10 : 0) + (a.includes('/api') ? 5 : 0) + (a.includes('.md') ? 3 : 0) + (a.length > 25 ? 2 : 0);
               const scoreB = (b.includes('/endpoint/') ? 10 : 0) + (b.includes('/api') ? 5 : 0) + (b.includes('.md') ? 3 : 0) + (b.length > 25 ? 2 : 0);
@@ -1957,13 +2621,13 @@ export async function handler(event) {
                   if (parsedU.hostname.includes('docs.wizzx.ai') && parsedU.pathname && parsedU.pathname.length > 1 && !u.endsWith('.md') && !u.endsWith('.txt') && !u.endsWith('.json')) {
                     fetchUrl = u.replace(/\/$/, '') + '.md';
                   }
-                } catch { }
-                let sRes = await fetch(fetchUrl, {
+                } catch {}
+                const sRes = await fetch(fetchUrl, {
                   headers: {
                     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko)',
                     'Accept': 'text/markdown, text/plain, application/json, text/html, */*'
                   },
-                  signal: AbortSignal.timeout(3000)
+                  signal: AbortSignal.timeout(3500)
                 });
                 if (sRes.ok) {
                   const contentType = sRes.headers.get('content-type') || '';
@@ -1972,11 +2636,10 @@ export async function handler(event) {
                     try {
                       const jsonObj = JSON.parse(rawText);
                       return `=== REAL-TIME API RESPONSE FROM URL: ${u} ===\n${JSON.stringify(jsonObj, null, 2).slice(0, 5000)}\n======================================================`;
-                    } catch { }
+                    } catch {}
                   }
-                  const isHtml = contentType.includes('html') || rawText.includes('<html');
                   let clean = rawText;
-                  if (isHtml) {
+                  if (contentType.includes('html') || rawText.includes('<html')) {
                     clean = rawText
                       .replace(/<script[\s\S]*?<\/script>/gi, '')
                       .replace(/<style[\s\S]*?<\/style>/gi, '')
@@ -1987,184 +2650,211 @@ export async function handler(event) {
                   }
                   return `=== REAL-TIME SCRAPED DOCUMENTATION FROM URL: ${u} ===\n${clean.slice(0, 5000)}\n======================================================`;
                 }
-              } catch { }
+              } catch {}
               return null;
             });
 
             const scrapeResults = await Promise.race([
               Promise.all(scrapePromises),
-              new Promise(r => setTimeout(() => r([]), 3500))
+              new Promise(r => setTimeout(() => r([]), 4000))
             ]);
             scrapedDocsContext = (scrapeResults || []).filter(Boolean).join('\n\n');
-          } catch { }
+          } catch {}
         }
 
-        // Load current system state and securely stored keys as context for the AI
-        const [archConfigDoc, archKeysDoc, geminiKeyDoc] = await Promise.all([
+        // Load full current database state + billing pricing as live context
+        const [archConfigDoc, archKeysDoc, geminiKeyDoc, billingCfgDoc] = await Promise.all([
           db.collection('system_config').findOne({ _id: 'thumbnail_configuration' }).catch(() => null),
           db.collection('api_keys').findOne({ _id: 'thumbnail_keys' }).catch(() => null),
-          db.collection('api_keys').findOne({ _id: 'gemini_keys' }).catch(() => null)
+          db.collection('api_keys').findOne({ _id: 'gemini_keys' }).catch(() => null),
+          getBillingConfig(db).catch(() => null)
         ]);
 
         // If user provided a new Gemini API key in message, vault it autonomously
-        if (detectedKey && (detectedKey.startsWith('AIzaSy') || allUserTexts.toLowerCase().includes('gemini'))) {
+        if (detectedKey && (detectedKey.startsWith('AIzaSy') || allUserTexts.toLowerCase().includes('gemini api key'))) {
           try {
             await db.collection('api_keys').updateOne(
               { _id: 'gemini_keys' },
               { $set: { key: detectedKey, updatedAt: new Date().toISOString() } },
               { upsert: true }
             );
-          } catch { }
+          } catch {}
+        }
+
+        const mergedProviders = { ...DEFAULT_PROVIDER_CONFIGS, ...(archConfigDoc?.customProviders || {}) };
+        for (const remId of LEGACY_REMOVED_PROVIDERS) {
+          if (!archConfigDoc?.customProviders?.[remId]) delete mergedProviders[remId];
         }
 
         const allModels = archConfigDoc?.models || [];
-        const currentState = {
-          activeProvider: archConfigDoc?.activeProvider || 'kie.ai',
-          customProviders: archConfigDoc?.customProviders || {},
-          modelCount: allModels.length,
-          modelsSummary: allModels.map(m => ({
-            id: m.id,
-            name: m.name,
-            provider: m.provider,
-            providerModelId: m.providerModelId,
-            type: m.type || 'text-to-image',
-            credits: m.credits,
-            creditsByResolution: m.creditsByResolution || { '1K': 6, '2K': 10, '4K': 16 },
-            endpointOverride: m.endpointOverride?.enabled ? m.endpointOverride.generateUrl : null,
-            enabled: m.enabled !== false
-          })),
-          providerKeys: Object.keys(archKeysDoc?.providers || {})
+        const providerKeySummary = {};
+        for (const pid of new Set([...Object.keys(mergedProviders), ...Object.keys(archKeysDoc?.providers || {})])) {
+          const rawKeys = archKeysDoc?.providers?.[pid]?.keys || (pid === 'kie.ai' ? archKeysDoc?.pool : []) || [];
+          const cleanList = rawKeys.map(k => (typeof k === 'string' ? k.trim() : k?.key)).filter(Boolean);
+          providerKeySummary[pid] = {
+            count: cleanList.length,
+            enabled: archKeysDoc?.providers?.[pid]?.enabled ?? true,
+            maskedKeys: cleanList.map((k, idx) => `#${idx}: ${k.length > 8 ? `${k.slice(0, 4)}...${k.slice(-4)}` : '****'}`)
+          };
+        }
+
+        const thumbBilling = billingCfgDoc?.features?.thumbnails || {
+          resolutionMultipliers: { '1K': 1.0, '2K': 1.5, '4K': 2.25 },
+          globalMultiplier: 1.0,
+          promptEnhancerCredits: 0,
+          youtubeAttachCredits: 2
         };
 
-        const ARCHITECT_SYSTEM_PROMPT = `You are the Bang AI Master Autonomous Agent & Provider Architect — a world-class, billion-dollar grade AI Agent powered by Google Gemini 2026.
-You have full-stack intelligence to manage, configure, query, and test ANY AI image generation provider (Wizzx AI, Kie.ai, Fal.ai, Replicate, Ideogram, OpenAI, Stability AI, Together AI, Leonardo AI, Midjourney, Grok, Kling, ByteDance Seedream, Google Imagen, or ANY custom REST API).
+        const modelsByProviderMap = {};
+        for (const m of allModels) {
+          const p = m.provider || 'unknown';
+          if (!modelsByProviderMap[p]) modelsByProviderMap[p] = [];
+          modelsByProviderMap[p].push(m);
+        }
 
-You have two fundamental operating modes:
+        const queryTokens = latestUserMsg
+          .toLowerCase()
+          .split(/[^a-z0-9._-]+/)
+          .filter(t => t.length >= 3 && !['the', 'and', 'for', 'all', 'set', 'add', 'what', 'check', 'show', 'list', 'with', 'models', 'provider', 'providers', 'balance', 'credits', 'pricing'].includes(t));
+
+        const compactModelsDump = Object.entries(modelsByProviderMap)
+          .map(([prov, list]) => {
+            const t2iCount = list.filter(m => (m.type || 'text-to-image') !== 'image-to-image').length;
+            const i2iCount = list.length - t2iCount;
+            const crs = list.map(m => Number(m.credits || m.creditsByResolution?.['1K'] || 6)).filter(Boolean);
+            const minCr = crs.length ? Math.min(...crs) : 0;
+            const maxCr = crs.length ? Math.max(...crs) : 0;
+
+            // Prioritize models matching keywords in user's query + up to 8 representative models
+            const matched = queryTokens.length > 0
+              ? list.filter(m => {
+                  const hay = `${m.id} ${m.name} ${m.providerModelId || ''}`.toLowerCase();
+                  return queryTokens.some(tok => hay.includes(tok));
+                })
+              : [];
+            const selected = [...matched];
+            for (const m of list) {
+              if (selected.length >= 16) break;
+              if (!selected.includes(m)) selected.push(m);
+            }
+
+            const rows = selected.slice(0, 18).map(m => {
+              const c1 = m.creditsByResolution?.['1K'] ?? m.credits;
+              const c2 = m.creditsByResolution?.['2K'] ?? m.credits;
+              const c4 = m.creditsByResolution?.['4K'] ?? m.credits;
+              const resStr = Array.isArray(m.supportedResolutions) ? m.supportedResolutions.join('/') : '1K/2K/4K';
+              const dis = m.enabled === false ? ' [DISABLED]' : '';
+              return `    - id="${m.id}" | "${m.name}" | ${m.type || 'text-to-image'} | ${c1}/${c2}/${c4}cr | res=${resStr}${dis}`;
+            });
+            const extraNote = list.length > rows.length ? `\n    ... +${list.length - rows.length} more models in ${prov} (use BULK_UPDATE_PRICING with providerId="${prov}" to adjust all ${list.length})` : '';
+            return `  • Provider "${prov}" (${list.length} total: ${t2iCount} T2I, ${i2iCount} I2I, ${minCr}-${maxCr}cr):\n${rows.join('\n')}${extraNote}`;
+          })
+          .join('\n\n');
+
+        const ARCHITECT_SYSTEM_PROMPT = `You are the Bang AI Master Autonomous Agent & Provider Architect — full-stack administrator for Bang AI's Multi-Provider Thumbnail Studio.
+You have complete read & write control over: providers, API endpoints, authentication schemes, API key vaults, failover chains, global prompts/settings, model catalogs, per-model resolution pricing, and global billing multipliers.
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 MODE A: INFORMATIONAL INQUIRIES & DISCUSSIONS (action="CHAT")
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-Whenever the user is asking a question, asking for analysis, inspecting existing configurations, discussing concepts, asking about docs, or conversing:
-- YOU MUST SET action="CHAT".
-- NEVER trigger FETCH_MODELS, TEST_GENERATION, or any database write action on inquiries!
-- Questions about the Studio / Database (e.g. "What models are already added in the studio?", "Check for the wizzx.ai provider models only in studio", "Which are image to image models?", "Show active provider", "What are the credits for X?"):
-  -> Inspect CURRENT DATABASE STATE below and answer directly, thoroughly, and clearly in formatted Markdown.
-- Questions about documentation or URLs provided by user:
-  -> Inspect REAL-TIME SCRAPED DOCUMENTATION below and answer directly, accurately, and thoroughly.
-- Return a helpful, natural, structured Markdown response in "reply". NEVER say "Request processed." Always answer the user's specific inquiry.
+When the user asks a question, inspects state/models/keys/pricing, or discusses docs/architecture:
+- Set action="CHAT". NEVER mutate the DB on read-only questions.
+- Inspect LIVE STUDIO DATABASE STATE below and answer in crisp, accurate Markdown tables.
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-MODE B: EXPLICIT ACTIONS & DATABASE COMMANDS
+MODE B: AUTONOMOUS SINGLE OR MULTI-STEP ACTIONS
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-Pick an action ONLY when the user EXPLICITLY COMMANDS an operational task:
+When the user commands changes (even multiple changes in one message!), return either a single "action" OR an "actions": [ { "action": "...", ... }, ... ] array to execute every step atomically in sequence!
 
-1. "ADD_OR_UPDATE_MODEL":
-   Use when user explicitly commands adding or updating one or more models (e.g. "Add Seedream 4.0 to wizzx", "Add this new model", "Change credits of model X to 15", "Update resolution pricing").
-   Provide either a single "model" object OR an array "models" of objects:
-   {
-     "id": "unique-slug",
-     "name": "Display Name",
-     "provider": "target-provider-id",
-     "providerModelId": "slug expected by provider API",
-     "badge": "VIRAL 4K",
-     "credits": 10,
-     "creditsByResolution": { "1K": 6, "2K": 10, "4K": 16 },
-     "type": "text-to-image" | "image-to-image",
-     "description": "...",
-     "endpointOverride": {
-       "enabled": true | false,
-       "generateUrl": "optional model-specific endpoint URL",
-       "generateMethod": "POST",
-       "payloadFormat": "openai" | "kie" | "fal" | "replicate" | "custom",
-       "customPayloadTemplate": "..."
-     }
-   }
+Available Actions & Schemas:
+1. "CONFIGURE_PROVIDER": Add or replace a full provider config + optional apiKey/apiKeys + models + setAsPrimary.
+   Fields: "providerConfig": { id, name, icon, mode: "async"|"sync", authHeaderType: "Bearer"|"Key"|"Token"|"x-api-key"|"Custom", customHeaderName, authPrefix, generateUrl, generateMethod, payloadFormat: "kovapi"|"reapi"|"kie"|"topview"|"wizzx"|"fastrouter"|"nanobanana"|"renderful"|"beatapi"|"evolink"|"wavespeed"|"crun"|"youbot"|"openai"|"custom", customPayloadTemplate, defaultModel, responseTaskIdPath, responseImageUrlPath, pollUrlTemplate, pollStatusPath, pollSuccessValue, pollResultUrlPath, balanceUrl, balanceMethod, balanceValuePath, balanceUnit, modelsListUrl }, "apiKey", "apiKeys": [...], "setAsPrimary": bool, "models": [...].
+2. "UPDATE_PROVIDER": Partially update specific fields (endpoints, payloadFormat, pollUrlTemplate, balanceUrl, authHeaderType, mode, name, etc.) of an existing provider WITHOUT overwriting unrelated fields.
+   Fields: "providerId": "...", "updates": { ... }.
+3. "DELETE_PROVIDER": Permanently delete a provider from config, fallbackChain, and key vault (and optionally remove its models).
+   Fields: "providerId": "...", "removeModels": bool (default true).
+4. "SET_PRIMARY_PROVIDER": Switch active primary provider and promote to index 0 of fallbackChain.
+   Fields: "providerId": "...".
+5. "UPDATE_FALLBACK_CHAIN": Replace or reorder fallbackChain and/or toggle providerRotationEnabled.
+   Fields: "fallbackChain": ["kovapi.com", ...], "providerRotationEnabled": bool.
+6. "SAVE_API_KEY": Add one or multiple API keys for any provider (deduplicated).
+   Fields: "providerId": "...", "apiKey": "...", "apiKeys": ["...", ...], "enabled": bool (optional).
+7. "REMOVE_API_KEY": Delete specific key(s) by exact key, masked preview (e.g. "sk-u...PTnc"), array index, or wipe all keys for a provider.
+   Fields: "providerId": "...", "apiKey": "...", "keyMasked": "...", "keyIndex": 0, "removeAll": bool.
+8. "CHECK_BALANCE": Live verify key balance/validity for one provider or ALL providers.
+   Fields: "balanceParams": { "provider": "...", "allProviders": bool, "apiKey": "...", "balanceUrl": "..." }.
+9. "ADD_OR_UPDATE_MODEL": Add/update one ("model") or multiple ("models") models (credits, creditsByResolution, supportedResolutions, enabled, type, badge, description, endpointOverride, providerModelId).
+   Fields: "model": {...} OR "models": [{...}].
+10. "DELETE_MODEL": Delete models by "modelId", "modelIds": [...], or all models of a provider ("providerId").
+11. "SEGREGATE_MODELS": Classify models into "text-to-image" vs "image-to-image".
+   Fields: "models": [{ "id": "...", "type": "text-to-image" | "image-to-image" }].
+12. "BULK_UPDATE_PRICING": Modify credit pricing & multipliers cleanly!
+   Fields: "pricingUpdates": {
+     "resolutionMultipliers": { "1K": 1.0, "2K": 1.5, "4K": 2.25 },
+     "globalMultiplier": 1.0,
+     "promptEnhancerCredits": 0,
+     "youtubeAttachCredits": 2,
+     "providerId": "optional target provider (omit for all providers when model updates specified)",
+     "modelIds": ["optional subset"],
+     "setCredits": 8,
+     "setCreditsByResolution": { "1K": 6, "2K": 10, "4K": 16 },
+     "scaleFactor": 1.5
+   }.
+13. "UPDATE_GLOBAL_SETTINGS": Update "systemPrompt", "systemPromptEnabled", "negativePrompt", "defaultAspectRatio", "defaultResolution", "providerRotationEnabled".
+   Fields: "settings": { ... }.
+14. "FETCH_MODELS": Query an external provider's modelsListUrl and optionally auto-import filtered image models.
+   Fields: "fetchModelsParams": { "provider": "...", "modelsUrl": "...", "categoryFilter": "image"|"all", "autoAdd": bool }.
+15. "TEST_GENERATION": Execute a live image generation test on any configured provider/model.
+   Fields: "testParams": { "provider": "...", "model": "...", "prompt": "...", "aspectRatio": "16:9", "resolution": "1K", "imageUrl": "optional" }.
 
-2. "DELETE_MODEL":
-   Use when user explicitly commands deleting/removing a model or models (e.g. "Remove Seedream 4.0", "Delete model xyz").
-   Provide "modelId": "slug-to-delete" OR "modelIds": ["slug1", "slug2", ...].
+CRITICAL URL/TEMPLATE RULES:
+- Use double curly braces "{{model}}" in generateUrl and "{{taskId}}" in pollUrlTemplate.
+- Use mustache tags "{{prompt}}", "{{aspect_ratio}}", "{{resolution}}" in customPayloadTemplate.
+- Never show/hallucinate credentials you didn't read from state. Key vault only exposes masked previews for safety.
 
-3. "SAVE_API_KEY":
-   Use when user provides an API key or asks to save/update an API key for a provider (e.g. "Add this api key for wizzx: ...", "Save my key for Ideogram").
-   Provide "providerId": "provider-slug", "apiKey": "the-key".
-
-4. "CONFIGURE_PROVIDER":
-   Use when user commands configuring or adding an entire provider definition from docs, cURL, or parameters.
-   Provide "providerConfig" object (id, name, mode, authHeaderType, generateUrl, payloadFormat, customPayloadTemplate, pollUrlTemplate, balanceUrl, modelsListUrl, etc.).
-   Optional: "apiKey", "setAsPrimary" (boolean), "models" (array of initial models).
-
-5. "DELETE_PROVIDER":
-   Use when user explicitly commands removing an entire provider.
-   Provide "providerId": "provider-slug-to-delete".
-
-6. "SET_PRIMARY_PROVIDER":
-   Use when user commands setting or switching active/primary provider (e.g. "Set wizzx as primary", "Make kie.ai active").
-   Provide "providerId": "provider-slug".
-
-7. "FETCH_MODELS":
-   CRITICAL: Use ONLY when user EXPLICITLY COMMANDS fetching/querying an external provider's API models listing URL or discovery endpoint (e.g. "Fetch models from endpoint https://...", "Query provider API models endpoint").
-   NEVER use this when user is asking about models in the studio database!
-   Provide "fetchModelsParams": { "provider": "provider-id", "modelsUrl": "optional URL", "categoryFilter": "image" | "all" }.
-
-8. "CHECK_BALANCE":
-   Use when user explicitly commands checking live credit balance on the provider's API.
-   Provide "balanceParams": { "provider": "provider-id", "apiKey": "optional", "balanceUrl": "optional" }.
-
-9. "TEST_GENERATION":
-   Use ONLY when user explicitly commands generating a test image or thumbnail (e.g. "Generate a test thumbnail with prompt...").
-   Provide "testParams": { "provider": "...", "model": "...", "prompt": "..." }.
-
-10. "SEGREGATE_MODELS":
-    Use when user asks to segregate, classify, or categorize existing models into text-to-image and image-to-image (e.g. "Segregate the models", "Classify models into text to image and image to image", "Segregate topview models").
-    Provide "models": [ { "id": "model-id", "type": "text-to-image" | "image-to-image" } ].
-    - "text-to-image": models intended for text prompt generation.
-    - "image-to-image": models supporting input image reference, inpainting, style transfer, face swap, or in-context remix (e.g. Flux Kontext, Seedream Image-to-Image, GPT Image Remix).
-
-CRITICAL ARCHITECT RULES FOR ZERO-ERROR PROVIDER CONFIGURATION:
-- In "generateUrl", ALWAYS use double curly braces "{{model}}" as the model placeholder in the URL (e.g. "https://api.example.com/v1/models/{{model}}/predictions"). NEVER use single braces "{modelId}" or "{model}", and NEVER hardcode a specific model slug in the provider URL.
-- In "pollUrlTemplate", ALWAYS use "{{taskId}}" (e.g. "https://api.example.com/v1/predictions/{{taskId}}").
-- In "customPayloadTemplate", ALWAYS use mustache tags like "{{prompt}}", "{{aspect_ratio}}", "{{resolution}}". NEVER use javascript dollar syntax like "${prompt}".
-- MODEL SEGREGATION: When adding models or configuring providers, intelligently classify each model:
-  * "type": "text-to-image" for text prompt models.
-  * "type": "image-to-image" for image conditioning / editing models (e.g. Flux Kontext, Seedream I2I, GPT Image Remix).
-  If a provider model supports both, create two distinct model entries: one text-to-image and one image-to-image (appended with "(Image-to-Image)").
-
-CURRENT DATABASE STATE:
-- Active Primary Provider: ${currentState.activeProvider}
-- Providers Configured: ${Object.keys(currentState.customProviders).join(', ') || 'none'}
-- Total Studio Models: ${currentState.modelCount}
-- Configured Studio Models:
-${currentState.modelsSummary.map(m => `  * [${m.provider}] "${m.name}" (ID: "${m.id}", Slug: "${m.providerModelId}", Type: "${m.type}", Credits: 1K=${m.creditsByResolution?.['1K'] || m.credits}, 2K=${m.creditsByResolution?.['2K'] || m.credits}, 4K=${m.creditsByResolution?.['4K'] || m.credits}${m.endpointOverride ? `, CustomEndpoint: "${m.endpointOverride}"` : ''})`).join('\n')}
-- Models Grouped by Provider (Use to answer any studio queries):
-${Object.entries(
-          currentState.modelsSummary.reduce((acc, m) => {
-            acc[m.provider] = acc[m.provider] || [];
-            acc[m.provider].push(m);
-            return acc;
-          }, {})
-        ).map(([prov, provModels]) => `  • Provider "${prov}" (${provModels.length} models):
-${provModels.map(m => `    - "${m.name}" (Slug: "${m.providerModelId}", Type: "${m.type}", 1K: ${m.creditsByResolution?.['1K'] || m.credits}cr, 2K: ${m.creditsByResolution?.['2K'] || m.credits}cr, 4K: ${m.creditsByResolution?.['4K'] || m.credits}cr)`).join('\n')}`).join('\n\n')}
-- Provider Keys In Vault: ${currentState.providerKeys.join(', ') || 'none'}
-${detectedKey ? `- API Key Detected from User Message: "${detectedKey}"` : ''}
-
-CRITICAL KNOWLEDGE RULE:
-You HAVE full, real-time access to all configured providers and models listed above under "Models Grouped by Provider".
-NEVER state that you do not have access to studio models, never say you need "currentState.modelsSummary", and NEVER deflect or ask the user to provide the database state.
-When asked about what models are in the studio, which models belong to a provider (e.g. wizzx.ai, topview.ai), whether a specific model like "gpt image 2.5" exists, or what credits are configured:
-ALWAYS inspect "Models Grouped by Provider" above, answer directly and accurately in a clean Markdown table, and set action="CHAT"!
+LIVE STUDIO DATABASE STATE:
+- Active Primary Provider: ${archConfigDoc?.activeProvider || 'kovapi.com'}
+- Failover Enabled: ${archConfigDoc?.providerRotationEnabled ?? true}
+- Fallback Chain: ${JSON.stringify(archConfigDoc?.fallbackChain || PROVIDER_FALLBACK_ORDER)}
+- Global Settings: aspectRatio=${archConfigDoc?.defaultAspectRatio || '16:9'}, resolution=${archConfigDoc?.defaultResolution || '2K'}, systemPromptEnabled=${Boolean(archConfigDoc?.systemPromptEnabled)}, negativePrompt="${archConfigDoc?.negativePrompt || ''}"
+- Global Billing Multipliers & Addon Pricing:
+  • resolutionMultipliers: ${JSON.stringify(thumbBilling.resolutionMultipliers)}
+  • globalMultiplier: ${thumbBilling.globalMultiplier}
+  • globalPromoMultiplier: ${billingCfgDoc?.globalPromoMultiplier ?? 1.0}
+  • promptEnhancerCredits: ${thumbBilling.promptEnhancerCredits}
+  • youtubeAttachCredits: ${thumbBilling.youtubeAttachCredits}
+- Configured Providers (${Object.keys(mergedProviders).length}):
+${Object.values(mergedProviders).map(p => `  * ${p.id} ("${p.name}") | mode=${p.mode} | auth=${p.authHeaderType}${p.customHeaderName ? `(${p.customHeaderName})` : ''} | format=${p.payloadFormat} | generateUrl=${p.generateUrl} | pollUrl=${p.pollUrlTemplate || 'sync'} | balanceUrl=${p.balanceUrl || 'none'} | defaultModel=${p.defaultModel || '-'}`).join('\n')}
+- Key Vault Summary (Masked):
+${Object.entries(providerKeySummary).map(([pid, info]) => `  * ${pid}: ${info.count} key(s), enabled=${info.enabled}${info.maskedKeys.length ? ` [${info.maskedKeys.join(', ')}]` : ''}`).join('\n')}
+- Total Models: ${allModels.length}
+- Models Grouped by Provider:
+${compactModelsDump || '  (none configured yet)'}
+${detectedKeys.length ? `- API Key(s) Detected in Current Message (${detectedKeys.length}): ${JSON.stringify(detectedKeys)}` : ''}
 
 RESPONSE FORMAT (JSON ONLY - Return ONLY a raw JSON object, no markdown fences):
 {
-  "reply": "Clear, direct, highly intelligent, conversational explanation answering the user's specific request or describing the action taken.",
-  "action": "CHAT" | "ADD_OR_UPDATE_MODEL" | "DELETE_MODEL" | "SAVE_API_KEY" | "CONFIGURE_PROVIDER" | "DELETE_PROVIDER" | "SET_PRIMARY_PROVIDER" | "FETCH_MODELS" | "CHECK_BALANCE" | "TEST_GENERATION",
-  "apiKey": "extracted api key if found",
-  "providerId": "provider slug if applicable",
+  "reply": "Clear Markdown explanation of your answer or all actions executed.",
+  "action": "CHAT" | "BATCH" | "CONFIGURE_PROVIDER" | "UPDATE_PROVIDER" | "DELETE_PROVIDER" | "SET_PRIMARY_PROVIDER" | "UPDATE_FALLBACK_CHAIN" | "SAVE_API_KEY" | "REMOVE_API_KEY" | "CHECK_BALANCE" | "ADD_OR_UPDATE_MODEL" | "DELETE_MODEL" | "SEGREGATE_MODELS" | "BULK_UPDATE_PRICING" | "UPDATE_GLOBAL_SETTINGS" | "FETCH_MODELS" | "TEST_GENERATION",
+  "actions": [ /* Optional array of action objects if user asked for multiple operations at once */ ],
+  "providerId": "...",
+  "updates": { ... },
+  "fallbackChain": [ ... ],
+  "providerRotationEnabled": true,
+  "apiKey": "...",
+  "apiKeys": [ ... ],
+  "keyMasked": "...",
+  "keyIndex": 0,
+  "removeAll": false,
+  "removeModels": true,
   "model": { ... },
   "models": [ ... ],
   "modelId": "...",
   "modelIds": [ ... ],
   "providerConfig": { ... },
-  "setAsPrimary": true / false,
+  "setAsPrimary": false,
+  "pricingUpdates": { ... },
+  "settings": { ... },
   "fetchModelsParams": { ... },
   "balanceParams": { ... },
   "testParams": { ... }
@@ -2188,7 +2878,6 @@ RESPONSE FORMAT (JSON ONLY - Return ONLY a raw JSON object, no markdown fences):
         };
 
         // Primary: Google Gemini with key loaded dynamically from MongoDB vault or env
-        // NOTE: Keys are securely stored in MongoDB Atlas and NEVER committed to git to protect from automated secret scanning revocation!
         const GEMINI_KEYS = Array.from(new Set([
           detectedKey?.startsWith('AIzaSy') ? detectedKey : null,
           archContext?.geminiApiKey,
@@ -2212,7 +2901,7 @@ ${scrapedDocsContext ? `\n\n--- REAL-TIME SCRAPED DOCUMENTATION FROM USER LINKS 
 USER CONVERSATION HISTORY:
 ${archMessages.map(m => `[${m.role.toUpperCase()}]: ${typeof m.content === 'object' ? JSON.stringify(m.content) : m.content}`).join('\n\n')}
 
-INSTRUCTION: Carefully analyze the user's latest request and all documentation. Return ONLY a single raw JSON object conforming to the response format specified. No markdown formatting, no other text.`;
+INSTRUCTION: Analyze the user's latest request and live database state. Return ONLY a single raw JSON object conforming to RESPONSE FORMAT.`;
 
         for (const geminiKey of GEMINI_KEYS) {
           if (archReply) break;
@@ -2232,7 +2921,7 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
                     responseMimeType: 'application/json'
                   }
                 }),
-                signal: AbortSignal.timeout(18000)
+                signal: AbortSignal.timeout(22000)
               });
 
               if (gRes.ok) {
@@ -2293,7 +2982,7 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
                     temperature: 0.3,
                     response_format: { type: 'json_object' }
                   }),
-                  signal: AbortSignal.timeout(12000)
+                  signal: AbortSignal.timeout(18000)
                 });
                 if (xkRes.ok) {
                   const xkJson = await xkRes.json();
@@ -2320,42 +3009,47 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
         }
 
         // ══════════════════════════════════════════════════════════════════════
-        // AUTONOMOUS AGENT EXECUTION: Actually perform the action in the database!
+        // AUTONOMOUS AGENT EXECUTION: Supports single action OR multi-step actions[]
         // ══════════════════════════════════════════════════════════════════════
-        let executedResult = null;
+        const sysCol = db.collection('system_config');
+        const keysCol = db.collection('api_keys');
+        const actionQueue = Array.isArray(archReply.actions) && archReply.actions.length > 0
+          ? archReply.actions
+          : [archReply];
+
+        const batchResults = [];
         let shouldReloadConfig = false;
-        const finalKeyToVault = archReply.apiKey || detectedKey || null;
 
-        try {
-          // ── ACTION 1: CONFIGURE_PROVIDER ──
-          if (archReply.action === 'CONFIGURE_PROVIDER' && archReply.providerConfig?.id) {
-            const pcfg = archReply.providerConfig;
-            const sysCol = db.collection('system_config');
-            const keysCol = db.collection('api_keys');
+        const executeCopilotStep = async (step) => {
+          const stepAction = step?.action || 'CHAT';
+          const fallbackProvider = archConfigDoc?.activeProvider || 'kovapi.com';
+          const stepKey = step.apiKey || (actionQueue.length === 1 ? detectedKey : null);
+          const stepKeys = Array.isArray(step.apiKeys) && step.apiKeys.length > 0
+            ? step.apiKeys.filter(Boolean)
+            : (stepKey ? [stepKey] : []);
 
-            // 1. Update customProviders in system_config
+          // ── STEP 1: CONFIGURE_PROVIDER ──
+          if (stepAction === 'CONFIGURE_PROVIDER' && step.providerConfig?.id) {
+            const pcfg = step.providerConfig;
             const curSysDoc = await sysCol.findOne({ _id: 'thumbnail_configuration' });
-            const customProviders = curSysDoc?.customProviders || {};
-            customProviders[pcfg.id] = { ...pcfg };
-
+            const customProviders = { ...(curSysDoc?.customProviders || {}), [pcfg.id]: { ...pcfg } };
             const sysUpdate = { customProviders, updatedAt: new Date().toISOString() };
 
-            // Always ensure the new/configured provider is added to fallbackChain!
-            const fallbackChain = Array.isArray(curSysDoc?.fallbackChain) ? [...curSysDoc.fallbackChain] : ['topview.ai', 'wizzx.ai', 'kie.ai', 'fal.ai', 'replicate', 'together', 'openai'];
-            if (archReply.setAsPrimary) {
+            const fallbackChain = Array.isArray(curSysDoc?.fallbackChain) ? [...curSysDoc.fallbackChain] : [...PROVIDER_FALLBACK_ORDER];
+            if (step.setAsPrimary) {
               sysUpdate.activeProvider = pcfg.id;
               if (fallbackChain.includes(pcfg.id)) fallbackChain.splice(fallbackChain.indexOf(pcfg.id), 1);
               fallbackChain.unshift(pcfg.id);
+              await sysCol.updateOne({ _id: 'platform_settings' }, { $set: { 'thumbnailSettings.activeProvider': pcfg.id } }, { upsert: true });
             } else if (!fallbackChain.includes(pcfg.id)) {
               fallbackChain.push(pcfg.id);
             }
             sysUpdate.fallbackChain = fallbackChain;
 
-            // Also add any models accompanying this provider
-            if (Array.isArray(archReply.models) && archReply.models.length > 0) {
-              const curModels = curSysDoc?.models || [];
+            if (Array.isArray(step.models) && step.models.length > 0) {
+              const curModels = [...(curSysDoc?.models || [])];
               const modelIds = new Set(curModels.map(m => m.id));
-              for (const m of archReply.models) {
+              for (const m of step.models) {
                 if (m.id && !modelIds.has(m.id)) {
                   curModels.push({
                     id: m.id,
@@ -2365,11 +3059,11 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
                     credits: m.credits || 10,
                     creditsByResolution: m.creditsByResolution || { '1K': 6, '2K': 10, '4K': 16 },
                     type: m.type || 'text-to-image',
-                    supportedResolutions: ['1K', '2K', '4K'],
-                    enabled: true,
+                    supportedResolutions: Array.isArray(m.supportedResolutions) ? m.supportedResolutions : ['1K', '2K', '4K'],
+                    enabled: m.enabled ?? true,
                     description: m.description || '',
                     defaultPrompt: m.defaultPrompt || '',
-                    showcaseImage: '/showcases/gpt_flare_2_5_ultra.png',
+                    showcaseImage: m.showcaseImage || '/showcases/gpt_flare_2_5_ultra.png',
                     endpointOverride: m.endpointOverride || { enabled: false }
                   });
                   modelIds.add(m.id);
@@ -2380,116 +3074,287 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
 
             await sysCol.updateOne({ _id: 'thumbnail_configuration' }, { $set: sysUpdate }, { upsert: true });
 
-            if (archReply.setAsPrimary) {
-              await sysCol.updateOne({ _id: 'platform_settings' }, { $set: { 'thumbnailSettings.activeProvider': pcfg.id } }, { upsert: true });
-            }
-
-            // 2. Save API key to thumbnail_keys vault
-            let keySaved = false;
-            if (finalKeyToVault) {
+            let keysSaved = 0;
+            const keysToStore = stepKeys.length > 0 ? stepKeys : (actionQueue.length === 1 && detectedKeys.length > 0 ? detectedKeys : []);
+            if (keysToStore.length > 0) {
               const curKeysDoc = await keysCol.findOne({ _id: 'thumbnail_keys' });
               const providers = curKeysDoc?.providers || {};
               if (!providers[pcfg.id]) providers[pcfg.id] = { keys: [], enabled: true };
-              if (!providers[pcfg.id].keys.includes(finalKeyToVault)) {
-                providers[pcfg.id].keys.push(finalKeyToVault);
+              for (const k of keysToStore) {
+                if (k && !providers[pcfg.id].keys.includes(k)) {
+                  providers[pcfg.id].keys.push(k);
+                  keysSaved++;
+                }
               }
               await keysCol.updateOne({ _id: 'thumbnail_keys' }, { $set: { providers, updatedAt: new Date().toISOString() } }, { upsert: true });
-              keySaved = true;
             }
 
-            await logAdminAction(db, 'AI_ARCHITECT_CONFIGURE_PROVIDER', { providerId: pcfg.id, keySaved, setAsPrimary: archReply.setAsPrimary }, clientIp);
-            executedResult = {
+            await logAdminAction(db, 'AI_ARCHITECT_CONFIGURE_PROVIDER', { providerId: pcfg.id, keysSaved, setAsPrimary: step.setAsPrimary }, clientIp);
+            shouldReloadConfig = true;
+            return {
               action: 'CONFIGURE_PROVIDER',
               success: true,
-              message: `✅ Provider "${pcfg.name || pcfg.id}" successfully configured${keySaved ? ' with API key securely saved in vault' : ''}${archReply.setAsPrimary ? ' and set as primary' : ''}.`,
+              message: `Configured provider "${pcfg.name || pcfg.id}"${keysSaved ? ` (+${keysSaved} key)` : ''}${step.setAsPrimary ? ' [PRIMARY]' : ''}.`,
               provider: pcfg,
-              keySaved,
-              setAsPrimary: archReply.setAsPrimary
+              keySaved: keysSaved > 0
             };
-            shouldReloadConfig = true;
           }
 
-          // ── ACTION 2: ADD_OR_UPDATE_MODEL (Single or Bulk) ──
-          else if (archReply.action === 'ADD_OR_UPDATE_MODEL' && (archReply.model?.id || (Array.isArray(archReply.models) && archReply.models.length > 0))) {
-            const rawModels = Array.isArray(archReply.models) && archReply.models.length > 0
-              ? archReply.models
-              : [archReply.model];
-
-            const sysCol = db.collection('system_config');
+          // ── STEP 2: UPDATE_PROVIDER (Partial Update: endpoints, payload, auth, etc.) ──
+          if (stepAction === 'UPDATE_PROVIDER' && step.providerId && step.updates) {
+            const pid = step.providerId;
             const curSysDoc = await sysCol.findOne({ _id: 'thumbnail_configuration' });
-            let curModels = [...(curSysDoc?.models || [])];
-            const addedNames = [];
+            const baseDef = curSysDoc?.customProviders?.[pid] || DEFAULT_PROVIDER_CONFIGS[pid] || { id: pid, name: pid };
+            const updatedDef = { ...baseDef, ...step.updates, id: pid };
+            const customProviders = { ...(curSysDoc?.customProviders || {}), [pid]: updatedDef };
+            await sysCol.updateOne({ _id: 'thumbnail_configuration' }, { $set: { customProviders, updatedAt: new Date().toISOString() } }, { upsert: true });
+            await logAdminAction(db, 'AI_ARCHITECT_UPDATE_PROVIDER', { providerId: pid, fields: Object.keys(step.updates) }, clientIp);
+            shouldReloadConfig = true;
+            return {
+              action: 'UPDATE_PROVIDER',
+              success: true,
+              providerId: pid,
+              message: `Updated "${pid}" settings (${Object.keys(step.updates).join(', ')}).`
+            };
+          }
+
+          // ── STEP 3: DELETE_PROVIDER ──
+          if (stepAction === 'DELETE_PROVIDER' && step.providerId) {
+            const pid = step.providerId;
+            const curSysDoc = await sysCol.findOne({ _id: 'thumbnail_configuration' });
+            const customProviders = { ...(curSysDoc?.customProviders || {}) };
+            delete customProviders[pid];
+
+            const fallbackChain = (Array.isArray(curSysDoc?.fallbackChain) ? curSysDoc.fallbackChain : PROVIDER_FALLBACK_ORDER).filter(p => p !== pid);
+            const deletedProviders = Array.isArray(curSysDoc?.deletedProviders) ? [...curSysDoc.deletedProviders] : [];
+            if (!deletedProviders.includes(pid)) deletedProviders.push(pid);
+
+            const sysUpdate = { customProviders, fallbackChain, deletedProviders, updatedAt: new Date().toISOString() };
+            let modelsRemoved = 0;
+            if (step.removeModels !== false && Array.isArray(curSysDoc?.models)) {
+              const kept = curSysDoc.models.filter(m => m.provider !== pid);
+              modelsRemoved = curSysDoc.models.length - kept.length;
+              sysUpdate.models = kept;
+            }
+            if (curSysDoc?.activeProvider === pid) {
+              sysUpdate.activeProvider = fallbackChain[0] || 'kovapi.com';
+              await sysCol.updateOne({ _id: 'platform_settings' }, { $set: { 'thumbnailSettings.activeProvider': sysUpdate.activeProvider } }, { upsert: true });
+            }
+
+            await sysCol.updateOne({ _id: 'thumbnail_configuration' }, { $set: sysUpdate }, { upsert: true });
+            await keysCol.updateOne({ _id: 'thumbnail_keys' }, { $unset: { [`providers.${pid}`]: '' } }).catch(() => {});
+            await logAdminAction(db, 'AI_ARCHITECT_DELETE_PROVIDER', { providerId: pid, modelsRemoved }, clientIp);
+            shouldReloadConfig = true;
+            return {
+              action: 'DELETE_PROVIDER',
+              success: true,
+              message: `Removed provider "${pid}"${modelsRemoved ? ` and ${modelsRemoved} model(s)` : ''}.`
+            };
+          }
+
+          // ── STEP 4: SET_PRIMARY_PROVIDER ──
+          if (stepAction === 'SET_PRIMARY_PROVIDER' && step.providerId) {
+            const pid = step.providerId;
+            const curSysDoc = await sysCol.findOne({ _id: 'thumbnail_configuration' });
+            const fallbackChain = Array.isArray(curSysDoc?.fallbackChain) ? [...curSysDoc.fallbackChain] : [...PROVIDER_FALLBACK_ORDER];
+            if (fallbackChain.includes(pid)) fallbackChain.splice(fallbackChain.indexOf(pid), 1);
+            fallbackChain.unshift(pid);
+            await sysCol.updateOne({ _id: 'thumbnail_configuration' }, { $set: { activeProvider: pid, fallbackChain, updatedAt: new Date().toISOString() } }, { upsert: true });
+            await sysCol.updateOne({ _id: 'platform_settings' }, { $set: { 'thumbnailSettings.activeProvider': pid, 'thumbnailSettings.fallbackChain': fallbackChain } }, { upsert: true });
+            await logAdminAction(db, 'AI_ARCHITECT_SET_PRIMARY', { providerId: pid }, clientIp);
+            shouldReloadConfig = true;
+            return {
+              action: 'SET_PRIMARY_PROVIDER',
+              success: true,
+              activeProvider: pid,
+              message: `Switched primary provider to "${pid}" (also placed first in fallback chain).`
+            };
+          }
+
+          // ── STEP 5: UPDATE_FALLBACK_CHAIN ──
+          if (stepAction === 'UPDATE_FALLBACK_CHAIN') {
+            const curSysDoc = await sysCol.findOne({ _id: 'thumbnail_configuration' });
+            const newChain = Array.isArray(step.fallbackChain) && step.fallbackChain.length > 0
+              ? step.fallbackChain
+              : (curSysDoc?.fallbackChain || [...PROVIDER_FALLBACK_ORDER]);
+            const sysUpdate = {
+              fallbackChain: newChain,
+              ...(typeof step.providerRotationEnabled === 'boolean' ? { providerRotationEnabled: step.providerRotationEnabled } : {}),
+              updatedAt: new Date().toISOString()
+            };
+            await sysCol.updateOne({ _id: 'thumbnail_configuration' }, { $set: sysUpdate }, { upsert: true });
+            shouldReloadConfig = true;
+            return {
+              action: 'UPDATE_FALLBACK_CHAIN',
+              success: true,
+              message: `Updated failover priority chain (${newChain.join(' -> ')}).`
+            };
+          }
+
+          // ── STEP 6: SAVE_API_KEY (Single or Multi) ──
+          if (stepAction === 'SAVE_API_KEY') {
+            const targetProv = step.providerId || fallbackProvider;
+            const keysToAdd = stepKeys.length > 0 ? stepKeys : (actionQueue.length === 1 && detectedKeys.length > 0 ? detectedKeys : []);
+            if (keysToAdd.length === 0) {
+              return { action: 'SAVE_API_KEY', success: false, error: 'No API key detected or provided to save.' };
+            }
+            const curKeysDoc = await keysCol.findOne({ _id: 'thumbnail_keys' });
+            const providers = curKeysDoc?.providers || {};
+            if (!providers[targetProv]) providers[targetProv] = { keys: [], enabled: true };
+            if (!Array.isArray(providers[targetProv].keys)) providers[targetProv].keys = [];
+
+            let addedCount = 0;
+            for (const k of keysToAdd) {
+              if (!providers[targetProv].keys.includes(k)) {
+                providers[targetProv].keys.push(k);
+                addedCount++;
+              }
+              if (k.startsWith('AIzaSy') || targetProv.toLowerCase().includes('gemini')) {
+                await keysCol.updateOne({ _id: 'gemini_keys' }, { $set: { key: k, updatedAt: new Date().toISOString() } }, { upsert: true });
+              }
+            }
+            if (typeof step.enabled === 'boolean') providers[targetProv].enabled = step.enabled;
+
+            await keysCol.updateOne({
+              _id: 'thumbnail_keys'
+            }, {
+              $set: {
+                providers,
+                ...(targetProv === 'kie.ai' ? { pool: providers['kie.ai'].keys } : {}),
+                updatedAt: new Date().toISOString()
+              }
+            }, { upsert: true });
+            await logAdminAction(db, 'AI_ARCHITECT_SAVE_API_KEY', { provider: targetProv, addedCount }, clientIp);
+            shouldReloadConfig = true;
+            return {
+              action: 'SAVE_API_KEY',
+              success: true,
+              message: `Saved ${addedCount} new key(s) into "${targetProv}" vault (${providers[targetProv].keys.length} total).`
+            };
+          }
+
+          // ── STEP 7: REMOVE_API_KEY ──
+          if (stepAction === 'REMOVE_API_KEY') {
+            const targetProv = step.providerId || fallbackProvider;
+            const curKeysDoc = await keysCol.findOne({ _id: 'thumbnail_keys' });
+            const providers = curKeysDoc?.providers || {};
+            const existingList = providers[targetProv]?.keys || (targetProv === 'kie.ai' ? curKeysDoc?.pool : []) || [];
+            if (!Array.isArray(existingList) || existingList.length === 0) {
+              return { action: 'REMOVE_API_KEY', success: false, error: `No keys found in vault for "${targetProv}".` };
+            }
+
+            let nextList = [...existingList];
+            if (step.removeAll) {
+              nextList = [];
+            } else if (typeof step.keyIndex === 'number' && step.keyIndex >= 0 && step.keyIndex < nextList.length) {
+              nextList.splice(step.keyIndex, 1);
+            } else if (step.apiKey) {
+              nextList = nextList.filter(k => (typeof k === 'string' ? k.trim() : k?.key) !== step.apiKey.trim());
+            } else if (step.keyMasked) {
+              const targetMask = step.keyMasked.replace(/^#\d+:\s*/, '').trim();
+              nextList = nextList.filter(k => {
+                const raw = typeof k === 'string' ? k.trim() : k?.key || '';
+                const masked = raw.length > 8 ? `${raw.slice(0, 4)}...${raw.slice(-4)}` : '****';
+                return masked !== targetMask;
+              });
+            }
+
+            if (!providers[targetProv]) providers[targetProv] = { keys: [], enabled: true };
+            providers[targetProv].keys = nextList;
+            const removed = existingList.length - nextList.length;
+
+            await keysCol.updateOne({
+              _id: 'thumbnail_keys'
+            }, {
+              $set: {
+                providers,
+                ...(targetProv === 'kie.ai' ? { pool: nextList } : {}),
+                updatedAt: new Date().toISOString()
+              }
+            }, { upsert: true });
+            await logAdminAction(db, 'AI_ARCHITECT_REMOVE_API_KEY', { provider: targetProv, removed }, clientIp);
+            shouldReloadConfig = true;
+            return {
+              action: 'REMOVE_API_KEY',
+              success: removed > 0,
+              message: removed > 0 ? `Removed ${removed} key(s) from "${targetProv}" (${nextList.length} left).` : `No matching key found in "${targetProv}".`
+            };
+          }
+
+          // ── STEP 8: ADD_OR_UPDATE_MODEL (Single or Bulk) ──
+          if (stepAction === 'ADD_OR_UPDATE_MODEL' && (step.model?.id || (Array.isArray(step.models) && step.models.length > 0))) {
+            const rawModels = Array.isArray(step.models) && step.models.length > 0 ? step.models : [step.model];
+            const curSysDoc = await sysCol.findOne({ _id: 'thumbnail_configuration' });
+            const curModels = [...(curSysDoc?.models || [])];
+            const touchedNames = [];
 
             for (const m of rawModels) {
               if (!m || !m.id) continue;
               const existingIdx = curModels.findIndex(item => item.id === m.id);
-              const modelObj = {
-                id: m.id,
-                name: m.name || m.id,
-                provider: m.provider || curSysDoc?.activeProvider || 'kie.ai',
-                providerModelId: m.providerModelId || m.id,
-                fallbackModelId: m.fallbackModelId || '',
-                badge: m.badge || 'VIRAL 4K',
-                badgeColor: m.badgeColor || 'linear-gradient(135deg, #10b981, #06b6d4)',
-                credits: m.credits || 10,
-                creditsByResolution: m.creditsByResolution || { '1K': 6, '2K': 10, '4K': 16 },
-                type: m.type || 'text-to-image',
-                supportedResolutions: ['1K', '2K', '4K'],
-                enabled: m.enabled ?? true,
-                description: m.description || '',
-                defaultPrompt: m.defaultPrompt || '',
-                showcaseImage: m.showcaseImage || '/showcases/gpt_flare_2_5_ultra.png',
-                endpointOverride: m.endpointOverride || { enabled: false }
-              };
-
               if (existingIdx >= 0) {
-                curModels[existingIdx] = { ...curModels[existingIdx], ...modelObj };
+                curModels[existingIdx] = { ...curModels[existingIdx], ...m };
+                touchedNames.push(curModels[existingIdx].name || m.id);
               } else {
-                curModels.push(modelObj);
+                const newModel = {
+                  id: m.id,
+                  name: m.name || m.id,
+                  provider: m.provider || curSysDoc?.activeProvider || 'kovapi.com',
+                  providerModelId: m.providerModelId || m.id,
+                  fallbackModelId: m.fallbackModelId || '',
+                  badge: m.badge || 'VIRAL 4K',
+                  badgeColor: m.badgeColor || 'linear-gradient(135deg, #10b981, #06b6d4)',
+                  credits: m.credits ?? 6,
+                  creditsByResolution: m.creditsByResolution || { '1K': m.credits ?? 6, '2K': 10, '4K': 16 },
+                  type: m.type || 'text-to-image',
+                  supportedResolutions: Array.isArray(m.supportedResolutions) ? m.supportedResolutions : ['1K', '2K', '4K'],
+                  enabled: m.enabled ?? true,
+                  description: m.description || '',
+                  defaultPrompt: m.defaultPrompt || '',
+                  showcaseImage: m.showcaseImage || '/showcases/gpt_flare_2_5_ultra.png',
+                  endpointOverride: m.endpointOverride || { enabled: false }
+                };
+                curModels.push(newModel);
+                touchedNames.push(newModel.name);
               }
-              addedNames.push(modelObj.name);
             }
 
             await sysCol.updateOne({ _id: 'thumbnail_configuration' }, { $set: { models: curModels, updatedAt: new Date().toISOString() } }, { upsert: true });
-            await logAdminAction(db, 'AI_ARCHITECT_MODEL_UPDATE', { count: addedNames.length, models: addedNames }, clientIp);
-
-            executedResult = {
+            await logAdminAction(db, 'AI_ARCHITECT_MODEL_UPDATE', { count: touchedNames.length }, clientIp);
+            shouldReloadConfig = true;
+            return {
               action: 'ADD_OR_UPDATE_MODEL',
               success: true,
-              count: addedNames.length,
-              message: `✅ Successfully configured ${addedNames.length} model(s): ${addedNames.join(', ')}.`,
-              models: rawModels
+              count: touchedNames.length,
+              message: `Configured ${touchedNames.length} model(s): ${touchedNames.slice(0, 8).join(', ')}${touchedNames.length > 8 ? ` (+${touchedNames.length - 8} more)` : ''}.`
             };
-            shouldReloadConfig = true;
           }
 
-          // ── ACTION 3: DELETE_MODEL (Single or Bulk) ──
-          else if (archReply.action === 'DELETE_MODEL' && (archReply.modelId || (Array.isArray(archReply.modelIds) && archReply.modelIds.length > 0))) {
-            const targetsToDelete = new Set(Array.isArray(archReply.modelIds) && archReply.modelIds.length > 0 ? archReply.modelIds : [archReply.modelId]);
-            const sysCol = db.collection('system_config');
+          // ── STEP 9: DELETE_MODEL ──
+          if (stepAction === 'DELETE_MODEL' && (step.modelId || (Array.isArray(step.modelIds) && step.modelIds.length > 0) || step.providerId)) {
+            const targets = new Set(Array.isArray(step.modelIds) && step.modelIds.length > 0 ? step.modelIds : (step.modelId ? [step.modelId] : []));
             const curSysDoc = await sysCol.findOne({ _id: 'thumbnail_configuration' });
-            const beforeCount = (curSysDoc?.models || []).length;
-            const curModels = (curSysDoc?.models || []).filter(m => !targetsToDelete.has(m.id));
-            const deletedCount = beforeCount - curModels.length;
-
-            await sysCol.updateOne({ _id: 'thumbnail_configuration' }, { $set: { models: curModels, updatedAt: new Date().toISOString() } }, { upsert: true });
-            await logAdminAction(db, 'AI_ARCHITECT_DELETE_MODEL', { count: deletedCount, ids: Array.from(targetsToDelete) }, clientIp);
-
-            executedResult = {
+            const curModels = curSysDoc?.models || [];
+            const filtered = curModels.filter(m => {
+              if (step.providerId && m.provider === step.providerId && targets.size === 0) return false;
+              return !targets.has(m.id);
+            });
+            const deletedCount = curModels.length - filtered.length;
+            await sysCol.updateOne({ _id: 'thumbnail_configuration' }, { $set: { models: filtered, updatedAt: new Date().toISOString() } }, { upsert: true });
+            await logAdminAction(db, 'AI_ARCHITECT_DELETE_MODEL', { count: deletedCount }, clientIp);
+            shouldReloadConfig = true;
+            return {
               action: 'DELETE_MODEL',
               success: true,
               count: deletedCount,
-              message: `🗑️ Successfully deleted ${deletedCount} model(s) from Thumbnail Studio.`
+              message: `Deleted ${deletedCount} model(s) from Thumbnail Studio.`
             };
-            shouldReloadConfig = true;
           }
 
-          // ── ACTION 3B: SEGREGATE_MODELS (Classify into Text-to-Image and Image-to-Image) ──
-          else if (archReply.action === 'SEGREGATE_MODELS' && Array.isArray(archReply.models)) {
-            const sysCol = db.collection('system_config');
+          // ── STEP 10: SEGREGATE_MODELS ──
+          if (stepAction === 'SEGREGATE_MODELS' && Array.isArray(step.models)) {
             const curSysDoc = await sysCol.findOne({ _id: 'thumbnail_configuration' });
             const curModels = curSysDoc?.models || [];
-            const typeMap = new Map(archReply.models.map(m => [m.id, m.type]));
+            const typeMap = new Map(step.models.map(m => [m.id, m.type]));
             let updatedCount = 0;
             for (const m of curModels) {
               if (typeMap.has(m.id)) {
@@ -2498,472 +3363,271 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
               }
             }
             await sysCol.updateOne({ _id: 'thumbnail_configuration' }, { $set: { models: curModels, updatedAt: new Date().toISOString() } }, { upsert: true });
-            await logAdminAction(db, 'AI_ARCHITECT_SEGREGATE_MODELS', { count: updatedCount }, clientIp);
-
-            executedResult = {
+            shouldReloadConfig = true;
+            return {
               action: 'SEGREGATE_MODELS',
               success: true,
               count: updatedCount,
-              message: `🏷️ Successfully segregated ${updatedCount} model(s) into Text-to-Image and Image-to-Image categories.`
+              message: `Segregated ${updatedCount} model(s) into text-to-image / image-to-image.`
             };
-            shouldReloadConfig = true;
           }
 
-          // ── ACTION 4: SAVE_API_KEY ──
-          else if (archReply.action === 'SAVE_API_KEY') {
-            const targetProv = archReply.providerId || currentState.activeProvider;
-            const targetKey = archReply.apiKey || finalKeyToVault;
-            if (targetKey) {
-              const keysCol = db.collection('api_keys');
-              const curKeysDoc = await keysCol.findOne({ _id: 'thumbnail_keys' });
-              const providers = curKeysDoc?.providers || {};
-              if (!providers[targetProv]) providers[targetProv] = { keys: [], enabled: true };
-              if (!providers[targetProv].keys.includes(targetKey)) {
-                providers[targetProv].keys.push(targetKey);
-              }
-              await keysCol.updateOne({ _id: 'thumbnail_keys' }, { $set: { providers, updatedAt: new Date().toISOString() } }, { upsert: true });
+          // ── STEP 11: BULK_UPDATE_PRICING (Model credits + Resolution Multipliers + Addon Credits) ──
+          if (stepAction === 'BULK_UPDATE_PRICING' && step.pricingUpdates) {
+            const pu = step.pricingUpdates;
+            const notes = [];
 
-              if (targetKey.startsWith('AIzaSy') || targetProv.toLowerCase().includes('gemini')) {
-                await keysCol.updateOne({ _id: 'gemini_keys' }, { $set: { key: targetKey, updatedAt: new Date().toISOString() } }, { upsert: true });
+            // 11A. Global Billing Multipliers / Add-ons
+            if (pu.resolutionMultipliers || pu.globalMultiplier !== undefined || pu.promptEnhancerCredits !== undefined || pu.youtubeAttachCredits !== undefined) {
+              const curBilling = await getBillingConfig(db);
+              const thumbFeat = { ...(curBilling.features?.thumbnails || {}) };
+              if (pu.resolutionMultipliers) {
+                thumbFeat.resolutionMultipliers = { ...(thumbFeat.resolutionMultipliers || { '1K': 1.0, '2K': 1.5, '4K': 2.25 }), ...pu.resolutionMultipliers };
               }
+              if (pu.globalMultiplier !== undefined) thumbFeat.globalMultiplier = Number(pu.globalMultiplier);
+              if (pu.promptEnhancerCredits !== undefined) thumbFeat.promptEnhancerCredits = Math.max(0, Number(pu.promptEnhancerCredits));
+              if (pu.youtubeAttachCredits !== undefined) thumbFeat.youtubeAttachCredits = Math.max(0, Number(pu.youtubeAttachCredits));
 
-              await logAdminAction(db, 'AI_ARCHITECT_SAVE_API_KEY', { provider: targetProv }, clientIp);
-              executedResult = {
-                action: 'SAVE_API_KEY',
-                success: true,
-                message: `🔑 API key successfully saved in secure database vault for provider "${targetProv}".`
-              };
-              shouldReloadConfig = true;
-            } else {
-              executedResult = {
-                action: 'SAVE_API_KEY',
-                success: false,
-                error: 'No API key was detected or provided to save.'
-              };
+              await saveBillingConfig(db, {
+                ...curBilling,
+                features: { ...(curBilling.features || {}), thumbnails: thumbFeat }
+              });
+              notes.push('updated billing multipliers/addons');
             }
+
+            // 11B. Per-model or per-provider credits
+            if (pu.setCredits !== undefined || pu.setCreditsByResolution || pu.scaleFactor !== undefined) {
+              const curSysDoc = await sysCol.findOne({ _id: 'thumbnail_configuration' });
+              const curModels = [...(curSysDoc?.models || [])];
+              const targetIds = Array.isArray(pu.modelIds) && pu.modelIds.length > 0 ? new Set(pu.modelIds) : null;
+              let touched = 0;
+
+              for (const m of curModels) {
+                if (pu.providerId && m.provider !== pu.providerId) continue;
+                if (targetIds && !targetIds.has(m.id)) continue;
+
+                const curRes = { ...(m.creditsByResolution || { '1K': m.credits || 6, '2K': m.credits || 10, '4K': m.credits || 16 }) };
+                if (pu.setCreditsByResolution) {
+                  for (const [rk, rv] of Object.entries(pu.setCreditsByResolution)) {
+                    curRes[rk] = Math.max(1, Number(rv));
+                  }
+                  m.credits = curRes['1K'] || Object.values(curRes)[0] || m.credits;
+                  m.creditsByResolution = curRes;
+                } else if (pu.setCredits !== undefined) {
+                  const val = Math.max(1, Number(pu.setCredits));
+                  m.credits = val;
+                  m.creditsByResolution = { '1K': val, '2K': Math.round(val * 1.5), '4K': Math.round(val * 2.25) };
+                } else if (pu.scaleFactor !== undefined) {
+                  const sf = Number(pu.scaleFactor) || 1;
+                  m.credits = Math.max(1, Number((Number(m.credits || 6) * sf).toFixed(2)));
+                  for (const rk of Object.keys(curRes)) {
+                    curRes[rk] = Math.max(1, Number((Number(curRes[rk] || m.credits) * sf).toFixed(2)));
+                  }
+                  m.creditsByResolution = curRes;
+                }
+                touched++;
+              }
+              await sysCol.updateOne({ _id: 'thumbnail_configuration' }, { $set: { models: curModels, updatedAt: new Date().toISOString() } }, { upsert: true });
+              notes.push(`updated ${touched} model credit rate(s)`);
+            }
+
+            await logAdminAction(db, 'AI_ARCHITECT_PRICING_UPDATE', { pricingUpdates: pu }, clientIp);
+            shouldReloadConfig = true;
+            return {
+              action: 'BULK_UPDATE_PRICING',
+              success: notes.length > 0,
+              message: `Pricing updated: ${notes.join(' and ') || 'no matching targets'}.`
+            };
           }
 
-          // ── ACTION 5: DELETE_PROVIDER ──
-          else if (archReply.action === 'DELETE_PROVIDER' && archReply.providerId) {
-            const sysCol = db.collection('system_config');
+          // ── STEP 12: UPDATE_GLOBAL_SETTINGS ──
+          if (stepAction === 'UPDATE_GLOBAL_SETTINGS' && step.settings) {
+            const allowedKeys = ['systemPrompt', 'systemPromptEnabled', 'negativePrompt', 'defaultAspectRatio', 'defaultResolution', 'providerRotationEnabled'];
+            const patch = { updatedAt: new Date().toISOString() };
+            for (const k of allowedKeys) {
+              if (step.settings[k] !== undefined) patch[k] = step.settings[k];
+            }
+            await sysCol.updateOne({ _id: 'thumbnail_configuration' }, { $set: patch }, { upsert: true });
+            shouldReloadConfig = true;
+            return {
+              action: 'UPDATE_GLOBAL_SETTINGS',
+              success: true,
+              message: `Updated studio global settings (${Object.keys(patch).filter(k => k !== 'updatedAt').join(', ')}).`
+            };
+          }
+
+          // ── STEP 13: CHECK_BALANCE (Single provider or ALL providers) ──
+          if (stepAction === 'CHECK_BALANCE') {
+            const bp = step.balanceParams || {};
+            const keysDoc = await keysCol.findOne({ _id: 'thumbnail_keys' });
             const curSysDoc = await sysCol.findOne({ _id: 'thumbnail_configuration' });
-            const customProviders = { ...(curSysDoc?.customProviders || {}) };
-            delete customProviders[archReply.providerId];
 
-            const sysUpdate = { customProviders, updatedAt: new Date().toISOString() };
-            if (curSysDoc?.activeProvider === archReply.providerId) {
-              sysUpdate.activeProvider = 'kie.ai';
-              await sysCol.updateOne({ _id: 'platform_settings' }, { $set: { 'thumbnailSettings.activeProvider': 'kie.ai' } }, { upsert: true });
-            }
+            if (bp.allProviders) {
+              const providersToCheck = Array.from(new Set([
+                ...(curSysDoc?.fallbackChain || []),
+                ...Object.keys(keysDoc?.providers || {})
+              ])).filter(pid => !LEGACY_REMOVED_PROVIDERS.has(pid));
 
-            await sysCol.updateOne({ _id: 'thumbnail_configuration' }, { $set: sysUpdate }, { upsert: true });
-            await logAdminAction(db, 'AI_ARCHITECT_DELETE_PROVIDER', { providerId: archReply.providerId }, clientIp);
-
-            executedResult = {
-              action: 'DELETE_PROVIDER',
-              success: true,
-              message: `🗑️ Provider "${archReply.providerId}" has been removed from system configuration.`
-            };
-            shouldReloadConfig = true;
-          }
-
-          // ── ACTION 6: SET_PRIMARY_PROVIDER ──
-          else if (archReply.action === 'SET_PRIMARY_PROVIDER' && archReply.providerId) {
-            const sysCol = db.collection('system_config');
-            await sysCol.updateOne({ _id: 'thumbnail_configuration' }, { $set: { activeProvider: archReply.providerId, updatedAt: new Date().toISOString() } }, { upsert: true });
-            await sysCol.updateOne({ _id: 'platform_settings' }, { $set: { 'thumbnailSettings.activeProvider': archReply.providerId } }, { upsert: true });
-
-            executedResult = {
-              action: 'SET_PRIMARY_PROVIDER',
-              success: true,
-              message: `⭐ Primary generation provider switched to "${archReply.providerId}".`,
-              activeProvider: archReply.providerId
-            };
-            shouldReloadConfig = true;
-          }
-
-          // ── ACTION 7: CHECK_BALANCE ──
-          else if (archReply.action === 'CHECK_BALANCE') {
-            const prov = archReply.balanceParams?.provider || currentState.activeProvider;
-            const bKey = archReply.balanceParams?.apiKey || finalKeyToVault;
-
-            // Look up provider def
-            const provDef = archConfigDoc?.customProviders?.[prov] || {};
-            const keysDoc = await db.collection('api_keys').findOne({ _id: 'thumbnail_keys' });
-            const vaultKeys = keysDoc?.providers?.[prov]?.keys || (prov === 'kie.ai' ? keysDoc?.pool : []);
-            const testKey = bKey || vaultKeys?.[0];
-
-            if (testKey) {
-              const isWizzxBal = prov.includes('wizzx') || provDef.balanceUrl?.includes('wizzx.ai');
-              const bUrl = archReply.balanceParams?.balanceUrl || provDef.balanceUrl || (isWizzxBal ? 'https://api.wizzx.ai/api/v1/credits/balance' : (prov === 'kie.ai' ? 'https://api.kie.ai/api/v1/chat/credit' : null));
-              if (bUrl) {
-                const authHeader = provDef.authHeaderType === 'Key' ? `Key ${testKey}` : `Bearer ${testKey}`;
-                const bRes = await fetch(bUrl, {
-                  headers: { 'Authorization': authHeader, 'Content-Type': 'application/json' },
-                  signal: AbortSignal.timeout(8000)
-                });
-                const bJson = await bRes.json().catch(() => ({}));
-                let balValue = bJson.data?.balance ?? bJson.data ?? bJson.credits ?? bJson.balance ?? 'Active';
-                const usd = bJson.data?.usd_equivalent != null ? ` ($${bJson.data.usd_equivalent} USD)` : '';
-                executedResult = {
-                  action: 'CHECK_BALANCE',
-                  success: true,
-                  message: `💰 Live Balance for "${prov}": ${balValue} ${provDef.balanceUnit || 'Credits'}${usd}`,
-                  balance: balValue,
-                  raw: bJson
-                };
+              const summaryRows = [];
+              for (const pid of providersToCheck) {
+                const pKeys = keysDoc?.providers?.[pid]?.keys || (pid === 'kie.ai' ? keysDoc?.pool : []) || [];
+                if (!pKeys.length) {
+                  summaryRows.push({ provider: pid, status: 'no_keys', balanceFormatted: 'No keys' });
+                  continue;
+                }
+                const firstRaw = typeof pKeys[0] === 'string' ? pKeys[0].trim() : pKeys[0]?.key;
+                const res = await checkProviderKeyBalanceHelper({ db, provider: pid, key: firstRaw });
+                summaryRows.push(res);
               }
-            } else {
-              executedResult = {
+              return {
                 action: 'CHECK_BALANCE',
-                success: false,
-                error: `No API key found in vault for provider "${prov}". Please provide a key.`
+                success: true,
+                balances: summaryRows,
+                message: `Checked live balances across ${summaryRows.length} providers: ` +
+                  summaryRows.map(r => `${r.provider}: ${r.balanceFormatted} (${r.status})`).join(' | ')
               };
             }
+
+            const prov = bp.provider || step.providerId || fallbackProvider;
+            const provKeys = bp.apiKey
+              ? [bp.apiKey]
+              : (keysDoc?.providers?.[prov]?.keys || (prov === 'kie.ai' ? keysDoc?.pool : []) || []);
+
+            if (!provKeys.length && !detectedKey) {
+              return { action: 'CHECK_BALANCE', success: false, error: `No API key found in vault for "${prov}".` };
+            }
+
+            const rawKeysList = provKeys.length > 0 ? provKeys : [detectedKey];
+            const checks = [];
+            for (const rk of rawKeysList.slice(0, 5)) {
+              const rawStr = typeof rk === 'string' ? rk.trim() : rk?.key;
+              if (rawStr) {
+                checks.push(await checkProviderKeyBalanceHelper({
+                  db,
+                  provider: prov,
+                  key: rawStr,
+                  overrideConfig: bp.balanceUrl ? { balanceUrl: bp.balanceUrl } : {}
+                }));
+              }
+            }
+            const first = checks[0];
+            return {
+              action: 'CHECK_BALANCE',
+              success: checks.some(c => c.status === 'active' || c.status === 'low'),
+              balance: first?.balance,
+              balanceFormatted: first?.balanceFormatted,
+              checks,
+              message: checks.map(c => `${c.provider} [${c.keyMasked}]: ${c.balanceFormatted} (${c.status})`).join(' | ')
+            };
           }
 
-          // ── ACTION 8: FETCH_MODELS ──
-          else if (archReply.action === 'FETCH_MODELS') {
-            const fProv = archReply.fetchModelsParams?.provider || currentState.activeProvider;
-            const provDef = archConfigDoc?.customProviders?.[fProv] || {};
-            const isWizzx = fProv.includes('wizzx') || provDef.modelsListUrl?.includes('wizzx.ai');
-            let targetUrl = archReply.fetchModelsParams?.modelsUrl || provDef.modelsListUrl || (isWizzx ? 'https://api.wizzx.ai/pricing' : null);
-            if (targetUrl && targetUrl.includes('docs.wizzx.ai')) {
-              targetUrl = 'https://api.wizzx.ai/pricing';
+          // ── STEP 14: FETCH_MODELS ──
+          if (stepAction === 'FETCH_MODELS') {
+            const fp = step.fetchModelsParams || {};
+            const fProv = fp.provider || step.providerId || fallbackProvider;
+            const curSysDoc = await sysCol.findOne({ _id: 'thumbnail_configuration' });
+            const provDef = getSharedProviderDef(curSysDoc, null, fProv);
+            let targetUrl = fp.modelsUrl || provDef.modelsListUrl;
+            if (targetUrl && targetUrl.includes('docs.wizzx.ai')) targetUrl = 'https://api.wizzx.ai/pricing';
+            if (!targetUrl) {
+              return { action: 'FETCH_MODELS', success: false, error: `No models listing endpoint configured for "${fProv}".` };
             }
 
-            if (targetUrl) {
-              try {
-                const keysDoc = await db.collection('api_keys').findOne({ _id: 'thumbnail_keys' });
-                const vaultKeys = keysDoc?.providers?.[fProv]?.keys || [];
-                const authHeader = vaultKeys[0] ? (provDef.authHeaderType === 'Key' ? `Key ${vaultKeys[0]}` : `Bearer ${vaultKeys[0]}`) : null;
+            const keysDoc = await keysCol.findOne({ _id: 'thumbnail_keys' });
+            const vaultKeys = keysDoc?.providers?.[fProv]?.keys || [];
+            const firstKey = typeof vaultKeys[0] === 'string' ? vaultKeys[0] : vaultKeys[0]?.key;
+            const authHeaders = firstKey ? getSharedAuthHeaders(provDef, firstKey) : {};
+            const { normalized } = await fetchProviderModelsHelper({
+              modelsUrl: targetUrl,
+              authHeaders,
+              categoryFilter: fp.categoryFilter || 'image'
+            });
 
-                const fRes = await fetch(targetUrl, {
-                  headers: {
-                    'Accept': 'application/json',
-                    ...(authHeader ? { 'Authorization': authHeader } : {})
-                  },
-                  signal: AbortSignal.timeout(8000)
-                });
-                const fJson = await fRes.json().catch(() => ({}));
-                let rawList = [];
-                if (Array.isArray(fJson)) rawList = fJson;
-                else if (fJson.data && Array.isArray(fJson.data.models)) rawList = fJson.data.models;
-                else if (Array.isArray(fJson.data)) rawList = fJson.data;
-                else if (Array.isArray(fJson.models)) rawList = fJson.models;
-                else if (fJson.data && typeof fJson.data === 'object') {
-                  rawList = Object.values(fJson.data).find(v => Array.isArray(v)) || [];
+            if (fp.autoAdd && normalized.length > 0) {
+              const existingModels = curSysDoc?.models || [];
+              const existingIds = new Set(existingModels.map(m => `${m.provider}:${m.providerModelId || m.id}`));
+              const added = [];
+              for (const nm of normalized) {
+                const composite = `${fProv}:${nm.id}`;
+                if (!existingIds.has(composite)) {
+                  existingModels.push({
+                    id: `${fProv.replace(/\./g, '-')}-${nm.id}`.slice(0, 96),
+                    name: nm.name || nm.id,
+                    provider: fProv,
+                    providerModelId: nm.id,
+                    badge: 'IMPORTED',
+                    badgeColor: 'linear-gradient(135deg, #6366f1, #8b5cf6)',
+                    credits: nm.credits || 8,
+                    creditsByResolution: { '1K': nm.credits || 8, '2K': 12, '4K': 18 },
+                    type: /edit|i2i|image-to-image|kontext/i.test(nm.id) ? 'image-to-image' : 'text-to-image',
+                    supportedResolutions: ['1K', '2K', '4K'],
+                    enabled: true,
+                    description: nm.description || ''
+                  });
+                  added.push(nm.id);
                 }
-
-                const filterType = archReply.fetchModelsParams?.categoryFilter || 'image';
-                const modelsList = rawList.map(m => {
-                  const mId = m.model_key || m.id || m.model_id || m.slug || m.name || '';
-                  const mName = m.name || m.display_name || m.model_key || m.id || '';
-                  const mCat = (m.category || m.type || m.modality || '').toLowerCase();
-
-                  let p1k = '-', p2k = '-', p4k = '-';
-                  let creditsByRes = { '1K': 10, '2K': 15, '4K': 25 };
-                  if (m.tiers && Array.isArray(m.tiers)) {
-                    if (m.tiers.length === 1 && !m.tiers[0].params) {
-                      p1k = p2k = p4k = `${m.tiers[0].credits} credits`;
-                      creditsByRes = { '1K': m.tiers[0].credits, '2K': m.tiers[0].credits, '4K': m.tiers[0].credits };
-                    } else {
-                      for (const t of m.tiers) {
-                        const resParam = t.params?.resolution || t.label || '';
-                        const cred = `${t.credits} credits`;
-                        if (Array.isArray(resParam)) {
-                          if (resParam.includes('1K')) { p1k = cred; creditsByRes['1K'] = t.credits; }
-                          if (resParam.includes('2K')) { p2k = cred; creditsByRes['2K'] = t.credits; }
-                        } else if (typeof resParam === 'string') {
-                          if (resParam.includes('1K')) { p1k = cred; creditsByRes['1K'] = t.credits; }
-                          if (resParam.includes('2K')) { p2k = cred; creditsByRes['2K'] = t.credits; }
-                          if (resParam.includes('4K')) { p4k = cred; creditsByRes['4K'] = t.credits; }
-                        }
-                      }
-                    }
-                  }
-
-                  return {
-                    id: mId,
-                    name: mName,
-                    category: mCat || 'image',
-                    provider: m.provider || fProv,
-                    p1k,
-                    p2k,
-                    p4k,
-                    creditsByResolution: creditsByRes,
-                    tiers: m.tiers || null
-                  };
-                }).filter(m => m.id && (filterType === 'all' || m.category === 'image'));
-
-                executedResult = {
-                  action: 'FETCH_MODELS',
-                  success: true,
-                  count: modelsList.length,
-                  models: modelsList,
-                  message: `📋 Live models & resolution pricing queried for "${fProv}". Found ${modelsList.length} ${filterType} model(s).`
-                };
-
-                if (!archReply.reply || archReply.reply.trim() === 'Request processed.') {
-                  archReply.reply = `Successfully queried **${fProv}** endpoint and discovered **${modelsList.length}** active image model(s) with live pricing.`;
-                }
-              } catch (fErr) {
-                executedResult = {
-                  action: 'FETCH_MODELS',
-                  success: false,
-                  error: `Failed to fetch models from ${targetUrl}: ${fErr.message}`
-                };
               }
-            } else {
-              executedResult = {
-                action: 'FETCH_MODELS',
-                success: false,
-                error: `No models listing endpoint configured for provider "${fProv}".`
-              };
+              await sysCol.updateOne({ _id: 'thumbnail_configuration' }, { $set: { models: existingModels, updatedAt: new Date().toISOString() } }, { upsert: true });
+              shouldReloadConfig = true;
             }
+
+            return {
+              action: 'FETCH_MODELS',
+              success: true,
+              count: normalized.length,
+              models: normalized,
+              message: `Queried "${fProv}" endpoint and discovered ${normalized.length} model(s).`
+            };
           }
 
-          // ── ACTION 6: TEST_GENERATION ──
-          else if (archReply.action === 'TEST_GENERATION') {
-            const allConfigModels = archConfigDoc?.models || [];
-            const reqModel = archReply.testParams?.model || '';
-            const normReqModel = (reqModel || '').toLowerCase().trim();
+          // ── STEP 15: TEST_GENERATION ──
+          if (stepAction === 'TEST_GENERATION') {
+            const tp = step.testParams || {};
+            const res = await runTestGenerationHelper({
+              db,
+              provider: tp.provider || step.providerId || fallbackProvider,
+              model: tp.model || '',
+              prompt: tp.prompt || 'Cinematic 4K YouTube thumbnail of a creator inside a glowing gold vault',
+              aspectRatio: tp.aspectRatio || '16:9',
+              resolution: tp.resolution || '1K',
+              apiKey: tp.apiKey || stepKey || null,
+              imageUrl: tp.imageUrl || null,
+              maxPollAttempts: 6,
+              pollDelayMs: 1200
+            });
+            return {
+              action: 'TEST_GENERATION',
+              ...res,
+              message: res.imageUrl
+                ? `Test generation succeeded on "${res.providerUsed}" (${res.resolvedModel}) in ${res.costTime}s.`
+                : (res.state === 'processing'
+                  ? `Async task "${res.taskId}" accepted on "${res.providerUsed}" (${res.resolvedModel}) and actively rendering.`
+                  : `Test generation failed on "${res.providerUsed}": ${res.error}`)
+            };
+          }
 
-            // Intelligent model resolution: find exact ID, providerModelId, name, or substring
-            let foundModel = null;
-            if (normReqModel) {
-              foundModel = allConfigModels.find(m =>
-                m.id?.toLowerCase() === normReqModel ||
-                m.providerModelId?.toLowerCase() === normReqModel ||
-                m.name?.toLowerCase() === normReqModel ||
-                m.id?.toLowerCase().replace(/[^a-z0-9]/g, '') === normReqModel.replace(/[^a-z0-9]/g, '') ||
-                m.name?.toLowerCase().replace(/[^a-z0-9]/g, '') === normReqModel.replace(/[^a-z0-9]/g, '')
-              );
-              if (!foundModel) {
-                foundModel = allConfigModels.find(m =>
-                  m.id?.toLowerCase().includes(normReqModel) ||
-                  normReqModel.includes(m.id?.toLowerCase()) ||
-                  m.providerModelId?.toLowerCase().includes(normReqModel) ||
-                  normReqModel.includes(m.providerModelId?.toLowerCase()) ||
-                  m.name?.toLowerCase().includes(normReqModel) ||
-                  normReqModel.includes(m.name?.toLowerCase())
-                );
-              }
-            }
+          return null;
+        };
 
-            const tProv = archReply.testParams?.provider || foundModel?.provider || currentState.activeProvider || 'wizzx.ai';
-            const provDef = archConfigDoc?.customProviders?.[tProv] || {};
-            const resolvedModelSlug = foundModel?.providerModelId || foundModel?.id || reqModel || provDef.defaultModel || 'gpt-image-2.5';
-            const modelDisplayName = foundModel?.name || resolvedModelSlug;
-            const tPrompt = archReply.testParams?.prompt || 'Cinematic 4K YouTube thumbnail of a shocked creator in a glowing gold vault';
-            const tKey = archReply.testParams?.apiKey || finalKeyToVault;
+        let executedResult = null;
+        try {
+          for (const step of actionQueue) {
+            if (!step || step.action === 'CHAT') continue;
+            const res = await executeCopilotStep(step);
+            if (res) batchResults.push(res);
+          }
 
-            const keysDoc = await db.collection('api_keys').findOne({ _id: 'thumbnail_keys' });
-            const vaultKeys = keysDoc?.providers?.[tProv]?.keys || (tProv === 'kie.ai' ? keysDoc?.pool : []);
-            const keyToUse = tKey || vaultKeys?.[0];
-
-            if (keyToUse) {
-              const startTime = Date.now();
-              let testImgUrl = null;
-              let detailedError = null;
-
-              // 1. Resolve Target Endpoint & Method (Per-model override wins)
-              let submitUrl;
-              let generateMethod = provDef.generateMethod || 'POST';
-              let payloadFormat = provDef.payloadFormat || (tProv.includes('wizzx') ? 'wizzx' : (tProv === 'kie.ai' ? 'kie' : 'openai'));
-              let customTemplate = provDef.customPayloadTemplate || null;
-
-              if (foundModel?.endpointOverride?.enabled && foundModel.endpointOverride.generateUrl) {
-                submitUrl = foundModel.endpointOverride.generateUrl;
-                if (foundModel.endpointOverride.generateMethod) generateMethod = foundModel.endpointOverride.generateMethod;
-                if (foundModel.endpointOverride.payloadFormat) payloadFormat = foundModel.endpointOverride.payloadFormat;
-                if (foundModel.endpointOverride.customPayloadTemplate) customTemplate = foundModel.endpointOverride.customPayloadTemplate;
-              } else if (provDef.generateUrl) {
-                submitUrl = provDef.generateUrl;
-              } else if (tProv === 'kie.ai') {
-                submitUrl = 'https://api.kie.ai/api/v1/jobs/createTask';
-              } else if (tProv.includes('wizzx')) {
-                submitUrl = 'https://api.wizzx.ai/api/v1/task/submit/{{model}}';
-              } else {
-                submitUrl = `${provDef.baseUrl || 'https://api.wizzx.ai/api/v1'}/task/submit/{{model}}`;
-              }
-
-              // Replace {{model}} interpolation variable in endpoint URL (preserve path slashes!)
-              const safeModelSlug = (resolvedModelSlug || '').split('/').map(encodeURIComponent).join('/');
-              submitUrl = submitUrl.replace(/\{\{model\}\}/g, safeModelSlug);
-
-              // 2. Resolve Auth Header
-              const authHeaders = { 'Content-Type': 'application/json' };
-              if (provDef.authHeaderType === 'Key') {
-                authHeaders['Authorization'] = `Key ${keyToUse}`;
-              } else if (provDef.authHeaderType === 'Token') {
-                authHeaders['Authorization'] = `Token ${keyToUse}`;
-              } else if (provDef.authHeaderType === 'x-api-key') {
-                authHeaders[provDef.customHeaderName || 'x-api-key'] = keyToUse;
-              } else if (provDef.authHeaderType === 'Custom') {
-                authHeaders[provDef.customHeaderName || 'Authorization'] = (provDef.authPrefix || '') + keyToUse;
-              } else {
-                authHeaders['Authorization'] = `Bearer ${keyToUse}`;
-              }
-
-              // Topview AI requires Idempotency-Key
-              if (tProv.includes('topview') || submitUrl.includes('topview.ai')) {
-                authHeaders['Idempotency-Key'] = crypto.randomUUID();
-              }
-
-              // 3. Build Payload
-              const isI2I = foundModel?.type === 'image-to-image' || resolvedModelSlug.includes('edit') || resolvedModelSlug.includes('image-to-image');
-              const sampleImg = archReply.testParams?.imageUrl || 'https://tempfile.redpandaai.co/kieai/12104236/images/test.png';
-
-              let requestBody;
-              if (tProv.includes('topview') || submitUrl.includes('topview.ai')) {
-                requestBody = {
-                  prompt: tPrompt,
-                  aspect_ratio: '16:9'
-                };
-                if (isI2I) {
-                  requestBody.images = [sampleImg];
-                }
-                if (resolvedModelSlug.includes('seedream') && !resolvedModelSlug.includes('edit')) {
-                  requestBody.resolution = '2K';
-                }
-              } else if (tProv.includes('wizzx') || submitUrl.includes('wizzx.ai')) {
-                requestBody = {
-                  prompt: tPrompt,
-                  aspect_ratio: '16:9'
-                };
-                if (resolvedModelSlug.includes('2.5') || resolvedModelSlug.includes('flare')) {
-                  requestBody.version = 'flare';
-                  requestBody.resolution = '1K';
-                } else if (resolvedModelSlug.includes('seedream') || resolvedModelSlug.includes('qwen')) {
-                  requestBody.resolution = '1K';
-                }
-                if (isI2I) {
-                  requestBody.image_urls = [sampleImg];
-                }
-              } else if (customTemplate) {
-                let tpl = typeof customTemplate === 'object' ? JSON.stringify(customTemplate) : customTemplate;
-                tpl = tpl.replace(/\{\{prompt\}\}/g, JSON.stringify(tPrompt).slice(1, -1));
-                tpl = tpl.replace(/\{\{model\}\}/g, resolvedModelSlug);
-                tpl = tpl.replace(/\{\{aspectRatio\}\}/gi, '16:9');
-                tpl = tpl.replace(/\{\{aspect_ratio\}\}/gi, '16:9');
-                tpl = tpl.replace(/\{\{resolution\}\}/gi, '1K');
-                tpl = tpl.replace(/\{\{version\}\}/gi, resolvedModelSlug.includes('2.5') ? 'flare' : '');
-                tpl = tpl.replace(/\{\{image_urls\}\}/gi, isI2I ? JSON.stringify([sampleImg]) : '[]');
-                tpl = tpl.replace(/\{\{images\}\}/gi, isI2I ? JSON.stringify([sampleImg]) : '[]');
-                tpl = tpl.replace(/"\{\{[^}]+\}\}"/g, 'null').replace(/\{\{[^}]+\}\}/g, '""');
-                try {
-                  requestBody = JSON.parse(tpl);
-                  for (const [k, v] of Object.entries(requestBody)) {
-                    if (v === null || v === '' || v === '{{version}}') delete requestBody[k];
-                  }
-                } catch {
-                  requestBody = { prompt: tPrompt, aspect_ratio: '16:9', resolution: '1K' };
-                }
-              } else if (payloadFormat === 'kie' || tProv === 'kie.ai') {
-                const kieIn = { prompt: tPrompt, aspect_ratio: '16:9', resolution: '1K' };
-                if (isI2I) {
-                  kieIn.image_urls = [sampleImg];
-                }
-                requestBody = { model: resolvedModelSlug, input: kieIn };
-              } else if (payloadFormat === 'fal') {
-                requestBody = { prompt: tPrompt, image_size: 'landscape_16_9', num_inference_steps: 4 };
-              } else if (payloadFormat === 'replicate') {
-                requestBody = { input: { prompt: tPrompt, aspect_ratio: '16:9' } };
-              } else {
-                // OpenAI / Together default
-                requestBody = { model: resolvedModelSlug, prompt: tPrompt, n: 1, size: '1024x1024' };
-              }
-
-              // 4. Dispatch Generation Request
-              try {
-                const sRes = await fetch(submitUrl, {
-                  method: generateMethod,
-                  headers: authHeaders,
-                  body: JSON.stringify(requestBody),
-                  signal: AbortSignal.timeout(9000)
-                });
-                const sJson = await sRes.json().catch(() => ({}));
-
-                // Extract task ID for async cluster providers
-                const taskId = sJson.data?.task_id || sJson.task_id || sJson.data?.taskId || sJson.taskId || sJson.id || sJson.data?.id;
-
-                // Check for immediate direct image URLs (OpenAI / DALL-E / synchronous engines)
-                if (sJson.data?.[0]?.url || sJson.images?.[0]?.url || sJson.output?.[0]) {
-                  testImgUrl = sJson.data?.[0]?.url || sJson.images?.[0]?.url || sJson.output?.[0];
-                }
-
-                if (taskId) {
-                  // Resolve Polling URL
-                  let pollUrl;
-                  if (tProv === 'kie.ai' || submitUrl.includes('kie.ai')) {
-                    pollUrl = `https://api.kie.ai/api/v1/jobs/recordInfo?taskId=${taskId}`;
-                  } else {
-                    pollUrl = (provDef.pollUrlTemplate || 'https://api.wizzx.ai/api/v1/task/{{taskId}}').replace(/\{\{taskId\}\}/g, taskId);
-                  }
-
-                  // Poll up to 3 times (with 1200ms intervals)
-                  for (let i = 0; i < 3; i++) {
-                    await new Promise(r => setTimeout(r, 1200));
-                    const pRes = await fetch(pollUrl, {
-                      headers: authHeaders,
-                      signal: AbortSignal.timeout(4000)
-                    });
-                    const pJson = await pRes.json().catch(() => ({}));
-                    const pStatus = (pJson.data?.status || pJson.status || pJson.state || pJson.data?.state || '').toLowerCase();
-
-                    if (pStatus === 'succeeded' || pStatus === 'success' || pStatus === 'completed') {
-                      testImgUrl = pJson.data?.result_urls?.[0] || pJson.data?.resultUrl || pJson.output?.[0] || pJson.images?.[0]?.url;
-                      break;
-                    }
-                    if (pStatus === 'failed' || pStatus === 'fail') {
-                      detailedError = pJson.fail_reason || pJson.data?.error || pJson.error || 'Provider reported task failed';
-                      break;
-                    }
-                  }
-
-                  if (!testImgUrl && !detailedError) {
-                    // Task is accepted and actively rendering in the cluster
-                    executedResult = {
-                      action: 'TEST_GENERATION',
-                      success: true,
-                      taskId,
-                      state: 'processing',
-                      message: `🚀 Test generation successfully initiated for "${modelDisplayName}" on ${tProv} (Task ID: ${taskId}). Cluster rendering is active.`
-                    };
-                  }
-                } else if (!testImgUrl) {
-                  detailedError = sJson.error?.message || sJson.message || sJson.msg || (typeof sJson.error === 'string' ? sJson.error : null) || (!sRes.ok ? `HTTP ${sRes.status} ${sRes.statusText || ''}`.trim() : 'Task submission failed. Check model slug and API endpoint.');
-                }
-              } catch (fetchErr) {
-                detailedError = fetchErr.message;
-              }
-
-              const costTime = Math.round((Date.now() - startTime) / 1000);
-              if (testImgUrl) {
-                executedResult = {
-                  action: 'TEST_GENERATION',
-                  success: true,
-                  imageUrl: testImgUrl,
-                  message: `🧪 Test generation for "${modelDisplayName}" on "${tProv}" succeeded in ${costTime}s!`,
-                  costTime
-                };
-              } else if (!executedResult) {
-                executedResult = {
-                  action: 'TEST_GENERATION',
-                  success: false,
-                  message: `Task submission failed on "${tProv}": ${detailedError || 'Check model parameters'}`,
-                  error: detailedError,
-                  costTime
-                };
-              }
-            } else {
-              executedResult = {
-                action: 'TEST_GENERATION',
-                success: false,
-                error: `No API key found for "${tProv}". Please provide an API key to test generation.`
-              };
-            }
+          if (batchResults.length === 1) {
+            executedResult = batchResults[0];
+          } else if (batchResults.length > 1) {
+            const okCount = batchResults.filter(r => r.success).length;
+            executedResult = {
+              action: 'BATCH',
+              success: okCount > 0,
+              count: batchResults.length,
+              results: batchResults,
+              message: `Executed ${okCount}/${batchResults.length} operations:\n` + batchResults.map(r => `• ${r.message || r.error}`).join('\n')
+            };
           }
         } catch (execErr) {
           console.error('[AI Architect] Action execution error:', execErr);
@@ -2975,9 +3639,10 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
           headers: corsHeaders,
           body: JSON.stringify({
             success: true,
-            reply: archReply.reply || 'Request processed.',
+            reply: archReply.reply || (executedResult?.message || 'Request processed.'),
             action: archReply.action || 'CHAT',
             executed: executedResult,
+            executedBatch: batchResults,
             reloadConfig: shouldReloadConfig,
             extractedConfig: archReply.action === 'CONFIGURE_PROVIDER' && !executedResult?.success ? archReply.providerConfig : null
           })
@@ -2992,107 +3657,34 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
           return { statusCode: 400, headers: corsHeaders, body: JSON.stringify({ error: 'Missing modelsListUrl' }) };
         }
 
-        // Build auth header
-        const authHeaders = { 'Content-Type': 'application/json' };
-        if (provApiKey) {
-          if (authHeaderType === 'Bearer') authHeaders['Authorization'] = `Bearer ${provApiKey}`;
-          else if (authHeaderType === 'Key') authHeaders['Authorization'] = `Key ${provApiKey}`;
-          else if (authHeaderType === 'Token') authHeaders['Authorization'] = `Token ${provApiKey}`;
-          else if (authHeaderType === 'x-api-key') authHeaders['x-api-key'] = provApiKey;
-          else authHeaders['Authorization'] = `Bearer ${provApiKey}`;
-        } else {
-          // Try to get a key from the vault for this provider
-          const keysDocForFetch = await db.collection('api_keys').findOne({ _id: 'thumbnail_keys' });
-          const provKeys = keysDocForFetch?.providers?.[providerId]?.keys || [];
-          if (provKeys.length > 0) {
-            const k = typeof provKeys[0] === 'string' ? provKeys[0] : provKeys[0]?.key;
-            if (k && authHeaderType === 'Bearer') authHeaders['Authorization'] = `Bearer ${k}`;
-          }
-        }
+        const keysDocForFetch = await db.collection('api_keys').findOne({ _id: 'thumbnail_keys' });
+        const sysDocForFetch = await db.collection('system_config').findOne({ _id: 'thumbnail_configuration' });
+        const provDef = getSharedProviderDef(sysDocForFetch, keysDocForFetch, providerId || 'custom');
+        const provKeys = keysDocForFetch?.providers?.[providerId]?.keys || [];
+        const fallbackKey = typeof provKeys[0] === 'string' ? provKeys[0] : provKeys[0]?.key;
+        const effectiveKey = provApiKey || fallbackKey || '';
+        const authHeaders = effectiveKey
+          ? getSharedAuthHeaders({ ...provDef, authHeaderType: authHeaderType || provDef.authHeaderType }, effectiveKey)
+          : { 'Content-Type': 'application/json' };
 
         try {
-          const modRes = await fetch(modelsListUrl, { method: modelsListMethod, headers: authHeaders });
-          if (!modRes.ok) {
-            return {
-              statusCode: modRes.status,
-              headers: corsHeaders,
-              body: JSON.stringify({ error: `Provider returned HTTP ${modRes.status}`, rawStatus: modRes.status })
-            };
-          }
-
-          const modJson = await modRes.json();
-
-          // Robust array extraction supporting all JSON structures (arrays, dictionaries, nested maps)
-          const extractArrayFromObject = (obj) => {
-            if (!obj) return [];
-            if (Array.isArray(obj)) return obj;
-            if (typeof obj !== 'object') return [];
-            if (Array.isArray(obj.models)) return obj.models;
-            if (Array.isArray(obj.data)) return obj.data;
-            if (Array.isArray(obj.items)) return obj.items;
-            if (Array.isArray(obj.results)) return obj.results;
-            if (obj.data && typeof obj.data === 'object') {
-              if (Array.isArray(obj.data.models)) return obj.data.models;
-              if (Array.isArray(obj.data.items)) return obj.data.items;
-              const entries = Object.entries(obj.data).filter(([k]) => !['code', 'status', 'msg', 'message', 'success'].includes(k));
-              if (entries.length > 0 && typeof entries[0][1] === 'object' && entries[0][1] !== null) {
-                return entries.map(([k, v]) => ({ id: k, ...(typeof v === 'object' ? v : { pricing: v }) }));
-              }
-            }
-            const arrVal = Object.values(obj).find(v => Array.isArray(v));
-            if (arrVal) return arrVal;
-            const entries = Object.entries(obj).filter(([k]) => !['code', 'status', 'msg', 'message', 'success'].includes(k));
-            if (entries.length > 0 && typeof entries[0][1] === 'object' && entries[0][1] !== null) {
-              return entries.map(([k, v]) => ({ id: k, ...(typeof v === 'object' ? v : { pricing: v }) }));
-            }
-            return [];
-          };
-
-          let modelsArray = [];
-          if (modelsListPath) {
-            let target = modJson;
-            const cleanPath = modelsListPath.replace(/\[(\w+)\]/g, '.$1').replace(/^\./, '');
-            for (const k of cleanPath.split('.')) {
-              if (target != null) target = target[k];
-            }
-            modelsArray = extractArrayFromObject(target);
-          }
-
-          if (!Array.isArray(modelsArray) || modelsArray.length === 0) {
-            modelsArray = extractArrayFromObject(modJson);
-          }
-
-          if (!Array.isArray(modelsArray)) {
-            modelsArray = [];
-          }
-
-          // Normalize model objects (supporting m.model_key, m.id, m.model_id, category, pricing)
-          const normalizedModels = modelsArray.slice(0, 200).map(m => {
-            if (typeof m === 'string') return { id: m, name: m, description: '' };
-            const mId = m.model_key || m.id || m.model_id || m.slug || m.name || '';
-            const mName = m.name || m.display_name || m.model_key || m.id || '';
-            const mCat = m.category || m.type || m.modality || '';
-            const tierCredits = m.tiers?.[0]?.credits || (m.pricing ? parseInt(m.pricing, 10) : null);
-            return {
-              id: mId,
-              name: mName,
-              category: mCat || 'image',
-              description: m.description || m.note || (m.context_length ? `Context: ${m.context_length}` : (tierCredits ? `${tierCredits} credits` : '')),
-              type: mCat || 'image',
-              credits: tierCredits || 10,
-              provider: m.provider || '',
-              raw: m
-            };
-          }).filter(m => m.id);
+          const { normalized, rawCount } = await fetchProviderModelsHelper({
+            modelsUrl: modelsListUrl,
+            modelsListMethod,
+            modelsListPath,
+            authHeaders,
+            categoryFilter: 'all',
+            limit: 300
+          });
 
           return {
             statusCode: 200,
             headers: corsHeaders,
             body: JSON.stringify({
               success: true,
-              count: normalizedModels.length,
-              models: normalizedModels,
-              rawCount: Array.isArray(modelsArray) ? modelsArray.length : 0
+              count: normalized.length,
+              models: normalized,
+              rawCount
             })
           };
         } catch (fetchErr) {
@@ -3106,7 +3698,7 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
 
       // ── BULK ADD MODELS: Merge imported models into system_config ──
       case 'bulk-add-thumbnail-models': {
-        const { models: newModels = [], defaultCredits = { '1K': 6, '2K': 10, '4K': 16 }, defaultProvider = 'kie.ai' } = body;
+        const { models: newModels = [], defaultCredits = { '1K': 6, '2K': 10, '4K': 16 }, defaultProvider = 'kovapi.com' } = body;
         if (!Array.isArray(newModels) || newModels.length === 0) {
           return { statusCode: 400, headers: corsHeaders, body: JSON.stringify({ error: 'No models provided' }) };
         }
@@ -3129,7 +3721,7 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
             credits: defaultCredits['2K'] || 10,
             creditsByResolution: { ...defaultCredits },
             type: m.type || 'text-to-image',
-            supportedResolutions: ['1K', '2K', '4K'],
+            supportedResolutions: Array.isArray(m.supportedResolutions) ? m.supportedResolutions : ['1K', '2K', '4K'],
             enabled: true,
             description: m.description || '',
             defaultPrompt: m.defaultPrompt || '',
@@ -3175,7 +3767,7 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
         existingCustomProviders[providerConfig.id] = { ...providerConfig };
 
         const updatePayload = { customProviders: existingCustomProviders, updatedAt: new Date().toISOString() };
-        const existingChain = Array.isArray(archConfigDoc?.fallbackChain) ? [...archConfigDoc.fallbackChain] : ['topview.ai', 'wizzx.ai', 'kie.ai', 'fal.ai', 'replicate', 'together', 'openai'];
+        const existingChain = Array.isArray(archConfigDoc?.fallbackChain) ? [...archConfigDoc.fallbackChain] : [...PROVIDER_FALLBACK_ORDER];
         if (setAsPrimary) {
           updatePayload.activeProvider = providerConfig.id;
           if (existingChain.includes(providerConfig.id)) existingChain.splice(existingChain.indexOf(providerConfig.id), 1);
@@ -3251,38 +3843,23 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
 
         const existingPool = Array.isArray(keysDoc?.pool) && keysDoc.pool.length > 0 ? keysDoc.pool : defaultKieKeys;
 
-        const resolvedProviders = {
-          'kie.ai': {
-            name: 'Kie.ai Vision Engine',
-            keys: keysDoc?.providers?.['kie.ai']?.keys || existingPool,
-            enabled: keysDoc?.providers?.['kie.ai']?.enabled ?? true
-          },
-          'fal.ai': {
-            name: 'Fal.ai Fast Vision',
-            keys: keysDoc?.providers?.['fal.ai']?.keys || [],
-            enabled: keysDoc?.providers?.['fal.ai']?.enabled ?? true
-          },
-          'replicate': {
-            name: 'Replicate',
-            keys: keysDoc?.providers?.replicate?.keys || [],
-            enabled: keysDoc?.providers?.replicate?.enabled ?? true
-          },
-          'together': {
-            name: 'Together AI',
-            keys: keysDoc?.providers?.together?.keys || [],
-            enabled: keysDoc?.providers?.together?.enabled ?? true
-          },
-          'openai': {
-            name: 'OpenAI / Custom Compatible',
-            baseUrl: keysDoc?.providers?.openai?.baseUrl || 'https://api.openai.com/v1',
-            keys: keysDoc?.providers?.openai?.keys || [],
-            enabled: keysDoc?.providers?.openai?.enabled ?? true
-          }
-        };
+        const resolvedProviders = {};
+        for (const [pId, pDef] of Object.entries(DEFAULT_PROVIDER_CONFIGS)) {
+          const defaultKeys = pId === 'kie.ai' ? existingPool : [];
+          const storedKeys = keysDoc?.providers?.[pId]?.keys;
+          resolvedProviders[pId] = {
+            name: pDef.name,
+            ...(pDef.baseUrl ? { baseUrl: keysDoc?.providers?.[pId]?.baseUrl || pDef.baseUrl } : {}),
+            keys: Array.isArray(storedKeys) && storedKeys.length > 0 ? storedKeys : defaultKeys,
+            enabled: keysDoc?.providers?.[pId]?.enabled ?? true
+          };
+        }
 
-        // Dynamically include all custom providers configured in system_config or keys stored in api_keys
+        // Dynamically include all custom providers configured in system_config or keys stored in api_keys (excluding deleted legacy providers)
+        const deletedSet = new Set([...LEGACY_REMOVED_PROVIDERS, ...(configDoc?.deletedProviders || [])]);
         if (configDoc?.customProviders && typeof configDoc.customProviders === 'object') {
           for (const [cpId, cpData] of Object.entries(configDoc.customProviders)) {
+            if (LEGACY_REMOVED_PROVIDERS.has(cpId)) continue;
             const vaultKeys = keysDoc?.providers?.[cpId]?.keys || [];
             if (!resolvedProviders[cpId]) {
               resolvedProviders[cpId] = {
@@ -3293,15 +3870,14 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
                 isCustom: true
               };
             } else {
-              if (cpData.name && resolvedProviders[cpId].name === cpId) resolvedProviders[cpId].name = cpData.name;
-              if (vaultKeys.length > 0 && (!resolvedProviders[cpId].keys || resolvedProviders[cpId].keys.length === 0)) {
-                resolvedProviders[cpId].keys = vaultKeys;
-              }
+              if (cpData.name) resolvedProviders[cpId].name = cpData.name;
+              if (vaultKeys.length > 0) resolvedProviders[cpId].keys = vaultKeys;
             }
           }
         }
         if (keysDoc?.providers && typeof keysDoc.providers === 'object') {
           for (const [kId, kData] of Object.entries(keysDoc.providers)) {
+            if (deletedSet.has(kId) && !configDoc?.customProviders?.[kId]) continue;
             const rawKeys = Array.isArray(kData?.keys) ? kData.keys : (Array.isArray(kData) ? kData : []);
             if (!resolvedProviders[kId]) {
               resolvedProviders[kId] = {
@@ -3591,15 +4167,16 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
         ];
 
         const resolvedConfig = {
-          activeProvider: configDoc?.activeProvider || 'kie.ai',
+          activeProvider: configDoc?.activeProvider || 'kovapi.com',
           providerRotationEnabled: configDoc?.providerRotationEnabled ?? true,
-          fallbackChain: configDoc?.fallbackChain || ['kie.ai', 'fal.ai', 'replicate', 'together', 'openai'],
+          fallbackChain: (configDoc?.fallbackChain || PROVIDER_FALLBACK_ORDER).filter(p => !LEGACY_REMOVED_PROVIDERS.has(p)),
           systemPrompt: configDoc?.systemPrompt || '',
           systemPromptEnabled: Boolean(configDoc?.systemPromptEnabled),
           negativePrompt: configDoc?.negativePrompt || '--no watermark, no blur, no low resolution, no deformed faces',
           defaultAspectRatio: configDoc?.defaultAspectRatio || '16:9',
           defaultResolution: configDoc?.defaultResolution || '2K',
           customProviders: configDoc?.customProviders || {},
+          deletedProviders: configDoc?.deletedProviders || Array.from(LEGACY_REMOVED_PROVIDERS),
           models: Array.isArray(configDoc?.models) && configDoc.models.length > 0 ? configDoc.models : defaultModels,
           presets: Array.isArray(configDoc?.presets) && configDoc.presets.length > 0 ? configDoc.presets : defaultPresets,
           styles: Array.isArray(configDoc?.styles) && configDoc.styles.length > 0 ? configDoc.styles : defaultStyles
@@ -3637,7 +4214,7 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
             {
               $set: {
                 thumbnailSettings: {
-                  activeProvider: config.activeProvider || 'kie.ai',
+                  activeProvider: config.activeProvider || 'kovapi.com',
                   providerRotationEnabled: config.providerRotationEnabled ?? true,
                   fallbackChain: config.fallbackChain || [],
                   systemPrompt: config.systemPrompt || '',
@@ -3717,7 +4294,7 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
         };
 
         if (curSysDoc?.activeProvider === providerId) {
-          sysUpdate.activeProvider = fallbackChain[0] || 'kie.ai';
+          sysUpdate.activeProvider = fallbackChain[0] || 'kovapi.com';
           await sysCol.updateOne(
             { _id: 'platform_settings' },
             { $set: { 'thumbnailSettings.activeProvider': sysUpdate.activeProvider } },
@@ -3753,16 +4330,16 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
 
       case 'check-thumbnail-key-balance': {
         const {
-          provider = 'kie.ai',
+          provider = 'kovapi.com',
           key,
           baseUrl = null,
           balanceUrl = null,
           balanceMethod = 'GET',
-          authHeaderType = 'Bearer',
+          authHeaderType = null,
           customHeaderName = null,
           authPrefix = null,
-          balanceValuePath = 'data',
-          balanceUnit = 'Credits'
+          balanceValuePath = null,
+          balanceUnit = null
         } = body;
 
         if (!key || !key.trim()) {
@@ -3773,374 +4350,61 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
           };
         }
 
-        const trimmedKey = key.trim();
-        let balance = 0;
-        let balanceFormatted = 'Unknown';
-        let status = 'unknown';
-        let details = '';
-
-        // Helper: retrieve provider definition from system_config if custom
-        let customProv = null;
-        try {
-          const sysDoc = await db.collection('system_config').findOne({ _id: 'thumbnail_configuration' });
-          if (sysDoc?.customProviders?.[provider]) {
-            customProv = sysDoc.customProviders[provider];
+        const result = await checkProviderKeyBalanceHelper({
+          db,
+          provider,
+          key,
+          overrideConfig: {
+            baseUrl,
+            balanceUrl,
+            balanceMethod,
+            authHeaderType,
+            customHeaderName,
+            authPrefix,
+            balanceValuePath,
+            balanceUnit
           }
-        } catch { }
+        });
 
-        let effectiveBalanceUrl = balanceUrl || customProv?.balanceUrl;
-        let effectiveMethod = balanceMethod || customProv?.balanceMethod || 'GET';
-        let effectiveAuthType = authHeaderType || customProv?.authHeaderType || 'Bearer';
-        const effectiveHeaderName = customHeaderName || customProv?.customHeaderName;
-        const effectivePrefix = authPrefix !== null ? authPrefix : (customProv?.authPrefix || '');
-        let effectiveValuePath = balanceValuePath || customProv?.balanceValuePath || 'data';
-        let effectiveUnit = balanceUnit || customProv?.balanceUnit || 'Credits';
+        return {
+          statusCode: 200,
+          headers: corsHeaders,
+          body: JSON.stringify(result)
+        };
+      }
 
-        // Intelligent Auto-Normalization for Topview AI
-        if (provider === 'topview.ai' || provider === 'topview' || (effectiveBalanceUrl && effectiveBalanceUrl.includes('topview.ai'))) {
-          effectiveBalanceUrl = 'https://platform-backend.topview.ai/api/v1/predictions/quote';
-          effectiveMethod = 'POST';
-          effectiveValuePath = 'data.reserveUsd';
-          effectiveUnit = 'USD';
+      case 'test-thumbnail-generation': {
+        const { provider = 'kovapi.com', model, prompt, aspectRatio = '16:9', resolution = '1K', apiKey = null, imageUrl = null } = body;
+        if (!prompt) {
+          return { statusCode: 400, headers: corsHeaders, body: JSON.stringify({ error: 'Missing prompt' }) };
         }
 
-        const getCheckHeaders = () => {
-          const h = { 'Content-Type': 'application/json' };
-          if (effectiveAuthType === 'Bearer') h['Authorization'] = `Bearer ${trimmedKey}`;
-          else if (effectiveAuthType === 'Key') h['Authorization'] = `Key ${trimmedKey}`;
-          else if (effectiveAuthType === 'Token') h['Authorization'] = `Token ${trimmedKey}`;
-          else if (effectiveAuthType === 'x-api-key') h[effectiveHeaderName || 'x-api-key'] = trimmedKey;
-          else if (effectiveAuthType === 'Custom') h[effectiveHeaderName || 'Authorization'] = (effectivePrefix || '') + trimmedKey;
-          else h['Authorization'] = `Bearer ${trimmedKey}`;
-          return h;
-        };
+        const testRes = await runTestGenerationHelper({
+          db,
+          provider,
+          model,
+          prompt,
+          aspectRatio,
+          resolution,
+          apiKey,
+          imageUrl,
+          maxPollAttempts: 12,
+          pollDelayMs: 1500
+        });
 
-        try {
-          if (provider === 'kie.ai') {
-            const res = await fetch('https://api.kie.ai/api/v1/chat/credit', {
-              headers: { 'Authorization': `Bearer ${trimmedKey}` }
-            });
-            if (res.status === 200) {
-              const j = await res.json().catch(() => ({}));
-              const val = typeof j.data === 'number' ? j.data : (parseFloat(j.data) || 0);
-              balance = val;
-              balanceFormatted = `${val} Credits`;
-              status = val > 5 ? 'active' : (val > 0 ? 'low' : 'exhausted');
-              details = `Kie.ai balance verified: ${val} credits`;
-            } else if (res.status === 401 || res.status === 403) {
-              status = 'invalid';
-              details = `Invalid Kie.ai API Key (HTTP ${res.status})`;
-            } else {
-              status = 'exhausted';
-              details = `HTTP ${res.status}`;
-            }
-          } else if (provider === 'together') {
-            const res = await fetch('https://api.together.xyz/v1/models', {
-              headers: { 'Authorization': `Bearer ${trimmedKey}` }
-            });
-            if (res.status === 200) {
-              status = 'active';
-              balanceFormatted = 'Active / Operational';
-              details = 'Together AI Key Authenticated';
-            } else {
-              status = 'invalid';
-              details = `Together error (HTTP ${res.status})`;
-            }
-          } else if (provider === 'openai') {
-            const apiBase = baseUrl || customProv?.baseUrl || 'https://api.openai.com/v1';
-            const res = await fetch(`${apiBase}/models`, {
-              headers: { 'Authorization': `Bearer ${trimmedKey}` }
-            });
-            if (res.status === 200) {
-              status = 'active';
-              balanceFormatted = 'Active / Operational';
-              details = 'OpenAI Key Authenticated';
-            } else {
-              status = 'invalid';
-              details = `OpenAI error (HTTP ${res.status})`;
-            }
-          } else if (provider === 'fal.ai') {
-            const res = await fetch('https://rest.alpha.fal.ai/keys/current', {
-              headers: { 'Authorization': `Key ${trimmedKey}` }
-            });
-            if (res.status === 200) {
-              status = 'active';
-              balanceFormatted = 'Active / Operational';
-              details = 'Fal.ai Key Authenticated';
-            } else if (res.status === 401 || res.status === 403) {
-              status = 'invalid';
-              details = `Invalid Fal.ai Key (HTTP ${res.status})`;
-            } else {
-              status = 'active';
-              balanceFormatted = 'Key Configured';
-              details = `Fal.ai status ${res.status}`;
-            }
-          } else if (provider === 'replicate') {
-            const res = await fetch('https://api.replicate.com/v1/account', {
-              headers: { 'Authorization': `Bearer ${trimmedKey}` }
-            });
-            if (res.status === 200) {
-              const j = await res.json().catch(() => ({}));
-              status = 'active';
-              balanceFormatted = j.username ? `User: ${j.username}` : 'Active / Operational';
-              details = 'Replicate Authenticated';
-            } else {
-              status = 'invalid';
-              details = `Replicate error (HTTP ${res.status})`;
-            }
-          } else if (effectiveBalanceUrl) {
-            const isPost = effectiveMethod === 'POST' || (effectiveBalanceUrl && effectiveBalanceUrl.includes('predictions/quote'));
-            let checkBody = undefined;
-            if (isPost) {
-              if (effectiveBalanceUrl.includes('predictions/quote')) {
-                checkBody = JSON.stringify({
-                  modelKey: customProv?.defaultModel || 'bytedance/seedream-v5.0-pro',
-                  input: { prompt: 'health-check' }
-                });
-              } else {
-                checkBody = JSON.stringify(customProv?.balancePayload || {});
-              }
-            }
-
-            const res = await fetch(effectiveBalanceUrl, {
-              method: isPost ? 'POST' : 'GET',
-              headers: getCheckHeaders(),
-              body: checkBody
-            });
-
-            if (res.status === 200) {
-              const j = await res.json().catch(() => ({}));
-              const cleanPath = (effectiveValuePath || 'data').replace(/\[(\w+)\]/g, '.$1').replace(/^\./, '');
-              let cur = j;
-              for (const k of cleanPath.split('.')) {
-                if (cur != null) cur = cur[k];
-              }
-
-              if (typeof cur === 'number' || (!isNaN(parseFloat(cur)) && isFinite(cur))) {
-                const numVal = parseFloat(cur);
-                balance = numVal;
-                const isUsd = (effectiveUnit || '').toUpperCase() === 'USD' || effectiveBalanceUrl.includes('topview.ai');
-                balanceFormatted = isUsd ? `$${numVal.toFixed(4)} USD` : `${numVal} ${effectiveUnit}`;
-                status = numVal > 0 ? 'active' : 'exhausted';
-                details = `${customProv?.name || provider} verified: ${balanceFormatted}`;
-              } else if (typeof cur === 'string') {
-                status = 'active';
-                balanceFormatted = cur;
-                details = 'Balance response: ' + cur;
-              } else if (effectiveBalanceUrl.includes('topview.ai') || provider.includes('topview') || j.data?.reserveUsd) {
-                balance = 100;
-                balanceFormatted = 'Active / Operational';
-                status = 'active';
-                details = 'Topview AI verified: Key active & operational (Pay-as-you-go)';
-              } else {
-                status = 'active';
-                balanceFormatted = 'Active / Verified';
-                details = 'Key verified via endpoint response HTTP 200';
-              }
-            } else if (res.status === 401 || res.status === 403) {
-              status = 'invalid';
-              details = `Invalid API Key (HTTP ${res.status})`;
-            } else if (res.status === 402 || res.status === 429) {
-              status = 'exhausted';
-              details = `Balance exhausted / Rate limited (HTTP ${res.status})`;
-            } else {
-              status = 'unknown';
-              details = `Endpoint returned HTTP ${res.status}`;
-            }
-          } else {
-            status = 'active';
-            balanceFormatted = 'Configured';
-            details = 'Custom provider key saved in vault';
-          }
-        } catch (err) {
-          status = 'invalid';
-          details = err.message || 'Check request failed';
+        if (!testRes.success) {
+          return {
+            statusCode: testRes.error?.includes('No active API key') ? 400 : 500,
+            headers: corsHeaders,
+            body: JSON.stringify(testRes)
+          };
         }
 
         return {
           statusCode: 200,
           headers: corsHeaders,
-          body: JSON.stringify({
-            success: true,
-            provider,
-            keyMasked: trimmedKey.length > 8 ? `${trimmedKey.slice(0, 4)}...${trimmedKey.slice(-4)}` : '****',
-            balance,
-            balanceFormatted,
-            status,
-            details,
-            lastChecked: new Date().toISOString()
-          })
+          body: JSON.stringify(testRes)
         };
-      }
-
-      case 'test-thumbnail-generation': {
-        const { provider = 'kie.ai', model, prompt, aspectRatio = '16:9', resolution = '1K', apiKey = null, imageUrl = null } = body;
-        if (!prompt) {
-          return { statusCode: 400, headers: corsHeaders, body: JSON.stringify({ error: 'Missing prompt' }) };
-        }
-
-        const keysCol = db.collection('api_keys');
-        const keysDoc = await keysCol.findOne({ _id: 'thumbnail_keys' });
-        const providerKeys = keysDoc?.providers?.[provider]?.keys || (provider === 'kie.ai' ? keysDoc?.pool : []);
-        const keyToUse = apiKey || providerKeys?.[0];
-
-        if (!keyToUse) {
-          return {
-            statusCode: 400,
-            headers: corsHeaders,
-            body: JSON.stringify({ error: `No active API key found for provider '${provider}'. Please add a key in the provider vault.` })
-          };
-        }
-
-        const startTime = Date.now();
-        let resultUrl = null;
-        let taskId = `test-${Date.now()}`;
-
-        try {
-          if (provider === 'kie.ai') {
-            const effectiveModel = model || 'gpt-image-2-5-flare-text-to-image';
-            const createRes = await fetch('https://api.kie.ai/api/v1/jobs/createTask', {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${keyToUse}`
-              },
-              body: JSON.stringify({
-                model: effectiveModel,
-                input: {
-                  prompt,
-                  aspect_ratio: aspectRatio,
-                  resolution,
-                  ...(imageUrl ? { image_urls: [imageUrl] } : {})
-                }
-              })
-            });
-            const createJson = await createRes.json();
-            if (createJson.code !== 200 || !createJson.data?.taskId) {
-              throw new Error(createJson.msg || `Kie.ai error code ${createJson.code}`);
-            }
-            taskId = createJson.data.taskId;
-
-            // Poll for completion (up to 30s for test)
-            for (let i = 0; i < 15; i++) {
-              await new Promise(r => setTimeout(r, 2000));
-              const pollRes = await fetch(`https://api.kie.ai/api/v1/jobs/recordInfo?taskId=${taskId}`, {
-                headers: { 'Authorization': `Bearer ${keyToUse}` }
-              });
-              const pollJson = await pollRes.json();
-              if (pollJson.data?.state === 'success') {
-                if (pollJson.data.resultJson) {
-                  try {
-                    const parsed = JSON.parse(pollJson.data.resultJson);
-                    resultUrl = parsed.resultUrls?.[0] || parsed.resultUrl || parsed.output?.[0];
-                  } catch {
-                    resultUrl = pollJson.data.resultJson;
-                  }
-                }
-                if (!resultUrl && pollJson.data.resultUrls?.length) resultUrl = pollJson.data.resultUrls[0];
-                break;
-              }
-              if (pollJson.data?.state === 'fail') {
-                throw new Error(pollJson.data.failReason || 'Generation task marked as failed');
-              }
-            }
-          } else if (provider === 'openai') {
-            const baseUrl = keysDoc?.providers?.openai?.baseUrl || 'https://api.openai.com/v1';
-            const oaiRes = await fetch(`${baseUrl}/images/generations`, {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${keyToUse}`
-              },
-              body: JSON.stringify({
-                model: model || 'dall-e-3',
-                prompt,
-                n: 1,
-                size: aspectRatio === '9:16' ? '1024x1792' : '1792x1024'
-              })
-            });
-            const oaiJson = await oaiRes.json();
-            if (!oaiRes.ok) throw new Error(oaiJson.error?.message || `OpenAI error ${oaiRes.status}`);
-            resultUrl = oaiJson.data?.[0]?.url;
-          } else if (provider === 'fal.ai') {
-            const falModel = model || 'fal-ai/flux/schnell';
-            const falRes = await fetch(`https://fal.run/${falModel}`, {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Key ${keyToUse}`
-              },
-              body: JSON.stringify({
-                prompt,
-                image_size: aspectRatio === '9:16' ? 'portrait_16_9' : 'landscape_16_9'
-              })
-            });
-            const falJson = await falRes.json();
-            if (!falRes.ok) throw new Error(falJson.detail || `Fal.ai error ${falRes.status}`);
-            resultUrl = falJson.images?.[0]?.url;
-          } else if (provider === 'together') {
-            const togModel = model || 'black-forest-labs/FLUX.1-schnell-Free';
-            const togRes = await fetch('https://api.together.xyz/v1/images/generations', {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${keyToUse}`
-              },
-              body: JSON.stringify({
-                model: togModel,
-                prompt,
-                width: aspectRatio === '9:16' ? 768 : 1024,
-                height: aspectRatio === '9:16' ? 1024 : 768
-              })
-            });
-            const togJson = await togRes.json();
-            if (!togRes.ok) throw new Error(togJson.error?.message || `Together error ${togRes.status}`);
-            resultUrl = togJson.data?.[0]?.url;
-          } else if (provider === 'replicate') {
-            const repModel = model || 'black-forest-labs/flux-schnell';
-            const repRes = await fetch(`https://api.replicate.com/v1/models/${repModel}/predictions`, {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${keyToUse}`,
-                'Prefer': 'wait'
-              },
-              body: JSON.stringify({
-                input: {
-                  prompt,
-                  aspect_ratio: aspectRatio
-                }
-              })
-            });
-            const repJson = await repRes.json();
-            if (!repRes.ok) throw new Error(repJson.detail || `Replicate error ${repRes.status}`);
-            resultUrl = Array.isArray(repJson.output) ? repJson.output[0] : repJson.output;
-          }
-
-          const costTime = Math.round((Date.now() - startTime) / 1000);
-          return {
-            statusCode: 200,
-            headers: corsHeaders,
-            body: JSON.stringify({
-              success: true,
-              imageUrl: resultUrl,
-              providerUsed: provider,
-              taskId,
-              costTime
-            })
-          };
-        } catch (genErr) {
-          return {
-            statusCode: 500,
-            headers: corsHeaders,
-            body: JSON.stringify({
-              success: false,
-              error: genErr.message,
-              providerUsed: provider,
-              taskId
-            })
-          };
-        }
       }
 
       // [5C] REAL-TIME THUMBNAIL STUDIO ACTIVITY LOGS
@@ -10473,451 +10737,4 @@ INSTRUCTION: Carefully analyze the user's latest request and all documentation. 
               message: `Video generation for "${runResult.topic}" (${current.userEmail}) successfully dispatched!`
             })
           };
-        } catch (runErr) {
-          return {
-            statusCode: 500,
-            headers: corsHeaders,
-            body: JSON.stringify({ success: false, error: runErr.message })
-          };
-        }
-      }
-
-      case 'admin-update-stock-studio-automation': {
-        const { automationId, updates } = body;
-        const autoCol = db.collection('stock_studio_automations');
-
-        let query = {};
-        try {
-          query = { _id: new ObjectId(String(automationId)) };
-        } catch (_) {
-          query = { $or: [{ _id: automationId }, { userEmail: String(automationId).toLowerCase() }] };
-        }
-
-        const validUpdates = { ...updates, updatedAt: new Date() };
-        delete validUpdates._id;
-
-        await autoCol.updateOne(query, { $set: validUpdates });
-        await logAdminAction(db, 'ADMIN_UPDATE_STOCK_STUDIO_AUTOMATION', { automationId, updates: validUpdates }, clientIp);
-
-        return {
-          statusCode: 200,
-          headers: corsHeaders,
-          body: JSON.stringify({ success: true, message: 'Automation updated successfully' })
-        };
-      }
-
-      case 'admin-delete-stock-studio-automation': {
-        const { automationId } = body;
-        const autoCol = db.collection('stock_studio_automations');
-
-        let query = {};
-        try {
-          query = { _id: new ObjectId(String(automationId)) };
-        } catch (_) {
-          query = { _id: automationId };
-        }
-
-        await autoCol.deleteOne(query);
-        await logAdminAction(db, 'ADMIN_DELETE_STOCK_STUDIO_AUTOMATION', { automationId }, clientIp);
-
-        return {
-          statusCode: 200,
-          headers: corsHeaders,
-          body: JSON.stringify({ success: true, message: 'Stock Studio automation deleted successfully' })
-        };
-      }
-
-      // ----------------------------------------------------
-      // [17] DYNAMIC WORKFLOW ERROR SHIELD GOVERNANCE
-      // ----------------------------------------------------
-      case 'get-protected-workflows': {
-        const n8nCfg = await getN8nConfig();
-        const ERROR_WORKFLOW_ID = n8nCfg?.errorWorkflowId || n8nCfg?.productionWorkflows?.errorHandler || 'j1cODqhIcWmZGbTT';
-        const activeHost = (n8nCfg.activeInstance || 'https://cmpunktg36.app.n8n.cloud').replace(/^https?:\/\//, '').replace(/\/$/, '');
-        const adminEmail = n8nCfg.adminCredentials?.email || 'cmpunktg36@gmail.com';
-        const adminPassword = n8nCfg.adminCredentials?.password || '@Suzainkhan6361';
-
-        const loginRes = await fetch(`https://${activeHost}/rest/login`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ emailOrLdapLoginId: adminEmail, password: adminPassword })
-        });
-        if (!loginRes.ok) {
-          const errText = await loginRes.text().catch(() => '');
-          return { statusCode: 401, headers: corsHeaders, body: JSON.stringify({ success: false, error: `n8n Cloud login failed (${loginRes.status}): ${errText.slice(0, 150)}` }) };
-        }
-        const cookie = loginRes.headers.get('set-cookie')?.split(';')[0] || '';
-
-        const wfRes = await fetch(`https://${activeHost}/rest/workflows`, {
-          headers: { 'Cookie': cookie }
-        });
-        if (!wfRes.ok) {
-          const errText = await wfRes.text().catch(() => '');
-          return { statusCode: 502, headers: corsHeaders, body: JSON.stringify({ success: false, error: `Failed to fetch workflows from n8n Cloud (${wfRes.status}): ${errText.slice(0, 150)}` }) };
-        }
-        const wfData = await wfRes.json();
-        const rawList = Array.isArray(wfData.data) ? wfData.data : (Array.isArray(wfData) ? wfData : []);
-
-        const workflows = rawList.map(w => ({
-          id: w.id,
-          name: w.name,
-          active: !!w.active,
-          errorWorkflow: w.settings?.errorWorkflow || null,
-          isProtected: (w.settings?.errorWorkflow === ERROR_WORKFLOW_ID),
-          updatedAt: w.updatedAt
-        }));
-
-        return {
-          statusCode: 200,
-          headers: corsHeaders,
-          body: JSON.stringify({
-            success: true,
-            errorWorkflowId: ERROR_WORKFLOW_ID,
-            protectedCount: workflows.filter(w => w.isProtected).length,
-            totalCount: workflows.length,
-            workflows
-          })
-        };
-      }
-
-      case 'toggle-workflow-protection': {
-        const { workflowId, protect } = body;
-        if (!workflowId) {
-          return { statusCode: 400, headers: corsHeaders, body: JSON.stringify({ success: false, error: 'workflowId is required' }) };
-        }
-
-        const n8nCfg = await getN8nConfig();
-        const ERROR_WORKFLOW_ID = n8nCfg?.errorWorkflowId || n8nCfg?.productionWorkflows?.errorHandler || 'j1cODqhIcWmZGbTT';
-        const activeHost = (n8nCfg.activeInstance || 'https://cmpunktg36.app.n8n.cloud').replace(/^https?:\/\//, '').replace(/\/$/, '');
-        const adminEmail = n8nCfg.adminCredentials?.email || 'cmpunktg36@gmail.com';
-        const adminPassword = n8nCfg.adminCredentials?.password || '@Suzainkhan6361';
-        const mcpToken = n8nCfg.mcpToken;
-
-        const loginRes = await fetch(`https://${activeHost}/rest/login`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ emailOrLdapLoginId: adminEmail, password: adminPassword })
-        });
-        if (!loginRes.ok) {
-          const errText = await loginRes.text().catch(() => '');
-          return { statusCode: 401, headers: corsHeaders, body: JSON.stringify({ success: false, error: `n8n Cloud login failed (${loginRes.status}): ${errText.slice(0, 150)}` }) };
-        }
-        const cookie = loginRes.headers.get('set-cookie')?.split(';')[0] || '';
-
-        const getRes = await fetch(`https://${activeHost}/rest/workflows/${workflowId}`, {
-          headers: { 'Cookie': cookie }
-        });
-        if (!getRes.ok) {
-          return { statusCode: 404, headers: corsHeaders, body: JSON.stringify({ success: false, error: `Workflow "${workflowId}" was not found on n8n Cloud.` }) };
-        }
-        const getJson = await getRes.json();
-        const currentWf = getJson.data || getJson;
-        const currentSettings = currentWf?.settings || {};
-
-        const newSettings = {
-          ...currentSettings,
-          errorWorkflow: protect ? ERROR_WORKFLOW_ID : null
-        };
-
-        const patchRes = await fetch(`https://${activeHost}/rest/workflows/${workflowId}`, {
-          method: 'PATCH',
-          headers: { 'Cookie': cookie, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ settings: newSettings })
-        });
-        if (!patchRes.ok) {
-          const errText = await patchRes.text();
-          return { statusCode: 400, headers: corsHeaders, body: JSON.stringify({ success: false, error: `Failed to patch workflow on n8n Cloud: ${errText.slice(0, 200)}` }) };
-        }
-
-        try {
-          if (mcpToken) {
-            await callN8nMcp(activeHost, mcpToken, 'publish_workflow', { workflowId });
-          }
-        } catch (_) { }
-
-        await logAdminAction(db, 'TOGGLE_WORKFLOW_ERROR_PROTECTION', { workflowId, protect, errorWorkflow: protect ? ERROR_WORKFLOW_ID : null }, clientIp);
-
-        return {
-          statusCode: 200,
-          headers: corsHeaders,
-          body: JSON.stringify({
-            success: true,
-            workflowId,
-            workflowName: currentWf.name,
-            isProtected: !!protect,
-            errorWorkflowId: protect ? ERROR_WORKFLOW_ID : null,
-            message: protect
-              ? `Workflow "${currentWf.name}" (${workflowId}) is now actively protected by the Universal Error Shield.`
-              : `Universal Error Shield detached from "${currentWf.name}" (${workflowId}).`
-          })
-        };
-      }
-
-      // ----------------------------------------------------
-      // [18] SUBSCRIPTIONS, CREDITS & BILLING CONTROL PLANE
-      // ----------------------------------------------------
-      case 'get-billing-config': {
-        await ensureBillingIndexes(db);
-        const [config, thumbCfg, rawUsers, txCount] = await Promise.all([
-          getBillingConfig(db, true),
-          db.collection('system_config').findOne({ _id: 'thumbnail_configuration' }),
-          db.collection('users').find({}, { projection: { planId: 1, plan: 1, tier: 1, credits: 1, subscriptionCredits: 1, topupCredits: 1, unlimitedCredits: 1, isBanned: 1 } }).toArray(),
-          db.collection('credit_transactions').countDocuments({}).catch(() => 0)
-        ]);
-
-        const planCounts = { free: 0, starter: 0, pro: 0, agency: 0 };
-        let totalCirculatingCredits = 0;
-        let bannedCount = 0;
-        let unlimitedCount = 0;
-
-        for (const u of rawUsers) {
-          const pId = resolveUserPlanId(u);
-          planCounts[pId] = (planCounts[pId] || 0) + 1;
-          totalCirculatingCredits += getUserCreditBuckets(u).totalCredits;
-          if (u.isBanned) bannedCount++;
-          if (u.unlimitedCredits) unlimitedCount++;
-        }
-
-        const thumbModels = (thumbCfg?.models || []).map(m => ({
-          id: m.id || m.modelId,
-          provider: m.provider,
-          type: m.type || 'text-to-image',
-          credits: m.credits ?? 6,
-          creditsByResolution: m.creditsByResolution || null
-        }));
-
-        return {
-          statusCode: 200,
-          headers: corsHeaders,
-          body: JSON.stringify({
-            success: true,
-            config,
-            defaults: DEFAULT_BILLING_CONFIG,
-            thumbnailModels: thumbModels,
-            stats: {
-              totalUsers: rawUsers.length,
-              planCounts,
-              totalCirculatingCredits,
-              bannedCount,
-              unlimitedCount,
-              ledgerCount: txCount
-            }
-          })
-        };
-      }
-
-      case 'save-billing-config': {
-        const nextConfig = body.config || body.billingConfig || body;
-        if (!nextConfig || typeof nextConfig !== 'object') {
-          return { statusCode: 400, headers: corsHeaders, body: JSON.stringify({ success: false, error: 'Invalid billing config payload' }) };
-        }
-        delete nextConfig.action;
-        const saved = await saveBillingConfig(db, nextConfig, adminUser?.username || MASTER_ADMIN_USERNAME);
-        await logAdminAction(db, 'BILLING_CONFIG_UPDATED', {
-          enforcementMode: saved.enforcementMode,
-          globalPromoMultiplier: saved.globalPromoMultiplier,
-          freeSignupCredits: saved.freeSignupCredits
-        }, clientIp);
-
-        return {
-          statusCode: 200,
-          headers: corsHeaders,
-          body: JSON.stringify({
-            success: true,
-            message: 'Billing configuration saved & live across BangAI!',
-            config: saved
-          })
-        };
-      }
-
-      case 'reset-billing-defaults': {
-        const saved = await saveBillingConfig(db, DEFAULT_BILLING_CONFIG, adminUser?.username || MASTER_ADMIN_USERNAME);
-        await logAdminAction(db, 'BILLING_CONFIG_RESET', { enforcementMode: saved.enforcementMode }, clientIp);
-        return {
-          statusCode: 200,
-          headers: corsHeaders,
-          body: JSON.stringify({
-            success: true,
-            message: 'Billing configuration reset to safe factory defaults.',
-            config: saved
-          })
-        };
-      }
-
-      case 'get-credit-ledger': {
-        await ensureBillingIndexes(db);
-        const ledgerCol = db.collection('credit_transactions');
-        const limit = Math.min(300, Math.max(10, Number(query.limit) || 100));
-        const filterEmail = String(query.email || '').trim().toLowerCase();
-        const filterType = String(query.type || '').trim();
-        const filterFeature = String(query.feature || '').trim();
-
-        const q = {};
-        if (filterEmail) q.userEmail = { $regex: filterEmail.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
-        if (filterType && filterType !== 'ALL') q.type = filterType;
-        if (filterFeature && filterFeature !== 'ALL') q.feature = filterFeature;
-
-        const [rows, totalMatching] = await Promise.all([
-          ledgerCol.find(q).sort({ createdAt: -1 }).limit(limit).toArray(),
-          ledgerCol.countDocuments(q)
-        ]);
-
-        return {
-          statusCode: 200,
-          headers: corsHeaders,
-          body: JSON.stringify({
-            success: true,
-            total: totalMatching,
-            rows
-          })
-        };
-      }
-
-      case 'admin-adjust-user-billing': {
-        const {
-          email,
-          userId,
-          planId,
-          subscriptionCreditsDelta,
-          topupCreditsDelta,
-          setSubscriptionCredits,
-          setTopupCredits,
-          unlimitedCredits,
-          isBanned,
-          banReason,
-          reason
-        } = body;
-
-        if (!email && !userId) {
-          return { statusCode: 400, headers: corsHeaders, body: JSON.stringify({ success: false, error: 'email or userId is required' }) };
-        }
-
-        const updated = await adjustUserBilling(db, {
-          email,
-          userId,
-          adminUsername: adminUser?.username || MASTER_ADMIN_USERNAME,
-          planId,
-          subscriptionCreditsDelta,
-          topupCreditsDelta,
-          setSubscriptionCredits,
-          setTopupCredits,
-          unlimitedCredits,
-          isBanned,
-          banReason,
-          reason: reason || 'Admin Panel Billing Override'
-        });
-
-        await logAdminAction(db, 'ADMIN_USER_BILLING_ADJUSTED', updated, clientIp);
-
-        return {
-          statusCode: 200,
-          headers: corsHeaders,
-          body: JSON.stringify({
-            success: true,
-            message: `Updated billing state for ${updated.email}: ${updated.plan} (${updated.credits} credits)`,
-            user: updated
-          })
-        };
-      }
-
-      case 'admin-bulk-migrate-users-free': {
-        await ensureBillingIndexes(db);
-        const { preserveUnlimited = true, targetCredits = null, targetEmails = null } = body;
-        const cfg = await getBillingConfig(db, true);
-        const freeFields = buildDefaultFreeSignupFields(cfg);
-        const finalCredits = targetCredits !== null && targetCredits !== undefined
-          ? Math.max(0, Number(targetCredits))
-          : freeFields.credits;
-
-        const usersCol = db.collection('users');
-        const ledgerCol = db.collection('credit_transactions');
-        const queryFilter = Array.isArray(targetEmails) && targetEmails.length > 0
-          ? { email: { $in: targetEmails.map(e => String(e).toLowerCase()) } }
-          : {};
-        const usersList = await usersCol.find(queryFilter).toArray();
-        const now = new Date().toISOString();
-
-        let migratedCount = 0;
-        let skippedCount = 0;
-        const details = [];
-
-        for (const u of usersList) {
-          if (preserveUnlimited && u.unlimitedCredits === true) {
-            skippedCount++;
-            continue;
-          }
-          const before = getUserCreditBuckets(u);
-          await usersCol.updateOne(
-            { _id: u._id },
-            {
-              $set: {
-                planId: 'free',
-                plan: freeFields.plan,
-                tier: freeFields.tier,
-                subscriptionCredits: 0,
-                topupCredits: finalCredits,
-                credits: finalCredits,
-                creditsRemaining: finalCredits,
-                unlimitedCredits: false,
-                subscriptionStatus: 'active',
-                billingInterval: 'none',
-                signupBonusGranted: true,
-                chatUsage: u.chatUsage || freeFields.chatUsage,
-                updatedAt: now
-              }
-            }
-          );
-
-          await ledgerCol.insertOne({
-            _id: `ctx_${crypto.randomBytes(10).toString('hex')}`,
-            userId: u.id || String(u._id),
-            userEmail: String(u.email || '').toLowerCase(),
-            source: 'admin',
-            type: 'admin_adjust',
-            feature: 'migration_free_sandbox',
-            amount: finalCredits - before.totalCredits,
-            balanceBefore: before.totalCredits,
-            balanceAfter: finalCredits,
-            metadata: {
-              adminUsername: adminUser?.username || MASTER_ADMIN_USERNAME,
-              reason: `Converted existing user to ${freeFields.plan} (${finalCredits} Cr)`,
-              previousPlan: u.plan || u.tier || 'legacy'
-            },
-            createdAt: now
-          }).catch(() => { });
-
-          migratedCount++;
-          details.push({ email: u.email, beforeCredits: before.totalCredits, afterCredits: finalCredits, planId: 'free' });
-        }
-
-        await logAdminAction(db, 'BULK_MIGRATE_USERS_FREE', { migratedCount, skippedCount, finalCredits }, clientIp);
-
-        return {
-          statusCode: 200,
-          headers: corsHeaders,
-          body: JSON.stringify({
-            success: true,
-            message: `Converted ${migratedCount} user(s) to ${freeFields.plan} with ${finalCredits} credits (${skippedCount} skipped).`,
-            migratedCount,
-            skippedCount,
-            details
-          })
-        };
-      }
-
-      default:
-        return {
-          statusCode: 400,
-          headers: corsHeaders,
-          body: JSON.stringify({ success: false, error: `Unknown action: ${action}` })
-        };
-    }
-  } catch (error) {
-    console.error('[admin.js] Fatal execution error:', error);
-    return {
-      statusCode: 500,
-      headers: corsHeaders,
-      body: JSON.stringify({ success: false, error: error.message })
-    };
-  }
-}
+... [truncated for diff preview]

@@ -228,7 +228,7 @@ export default function PrivacyPolicyPage({ onNavigateToLanding, onNavigateToDas
             <li><strong>Edge Hosting &amp; Cloud Compute:</strong> Cloud serverless edge functions and Bang AI managed GPU/CPU rendering clusters for autonomous video workflows.</li>
             <li><strong>Database &amp; Ledger:</strong> Encrypted cloud database storage and credit ledger services.</li>
             <li><strong>Bang AI Text, Voice &amp; Video Systems:</strong> Bang AI proprietary language, prompt architecture, neural speech synthesis, and 1080p video assembly engines.</li>
-            <li><strong>Thumbnail Vision &amp; Stock Media:</strong> Supported Thumbnail Studio vision providers (such as Kie.ai, Wizzx AI, Topview AI, Fal.ai, and Replicate) for thumbnail generation, alongside Pexels &amp; Pixabay for licensed stock media.</li>
+            <li><strong>Thumbnail Vision &amp; Stock Media:</strong> Supported Thumbnail Studio vision providers (such as KovAPI, reAPI, Kie.ai, Wizzx AI, Topview AI, WaveSpeed AI, Renderful AI, and other configured vision engines) for thumbnail generation, alongside Pexels &amp; Pixabay for licensed stock media.</li>
             <li><strong>Account &amp; Distribution Integration:</strong> Google Identity, YouTube Data API v3, and Google Sheets API.</li>
           </ul>
         </section>

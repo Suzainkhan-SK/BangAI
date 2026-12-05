@@ -1,7 +1,7 @@
 // Netlify Serverless Function: thumbnail
 // Path: /.netlify/functions/thumbnail
 // Multi-Provider Vision & Thumbnail Generation Proxy with Universal Provider & Endpoint Engine
-// Supports any custom provider (OpenAI-compatible, Kie-compatible, Fal queue, Replicate, custom HTTP)
+// Supports KovAPI, reAPI, Kie.ai, Topview AI, Wizzx AI, FastRouter, NanoBanana, Renderful, BeatAPI, EvoLink, WaveSpeed, Crun, You.bot, OpenAI & custom HTTP
 // Key rotation, automatic multi-provider failover, and real-time MongoDB activity logging
 
 import crypto from 'node:crypto';
@@ -169,12 +169,39 @@ let cachedKeyDoc = null;
 let lastKeyFetchTime = 0;
 const CACHE_TTL_MS = 5 * 1000; // Refresh from DB every 5 seconds
 
+// Default failover hierarchy (KovAPI primary, followed by fast/reliable multi-provider pool)
+export const PROVIDER_FALLBACK_ORDER = [
+  'kovapi.com',
+  'reapi.ai',
+  'kie.ai',
+  'topview.ai',
+  'wizzx.ai',
+  'fastrouter.ai',
+  'nanobananaapi.ai',
+  'renderful.ai',
+  'beatapi.io',
+  'evolink.ai',
+  'wavespeed.ai',
+  'crun.ai',
+  'you.bot',
+  'openai'
+];
+
 // Per-provider rotation index tracking
 const providerKeyIndices = {
+  'kovapi.com': 0,
+  'reapi.ai': 0,
   'kie.ai': 0,
-  'fal.ai': 0,
-  'replicate': 0,
-  'together': 0,
+  'topview.ai': 0,
+  'wizzx.ai': 0,
+  'fastrouter.ai': 0,
+  'nanobananaapi.ai': 0,
+  'renderful.ai': 0,
+  'beatapi.io': 0,
+  'evolink.ai': 0,
+  'wavespeed.ai': 0,
+  'crun.ai': 0,
+  'you.bot': 0,
   'openai': 0
 };
 
@@ -187,8 +214,49 @@ const FALLBACK_KIE_KEYS = [
   '2157c9fa712b2064b7a781139c8122d0'
 ];
 
-// Complete built-in default provider definitions with exact endpoints
-const DEFAULT_PROVIDER_CONFIGS = {
+// Complete built-in default provider definitions with exact verified endpoints
+export const DEFAULT_PROVIDER_CONFIGS = {
+  'kovapi.com': {
+    id: 'kovapi.com',
+    name: 'KovAPI Vision',
+    icon: '💎',
+    mode: 'async',
+    authHeaderType: 'Bearer',
+    generateUrl: 'https://kovapi.com/v1/images/generations',
+    generateMethod: 'POST',
+    payloadFormat: 'kovapi',
+    defaultModel: 'gpt-image-2.6-ext',
+    responseTaskIdPath: 'id',
+    pollUrlTemplate: 'https://kovapi.com/v1/images/jobs/{{taskId}}',
+    pollStatusPath: 'status',
+    pollSuccessValue: 'succeeded',
+    pollResultUrlPath: 'data[0].url',
+    balanceUrl: 'https://kovapi.com/v1/usage',
+    balanceMethod: 'GET',
+    balanceValuePath: 'balance.usd',
+    balanceUnit: 'USD',
+    modelsListUrl: 'https://kovapi.com/v1/models'
+  },
+  'reapi.ai': {
+    id: 'reapi.ai',
+    name: 'reAPI Studio',
+    icon: '🔷',
+    mode: 'async',
+    authHeaderType: 'Bearer',
+    generateUrl: 'https://api.reapi.ai/v1/images/generations',
+    generateMethod: 'POST',
+    payloadFormat: 'reapi',
+    defaultModel: 'z-image',
+    responseTaskIdPath: 'id',
+    pollUrlTemplate: 'https://api.reapi.ai/v1/tasks/{{taskId}}',
+    pollStatusPath: 'status',
+    pollSuccessValue: 'completed',
+    pollResultUrlPath: 'output.image_urls[0]',
+    balanceUrl: 'https://api.reapi.ai/v1/balance',
+    balanceMethod: 'GET',
+    balanceValuePath: 'balance',
+    balanceUnit: 'Credits'
+  },
   'kie.ai': {
     id: 'kie.ai',
     name: 'Kie.ai Vision Engine',
@@ -209,19 +277,211 @@ const DEFAULT_PROVIDER_CONFIGS = {
     balanceValuePath: 'data',
     balanceUnit: 'Credits'
   },
-  'together': {
-    id: 'together',
-    name: 'Together AI',
-    icon: '🧠',
-    mode: 'sync',
+  'topview.ai': {
+    id: 'topview.ai',
+    name: 'Topview AI',
+    icon: '😍',
+    mode: 'async',
     authHeaderType: 'Bearer',
-    generateUrl: 'https://api.together.xyz/v1/images/generations',
+    generateUrl: 'https://api.topview.ai/v1/task/submit/{{model}}',
     generateMethod: 'POST',
-    payloadFormat: 'openai',
-    defaultModel: 'black-forest-labs/FLUX.1-schnell-Free',
+    payloadFormat: 'topview',
+    defaultModel: 'bytedance/seedream-v5.0-pro',
+    responseTaskIdPath: 'data.task_id',
+    pollUrlTemplate: 'https://api.topview.ai/v1/task/{{taskId}}',
+    pollStatusPath: 'data.status',
+    pollSuccessValue: 'succeeded',
+    pollResultUrlPath: 'data.result_urls[0]',
+    balanceUrl: 'https://api.topview.ai/v1/credits/balance',
+    balanceMethod: 'GET',
+    balanceValuePath: 'data.balance',
+    balanceUnit: 'Credits'
+  },
+  'wizzx.ai': {
+    id: 'wizzx.ai',
+    name: 'Wizzx AI',
+    icon: '✨',
+    mode: 'async',
+    authHeaderType: 'Bearer',
+    generateUrl: 'https://api.wizzx.ai/api/v1/task/submit/{{model}}',
+    generateMethod: 'POST',
+    payloadFormat: 'wizzx',
+    defaultModel: 'gpt-image-2.5',
+    responseTaskIdPath: 'data.task_id',
+    pollUrlTemplate: 'https://api.wizzx.ai/api/v1/task/{{taskId}}',
+    pollStatusPath: 'data.status',
+    pollSuccessValue: 'succeeded',
+    pollResultUrlPath: 'data.result_urls[0]',
+    balanceUrl: 'https://api.wizzx.ai/api/v1/credits/balance',
+    balanceMethod: 'GET',
+    balanceValuePath: 'data.balance',
+    balanceUnit: 'Credits',
+    modelsListUrl: 'https://api.wizzx.ai/pricing'
+  },
+  'fastrouter.ai': {
+    id: 'fastrouter.ai',
+    name: 'FastRouter Vision',
+    icon: '⚡',
+    mode: 'async',
+    authHeaderType: 'Bearer',
+    generateUrl: 'https://api.fastrouter.ai/api/v1/images/generations',
+    generateMethod: 'POST',
+    payloadFormat: 'fastrouter',
+    defaultModel: 'google/gemini-2.5-flash-image',
+    responseTaskIdPath: 'taskId',
     responseImageUrlPath: 'data[0].url',
-    balanceUrl: 'https://api.together.xyz/v1/models',
-    balanceMethod: 'GET'
+    pollUrlTemplate: 'https://api.fastrouter.ai/api/v1/images/{{taskId}}?model={{model}}',
+    pollStatusPath: 'status',
+    pollSuccessValue: 'completed',
+    pollResultUrlPath: 'data[0].url',
+    balanceUrl: 'https://api.fastrouter.ai/api/v1/chat/completions',
+    balanceMethod: 'POST',
+    balanceUnit: 'Status',
+    modelsListUrl: 'https://api.fastrouter.ai/api/v1/models'
+  },
+  'nanobananaapi.ai': {
+    id: 'nanobananaapi.ai',
+    name: 'NanoBanana API',
+    icon: '🍌',
+    mode: 'async',
+    authHeaderType: 'Bearer',
+    generateUrl: 'https://api.nanobananaapi.ai/api/v1/nanobanana/generate-2',
+    generateMethod: 'POST',
+    payloadFormat: 'nanobanana',
+    defaultModel: 'nano-banana-2',
+    responseTaskIdPath: 'data.taskId',
+    pollUrlTemplate: 'https://api.nanobananaapi.ai/api/v1/nanobanana/record-info?taskId={{taskId}}',
+    pollStatusPath: 'data.successFlag',
+    pollSuccessValue: '1',
+    pollResultUrlPath: 'data.response.resultImageUrl',
+    balanceUrl: 'https://api.nanobananaapi.ai/api/v1/common/credit',
+    balanceMethod: 'GET',
+    balanceValuePath: 'data',
+    balanceUnit: 'Credits'
+  },
+  'renderful.ai': {
+    id: 'renderful.ai',
+    name: 'Renderful AI',
+    icon: '🎨',
+    mode: 'async',
+    authHeaderType: 'Bearer',
+    generateUrl: 'https://api.renderful.ai/api/v1/generations',
+    generateMethod: 'POST',
+    payloadFormat: 'renderful',
+    defaultModel: 'z-image',
+    responseTaskIdPath: 'id',
+    pollUrlTemplate: 'https://api.renderful.ai/api/v1/generations/{{taskId}}',
+    pollStatusPath: 'status',
+    pollSuccessValue: 'completed',
+    pollResultUrlPath: 'outputs[0]',
+    balanceUrl: 'https://api.renderful.ai/api/v1/account/balance',
+    balanceMethod: 'GET',
+    balanceValuePath: 'balance_available',
+    balanceUnit: 'USD',
+    modelsListUrl: 'https://api.renderful.ai/api/v1/models'
+  },
+  'beatapi.io': {
+    id: 'beatapi.io',
+    name: 'BeatAPI Vision',
+    icon: '🎵',
+    mode: 'async',
+    authHeaderType: 'Bearer',
+    generateUrl: 'https://api.beatapi.io/v1/images/tasks',
+    generateMethod: 'POST',
+    payloadFormat: 'beatapi',
+    defaultModel: 'nano-banana-2',
+    responseTaskIdPath: 'data.id',
+    pollUrlTemplate: 'https://api.beatapi.io/v1/tasks/{{taskId}}',
+    pollStatusPath: 'data.status',
+    pollSuccessValue: 'succeeded',
+    pollResultUrlPath: 'data.output.media[0].url',
+    balanceUrl: 'https://api.beatapi.io/v1/usage',
+    balanceMethod: 'GET',
+    balanceValuePath: 'data.credit_balance',
+    balanceUnit: 'USD',
+    modelsListUrl: 'https://api.beatapi.io/v1/models'
+  },
+  'evolink.ai': {
+    id: 'evolink.ai',
+    name: 'EvoLink AI',
+    icon: '🧬',
+    mode: 'async',
+    authHeaderType: 'Bearer',
+    generateUrl: 'https://api.evolink.ai/v1/images/generations',
+    generateMethod: 'POST',
+    payloadFormat: 'evolink',
+    defaultModel: 'gpt-image-2.5-flare',
+    responseTaskIdPath: 'id',
+    pollUrlTemplate: 'https://api.evolink.ai/v1/tasks/{{taskId}}',
+    pollStatusPath: 'status',
+    pollSuccessValue: 'completed',
+    pollResultUrlPath: 'results[0]',
+    balanceUrl: 'https://api.evolink.ai/v1/credits',
+    balanceMethod: 'GET',
+    balanceValuePath: 'data.user.remaining_credits',
+    balanceUnit: 'Credits'
+  },
+  'wavespeed.ai': {
+    id: 'wavespeed.ai',
+    name: 'WaveSpeed AI',
+    icon: '🌊',
+    mode: 'async',
+    authHeaderType: 'Bearer',
+    generateUrl: 'https://api.wavespeed.ai/api/v3/{{model}}',
+    generateMethod: 'POST',
+    payloadFormat: 'wavespeed',
+    defaultModel: 'bytedance/seedream-v5.0-lite',
+    responseTaskIdPath: 'data.id',
+    pollUrlTemplate: 'https://api.wavespeed.ai/api/v3/predictions/{{taskId}}/result',
+    pollStatusPath: 'data.status',
+    pollSuccessValue: 'completed',
+    pollResultUrlPath: 'data.outputs[0]',
+    balanceUrl: 'https://api.wavespeed.ai/api/v3/balance',
+    balanceMethod: 'GET',
+    balanceValuePath: 'data.balance',
+    balanceUnit: 'USD',
+    modelsListUrl: 'https://api.wavespeed.ai/api/v3/models'
+  },
+  'crun.ai': {
+    id: 'crun.ai',
+    name: 'Crun AI',
+    icon: '⚡',
+    mode: 'async',
+    authHeaderType: 'x-api-key',
+    customHeaderName: 'x-api-key',
+    generateUrl: 'https://api.crun.ai/api/v1/client/job/CreateTask',
+    generateMethod: 'POST',
+    payloadFormat: 'crun',
+    defaultModel: 'google/nano-banana-2',
+    responseTaskIdPath: 'data.task_id',
+    pollUrlTemplate: 'https://api.crun.ai/api/v1/client/job/TaskInfo?task_id={{taskId}}',
+    pollStatusPath: 'data.status',
+    pollSuccessValue: 'success',
+    pollResultUrlPath: 'data.result.media_urls[0]',
+    balanceUrl: 'https://api.crun.ai/api/v1/client/account/balance',
+    balanceMethod: 'GET',
+    balanceValuePath: 'data.balance',
+    balanceUnit: 'Credits'
+  },
+  'you.bot': {
+    id: 'you.bot',
+    name: 'You.bot Vision',
+    icon: '🤖',
+    mode: 'async',
+    authHeaderType: 'Bearer',
+    generateUrl: 'https://you.bot/api/v1/generate',
+    generateMethod: 'POST',
+    payloadFormat: 'youbot',
+    defaultModel: 'nano-banana-2',
+    responseTaskIdPath: 'taskId',
+    pollUrlTemplate: 'https://you.bot/api/v1/task/{{taskId}}?model={{model}}',
+    pollStatusPath: 'state',
+    pollSuccessValue: 'success',
+    pollResultUrlPath: 'resultUrls[0]',
+    balanceUrl: 'https://you.bot/api/v1/credits',
+    balanceMethod: 'GET',
+    balanceValuePath: 'credits',
+    balanceUnit: 'Credits'
   },
   'openai': {
     id: 'openai',
@@ -235,43 +495,8 @@ const DEFAULT_PROVIDER_CONFIGS = {
     defaultModel: 'dall-e-3',
     responseImageUrlPath: 'data[0].url',
     balanceUrl: 'https://api.openai.com/v1/models',
-    balanceMethod: 'GET'
-  },
-  'fal.ai': {
-    id: 'fal.ai',
-    name: 'Fal.ai Fast Vision',
-    icon: '🚀',
-    mode: 'async',
-    authHeaderType: 'Key',
-    generateUrl: 'https://queue.fal.run/{{model}}',
-    generateMethod: 'POST',
-    payloadFormat: 'fal',
-    defaultModel: 'fal-ai/flux/schnell',
-    responseTaskIdPath: 'request_id',
-    pollUrlTemplate: 'https://queue.fal.run/{{model}}/requests/{{taskId}}/status',
-    pollStatusPath: 'status',
-    pollSuccessValue: 'COMPLETED',
-    pollResultUrlPath: 'images[0].url',
-    balanceUrl: 'https://rest.alpha.fal.ai/keys/current',
-    balanceMethod: 'GET'
-  },
-  'replicate': {
-    id: 'replicate',
-    name: 'Replicate',
-    icon: '🔄',
-    mode: 'async',
-    authHeaderType: 'Bearer',
-    generateUrl: 'https://api.replicate.com/v1/models/{{model}}/predictions',
-    generateMethod: 'POST',
-    payloadFormat: 'replicate',
-    defaultModel: 'black-forest-labs/flux-schnell',
-    responseTaskIdPath: 'id',
-    pollUrlTemplate: 'https://api.replicate.com/v1/predictions/{{taskId}}',
-    pollStatusPath: 'status',
-    pollSuccessValue: 'succeeded',
-    pollResultUrlPath: 'output[0]',
-    balanceUrl: 'https://api.replicate.com/v1/account',
-    balanceMethod: 'GET'
+    balanceMethod: 'GET',
+    balanceUnit: 'Models'
   }
 };
 
@@ -299,7 +524,7 @@ async function logThumbnailActivity(entry) {
 }
 
 // Extract nested values from JSON response using dot and bracket notation (e.g. "data[0].url", "images[0].url")
-function getValueByPath(obj, path) {
+export function getValueByPath(obj, path) {
   if (!obj || !path) return undefined;
   const cleanPath = path.replace(/\[(\w+)\]/g, '.$1').replace(/^\./, '');
   const keys = cleanPath.split('.');
@@ -312,10 +537,11 @@ function getValueByPath(obj, path) {
 }
 
 // Retrieve complete provider specification (combining custom configurations from DB and built-in defaults)
-function getProviderDef(config, keyDoc, providerId) {
+export function getProviderDef(config, keyDoc, providerId) {
+  const builtin = DEFAULT_PROVIDER_CONFIGS[providerId] || DEFAULT_PROVIDER_CONFIGS['openai'];
   if (config?.customProviders && config.customProviders[providerId]) {
     return {
-      ...(DEFAULT_PROVIDER_CONFIGS[providerId] || DEFAULT_PROVIDER_CONFIGS['openai']),
+      ...builtin,
       ...config.customProviders[providerId]
     };
   }
@@ -323,7 +549,7 @@ function getProviderDef(config, keyDoc, providerId) {
     const kp = keyDoc.providers[providerId];
     if (kp.generateUrl || kp.baseUrl) {
       return {
-        ...(DEFAULT_PROVIDER_CONFIGS[providerId] || DEFAULT_PROVIDER_CONFIGS['openai']),
+        ...builtin,
         ...kp
       };
     }
@@ -342,11 +568,11 @@ function getProviderDef(config, keyDoc, providerId) {
 }
 
 // Format authorization headers according to provider authentication type
-function getAuthHeaders(providerDef, key) {
+export function getAuthHeaders(providerDef, key) {
   const headers = {
     'Content-Type': 'application/json'
   };
-  const authType = (providerDef.authHeaderType || 'Bearer').toLowerCase();
+  const authType = (providerDef?.authHeaderType || 'Bearer').toLowerCase();
   if (authType === 'bearer') {
     headers['Authorization'] = `Bearer ${key}`;
   } else if (authType === 'key') {
@@ -362,50 +588,183 @@ function getAuthHeaders(providerDef, key) {
   }
 
   // Provider-specific required headers
-  if (providerDef.id?.includes('topview') || providerDef.generateUrl?.includes('topview.ai')) {
+  if (providerDef?.id?.includes('topview') || providerDef?.generateUrl?.includes('topview.ai')) {
     headers['Idempotency-Key'] = crypto.randomUUID();
   }
 
   return headers;
 }
 
-// Construct generation request payload based on provider format (OpenAI, Kie, Fal, Replicate, Wizzx, Topview, or Custom Template)
-function buildRequestPayload(providerDef, { model, prompt, aspectRatio, resolution, width, height, numSteps, imageUrl }) {
-  const format = providerDef.payloadFormat || 'openai';
-  const provId = providerDef.id || '';
-  const isWizzx = provId.includes('wizzx') || providerDef.generateUrl?.includes('wizzx.ai');
-  const isTopview = provId.includes('topview') || providerDef.generateUrl?.includes('topview.ai');
+// Normalize requested resolution against model-specific supportedResolutions
+function pickAllowedResolution(requestedRes, supportedList, fallbackRes = '2K') {
+  const norm = requestedRes || fallbackRes;
+  if (Array.isArray(supportedList) && supportedList.length > 0) {
+    if (supportedList.includes(norm)) return norm;
+    if (supportedList.includes('2K')) return '2K';
+    return supportedList[0];
+  }
+  return norm;
+}
 
-  // Dedicated clean handling for Wizzx AI
-  if (isWizzx) {
-    const wizzxPayload = {
-      prompt,
-      aspect_ratio: aspectRatio || '16:9',
-      resolution: resolution || '2K'
-    };
-    if (imageUrl) {
-      wizzxPayload.image_urls = Array.isArray(imageUrl) ? imageUrl : [imageUrl];
+// Upload base64 output (e.g., FastRouter sync b64_json) to Kie CDN for persistent HTTPS preview URL
+async function uploadBase64OutputToCdn(b64Data, keyDoc) {
+  if (!b64Data || typeof b64Data !== 'string') return null;
+  const cleanB64 = b64Data.startsWith('data:') ? b64Data : `data:image/jpeg;base64,${b64Data}`;
+  const kieKeys = getProviderKeys(keyDoc, 'kie.ai');
+  const kieKey = getActiveKeyForProvider(kieKeys, 'kie.ai');
+  if (kieKey) {
+    try {
+      const upRes = await fetch(CDN_UPLOAD_URL, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${kieKey}`
+        },
+        body: JSON.stringify({
+          base64Data: cleanB64,
+          uploadPath: 'thumbnails',
+          fileName: `thumb_${Date.now()}.jpg`
+        }),
+        signal: AbortSignal.timeout(12000)
+      });
+      const upJson = await upRes.json().catch(() => ({}));
+      const cdnUrl = upJson.data?.downloadUrl || upJson.data?.url || upJson.url;
+      if (upRes.ok && cdnUrl) return cdnUrl;
+    } catch {}
+  }
+  return cleanB64;
+}
+
+// Extract direct image URL or base64 result across any synchronous provider shape
+export async function resolveImageOutputToUrl(json, providerDef, keyDoc) {
+  let raw = (providerDef?.responseImageUrlPath ? getValueByPath(json, providerDef.responseImageUrlPath) : null)
+    || getValueByPath(json, 'data[0].url')
+    || getValueByPath(json, 'output.image_urls[0]')
+    || getValueByPath(json, 'output[0]')
+    || getValueByPath(json, 'outputs[0]')
+    || getValueByPath(json, 'images[0].url')
+    || getValueByPath(json, 'resultUrls[0]')
+    || getValueByPath(json, 'url');
+
+  if (Array.isArray(raw)) raw = raw[0];
+  if (raw && typeof raw === 'string') return raw;
+
+  const b64 = getValueByPath(json, 'data[0].b64_json') || getValueByPath(json, 'b64_json');
+  if (b64 && typeof b64 === 'string') {
+    return await uploadBase64OutputToCdn(b64, keyDoc);
+  }
+  return null;
+}
+
+// Extract async task ID across any async provider response format
+export function extractTaskIdFromResponse(json, providerDef) {
+  return (providerDef?.responseTaskIdPath ? getValueByPath(json, providerDef.responseTaskIdPath) : null)
+    || getValueByPath(json, 'data.task_id')
+    || getValueByPath(json, 'data.taskId')
+    || getValueByPath(json, 'task_id')
+    || getValueByPath(json, 'taskId')
+    || getValueByPath(json, 'id')
+    || getValueByPath(json, 'data.id');
+}
+
+// Universal async polling parser (supports nullish numeric flags like NanoBanana successFlag=0)
+export async function extractAsyncPollResult(pollJson, providerDef, keyDoc) {
+  const primaryPath = providerDef?.pollStatusPath || 'data.state';
+  const primaryVal = getValueByPath(pollJson, primaryPath);
+  const statusVal = primaryVal !== undefined && primaryVal !== null
+    ? primaryVal
+    : (
+      getValueByPath(pollJson, 'data.status')
+      ?? getValueByPath(pollJson, 'status')
+      ?? getValueByPath(pollJson, 'state')
+      ?? getValueByPath(pollJson, 'data.successFlag')
+    );
+
+  const successTarget = providerDef?.pollSuccessValue ?? 'SUCCESS';
+  const normStatus = String(statusVal ?? '').toUpperCase();
+  const normTarget = String(successTarget).toUpperCase();
+
+  // NanoBanana numeric successFlag: 0 = running, 1 = success, 2 = create failed, 3 = generate failed
+  const isNanoBananaPoll = primaryPath === 'data.successFlag' || pollJson?.data?.successFlag !== undefined;
+  const isSuccess = isNanoBananaPoll
+    ? Number(statusVal) === 1
+    : (normStatus === normTarget || ['SUCCESS', 'SUCCEEDED', 'COMPLETED'].includes(normStatus));
+
+  if (isSuccess) {
+    let resultUrl = (providerDef?.pollResultUrlPath ? getValueByPath(pollJson, providerDef.pollResultUrlPath) : null)
+      || getValueByPath(pollJson, 'data[0].url')
+      || getValueByPath(pollJson, 'data.outputs[0]')
+      || getValueByPath(pollJson, 'data.output.media[0].url')
+      || getValueByPath(pollJson, 'data.output.url')
+      || getValueByPath(pollJson, 'data.output[0]')
+      || getValueByPath(pollJson, 'outputs[0]')
+      || getValueByPath(pollJson, 'output.image_urls[0]')
+      || getValueByPath(pollJson, 'output[0]')
+      || getValueByPath(pollJson, 'output')
+      || getValueByPath(pollJson, 'results[0]')
+      || getValueByPath(pollJson, 'result_data[0].url')
+      || getValueByPath(pollJson, 'resultUrls[0]')
+      || getValueByPath(pollJson, 'data.result_urls[0]')
+      || getValueByPath(pollJson, 'data.result.media_urls[0]')
+      || getValueByPath(pollJson, 'data.response.resultImageUrl')
+      || getValueByPath(pollJson, 'data.info.resultImageUrl')
+      || getValueByPath(pollJson, 'images[0].url')
+      || getValueByPath(pollJson, 'data.resultUrl')
+      || getValueByPath(pollJson, 'data.url')
+      || getValueByPath(pollJson, 'resultUrl');
+
+    if (Array.isArray(resultUrl)) resultUrl = resultUrl[0];
+
+    // Kie.ai stringified resultJson
+    if (!resultUrl && pollJson.data?.resultJson) {
+      try {
+        const parsed = JSON.parse(pollJson.data.resultJson);
+        resultUrl = parsed.resultUrls?.[0] || parsed.resultUrl || parsed.output?.[0] || parsed.images?.[0];
+      } catch {
+        resultUrl = pollJson.data.resultJson;
+      }
     }
-    return wizzxPayload;
+
+    if (!resultUrl) {
+      const b64 = getValueByPath(pollJson, 'data[0].b64_json') || getValueByPath(pollJson, 'b64_json');
+      if (b64) resultUrl = await uploadBase64OutputToCdn(b64, keyDoc);
+    }
+
+    return { state: 'success', resultUrl };
   }
 
-  // Dedicated clean handling for TopView AI
-  if (isTopview) {
-    const topviewPayload = {
-      prompt,
-      aspect_ratio: aspectRatio || '16:9'
-    };
-    if (imageUrl) {
-      topviewPayload.images = Array.isArray(imageUrl) ? imageUrl : [imageUrl];
-    }
-    // Only ByteDance Seedream supports resolution; /edit and /text-to-image models reject resolution with 400!
-    if (model && model.includes('seedream') && !model.includes('edit')) {
-      topviewPayload.resolution = resolution || '2K';
-    }
-    return topviewPayload;
+  const isFailed = isNanoBananaPoll
+    ? (Number(statusVal) === 2 || Number(statusVal) === 3)
+    : (normStatus.includes('FAIL') || normStatus.includes('ERROR') || ['CANCELLED', 'CANCELED', 'TIMEOUT', 'DELETED'].includes(normStatus));
+
+  if (isFailed) {
+    const errMsg = pollJson.data?.errorMessage
+      || pollJson.data?.failReason
+      || pollJson.failReason
+      || pollJson.data?.error
+      || pollJson.error?.message
+      || (typeof pollJson.error === 'string' ? pollJson.error : null)
+      || pollJson.msg
+      || 'Generation failed on provider';
+    return { state: 'failed', error: errMsg };
   }
 
-  if (format === 'custom' && providerDef.customPayloadTemplate) {
+  return { state: 'processing', statusVal };
+}
+
+// Construct generation request payload across all 14 built-in providers + custom mustache templates
+export function buildRequestPayload(providerDef, { model, prompt, aspectRatio, resolution, width, height, imageUrl, modelObj }) {
+  const format = (providerDef?.payloadFormat || '').toLowerCase();
+  const provId = (providerDef?.id || '').toLowerCase();
+  const genUrl = (providerDef?.generateUrl || '').toLowerCase();
+  const imageArr = imageUrl ? (Array.isArray(imageUrl) ? imageUrl.filter(Boolean) : [imageUrl].filter(Boolean)) : [];
+  const effectiveRes = pickAllowedResolution(resolution, modelObj?.supportedResolutions, '2K');
+  const ratio = aspectRatio || '16:9';
+  const modelId = model || providerDef?.defaultModel || 'gpt-image-2.6-ext';
+  const lowerM = modelId.toLowerCase();
+
+  // 1. Explicit per-provider or per-model Custom Mustache Template
+  if (format === 'custom' && providerDef?.customPayloadTemplate) {
     let tpl = providerDef.customPayloadTemplate;
     if (typeof tpl === 'object') {
       try {
@@ -415,7 +774,6 @@ function buildRequestPayload(providerDef, { model, prompt, aspectRatio, resoluti
       }
     }
     if (typeof tpl === 'string' && tpl.trim()) {
-      // Normalize ${...} to {{...}}
       tpl = tpl
         .replace(/\$\{(?:prompt)\}/gi, '{{prompt}}')
         .replace(/\$\{(?:model|modelId)\}/gi, '{{model}}')
@@ -423,21 +781,24 @@ function buildRequestPayload(providerDef, { model, prompt, aspectRatio, resoluti
         .replace(/\$\{(?:resolution)\}/gi, '{{resolution}}')
         .replace(/\$\{(?:seed)\}/gi, '{{seed}}');
 
+      const arrJson = JSON.stringify(imageArr);
       tpl = tpl.replace(/\{\{prompt\}\}/g, JSON.stringify(prompt || '').slice(1, -1));
-      tpl = tpl.replace(/\{\{model\}\}/g, model || '');
-      tpl = tpl.replace(/\{\{aspectRatio\}\}/gi, aspectRatio || '16:9');
-      tpl = tpl.replace(/\{\{aspect_ratio\}\}/gi, aspectRatio || '16:9');
-      tpl = tpl.replace(/\{\{ratio\}\}/gi, aspectRatio || '16:9');
-      tpl = tpl.replace(/\{\{resolution\}\}/gi, resolution || '2K');
-      tpl = tpl.replace(/\{\{version\}\}/gi, 'flare');
-      tpl = tpl.replace(/\{\{image_urls\}\}/gi, imageUrl ? JSON.stringify(Array.isArray(imageUrl) ? imageUrl : [imageUrl]) : '[]');
-      tpl = tpl.replace(/\{\{images\}\}/gi, imageUrl ? JSON.stringify(Array.isArray(imageUrl) ? imageUrl : [imageUrl]) : '[]');
-      tpl = tpl.replace(/\{\{imageUrl\}\}/gi, imageUrl || '');
-      tpl = tpl.replace(/\{\{image_url\}\}/gi, imageUrl || '');
+      tpl = tpl.replace(/\{\{model\}\}/g, modelId);
+      tpl = tpl.replace(/\{\{aspectRatio\}\}/g, ratio);
+      tpl = tpl.replace(/\{\{aspect_ratio\}\}/g, ratio);
+      tpl = tpl.replace(/\{\{ratio\}\}/g, ratio);
+      tpl = tpl.replace(/\{\{resolution\}\}/g, effectiveRes);
+      tpl = tpl.replace(/\{\{version\}\}/g, 'flare');
+      tpl = tpl.replace(/\{\{image_urls\}\}/gi, arrJson);
+      tpl = tpl.replace(/\{\{input_urls\}\}/gi, arrJson);
+      tpl = tpl.replace(/\{\{image_input\}\}/gi, arrJson);
+      tpl = tpl.replace(/\{\{img_urls\}\}/gi, arrJson);
+      tpl = tpl.replace(/\{\{images\}\}/gi, arrJson);
+      tpl = tpl.replace(/\{\{imageUrl\}\}/gi, imageArr[0] || '');
+      tpl = tpl.replace(/\{\{image_url\}\}/gi, imageArr[0] || '');
       tpl = tpl.replace(/\{\{width\}\}/g, String(width || 1024));
       tpl = tpl.replace(/\{\{height\}\}/g, String(height || 768));
       tpl = tpl.replace(/\{\{seed\}\}/g, String(Math.floor(Math.random() * 999999)));
-      // Remove any leftover mustache tags
       tpl = tpl.replace(/"\{\{[^}]+\}\}"/g, 'null').replace(/\{\{[^}]+\}\}/g, '""');
       try {
         return JSON.parse(tpl);
@@ -447,64 +808,230 @@ function buildRequestPayload(providerDef, { model, prompt, aspectRatio, resoluti
     }
   }
 
-  if (format === 'kie') {
+  // 2. Wizzx AI
+  if (format === 'wizzx' || provId.includes('wizzx') || genUrl.includes('wizzx.ai')) {
+    return {
+      prompt,
+      aspect_ratio: ratio,
+      resolution: effectiveRes,
+      ...(imageArr.length ? { image_urls: imageArr } : {})
+    };
+  }
+
+  // 3. Topview AI
+  if (format === 'topview' || provId.includes('topview') || genUrl.includes('topview.ai')) {
+    const topviewPayload = { prompt, aspect_ratio: ratio };
+    if (imageArr.length) topviewPayload.images = imageArr;
+    if (lowerM.includes('seedream') && !lowerM.includes('edit')) {
+      topviewPayload.resolution = effectiveRes;
+    }
+    return topviewPayload;
+  }
+
+  // 4. KovAPI (Primary)
+  if (format === 'kovapi' || provId.includes('kovapi') || genUrl.includes('kovapi.com')) {
+    const kovPayload = {
+      model: modelId,
+      prompt,
+      size: ratio
+    };
+    if (lowerM.endsWith('-ext') || lowerM.startsWith('nai-diffusion') || lowerM === 'nano-banana-2-lite') {
+      kovPayload.resolution = '1K';
+    } else if (lowerM === 'muse-image') {
+      kovPayload.resolution = '2K';
+    } else if (lowerM.includes('kling-image-4')) {
+      kovPayload.resolution = effectiveRes === '4K' ? '4K' : '2K';
+    } else if (!lowerM.includes('grok') && !lowerM.includes('glm-image') && !lowerM.includes('z-image')) {
+      if (effectiveRes) kovPayload.resolution = effectiveRes;
+    }
+    if (imageArr.length > 0) {
+      kovPayload.image = imageArr.length === 1 ? imageArr[0] : imageArr;
+    }
+    return kovPayload;
+  }
+
+  // 5. reAPI
+  if (format === 'reapi' || provId.includes('reapi') || genUrl.includes('reapi.ai')) {
+    const rePayload = {
+      model: modelId,
+      prompt
+    };
+    if (modelObj?.useSize) {
+      rePayload.size = ratio;
+    } else {
+      rePayload.aspect_ratio = ratio;
+    }
+    const skipRes = modelObj?.omitResolution || lowerM.includes('z-image') || lowerM.includes('qwen-image-2');
+    if (effectiveRes && !skipRes) {
+      rePayload.resolution = modelObj?.resLower ? effectiveRes.toLowerCase() : effectiveRes;
+    }
+    if (imageArr.length > 0) rePayload.image_urls = imageArr;
+    return rePayload;
+  }
+
+  // 6. NanoBanana API (/generate, /generate-2, /generate-pro)
+  if (format === 'nanobanana' || provId.includes('nanobanana') || genUrl.includes('nanobananaapi.ai')) {
+    const cbUrl = 'https://bangai.netlify.app/.netlify/functions/thumbnail';
+    if (genUrl.endsWith('/generate') || lowerM === 'nanobanana-generate') {
+      return {
+        prompt,
+        type: imageArr.length > 0 ? 'IMAGETOIAMGE' : 'TEXTTOIAMGE',
+        numImages: 1,
+        image_size: ratio,
+        callBackUrl: cbUrl,
+        ...(imageArr.length ? { imageUrls: imageArr } : {})
+      };
+    }
+    if (genUrl.includes('generate-pro') || lowerM.includes('pro')) {
+      return {
+        prompt,
+        aspectRatio: ratio,
+        resolution: effectiveRes || '2K',
+        imageUrls: imageArr,
+        callBackUrl: cbUrl
+      };
+    }
+    return {
+      prompt,
+      aspectRatio: ratio,
+      resolution: effectiveRes === '4K' ? '4K' : (effectiveRes || '1K'),
+      outputFormat: 'png',
+      imageUrls: imageArr
+    };
+  }
+
+  // 7. Renderful AI
+  if (format === 'renderful' || provId.includes('renderful') || genUrl.includes('renderful.ai')) {
+    const isI2I = imageArr.length > 0 || modelObj?.type === 'image-to-image';
+    const rPayload = {
+      type: isI2I ? 'image-to-image' : 'text-to-image',
+      model: modelId,
+      prompt,
+      aspect_ratio: ratio
+    };
+    if (effectiveRes) rPayload.resolution = effectiveRes.toLowerCase();
+    if (imageArr.length > 0) {
+      rPayload.images = imageArr;
+      rPayload.image_url = imageArr[0];
+    }
+    return rPayload;
+  }
+
+  // 8. BeatAPI
+  if (format === 'beatapi' || provId.includes('beatapi') || genUrl.includes('beatapi.io')) {
+    const bPayload = {
+      model: modelId,
+      prompt,
+      aspect_ratio: ratio
+    };
+    if (effectiveRes && !lowerM.includes('z-image') && !lowerM.includes('grok')) {
+      bPayload.resolution = effectiveRes;
+    }
+    if (imageArr.length > 0) bPayload.images = imageArr;
+    return bPayload;
+  }
+
+  // 9. EvoLink AI
+  if (format === 'evolink' || provId.includes('evolink') || genUrl.includes('evolink.ai')) {
+    return {
+      model: modelId,
+      prompt,
+      size: ratio,
+      ...(imageArr.length ? { image_urls: imageArr } : {})
+    };
+  }
+
+  // 10. WaveSpeed AI
+  if (format === 'wavespeed' || provId.includes('wavespeed') || genUrl.includes('wavespeed.ai')) {
+    const wPayload = { prompt };
+    if (lowerM.includes('z-image')) {
+      wPayload.size = ratio === '9:16' ? '720*1280' : (ratio === '1:1' ? '1024*1024' : '1280*720');
+    } else {
+      wPayload.aspect_ratio = ratio;
+      if (effectiveRes) wPayload.resolution = effectiveRes.toLowerCase();
+    }
+    if (imageArr.length > 0) {
+      if (modelObj?.inputField === 'image') wPayload.image = imageArr[0];
+      else wPayload.images = imageArr;
+    }
+    return wPayload;
+  }
+
+  // 11. Crun AI (Crun requires UPPERCASE 1K/2K/4K resolution enum)
+  if (format === 'crun' || provId.includes('crun') || genUrl.includes('crun.ai')) {
+    const cInput = { prompt, aspect_ratio: ratio };
+    if (effectiveRes && !lowerM.includes('z-image') && !lowerM.includes('flux-1')) {
+      cInput.resolution = effectiveRes;
+    }
+    if (imageArr.length > 0) cInput.img_urls = imageArr;
+    return { model: modelId, input: cInput };
+  }
+
+  // 12. You.bot (gpt-image uses output_format:'png' + input_urls; nano-banana uses image_input & rejects output_format:'png')
+  if (format === 'youbot' || provId.includes('you.bot') || genUrl.includes('you.bot')) {
+    const yInput = {
+      prompt,
+      aspect_ratio: ratio
+    };
+    if (lowerM.includes('gpt-image')) yInput.output_format = 'png';
+    if (effectiveRes && !lowerM.includes('z-image') && !lowerM.includes('flux')) {
+      yInput.resolution = effectiveRes;
+    }
+    if (imageArr.length > 0) {
+      const yImgKey = lowerM.includes('nano-banana') ? 'image_input' : 'input_urls';
+      yInput[yImgKey] = imageArr;
+    }
+    return { modelId, input: yInput };
+  }
+
+  // 13. Kie.ai (standard + 4o-image + flux-kontext overrides)
+  if (format === 'kie' || provId === 'kie.ai' || genUrl.includes('kie.ai')) {
+    if (genUrl.includes('gpt4o-image') || lowerM.includes('4o-image')) {
+      return {
+        prompt,
+        size: ratio,
+        nVariants: 1,
+        ...(imageArr.length ? { filesUrl: imageArr } : {})
+      };
+    }
+    if (genUrl.includes('flux/kontext') || lowerM.includes('flux-kontext')) {
+      return {
+        prompt,
+        aspectRatio: ratio,
+        model: modelId.includes('max') ? 'flux-kontext-max' : 'flux-kontext-pro',
+        ...(imageArr[0] ? { inputImage: imageArr[0] } : {})
+      };
+    }
+    const imageKey = modelObj?.inputField
+      || ((lowerM.includes('nano-banana-2') || lowerM.includes('nano-banana-pro')) ? 'image_input'
+        : ((lowerM.includes('gpt-image') || lowerM.includes('wan/')) ? 'input_urls' : 'image_urls'));
     const kieInput = {
       prompt,
-      aspect_ratio: aspectRatio || '16:9'
+      aspect_ratio: ratio
     };
-    if (resolution) kieInput.resolution = resolution;
-    if (imageUrl) {
-      kieInput.image_urls = Array.isArray(imageUrl) ? imageUrl : [imageUrl];
+    if (effectiveRes && !lowerM.includes('z-image') && !lowerM.includes('grok')) {
+      kieInput.resolution = effectiveRes;
     }
-    return {
-      model,
-      input: kieInput
-    };
+    if (imageArr.length > 0) kieInput[imageKey] = imageArr;
+    return { model: modelId, input: kieInput };
   }
 
-  if (format === 'fal') {
-    let falSize = 'landscape_16_9';
-    if (aspectRatio === '9:16') falSize = 'portrait_16_9';
-    else if (aspectRatio === '1:1') falSize = 'square_hd';
-    else if (aspectRatio === '4:3') falSize = 'landscape_4_3';
-
-    const falPayload = {
-      prompt,
-      image_size: falSize,
-      num_inference_steps: numSteps || 4
-    };
-    if (imageUrl) {
-      falPayload.image_url = imageUrl;
-      falPayload.image = imageUrl;
-    }
-    return falPayload;
-  }
-
-  if (format === 'replicate') {
-    const repInput = {
-      prompt,
-      aspect_ratio: aspectRatio || '16:9'
-    };
-    if (imageUrl) {
-      repInput.image = imageUrl;
-      repInput.input_image = imageUrl;
-    }
-    return {
-      input: repInput
-    };
-  }
-
-  // Default: OpenAI / Together compatible
+  // 14. FastRouter & OpenAI Compatible
   let size = '1024x1024';
-  if (aspectRatio === '9:16') size = '1024x1792';
-  else if (aspectRatio === '16:9') size = '1792x1024';
+  if (ratio === '9:16') size = '1024x1792';
+  else if (ratio === '16:9') size = '1792x1024';
 
-  return {
-    model: model || providerDef.defaultModel || 'dall-e-3',
+  const oaiPayload = {
+    model: modelId,
     prompt,
     n: 1,
     size
   };
+  if (format === 'fastrouter' || provId.includes('fastrouter') || genUrl.includes('fastrouter.ai')) {
+    oaiPayload.response_format = 'url';
+  }
+  if (imageArr.length > 0) oaiPayload.image = imageArr[0];
+  return oaiPayload;
 }
 
 async function getThumbnailConfig(forceFresh = false) {
@@ -529,9 +1056,9 @@ async function getThumbnailConfig(forceFresh = false) {
 
   // Default configuration if DB empty
   cachedConfig = {
-    activeProvider: 'kie.ai',
+    activeProvider: 'kovapi.com',
     providerRotationEnabled: true,
-    fallbackChain: ['kie.ai', 'fal.ai', 'replicate', 'together', 'openai'],
+    fallbackChain: [...PROVIDER_FALLBACK_ORDER],
     systemPrompt: '',
     systemPromptEnabled: false,
     negativePrompt: '--no watermark, no blur, no low resolution, no deformed faces',
@@ -571,10 +1098,9 @@ async function getKeyDoc(forceFresh = false) {
     _id: 'thumbnail_keys',
     pool: envPool,
     providers: {
+      'kovapi.com': { keys: [], enabled: true },
+      'reapi.ai': { keys: [], enabled: true },
       'kie.ai': { keys: envPool, enabled: true },
-      'fal.ai': { keys: [], enabled: true },
-      'replicate': { keys: [], enabled: true },
-      'together': { keys: [], enabled: true },
       'openai': { keys: [], baseUrl: 'https://api.openai.com/v1', enabled: true }
     }
   };
@@ -707,17 +1233,11 @@ export const handler = async (event, context) => {
     const db = await getDb().catch(() => null);
     const billingCfg = db ? await getBillingConfig(db).catch(() => null) : null;
     // Also resolve active provider name for frontend display
-    const activeProvId = config.activeProvider || 'kie.ai';
-    const builtInProviderNames = {
-      'kie.ai': 'Kie.ai Vision Engine',
-      'together': 'Together AI',
-      'openai': 'OpenAI / Custom Compatible',
-      'fal.ai': 'Fal.ai Fast Vision',
-      'replicate': 'Replicate'
-    };
+    const activeProvId = config.activeProvider || 'kovapi.com';
+    const builtInDef = DEFAULT_PROVIDER_CONFIGS[activeProvId];
     const customProvDef = config.customProviders?.[activeProvId];
-    const activeProviderName = customProvDef?.name || builtInProviderNames[activeProvId] || activeProvId;
-    const activeProviderIcon = customProvDef?.icon || (activeProvId === 'kie.ai' ? '⚡' : activeProvId === 'fal.ai' ? '🚀' : activeProvId === 'replicate' ? '🔄' : activeProvId === 'together' ? '🧠' : '🌐');
+    const activeProviderName = customProvDef?.name || builtInDef?.name || activeProvId;
+    const activeProviderIcon = customProvDef?.icon || builtInDef?.icon || '🌐';
 
     return {
       statusCode: 200,
@@ -728,7 +1248,7 @@ export const handler = async (event, context) => {
         activeProviderName,
         activeProviderIcon,
         providerRotationEnabled: config.providerRotationEnabled ?? true,
-        fallbackChain: config.fallbackChain || ['kie.ai', 'fal.ai', 'replicate', 'together', 'openai'],
+        fallbackChain: config.fallbackChain || [...PROVIDER_FALLBACK_ORDER],
         systemPrompt: config.systemPrompt || '',
         systemPromptEnabled: Boolean(config.systemPromptEnabled),
         negativePrompt: config.negativePrompt || '',
@@ -824,10 +1344,10 @@ export const handler = async (event, context) => {
 
     // 3. Resolve Provider Hierarchy & Failover Chain
     const modelExplicitProvider = requestedModelObj?.provider;
-    const primaryProvider = requestedProvider || modelExplicitProvider || config.activeProvider || 'topview.ai';
+    const primaryProvider = requestedProvider || modelExplicitProvider || config.activeProvider || 'kovapi.com';
     let providerChain = [primaryProvider];
     if (config.providerRotationEnabled) {
-      const fallbackList = Array.isArray(config.fallbackChain) ? config.fallbackChain : ['topview.ai', 'wizzx.ai', 'kie.ai', 'fal.ai', 'replicate', 'together', 'openai'];
+      const fallbackList = Array.isArray(config.fallbackChain) ? config.fallbackChain : PROVIDER_FALLBACK_ORDER;
       for (const p of fallbackList) {
         if (!providerChain.includes(p)) {
           providerChain.push(p);
@@ -944,7 +1464,8 @@ export const handler = async (event, context) => {
             resolution: authz.resolution || effectiveInput.resolution || '2K',
             imageUrl: effectiveInput.imageUrl,
             width: effectiveInput.aspect_ratio === '9:16' ? 768 : 1024,
-            height: effectiveInput.aspect_ratio === '9:16' ? 1024 : 768
+            height: effectiveInput.aspect_ratio === '9:16' ? 1024 : 768,
+            modelObj: requestedModelObj
           });
 
           const headers = getAuthHeaders(providerDef, key);
@@ -964,7 +1485,8 @@ export const handler = async (event, context) => {
           const res = await fetch(targetUrl, {
             method: generateMethod,
             headers,
-            body: JSON.stringify(payload)
+            body: JSON.stringify(payload),
+            signal: AbortSignal.timeout(22000)
           });
 
           // Check HTTP status for rate-limiting, authentication or credit errors: rotate key & retry!
@@ -984,34 +1506,31 @@ export const handler = async (event, context) => {
 
           const json = await res.json().catch(() => ({}));
 
-          // Check Kie.ai specific code 402 or insufficient balance message
-          if (json.code === 402 || (json.msg && /insufficient|balance|credit/i.test(json.msg))) {
-            console.warn(`[thumbnail.js] Kie.ai key credit exhausted, rotating key...`);
+          // Check credit/auth failures encoded in JSON body (e.g. Kie, NanoBanana, WaveSpeed, Crun)
+          const jsonErrMsg = json.msg || json.message || json.error?.message || (typeof json.error === 'string' ? json.error : '') || '';
+          if (json.code === 402 || json.code === 401 || /insufficient|balance|credit|unauthorized|invalid.?api.?key/i.test(jsonErrMsg)) {
+            console.warn(`[thumbnail.js] Provider '${currentProvider}' key error (${jsonErrMsg}), rotating key...`);
             await logThumbnailActivity({
               type: 'KEY_CREDIT_EXHAUSTED',
               provider: currentProvider,
               keyMasked: maskedKey,
-              error: json.msg || 'Insufficient balance'
+              error: jsonErrMsg || 'Insufficient balance / invalid key'
             });
             rotateKeyForProvider(keys, currentProvider);
             continue;
           }
 
           if (!res.ok) {
-            throw new Error(json.msg || json.error?.message || json.detail || `HTTP ${res.status}`);
+            throw new Error(jsonErrMsg || json.detail || `HTTP ${res.status}`);
           }
 
           const durationMs = Date.now() - startTime;
 
-          // ── SYNC PROVIDER MODE (Returns direct image URL) ──
-          if (providerDef.mode === 'sync') {
-            const imgUrl = getValueByPath(json, providerDef.responseImageUrlPath || 'data[0].url') 
-              || getValueByPath(json, 'output[0]') 
-              || getValueByPath(json, 'images[0].url')
-              || getValueByPath(json, 'url');
-
+          // ── SYNC PROVIDER MODE (Returns direct URL or b64_json) ──
+          if (overriddenPayloadDef.mode === 'sync') {
+            const imgUrl = await resolveImageOutputToUrl(json, overriddenPayloadDef, keyDoc);
             if (!imgUrl) {
-              throw new Error('Image URL not found at response path: ' + (providerDef.responseImageUrlPath || 'data[0].url'));
+              throw new Error('Image URL not found at response path: ' + (overriddenPayloadDef.responseImageUrlPath || 'data[0].url'));
             }
 
             return recordAndBuildSyncResponse(db, corsHeaders, {
@@ -1028,20 +1547,11 @@ export const handler = async (event, context) => {
             });
           }
 
-          // ── ASYNC PROVIDER MODE (Returns task ID for status polling) ──
-          const taskId = (providerDef.responseTaskIdPath ? getValueByPath(json, providerDef.responseTaskIdPath) : null)
-            || getValueByPath(json, 'data.task_id')
-            || getValueByPath(json, 'data.taskId')
-            || getValueByPath(json, 'task_id')
-            || getValueByPath(json, 'taskId')
-            || getValueByPath(json, 'id')
-            || getValueByPath(json, 'data.id');
+          // ── ASYNC PROVIDER MODE (Returns task ID for polling, or fallback direct sync output) ──
+          const taskId = extractTaskIdFromResponse(json, overriddenPayloadDef);
 
           if (!taskId) {
-            // Fallback: check if direct image URL was returned anyway
-            const directImgUrl = getValueByPath(json, providerDef.responseImageUrlPath || 'data[0].url') 
-              || getValueByPath(json, 'output[0]') 
-              || getValueByPath(json, 'images[0].url');
+            const directImgUrl = await resolveImageOutputToUrl(json, overriddenPayloadDef, keyDoc);
             if (directImgUrl) {
               return recordAndBuildSyncResponse(db, corsHeaders, {
                 providerUsed: currentProvider,
@@ -1050,13 +1560,14 @@ export const handler = async (event, context) => {
                 maskedKey,
                 durationMs,
                 imgUrl: directImgUrl,
+                promptSnippet: effectiveInput.prompt.slice(0, 80),
                 auth,
                 authz,
                 logType: 'GENERATION_SUCCESS'
               });
             }
-            const errDetail = json?.msg || json?.message || json?.error?.message || (typeof json?.error === 'string' ? json.error : null) || (json?.code && json.code !== 200 ? `Provider returned error code ${json.code}` : null);
-            throw new Error(errDetail || ('Task ID not found in response path: ' + (providerDef.responseTaskIdPath || 'data.taskId')));
+            const errDetail = jsonErrMsg || (json?.code && json.code !== 200 ? `Provider returned error code ${json.code}` : null);
+            throw new Error(errDetail || ('Task ID not found in response path: ' + (overriddenPayloadDef.responseTaskIdPath || 'data.taskId')));
           }
 
           const fullTaskId = `${currentProvider}:${taskId}`;
@@ -1082,6 +1593,10 @@ export const handler = async (event, context) => {
               providerUsed: currentProvider,
               keyHash: hashApiKey(key),
               resolution: authz.resolution,
+              pollUrlTemplate: overriddenPayloadDef.pollUrlTemplate || null,
+              pollStatusPath: overriddenPayloadDef.pollStatusPath || null,
+              pollSuccessValue: overriddenPayloadDef.pollSuccessValue || null,
+              pollResultUrlPath: overriddenPayloadDef.pollResultUrlPath || null,
               status: 'waiting',
               settled: false,
               createdAt: new Date()
@@ -1194,7 +1709,7 @@ export const handler = async (event, context) => {
     }
 
     // 1. Check for immediate sync tasks (fixed: resolves stored resultUrl for GET polling too)
-    if (rawTaskId.startsWith('sync:') || rawTaskId.startsWith('tog:') || rawTaskId.startsWith('oai:')) {
+    if (rawTaskId.startsWith('sync:') || rawTaskId.startsWith('oai:')) {
       return {
         statusCode: 200,
         headers: corsHeaders,
@@ -1209,7 +1724,7 @@ export const handler = async (event, context) => {
 
     // 2. Parse provider from taskId: `${providerId}:${realTaskId}`
     const colonIdx = rawTaskId.indexOf(':');
-    let providerId = 'kie.ai';
+    let providerId = 'kovapi.com';
     let realTaskId = rawTaskId;
 
     if (colonIdx > 0) {
@@ -1223,9 +1738,20 @@ export const handler = async (event, context) => {
     const keys = getProviderKeys(keyDoc, providerId);
     const key = (jobDoc?.keyHash && pickKeyByHash(keys, jobDoc.keyHash)) || getActiveKeyForProvider(keys, providerId);
     const resolvedModelSlug = body.modelId || jobDoc?.resolvedModel || providerDef.defaultModel || '';
+    const matchedModelObj = (config.models || []).find(
+      m => m.provider === providerId && (m.providerModelId === resolvedModelSlug || m.id === (jobDoc?.modelId || resolvedModelSlug))
+    );
+    const pollDef = {
+      ...providerDef,
+      ...(matchedModelObj?.endpointOverride?.enabled ? matchedModelObj.endpointOverride : {}),
+      ...(jobDoc?.pollUrlTemplate ? { pollUrlTemplate: jobDoc.pollUrlTemplate } : {}),
+      ...(jobDoc?.pollStatusPath ? { pollStatusPath: jobDoc.pollStatusPath } : {}),
+      ...(jobDoc?.pollSuccessValue ? { pollSuccessValue: jobDoc.pollSuccessValue } : {}),
+      ...(jobDoc?.pollResultUrlPath ? { pollResultUrlPath: jobDoc.pollResultUrlPath } : {})
+    };
 
     // 3. Construct Polling URL
-    let pollUrl = providerDef.pollUrlTemplate || 'https://api.kie.ai/api/v1/jobs/recordInfo?taskId={{taskId}}';
+    let pollUrl = pollDef.pollUrlTemplate || 'https://api.kie.ai/api/v1/jobs/recordInfo?taskId={{taskId}}';
     pollUrl = pollUrl
       .replace(/\{\{taskId\}\}/g, encodeURIComponent(realTaskId))
       .replace(/\{taskId\}/g, encodeURIComponent(realTaskId))
@@ -1238,58 +1764,12 @@ export const handler = async (event, context) => {
     const headers = getAuthHeaders(providerDef, key);
 
     try {
-      const pollRes = await fetch(pollUrl, { headers });
+      const pollRes = await fetch(pollUrl, { headers, signal: AbortSignal.timeout(12000) });
       const pollJson = await pollRes.json().catch(() => ({}));
+      const parsed = await extractAsyncPollResult(pollJson, pollDef, keyDoc);
 
-      // Extract status using configured path
-      const statusVal = getValueByPath(pollJson, providerDef.pollStatusPath || 'data.state')
-        || getValueByPath(pollJson, 'status')
-        || getValueByPath(pollJson, 'state');
-
-      const successTarget = providerDef.pollSuccessValue || 'SUCCESS';
-
-      // Status Check: SUCCESS
-      const isSuccess = String(statusVal).toUpperCase() === String(successTarget).toUpperCase() 
-        || statusVal === 'success' || statusVal === 'succeeded'
-        || statusVal === 'completed' || statusVal === 'COMPLETED'
-        || statusVal === 'SUCCEEDED';
-
-      if (isSuccess) {
-        let resultUrl = getValueByPath(pollJson, providerDef.pollResultUrlPath || 'data.resultUrl')
-          || getValueByPath(pollJson, 'data.outputs[0]')
-          || getValueByPath(pollJson, 'data.output[0]')
-          || getValueByPath(pollJson, 'outputs[0]')
-          || getValueByPath(pollJson, 'output[0]')
-          || getValueByPath(pollJson, 'data.result_urls[0]')
-          || getValueByPath(pollJson, 'images[0].url')
-          || getValueByPath(pollJson, 'data.url')
-          || getValueByPath(pollJson, 'resultUrl');
-
-        if (!resultUrl && Array.isArray(pollJson.data?.result_urls) && pollJson.data.result_urls.length > 0) {
-          resultUrl = pollJson.data.result_urls[0];
-        }
-        if (Array.isArray(resultUrl)) {
-          resultUrl = resultUrl[0];
-        }
-
-        // Kie.ai special fallback for stringified resultJson
-        if (!resultUrl && pollJson.data?.resultJson) {
-          try {
-            const parsed = JSON.parse(pollJson.data.resultJson);
-            resultUrl = parsed.resultUrls?.[0] || parsed.resultUrl || parsed.output?.[0] || parsed.images?.[0];
-          } catch {
-            resultUrl = pollJson.data.resultJson;
-          }
-        }
-
-        // Fal.ai special fallback to request details endpoint
-        if (!resultUrl && providerId === 'fal.ai') {
-          const detailUrl = `https://queue.fal.run/${resolvedModelSlug || 'fal-ai/flux/schnell'}/requests/${realTaskId}`;
-          const resDet = await fetch(detailUrl, { headers });
-          const jsonDet = await resDet.json().catch(() => ({}));
-          resultUrl = jsonDet.images?.[0]?.url;
-        }
-
+      if (parsed.state === 'success') {
+        const resultUrl = parsed.resultUrl;
         await logThumbnailActivity({
           type: 'TASK_COMPLETED',
           provider: providerId,
@@ -1315,9 +1795,14 @@ export const handler = async (event, context) => {
         };
       }
 
-      // Status Check: FAILED
-      if (String(statusVal).toUpperCase() === 'FAILED' || String(statusVal).toUpperCase() === 'FAIL' || statusVal === 'failed') {
-        const errMsg = pollJson.data?.error || pollJson.error?.message || pollJson.error || pollJson.msg || 'Generation task failed on provider';
+      if (parsed.state === 'failed') {
+        const errMsg = parsed.error || 'Generation task failed on provider';
+        await logThumbnailActivity({
+          type: 'TASK_FAILED',
+          provider: providerId,
+          taskId: rawTaskId,
+          error: errMsg
+        });
         const settledFail = await settleThumbnailJob(db, {
           taskId: rawTaskId,
           status: 'failed',
@@ -1330,33 +1815,7 @@ export const handler = async (event, context) => {
             success: false,
             state: 'failed',
             error: errMsg,
-            refunded: Boolean(settledFail?.refundedAmount),
-            billing: settledFail?.billing || null
-          })
-        };
-      }
-
-      // Status Check: FAILURE
-      if (String(statusVal).toLowerCase().includes('fail') || String(statusVal).toLowerCase().includes('error') || statusVal === 'canceled') {
-        const failReason = pollJson.data?.failReason || pollJson.failReason || pollJson.error || 'Generation failed on provider';
-        await logThumbnailActivity({
-          type: 'TASK_FAILED',
-          provider: providerId,
-          taskId: rawTaskId,
-          error: failReason
-        });
-        const settledFail = await settleThumbnailJob(db, {
-          taskId: rawTaskId,
-          status: 'failed',
-          errorReason: failReason
-        }).catch(() => ({}));
-        return {
-          statusCode: 200,
-          headers: corsHeaders,
-          body: JSON.stringify({
-            success: false,
-            state: 'fail',
-            failReason,
+            failReason: errMsg,
             refunded: Boolean(settledFail?.refundedAmount),
             billing: settledFail?.billing || null
           })

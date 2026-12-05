@@ -87,11 +87,15 @@ export async function fetchLiveThumbnailConfig(forceRefresh = false) {
   if (stored) return stored;
 
   liveThumbnailConfigCache = {
-    activeProvider: 'wizzx.ai',
-    activeProviderName: 'Wizzx AI',
-    activeProviderIcon: '✨',
+    activeProvider: 'kovapi.com',
+    activeProviderName: 'KovAPI Vision',
+    activeProviderIcon: '💎',
     providerRotationEnabled: true,
-    fallbackChain: ['wizzx.ai', 'kie.ai', 'fal.ai', 'replicate', 'together', 'openai'],
+    fallbackChain: [
+      'kovapi.com', 'reapi.ai', 'kie.ai', 'topview.ai', 'wizzx.ai',
+      'fastrouter.ai', 'nanobananaapi.ai', 'renderful.ai', 'beatapi.io',
+      'evolink.ai', 'wavespeed.ai', 'crun.ai', 'you.bot', 'openai'
+    ],
     systemPrompt: '',
     systemPromptEnabled: false,
     negativePrompt: '--no watermark, no blur, no low resolution, no deformed faces',
@@ -647,6 +651,9 @@ export function buildModelInput(modelId, { prompt, aspectRatio = '16:9', resolut
       imageUrl,
       image_url: imageUrl,
       image_urls: [imageUrl],
+      input_urls: [imageUrl],
+      img_urls: [imageUrl],
+      image_input: [imageUrl],
       images: [imageUrl]
     } : {})
   };
