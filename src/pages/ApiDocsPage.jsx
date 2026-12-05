@@ -13,6 +13,7 @@ import {
 import { audioEngine } from '../audio/audioEngine';
 import { useBreakpoint } from '../hooks/useMediaQuery';
 import { getAuthToken, updateUserSettings } from '../utils/authClient';
+import McpConnectPanel from '../components/Api/McpConnectPanel';
 import {
   API_SCOPE_DEFS,
   BEGINNER_RECIPES,
@@ -74,7 +75,8 @@ export default function ApiDocsPage({ user, onNavigateToDashboard, onNavigate })
   const [isTesting, setIsTesting] = useState(false);
   const [testOutput, setTestOutput] = useState(null);
   const [copiedId, setCopiedId] = useState('');
-  const [mcpClientTab, setMcpClientTab] = useState('claude');
+  const [oauthConnections, setOauthConnections] = useState([]);
+  const [revokingConnId, setRevokingConnId] = useState('');
 
   const planId = user?.planId || 'free';
   const isUnlimited = Boolean(user?.unlimitedCredits);
@@ -116,6 +118,13 @@ export default function ApiDocsPage({ user, onNavigateToDashboard, onNavigate })
           if (Array.isArray(d.webhookEvents)) setWebhookEvents(d.webhookEvents);
           if (Array.isArray(d.logs)) setWebhookLogs(d.logs);
         }
+      })
+      .catch(() => {});
+
+    fetch('/.netlify/functions/oauth-mcp?action=connections', { headers: { Authorization: `Bearer ${token}` } })
+      .then(r => r.json())
+      .then(d => {
+        if (d?.success && Array.isArray(d.connections)) setOauthConnections(d.connections);
       })
       .catch(() => {});
   };
@@ -210,6 +219,25 @@ export default function ApiDocsPage({ user, onNavigateToDashboard, onNavigate })
       }
     } catch (err) {
       setKeyNotice({ type: 'error', text: err.message });
+    }
+  };
+
+  const handleDisconnectOAuthApp = async (connectionId) => {
+    if (!connectionId || !token) return;
+    setRevokingConnId(connectionId);
+    try {
+      const res = await fetch(`/.netlify/functions/oauth-mcp?action=connections&id=${encodeURIComponent(connectionId)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const data = await res.json().catch(() => ({}));
+      if (data.success) {
+        setOauthConnections(prev => prev.filter(c => c.id !== connectionId));
+        audioEngine.playSfx('click');
+      }
+    } catch (_) {}
+    finally {
+      setRevokingConnId('');
     }
   };
 
@@ -360,20 +388,6 @@ export default function ApiDocsPage({ user, onNavigateToDashboard, onNavigate })
     });
   }, [activeLanguage, currentDoc, customPathOverride, customBodyText, apiBase, activeKeyForSnippets]);
 
-  const mcpClientSnippet = useMemo(() => {
-    const mcpUrl = `${originBase}/mcp`;
-    if (mcpClientTab === 'cursor') {
-      return `// .cursor/mcp.json\n${JSON.stringify({ mcpServers: { 'bang-ai': { url: mcpUrl, headers: { Authorization: `Bearer ${activeKeyForSnippets}` } } } }, null, 2)}`;
-    }
-    if (mcpClientTab === 'windsurf') {
-      return `// ~/.codeium/windsurf/mcp_config.json\n${JSON.stringify({ mcpServers: { 'bang-ai': { serverUrl: mcpUrl, headers: { Authorization: `Bearer ${activeKeyForSnippets}` } } } }, null, 2)}`;
-    }
-    if (mcpClientTab === 'claude-code') {
-      return `claude mcp add --transport http bang-ai "${mcpUrl}" --header "Authorization: Bearer ${activeKeyForSnippets}"`;
-    }
-    return `// claude_desktop_config.json\n${JSON.stringify({ mcpServers: { 'bang-ai': { type: 'http', url: mcpUrl, headers: { Authorization: `Bearer ${activeKeyForSnippets}` } } } }, null, 2)}`;
-  }, [mcpClientTab, originBase, activeKeyForSnippets]);
-
   const filteredVisionModels = useMemo(() => {
     return modelsCatalog.filter(m => {
       if (catalogFamily !== 'ALL' && m.family !== catalogFamily) return false;
@@ -416,7 +430,7 @@ export default function ApiDocsPage({ user, onNavigateToDashboard, onNavigate })
               One API Key for Complete AI Shorts, 4K Thumbnails & YouTube Auto-Publish
             </h1>
             <p style={{ margin: '0 0 18px', fontSize: '14.5px', color: 'var(--text-secondary)', lineHeight: 1.65 }}>
-              Skip stitching together 6 separate voice, image, captioning, and upload vendors. Trigger autonomous 1080p Shorts, interactive 2-stage AI Director projects, 650+ white-label Bang AI Vision models, and direct YouTube publishing from code or AI assistants via MCP.
+              Automate full 1080p Shorts production end-to-end inside one unified engine: autonomous templates, 2-stage AI Director storyboards, 1K/2K/4K Neural Thumbnails, direct YouTube publishing, n8n workflow nodes, and native MCP for Claude, Gemini & ChatGPT.
             </p>
 
             <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
@@ -430,7 +444,7 @@ export default function ApiDocsPage({ user, onNavigateToDashboard, onNavigate })
                 }}
               >
                 <BookOpen size={15} />
-                <span>Read Full Documentation (#/docs)</span>
+                <span>Open Documentation (/docs)</span>
                 <ArrowRight size={14} />
               </button>
 
@@ -519,9 +533,9 @@ export default function ApiDocsPage({ user, onNavigateToDashboard, onNavigate })
           display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(3, 1fr)', gap: '12px'
         }}>
           {[
-            { step: '01', title: 'Generate Scoped Key', desc: 'Create a bg_live_ token with exact scopes — free users get read discovery immediately.' },
-            { step: '02', title: 'Pick Recipe or Connect AI Agent', desc: 'Run 1-click recipes below or paste our /mcp & /llms.txt links into ChatGPT, Claude, or Cursor.' },
-            { step: '03', title: 'Receive Assets & Auto-Refund Safety', desc: 'Get finished MP4/4K images or push straight to YouTube with automatic credit protection.' }
+            { step: '01', title: 'Generate Key or 1-Click OAuth', desc: 'Create a scoped bg_live_ key or connect Claude, Gemini & ChatGPT directly via OAuth 2.1.' },
+            { step: '02', title: 'Run SDK, n8n Node or MCP', desc: 'Copy ready-to-import n8n workflows, code snippets, or ask connected AI assistants to build for you.' },
+            { step: '03', title: 'Deliver with Auto-Refund Safety', desc: 'Receive finished MP4s & 4K thumbnails or push directly to YouTube with automatic credit protection.' }
           ].map(item => (
             <div key={item.step} style={{ padding: '12px 14px', borderRadius: '12px', background: 'var(--bg-surface)', border: '1px solid var(--border-subtle)' }}>
               <div style={{ fontSize: '11px', fontWeight: 800, color: '#ff5a1f', marginBottom: '3px' }}>STEP {item.step}</div>
@@ -1147,15 +1161,15 @@ export default function ApiDocsPage({ user, onNavigateToDashboard, onNavigate })
             {/* Code Snippet Export */}
             <div style={{ borderRadius: '12px', background: '#0b101d', border: '1px solid rgba(255,255,255,0.1)', overflow: 'hidden', marginBottom: testOutput ? '12px' : 0 }}>
               <div style={{ padding: '7px 12px', background: 'rgba(255,255,255,0.04)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
-                <div style={{ display: 'flex', gap: '4px' }}>
-                  {['curl', 'nodejs', 'python', 'go', 'php'].map(l => (
+                <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+                  {['curl', 'nodejs', 'python', 'n8n', 'go', 'php'].map(l => (
                     <button
                       key={l}
                       type="button"
                       onClick={() => setActiveLanguage(l)}
                       style={{ padding: '4px 9px', borderRadius: '6px', border: 'none', cursor: 'pointer', fontSize: '11px', fontWeight: 700, background: activeLanguage === l ? '#ff4f00' : 'transparent', color: activeLanguage === l ? '#fff' : '#94a3b8' }}
                     >
-                      {l.toUpperCase()}
+                      {l === 'n8n' ? 'n8n Node' : l.toUpperCase()}
                     </button>
                   ))}
                 </div>
@@ -1183,46 +1197,136 @@ export default function ApiDocsPage({ user, onNavigateToDashboard, onNavigate })
 
       {/* ── TAB 6: NATIVE MCP & AI AGENT SETUP ──────────────────────────────── */}
       {activeTab === 'mcp' && (
-        <div style={{ ...cardSurface, padding: '24px', marginBottom: '28px' }}>
-          <h2 className="font-display" style={{ fontSize: '20px', fontWeight: 800, margin: '0 0 6px' }}>Native Bang AI MCP Server & AI Agent Integrations</h2>
-          <p style={{ margin: '0 0 16px', fontSize: '13.5px', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
-            Plug Bang AI directly into Claude Desktop, Cursor, Windsurf, or Claude Code using our native Streamable HTTP MCP endpoint at <code>{originBase}/mcp</code> (20 typed tools, 5 live resources, and 3 guided workflows).
-          </p>
-
-          <div style={{ borderRadius: '12px', overflow: 'hidden', border: '1px solid var(--border-medium)', marginBottom: '16px' }}>
-            <div style={{ padding: '9px 14px', background: 'var(--bg-input)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-              <div style={{ display: 'flex', gap: '6px' }}>
-                {[
-                  { id: 'claude', label: 'Claude Desktop' },
-                  { id: 'cursor', label: 'Cursor' },
-                  { id: 'windsurf', label: 'Windsurf' },
-                  { id: 'claude-code', label: 'Claude Code CLI' }
-                ].map(c => (
-                  <button key={c.id} type="button" onClick={() => setMcpClientTab(c.id)} style={{ padding: '5px 10px', borderRadius: '7px', border: 'none', cursor: 'pointer', fontSize: '12px', fontWeight: 700, background: mcpClientTab === c.id ? '#ff4f00' : 'transparent', color: mcpClientTab === c.id ? '#fff' : 'var(--text-muted)' }}>
-                    {c.label}
-                  </button>
-                ))}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', marginBottom: '28px' }}>
+          <div style={{ ...cardSurface, padding: isMobile ? '18px' : '24px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '10px', marginBottom: '16px' }}>
+              <div>
+                <h2 className="font-display" style={{ fontSize: '20px', fontWeight: 800, margin: '0 0 6px' }}>
+                  Native Bang AI MCP Server & AI Agent Integrations
+                </h2>
+                <p style={{ margin: 0, fontSize: '13.5px', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+                  Connect Bang AI directly inside Claude.ai, Google Gemini, ChatGPT, Cursor, Windsurf, Claude Code, or n8n AI Agents at <code>{originBase}/mcp</code> — equipped with 25 tools, 8 live resources, persistent creator preferences, and ready-to-import n8n workflow generation.
+                </p>
               </div>
-              <button type="button" onClick={() => copyText(mcpClientSnippet, 'hub-mcp')} style={{ padding: '5px 10px', borderRadius: '7px', background: 'var(--bg-card)', border: '1px solid var(--border-subtle)', color: 'var(--text-primary)', fontSize: '11.5px', fontWeight: 700, cursor: 'pointer' }}>
-                {copiedId === 'hub-mcp' ? 'Copied!' : 'Copy Config'}
+              <button
+                type="button"
+                onClick={() => onNavigate('docs/mcp-overview')}
+                style={{
+                  padding: '8px 13px', borderRadius: '9px', background: 'var(--bg-input)',
+                  border: '1px solid var(--border-medium)', color: 'var(--text-primary)',
+                  fontSize: '12px', fontWeight: 700, cursor: 'pointer', flexShrink: 0
+                }}
+              >
+                Full MCP Guide →
               </button>
             </div>
-            <pre style={{ margin: 0, padding: '16px', background: '#0b101d', color: '#e2e8f0', fontSize: '12.5px', overflowX: 'auto' }}><code>{mcpClientSnippet}</code></pre>
+
+            <McpConnectPanel originBase={originBase} apiKey={activeKeyForSnippets} />
           </div>
 
-          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-            <a href={`${originBase}/llms.txt`} target="_blank" rel="noreferrer" style={{ padding: '9px 14px', borderRadius: '9px', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', color: 'var(--text-primary)', fontSize: '12.5px', fontWeight: 700, textDecoration: 'none' }}>
-              Open /llms.txt ↗
-            </a>
-            <a href={`${originBase}/openapi.json`} target="_blank" rel="noreferrer" style={{ padding: '9px 14px', borderRadius: '9px', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', color: 'var(--text-primary)', fontSize: '12.5px', fontWeight: 700, textDecoration: 'none' }}>
-              Open /openapi.json ↗
-            </a>
-            <a href={buildAiAgentLaunchUrls(DOC_PAGES[0], originBase).chatGptUrl} target="_blank" rel="noreferrer" style={{ padding: '9px 14px', borderRadius: '9px', background: 'rgba(16,185,129,0.12)', border: '1px solid rgba(16,185,129,0.3)', color: '#10b981', fontSize: '12.5px', fontWeight: 700, textDecoration: 'none' }}>
-              Open in ChatGPT ↗
-            </a>
-            <a href={buildAiAgentLaunchUrls(DOC_PAGES[0], originBase).claudeUrl} target="_blank" rel="noreferrer" style={{ padding: '9px 14px', borderRadius: '9px', background: 'rgba(255,79,0,0.12)', border: '1px solid rgba(255,79,0,0.3)', color: '#ff5a1f', fontSize: '12.5px', fontWeight: 700, textDecoration: 'none' }}>
-              Open in Claude ↗
-            </a>
+          {/* Connected OAuth AI Apps */}
+          <div style={{ ...cardSurface, padding: isMobile ? '18px' : '24px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
+              <div>
+                <h3 className="font-display" style={{ fontSize: '17px', fontWeight: 800, margin: '0 0 4px' }}>
+                  Connected AI Assistants (OAuth 2.1)
+                </h3>
+                <p style={{ margin: 0, fontSize: '12.5px', color: 'var(--text-secondary)' }}>
+                  AI clients authorized via OAuth 2.1 appear here so you can revoke access anytime.
+                </p>
+              </div>
+              {token && (
+                <button
+                  type="button"
+                  onClick={loadKeysAndWebhooks}
+                  style={{
+                    padding: '6px 11px', borderRadius: '8px', background: 'var(--bg-input)',
+                    border: '1px solid var(--border-subtle)', color: 'var(--text-primary)',
+                    fontSize: '12px', fontWeight: 600, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px'
+                  }}
+                >
+                  <RefreshCw size={12} />
+                  <span>Refresh</span>
+                </button>
+              )}
+            </div>
+
+            {!token ? (
+              <div style={{ padding: '14px', borderRadius: '10px', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', fontSize: '13px', color: 'var(--text-secondary)' }}>
+                Sign in to manage OAuth 2.1 AI assistant sessions connected to your Bang AI workspace.
+              </div>
+            ) : oauthConnections.length === 0 ? (
+              <div style={{ padding: '14px', borderRadius: '10px', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', fontSize: '13px', color: 'var(--text-secondary)' }}>
+                No OAuth AI clients connected yet. Click <strong>Add to Claude.ai</strong> above or paste <code>{originBase}/mcp</code> into Gemini or ChatGPT Connectors to connect in one click.
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                {oauthConnections.map(conn => (
+                  <div
+                    key={conn.id}
+                    style={{
+                      display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px',
+                      padding: '12px 14px', borderRadius: '11px', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)'
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontSize: '13.5px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '7px' }}>
+                        <ShieldCheck size={14} color="#10b981" />
+                        <span>{conn.clientName || 'AI Assistant'}</span>
+                      </div>
+                      <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', marginTop: '3px' }}>
+                        Scopes: <code>{conn.scope || 'mcp:read mcp:tools'}</code>
+                        {conn.createdAt ? ` · Connected ${new Date(conn.createdAt).toLocaleDateString()}` : ''}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={revokingConnId === conn.id}
+                      onClick={() => handleDisconnectOAuthApp(conn.id)}
+                      style={{
+                        padding: '7px 12px', borderRadius: '8px', background: 'rgba(239,68,68,0.1)',
+                        border: '1px solid rgba(239,68,68,0.3)', color: '#ef4444',
+                        fontSize: '12px', fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px'
+                      }}
+                    >
+                      <Trash2 size={12} />
+                      <span>{revokingConnId === conn.id ? 'Disconnecting...' : 'Disconnect'}</span>
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* AI Agent Docs & Specifications Strip */}
+          <div style={{ ...cardSurface, padding: isMobile ? '18px' : '22px' }}>
+            <div style={{ fontSize: '13px', fontWeight: 800, marginBottom: '12px' }}>
+              Machine-Readable Specifications & Instant AI Launchers
+            </div>
+            <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+              <a href={`${originBase}/llms.txt`} target="_blank" rel="noreferrer" style={{ padding: '9px 14px', borderRadius: '9px', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', color: 'var(--text-primary)', fontSize: '12.5px', fontWeight: 700, textDecoration: 'none' }}>
+                /llms.txt ↗
+              </a>
+              <a href={`${originBase}/llms-full.txt`} target="_blank" rel="noreferrer" style={{ padding: '9px 14px', borderRadius: '9px', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', color: 'var(--text-primary)', fontSize: '12.5px', fontWeight: 700, textDecoration: 'none' }}>
+                /llms-full.txt (Complete Docs) ↗
+              </a>
+              <a href={`${originBase}/openapi.json`} target="_blank" rel="noreferrer" style={{ padding: '9px 14px', borderRadius: '9px', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', color: 'var(--text-primary)', fontSize: '12.5px', fontWeight: 700, textDecoration: 'none' }}>
+                /openapi.json (OpenAPI 3.1) ↗
+              </a>
+              <button
+                type="button"
+                onClick={() => onNavigate('docs/n8n-integration')}
+                style={{ padding: '9px 14px', borderRadius: '9px', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', color: 'var(--text-primary)', fontSize: '12.5px', fontWeight: 700, cursor: 'pointer' }}
+              >
+                n8n Workflow Guide →
+              </button>
+              <a href={buildAiAgentLaunchUrls(DOC_PAGES[0], originBase).chatGptUrl} target="_blank" rel="noreferrer" style={{ padding: '9px 14px', borderRadius: '9px', background: 'rgba(16,185,129,0.12)', border: '1px solid rgba(16,185,129,0.3)', color: '#10b981', fontSize: '12.5px', fontWeight: 700, textDecoration: 'none' }}>
+                Open in ChatGPT ↗
+              </a>
+              <a href={buildAiAgentLaunchUrls(DOC_PAGES[0], originBase).claudeUrl} target="_blank" rel="noreferrer" style={{ padding: '9px 14px', borderRadius: '9px', background: 'rgba(255,79,0,0.12)', border: '1px solid rgba(255,79,0,0.3)', color: '#ff5a1f', fontSize: '12.5px', fontWeight: 700, textDecoration: 'none' }}>
+                Open in Claude ↗
+              </a>
+            </div>
           </div>
         </div>
       )}

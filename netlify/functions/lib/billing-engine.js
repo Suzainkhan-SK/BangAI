@@ -3024,6 +3024,22 @@ export async function verifyApiPrincipal(db, {
       return { ok: false, statusCode: 401, error: 'INVALID_API_KEY', message: 'API key is invalid or revoked.' };
     }
     userDoc = await findUserByIdentity(db, { userId: keyDoc.userId, email: keyDoc.userEmail });
+  } else if (tokenStr.startsWith('bgm_at_')) {
+    const tokHash = hashDeveloperApiKey(tokenStr);
+    const oauthDoc = await db.collection('oauth_tokens').findOne({
+      accessTokenHash: tokHash,
+      revokedAt: null,
+      expiresAt: { $gt: new Date() }
+    });
+    if (!oauthDoc) {
+      return { ok: false, statusCode: 401, error: 'INVALID_OAUTH_TOKEN', message: 'MCP OAuth token is invalid, expired, or revoked.' };
+    }
+    authType = 'oauth_mcp';
+    userDoc = await findUserByIdentity(db, { userId: oauthDoc.userId, email: oauthDoc.userEmail });
+    db.collection('oauth_tokens').updateOne(
+      { _id: oauthDoc._id },
+      { $set: { lastUsedAt: new Date().toISOString() } }
+    ).catch(() => {});
   } else if (typeof verifyJwtFn === 'function') {
     const jwtPayload = verifyJwtFn(tokenStr);
     if (jwtPayload) {

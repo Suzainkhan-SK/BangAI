@@ -1,40 +1,63 @@
 // src/data/apiDocsCatalog.js
-// Single source of truth powering both the standalone Docs Portal (#/docs)
-// and the Developer Control Hub & Playground (#/api). Zero third-party vendor exposure.
+// Single source of truth powering:
+// - Pre-rendered static HTML & Markdown files (/docs/<slug>, /docs/<slug>.md, /llms-full.txt)
+// - Standalone commercial Docs Portal (/docs)
+// - Self-Serve Developer Control Hub (#/api)
 
 export const API_SCOPE_DEFS = [
-  { id: 'read', label: 'read', tier: 'Free Sandbox+', desc: 'Read account credits, live models, templates, voices, music, channels, jobs & estimates.' },
-  { id: 'templates', label: 'templates', tier: 'Starter+', desc: 'Dispatch 1-click 1080p autonomous templates and YouTube uploads.' },
-  { id: 'jobs', label: 'jobs', tier: 'Starter+', desc: 'Poll async job status & completion assets and cancel eligible jobs.' },
-  { id: 'thumbnails', label: 'thumbnails', tier: 'Creator Pro+', desc: 'Generate 1K/2K/4K Neural Thumbnails, enhance prompts & attach to YouTube.' },
-  { id: 'video_director', label: 'video_director', tier: 'Creator Pro+', desc: 'Start and interactively approve/refine 5-scene AI Video Director pipelines.' },
-  { id: 'stock_studio', label: 'stock_studio', tier: 'Studio Agency', desc: 'Dispatch Cloud Stock Studio Shorts.' },
-  { id: 'chat', label: 'chat', tier: 'Studio Agency', desc: 'Call Bang AI 4.5 conversational completions.' }
+  { id: 'read', label: 'read', tier: 'All Plans', desc: 'Read account credits, live models, templates, voices, music, connected channels, jobs, and cost estimates.' },
+  { id: 'templates', label: 'templates', tier: 'Starter+', desc: 'Create 1-click autonomous 1080p Shorts and publish videos to YouTube.' },
+  { id: 'jobs', label: 'jobs', tier: 'Starter+', desc: 'Check live rendering status, download final MP4/image assets, and cancel active jobs.' },
+  { id: 'thumbnails', label: 'thumbnails', tier: 'Creator Pro+', desc: 'Generate 1K/2K/4K thumbnails, enhance prompts, and attach covers to YouTube videos.' },
+  { id: 'video_director', label: 'video_director', tier: 'Creator Pro+', desc: 'Launch custom 5-scene AI Director videos and interactively refine or approve stages.' },
+  { id: 'stock_studio', label: 'stock_studio', tier: 'Studio Agency', desc: 'Dispatch rapid Cloud Stock Studio Shorts via API.' },
+  { id: 'chat', label: 'chat', tier: 'Studio Agency', desc: 'Run Bang AI 4.5 completions across flagship reasoning, search, vision, and coding models.' }
+];
+
+export const VISION_FAMILIES_GUIDE = [
+  { name: 'Bang GPT Vision', slugHint: 'bang/gpt-image-*', strengths: 'Crisp title typography, human expression fidelity & 16:9 YouTube covers.', resolutions: ['1K', '2K', '4K'] },
+  { name: 'Bang Nano Banana', slugHint: 'bang/nano-banana-*', strengths: 'Fast punchy color grading, high-CTR portraits & instant remix edits.', resolutions: ['1K', '2K', '4K'] },
+  { name: 'Bang Seedream', slugHint: 'bang/seedream-*', strengths: 'Cinematic depth of field, photoreal lighting & poster composition.', resolutions: ['1K', '2K', '4K'] },
+  { name: 'Bang Flux', slugHint: 'bang/flux-*', strengths: 'Architectural detail, sharp product renders & stylized editorial art.', resolutions: ['1K', '2K'] },
+  { name: 'Bang Ideogram', slugHint: 'bang/ideogram-*', strengths: 'Clean multi-word graphic layouts and high-contrast poster lettering.', resolutions: ['1K', '2K'] },
+  { name: 'Bang Qwen & Wan', slugHint: 'bang/qwen-* / bang/wan-*', strengths: 'Narrative illustration, dramatic fantasy staging & multi-subject scenes.', resolutions: ['1K', '2K', '4K'] },
+  { name: 'Bang Recraft & Topaz', slugHint: 'bang/recraft-* / bang/topaz-*', strengths: 'Brand vector direction & ultra-crisp image enhancement.', resolutions: ['1K', '2K', '4K'] }
 ];
 
 export const BEGINNER_RECIPES = [
   {
     id: 'daily-short-youtube',
-    badge: 'Most Popular · Starter+',
-    title: '1-Click 1080p Viral Short to YouTube',
-    subtitle: 'Turn any mystery, horror, or history topic into a voiced, subtitled vertical Short and publish automatically.',
-    steps: ['Check credits & channels', 'Call POST /templates/generate', 'Poll /jobs/:jobId or receive webhook'],
+    badge: 'Most Popular · 1 API Call',
+    title: 'Automate Daily 1080p YouTube Shorts',
+    subtitle: 'Send one topic and receive a voiced, subtitled vertical 1080p Short — optionally published straight to YouTube.',
+    steps: ['Pick a template from GET /templates', 'Call POST /templates/generate', 'Poll /jobs/:jobId or receive webhook'],
     docSlug: 'templates-generate',
     method: 'POST',
     path: '/templates/generate',
     payload: {
       templateId: 'world-mysteries',
-      topic: 'Why compasses spin wildly inside the Devil Sea off Japan',
+      topic: 'Why compasses spin inside the Devil Sea off Japan',
       autoUploadToYouTube: false,
       youtubePrivacy: 'public'
     }
   },
   {
+    id: 'n8n-autopilot',
+    badge: 'n8n Ready · Importable JSON',
+    title: 'Build an n8n Faceless Channel Pipeline',
+    subtitle: 'Connect Bang AI to n8n Schedule Trigger, Google Sheets, HTTP Request nodes, and webhooks in under 3 minutes.',
+    steps: ['Add Bearer Header Auth in n8n', 'Import Daily Shorts or Thumbnail JSON', 'Trigger & publish automatically'],
+    docSlug: 'n8n-integration',
+    method: 'GET',
+    path: '/templates',
+    payload: null
+  },
+  {
     id: 'thumbnail-and-attach',
     badge: 'High CTR · Creator Pro+',
-    title: 'Generate 4K Thumbnail & Attach to Video',
-    subtitle: 'Boost your prompt with AI Architect, render on Bang GPT Vision, and bind directly to your YouTube upload.',
-    steps: ['Call POST /thumbnails/enhance-prompt', 'Call POST /thumbnails/generate (2K/4K)', 'Call POST /thumbnails/attach'],
+    title: 'Generate 4K Thumbnail & Attach to YouTube',
+    subtitle: 'Turn a video title into a viral prompt, render across Bang AI Vision clusters, and bind straight onto your YouTube upload.',
+    steps: ['Call POST /thumbnails/enhance-prompt', 'Call POST /thumbnails/generate', 'Call POST /thumbnails/attach'],
     docSlug: 'thumbnails-generate',
     method: 'POST',
     path: '/thumbnails/generate',
@@ -46,30 +69,11 @@ export const BEGINNER_RECIPES = [
     }
   },
   {
-    id: 'director-pipeline',
-    badge: 'Custom Control · Creator Pro+',
-    title: 'Interactive AI Director Storyboard Pipeline',
-    subtitle: 'Choose voice, visual style, background soundtrack & subtitles — pause to refine scenes or autoApprove to render.',
-    steps: ['Pick voice & music from /voices & /music', 'POST /videos/generate', 'POST /videos/approve to render'],
-    docSlug: 'videos-generate',
-    method: 'POST',
-    path: '/videos/generate',
-    payload: {
-      prompt: 'How Nikola Tesla imagined wireless global energy in 1901',
-      aspectRatio: '9:16',
-      resolution: '1080p',
-      voiceId: 'adam',
-      visualStyle: 'cinematic',
-      language: 'English',
-      autoApprove: false
-    }
-  },
-  {
     id: 'ai-agent-mcp',
-    badge: 'Zero-Code · Free Sandbox+',
-    title: 'Connect Claude, Cursor or Windsurf via MCP',
-    subtitle: 'Paste one JSON snippet into your AI assistant and let it research voices, estimate credits, and ship Shorts.',
-    steps: ['Generate a bg_live_ API key', 'Add https://bangai.netlify.app/mcp config', 'Ask your AI assistant to create a Short'],
+    badge: '1-Click OAuth · Claude, Gemini & ChatGPT',
+    title: 'Connect AI Assistants via Native MCP',
+    subtitle: 'Click Add to Claude.ai or paste https://bangai.netlify.app/mcp into Google Gemini & ChatGPT Connectors — no key copy-pasting required.',
+    steps: ['Click Add to Claude.ai or add MCP URL', 'Approve OAuth access in 1 click', 'Ask your AI to create Shorts & workflows'],
     docSlug: 'mcp-overview',
     method: 'GET',
     path: '/me',
@@ -77,49 +81,163 @@ export const BEGINNER_RECIPES = [
   }
 ];
 
-export const DOC_CATEGORIES = [
-  { id: 'getting-started', label: 'Overview & Quickstart' },
-  { id: 'video-api', label: 'AI Shorts & Video API' },
-  { id: 'thumbnail-api', label: 'Thumbnail Studio API' },
-  { id: 'catalog-media', label: 'Catalog, Media & Chat' },
-  { id: 'webhooks-jobs', label: 'Jobs, Errors & Webhooks' },
-  { id: 'ai-agents-mcp', label: 'AI Agents & MCP' }
+export const DOC_GROUPS_ORDER = [
+  'Start Here',
+  'n8n & Automation',
+  'AI Agents & MCP',
+  'Video Pipelines',
+  'Thumbnails & Vision',
+  'Studio Catalog & Chat',
+  'Jobs & Webhooks'
 ];
 
-export const VISION_FAMILIES_GUIDE = [
-  { name: 'Bang GPT Vision', slugHint: 'bang/gpt-image-*', strengths: 'Best typography, face accuracy & 16:9 YouTube thumbnail composition.', resolutions: ['1K', '2K', '4K'] },
-  { name: 'Bang Nano Banana', slugHint: 'bang/nano-banana-*', strengths: 'Ultra-fast expressive portraits, vibrant glow contrast & remix edits.', resolutions: ['1K', '2K', '4K'] },
-  { name: 'Bang Seedream', slugHint: 'bang/seedream-*', strengths: 'Photorealistic lighting, cinematic staging & poster typography.', resolutions: ['1K', '2K', '4K'] },
-  { name: 'Bang Flux', slugHint: 'bang/flux-*', strengths: 'Architectural fidelity, sleek product textures & stylized realism.', resolutions: ['1K', '2K'] },
-  { name: 'Bang Ideogram', slugHint: 'bang/ideogram-*', strengths: 'Sharp poster typography and multi-word graphic layouts.', resolutions: ['1K', '2K'] },
-  { name: 'Bang Qwen & Wan', slugHint: 'bang/qwen-* / bang/wan-*', strengths: 'Stylized fantasy scenes, dramatic storytelling & multi-subject framing.', resolutions: ['1K', '2K', '4K'] },
-  { name: 'Bang Recraft & Topaz', slugHint: 'bang/recraft-* / bang/topaz-*', strengths: 'Vector/editorial art direction & ultra-crisp upscaling.', resolutions: ['1K', '2K', '4K'] }
-];
+export const N8N_WORKFLOW_EXAMPLES = {
+  dailyShortsJson: `{
+  "name": "Bang AI - Daily Autonomous 1080p Shorts",
+  "nodes": [
+    {
+      "parameters": { "rule": { "interval": [{ "field": "hours", "hoursInterval": 24 }] } },
+      "id": "sched_1",
+      "name": "Daily Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://bangai.netlify.app/api/v1/templates/generate",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "Bearer bg_live_YOUR_API_KEY" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ templateId: 'world-mysteries', topic: 'Unsolved mystery of the Richat Structure', autoUploadToYouTube: true, youtubePrivacy: 'public' }) }}"
+      },
+      "id": "create_2",
+      "name": "Bang AI Create Short",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [470, 300]
+    },
+    {
+      "parameters": { "amount": 180, "unit": "seconds" },
+      "id": "wait_3",
+      "name": "Wait for Render",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [710, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://bangai.netlify.app/api/v1/jobs/{{ $json.jobId }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "Authorization", "value": "Bearer bg_live_YOUR_API_KEY" }]
+        }
+      },
+      "id": "poll_4",
+      "name": "Get Completed Video & YouTube Link",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [960, 300]
+    }
+  ],
+  "connections": {
+    "Daily Trigger": { "main": [[{ "node": "Bang AI Create Short", "type": "main", "index": 0 }]] },
+    "Bang AI Create Short": { "main": [[{ "node": "Wait for Render", "type": "main", "index": 0 }]] },
+    "Wait for Render": { "main": [[{ "node": "Get Completed Video & YouTube Link", "type": "main", "index": 0 }]] }
+  }
+}`,
+  thumbnailPipelineJson: `{
+  "name": "Bang AI - High-CTR Thumbnail + Attach to YouTube",
+  "nodes": [
+    {
+      "parameters": { "httpMethod": "POST", "path": "bangai-thumbnail", "responseMode": "onReceived" },
+      "id": "wh_1",
+      "name": "Incoming Video Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://bangai.netlify.app/api/v1/thumbnails/enhance-prompt",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "Bearer bg_live_YOUR_API_KEY" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ prompt: $json.body.title, aspectRatio: '16:9' }) }}"
+      },
+      "id": "enh_2",
+      "name": "Enhance Viral Prompt",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://bangai.netlify.app/api/v1/thumbnails/generate",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "Bearer bg_live_YOUR_API_KEY" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'bang/gpt-image-2.6-ext', resolution: '1K', aspectRatio: '16:9', prompt: $json.enhancedPrompt }) }}"
+      },
+      "id": "ren_3",
+      "name": "Render Thumbnail",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [690, 300]
+    }
+  ],
+  "connections": {
+    "Incoming Video Webhook": { "main": [[{ "node": "Enhance Viral Prompt", "type": "main", "index": 0 }]] },
+    "Enhance Viral Prompt": { "main": [[{ "node": "Render Thumbnail", "type": "main", "index": 0 }]] }
+  }
+}`
+};
 
 export const DOC_PAGES = [
-  // ── 1. GETTING STARTED ────────────────────────────────────────────────────
+  // ── START HERE ─────────────────────────────────────────────────────────────
   {
     slug: 'getting-started',
-    category: 'getting-started',
-    group: 'Getting Started',
-    title: 'Getting Started with Bang AI API',
-    badge: 'Important',
-    summary: 'Everything you need to authenticate, discover models, estimate credits before rendering, and launch autonomous AI Shorts and 4K thumbnails from any stack.',
-    callout: 'Bang AI is an end-to-end creator platform: generate complete 1080p vertical Shorts (story, voiceover, visuals, captions, soundtrack), render viral 1K–4K thumbnails, and publish directly to YouTube under one bg_live_ key.',
+    group: 'Start Here',
+    title: 'Getting Started with Bang AI',
+    badge: 'Start Here',
+    summary: 'Everything creators, automation teams, and developers need to produce complete AI Shorts, interactive custom videos, 4K thumbnails, and automated YouTube publishing using one unified platform.',
+    callout: 'Instead of chaining separate script writers, voice APIs, image generators, subtitle renderers, and uploaders together, Bang AI handles the entire production pipeline in one clean API call — protected by automatic credit refunds if any step fails.',
     sections: [
-      { id: 'overview', label: '1. Platform Overview' },
-      { id: 'auth', label: '2. Authentication & Keys' },
-      { id: 'tiers', label: '3. Plan Access & Scopes' },
-      { id: 'safety', label: '4. Auto-Refund & Failover Safety' },
-      { id: 'quickstart', label: '5. Quickstart Example' }
+      { id: 'overview', label: 'What You Can Build' },
+      { id: 'ways', label: '3 Ways to Connect' },
+      { id: 'tiers', label: 'Plans & Rate Limits' },
+      { id: 'safety', label: 'Reliability & Refunds' },
+      { id: 'examples', label: 'First Request Example' }
     ],
     method: 'POST',
     endpoint: '/templates/generate',
     scope: 'templates',
-    tier: 'Starter+ (Read Discovery Free)',
+    tier: 'Starter+',
     sampleBody: {
       templateId: 'world-mysteries',
-      topic: 'Secret underwater pyramids discovered near Yonaguni Island',
+      topic: 'Secret underwater ruins discovered off Okinawa',
       autoUploadToYouTube: false
     },
     responseExample: {
@@ -135,125 +253,352 @@ export const DOC_PAGES = [
     guideBlocks: [
       {
         id: 'overview',
-        title: '1. Platform Overview',
+        title: 'What You Can Build with Bang AI',
         paragraphs: [
-          'Base URL: https://bangai.netlify.app/api/v1 — all endpoints accept and return UTF-8 JSON with standard X-RateLimit-* and X-Request-Id tracing headers.',
-          'Every generation task creates an asynchronous job ID (job_...) that settles into your shared Bang Credits wallet. You can poll GET /api/v1/jobs/:jobId or subscribe to HMAC-SHA256 webhooks.'
-        ]
+          'Base URL: https://bangai.netlify.app/api/v1 — predictable JSON REST endpoints backed by signed webhooks, Idempotency-Key replay safety, and X-RateLimit-* headers.',
+          'Every generation request returns an async jobId you can poll via GET /api/v1/jobs/:jobId or receive automatically via signed HMAC-SHA256 webhooks.'
+        ],
+        table: {
+          headers: ['Product Capability', 'Endpoint / Tool', 'What It Delivers'],
+          rows: [
+            ['Autonomous 1080p Shorts', 'POST /templates/generate', 'Script, voice narration, scene visuals, burned-in captions, music & optional YouTube upload in 1 call.'],
+            ['Interactive AI Video Director', 'POST /videos/generate + /approve', 'Multi-stage storyboard & scene review with voice/style/music customization and revision loops.'],
+            ['High-CTR Neural Thumbnails', 'POST /thumbnails/generate + /attach', '590+ Bang AI Vision models (1K/2K/4K, T2I & I2I) + 1-click attach directly to YouTube videos.'],
+            ['Cloud Stock Studio', 'POST /stock-studio/generate', 'Fast narrated stock-footage Shorts for high-frequency educational & news channels.'],
+            ['YouTube Channel Publishing', 'POST /videos/upload + GET /channels', 'Publish rendered videos straight into user-connected YouTube channels safely.']
+          ]
+        }
       },
       {
-        id: 'auth',
-        title: '2. Authentication & Keys',
-        paragraphs: [
-          'Create secret keys in the API Console (#/api). Keys use the prefix bg_live_... and are hashed immediately with SHA-256 at rest.',
-          'Send your key in the Authorization: Bearer bg_live_... header (or X-API-Key header). Never expose live secret keys inside public client-side browser bundles.'
-        ]
+        id: 'ways',
+        title: '3 Ways to Use Bang AI',
+        table: {
+          headers: ['Workflow Style', 'Recommended Entry Point', 'Best For'],
+          rows: [
+            ['AI Assistants (No Code)', 'MCP URL https://bangai.netlify.app/mcp (1-click OAuth)', 'Claude.ai, Google Gemini, ChatGPT Connectors, Cursor, Windsurf & Claude Code.'],
+            ['n8n / Make / Automations', 'HTTP Request + Bearer bg_live_... Key', 'Automated YouTube channels, Google Sheets topic pipelines, content agencies.'],
+            ['Custom Apps & Backends', 'REST API v1 + OpenAPI 3.1 SDKs', 'SaaS products, mobile apps, creator tools, batch rendering pipelines.']
+          ]
+        }
       },
       {
         id: 'tiers',
-        title: '3. Plan Access & Scopes',
+        title: 'Plans, RPM & Capabilities',
         table: {
-          headers: ['Plan Tier', 'RPM', 'Keys', 'Allowed Scopes', 'Unlocked Capabilities'],
+          headers: ['Plan', 'Rate Limit', 'API Keys', 'Included Capabilities'],
           rows: [
-            ['Free Sandbox', '15 RPM', '1 Key', 'read', 'Inspect /me, /usage, /models, /templates, /voices, /music, /channels, /jobs, /credits/estimate, and read-only MCP discovery.'],
-            ['Starter', '15 RPM', '1 Key', 'read, templates, jobs', '7 Autonomous 1080p Templates, direct YouTube upload, media uploads & job polling/cancellation.'],
-            ['Creator Pro', '40 RPM', '2 Keys', '+thumbnails, video_director', '1K/2K/4K Neural Thumbnails, AI Prompt Architect, 1-click YouTube Thumbnail Attach & Interactive AI Video Director.'],
-            ['Studio Agency', '100 RPM', '5 Keys', '+stock_studio, chat, Webhooks', 'Cloud Stock Studio Shorts, Bang AI 4.5 Chat Completions & HMAC-SHA256 Webhooks with delivery telemetry.']
+            ['Free Sandbox', '15 RPM', '1 Key', 'Browse templates, Vision models, voices, music, connected channels, credit estimates, usage & read-only MCP.'],
+            ['Starter', '15 RPM', '1 Key', 'Everything in Free + Autonomous 1080p Templates, direct YouTube uploads, media uploads & job polling.'],
+            ['Creator Pro', '40 RPM', '2 Keys', 'Everything in Starter + 1K/2K/4K Neural Thumbnails, AI Prompt Architect, YouTube Thumbnail Attach & AI Video Director.'],
+            ['Studio Agency', '100 RPM', '5 Keys', 'Full platform including Cloud Stock Studio, Bang AI 4.5 Chat Completions & live HMAC-SHA256 webhooks.']
           ]
         }
       },
       {
         id: 'safety',
-        title: '4. Auto-Refund & Failover Safety',
+        title: 'Built-In Resolution Safety & Credit Refunds',
         paragraphs: [
-          'Resolution Protection: Calling /thumbnails/generate with a resolution a model does not support returns HTTP 400 UNSUPPORTED_MODEL_RESOLUTION before deducting a single credit.',
-          'Transparent Failover: If an async vision render fails mid-flight, polling GET /api/v1/jobs/:jobId automatically fails over across up to 4 standby Bang AI vision clusters before marking FAILED.',
-          'Automatic Refunds: Failed templates, failed thumbnail jobs, Stock Studio errors, and Stage-1 Director cancellations refund reserved Bang Credits back to your ledger automatically.'
+          'Strict Resolution Guard: Requesting an unsupported resolution for a model fails immediately with HTTP 400 UNSUPPORTED_MODEL_RESOLUTION before deducting a single credit.',
+          'Automatic Failover & Auto-Refunds: Async thumbnail jobs automatically fail over across backup Bang AI vision clusters if a worker stalls. Any unrecoverable render failure or Stage-1 Director cancellation refunds credits automatically to your account ledger.'
         ]
       }
     ]
   },
   {
     slug: 'authentication-scopes',
-    category: 'getting-started',
-    group: 'Getting Started',
-    title: 'API Keys, Scopes & Idempotency',
-    badge: 'Security',
-    summary: 'How Bearer authentication, least-privilege scopes, sliding 60-second rate limits, and Idempotency-Key replay protection work.',
-    callout: 'You can restrict each API key to specific scopes (for example, templates + jobs only for a scheduling cron) from the API Key Generator in #/api.',
-    sections: [
-      { id: 'overview', label: 'Headers & Format' },
-      { id: 'params', label: 'Rate Limit Headers' },
-      { id: 'examples', label: 'Code Examples' },
-      { id: 'try', label: 'Try It Live' }
-    ],
+    group: 'Start Here',
+    title: 'Authentication, Scopes & Keys',
+    summary: 'Authenticate cleanly with OAuth 2.1 (for AI connectors) or secret bg_live_ API keys (for n8n, backends, and scripts), complete with scoped permissions and Idempotency-Key safety.',
+    callout: 'Use OAuth 2.1 when connecting Claude.ai, Google Gemini, or ChatGPT Connectors so users authorize in one click. Use scoped bg_live_ API keys for server code, cron jobs, and n8n HTTP Request nodes.',
     method: 'GET',
     endpoint: '/me',
     scope: 'read',
-    tier: 'Free Sandbox+',
+    tier: 'All Plans',
     responseExample: {
       success: true,
-      account: { id: 'usr_...', email: 'creator@example.com', planId: 'pro', planName: 'Creator Pro' },
+      account: { id: 'usr_123', email: 'creator@example.com', planId: 'pro', planName: 'Creator Pro' },
       credits: { subscriptionCredits: 1200, topupCredits: 250, totalCredits: 1450 },
-      api: { enabled: true, allowedScopes: ['read', 'templates', 'thumbnails', 'video_director', 'jobs'], rpmLimit: 20, remainingRpmThisMinute: 19, mcpEndpoint: 'https://bangai.netlify.app/mcp' }
+      api: { enabled: true, allowedScopes: ['read', 'templates', 'thumbnails', 'video_director', 'jobs'], rpmLimit: 40, remainingRpmThisMinute: 39 }
     },
     guideBlocks: [
       {
-        id: 'overview',
-        title: 'Idempotency & Tracing',
+        id: 'headers',
+        title: 'Supported Authentication Methods',
+        table: {
+          headers: ['Method', 'Format', 'Where Used'],
+          rows: [
+            ['Bearer API Key', 'Authorization: Bearer bg_live_...', 'cURL, Node.js, Python, Go, PHP, n8n HTTP Request nodes'],
+            ['Header API Key', 'X-API-Key: bg_live_...', 'No-code platforms & webhook proxies'],
+            ['OAuth 2.1 + PKCE', '1-click consent at /oauth/authorize -> Bearer bgm_at_...', 'Claude.ai, Google Gemini Custom MCP, ChatGPT Connectors'],
+            ['MCP Query Token', 'https://bangai.netlify.app/mcp?apiKey=bg_live_...', 'URL-only MCP tools that do not support custom headers or OAuth']
+          ]
+        }
+      },
+      {
+        id: 'idempotency',
+        title: 'Idempotency & Rate-Limit Headers',
         paragraphs: [
-          'Pass an optional Idempotency-Key: <unique-uuid> header on any POST /generate endpoint so transient network retries within 24 hours return your original jobId without double billing.',
-          'Every response emits X-Request-Id, X-RateLimit-Limit, X-RateLimit-Remaining, and X-RateLimit-Reset headers.'
+          'Include Idempotency-Key: <unique-id> on any generation POST request so network retries within 24 hours safely return the existing jobId instead of charging twice.',
+          'All responses include X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, and X-Request-Id headers.'
         ]
       }
     ]
   },
+  {
+    slug: 'credits-estimate',
+    group: 'Start Here',
+    title: 'Pre-Flight Credit Estimator',
+    badge: 'Zero Cost',
+    summary: 'Calculate the exact credit cost of any video, thumbnail, Stock Studio run, or YouTube attach action and check wallet sufficiency before queuing a render.',
+    method: 'POST',
+    endpoint: '/credits/estimate',
+    scope: 'read',
+    tier: 'All Plans',
+    params: [
+      { name: 'type', type: 'string', required: true, desc: 'template | video_director | thumbnail | thumbnail_attach | stock_studio | chat' },
+      { name: 'templateId', type: 'string', required: false, desc: 'Template slug when type is template.' },
+      { name: 'model', type: 'string', required: false, desc: 'Bang AI Vision model ID (e.g. bang/nano-banana-2) when type is thumbnail.' },
+      { name: 'resolution', type: 'string', required: false, desc: '1K | 2K | 4K (thumbnail) or 1080p | 4K_VIDEO (video_director).' },
+      { name: 'paidVoice', type: 'boolean', required: false, desc: 'Applies studio pro voice pricing when estimating stock_studio.' }
+    ],
+    sampleBody: {
+      type: 'template',
+      templateId: 'world-mysteries'
+    },
+    responseExample: {
+      success: true,
+      type: 'template',
+      creditCost: 65,
+      promoMultiplier: 1,
+      balance: 350,
+      sufficient: true,
+      tierUnlocked: true,
+      templateId: 'world-mysteries',
+      resolution: '1080p'
+    }
+  },
 
-  // ── 2. VIDEO PIPELINES ────────────────────────────────────────────────────
+  // ── n8n & AUTOMATION ───────────────────────────────────────────────────────
+  {
+    slug: 'n8n-integration',
+    group: 'n8n & Automation',
+    title: 'n8n Integration & Importable Workflows',
+    badge: 'n8n Ready',
+    summary: 'Connect Bang AI to n8n in under 2 minutes with native HTTP Request credentials, webhook callbacks, polling loops, and copy-paste workflow JSON blueprints.',
+    callout: 'Bang AI is engineered for n8n workflows: predictable flat fields, X-API-Key & Bearer auth, Webhook Triggers on job.completed, and even a built-in MCP tool (build_n8n_workflow) that writes custom n8n JSONs for you.',
+    sections: [
+      { id: 'overview', label: 'Quick Credential Setup' },
+      { id: 'n8n-blueprints', label: 'Ready-to-Import Workflows' },
+      { id: 'endpoint', label: 'Template Endpoint Spec' },
+      { id: 'examples', label: 'HTTP Node Request' },
+      { id: 'try', label: 'Try It Live' }
+    ],
+    method: 'POST',
+    endpoint: '/templates/generate',
+    scope: 'templates',
+    tier: 'Starter+',
+    sampleBody: {
+      templateId: 'world-mysteries',
+      topic: 'How ancient engineers aligned Göbekli Tepe with the stars',
+      autoUploadToYouTube: true,
+      youtubePrivacy: 'public'
+    },
+    responseExample: {
+      success: true,
+      jobId: 'job_n8n_4f7e2a1b9c8d',
+      threadId: 'tpl_1764892100_abc123',
+      templateId: 'world-mysteries',
+      status: 'PROCESSING',
+      autoUploadToYouTube: true,
+      creditCost: 65,
+      statusEndpoint: '/api/v1/jobs/job_n8n_4f7e2a1b9c8d'
+    },
+    guideBlocks: [
+      {
+        id: 'overview',
+        title: '1. Configure Bang AI Credentials in n8n (30 Seconds)',
+        paragraphs: [
+          'Open any n8n HTTP Request node and set Authentication -> Generic Credential Type -> Header Auth.',
+          'Set Header Name = Authorization and Header Value = Bearer bg_live_YOUR_API_KEY (or use X-API-Key with just your key). Save it once and reuse it across every Bang AI node in your n8n instance.',
+          'Tip: Instead of polling, Studio Agency users can drop a Webhook Trigger node in n8n and paste its URL into Bang AI (#/api -> Webhooks) to wake n8n the millisecond your video or thumbnail finishes!'
+        ]
+      },
+      {
+        id: 'n8n-blueprints',
+        title: '2. Blueprint A — Daily Autonomous 1080p YouTube Shorts (Copy & Import)',
+        paragraphs: [
+          'In n8n click Workflows -> Import from Clipboard / JSON and paste this workflow. Replace bg_live_YOUR_API_KEY with your secret key.'
+        ],
+        codeSnippet: N8N_WORKFLOW_EXAMPLES.dailyShortsJson
+      },
+      {
+        id: 'n8n-thumb',
+        title: '3. Blueprint B — AI Prompt Enhance + Viral Thumbnail Generator',
+        paragraphs: [
+          'Turns any incoming video title into an enhanced high-CTR prompt and renders a thumbnail automatically.'
+        ],
+        codeSnippet: N8N_WORKFLOW_EXAMPLES.thumbnailPipelineJson
+      }
+    ]
+  },
+
+  // ── AI AGENTS & MCP ────────────────────────────────────────────────────────
+  {
+    slug: 'mcp-overview',
+    group: 'AI Agents & MCP',
+    title: 'Connect Claude, Gemini & ChatGPT (MCP)',
+    badge: 'OAuth 2.1 + API Key',
+    summary: 'Give Claude.ai, Google Gemini, ChatGPT, Cursor, Windsurf, or Claude Code direct control over Bang AI — generate Shorts, thumbnails, YouTube uploads, n8n workflows, and save your creative preferences.',
+    callout: 'Bang AI supports BOTH 1-click OAuth 2.1 with Dynamic Client Registration (recommended for Claude.ai, Gemini & ChatGPT Connectors) AND Bearer / URL API keys (ideal for Cursor, Windsurf, and scripts).',
+    sections: [
+      { id: 'overview', label: 'How 1-Click OAuth Works' },
+      { id: 'clients', label: 'Connect Your AI Client' },
+      { id: 'teach', label: 'Teach AI How You Build' },
+      { id: 'examples', label: 'MCP JSON-RPC Example' }
+    ],
+    method: 'POST',
+    endpoint: '/mcp',
+    scope: 'OAuth 2.1 or Bearer Key',
+    tier: 'All Plans (Discovery Free)',
+    sampleBody: {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'get_platform_guide', arguments: {} }
+    },
+    responseExample: {
+      jsonrpc: '2.0',
+      id: 1,
+      result: {
+        isError: false,
+        structuredContent: {
+          success: true,
+          platform: { platformName: 'Bang AI', mcpEndpointUrl: 'https://bangai.netlify.app/mcp' },
+          savedCreatorPreferences: {}
+        }
+      }
+    },
+    guideBlocks: [
+      {
+        id: 'overview',
+        title: 'Zero-Setup OAuth 2.1 + API Key Flexibility',
+        paragraphs: [
+          'MCP Server URL: https://bangai.netlify.app/mcp',
+          'For Claude.ai, Google Gemini Custom Connectors, and ChatGPT Connectors: simply click "Add to Claude.ai" (or paste https://bangai.netlify.app/mcp in your AI Connector settings). Bang AI automatically negotiates OAuth 2.1 + PKCE and shows you a clean 1-click approval screen.',
+          'For Cursor, Windsurf, Claude Code, or API-key workflows: supply Authorization: Bearer bg_live_YOUR_API_KEY (or paste https://bangai.netlify.app/mcp?apiKey=bg_live_YOUR_API_KEY if your client does not accept custom headers).'
+        ]
+      },
+      {
+        id: 'teach',
+        title: 'Teach Your AI Agent How You Build (Persistent Preferences)',
+        paragraphs: [
+          'Once connected, tell your AI assistant your channel niche, preferred language, narrator voice, aspect ratio, thumbnail resolution, or default YouTube channel. It saves them via save_creator_preferences so every connected AI client automatically creates content tailored to your channel!'
+        ]
+      }
+    ]
+  },
+  {
+    slug: 'mcp-tools-reference',
+    group: 'AI Agents & MCP',
+    title: 'MCP Tools, Resources & Prompts',
+    summary: 'Complete inventory of Bang AI platform intelligence, n8n builder, creator preference, and production tools exposed via /mcp.',
+    method: 'GET',
+    endpoint: '/mcp?discover=1',
+    scope: 'Public Metadata',
+    tier: 'All Plans',
+    guideBlocks: [
+      {
+        id: 'tools-list',
+        title: 'All Native Bang AI MCP Tools (25 Tools)',
+        table: {
+          headers: ['Tool Name', 'Scope', 'What It Does'],
+          rows: [
+            ['get_platform_guide', 'read', 'Teaches the AI everything about Bang AI workflows + loads your saved creator preferences.'],
+            ['search_bang_ai_docs', 'read', 'Searches guides, endpoints, n8n patterns & templates inside MCP.'],
+            ['get_creator_preferences / save_creator_preferences', 'read', 'Reads and persists your niche, voice, style, resolution & channel defaults.'],
+            ['build_n8n_workflow', 'read', 'Generates ready-to-import n8n Workflow JSONs tailored to your goal.'],
+            ['get_account_status / get_usage_summary', 'read', 'Checks credits, tier limits, RPM & recent ledger activity.'],
+            ['list_templates / list_vision_models / list_voices / list_music_tracks / list_youtube_channels', 'read', 'Explores live catalogs, pricing, voices, tracks & connected channels.'],
+            ['estimate_credits', 'read', 'Calculates exact credit cost before running a generation.'],
+            ['generate_template_short', 'templates', 'Creates a full 1080p vertical Short with optional YouTube auto-publish.'],
+            ['create_director_video / approve_director_video', 'video_director', 'Launches & interactively approves or refines 5-scene custom AI videos.'],
+            ['generate_stock_short', 'stock_studio', 'Generates rapid Cloud Stock Studio Shorts.'],
+            ['enhance_thumbnail_prompt / generate_thumbnail / attach_thumbnail_to_youtube', 'thumbnails', 'Enhances prompts, renders 1K–4K images & attaches them to YouTube videos.'],
+            ['upload_youtube_video', 'templates', 'Uploads rendered MP4 videos to connected YouTube channels.'],
+            ['bang_ai_chat', 'chat', 'Runs Bang AI 4.5 completions.'],
+            ['list_jobs / get_job_status / cancel_job', 'read / jobs', 'Tracks job progress, automatic failover & cancellations.']
+          ]
+        }
+      }
+    ]
+  },
+  {
+    slug: 'llms-and-openapi',
+    group: 'AI Agents & MCP',
+    title: 'Plaintext Docs (.md), /llms.txt & OpenAPI 3.1',
+    summary: 'Every documentation page is published as clean Markdown and pre-rendered HTML so ChatGPT, Claude, Gemini, Perplexity, Cursor, and cURL can read every guide natively.',
+    method: 'GET',
+    endpoint: '/llms.txt',
+    scope: 'Public',
+    tier: 'All Plans',
+    guideBlocks: [
+      {
+        id: 'urls',
+        title: 'AI-Readable & Machine Spec URLs',
+        table: {
+          headers: ['Format / File', 'Direct URL', 'Best Used For'],
+          rows: [
+            ['Per-Page Markdown', 'https://bangai.netlify.app/docs/<slug>.md', 'Direct sharing with ChatGPT, Claude, Cursor or custom RAG pipelines.'],
+            ['Full LLM Corpus', 'https://bangai.netlify.app/llms-full.txt', 'Complete Bang AI API & n8n reference in one plaintext file.'],
+            ['LLMs.txt Index', 'https://bangai.netlify.app/llms.txt', 'Standard AI crawler & agent entry index.'],
+            ['OpenAPI 3.1 Schema', 'https://bangai.netlify.app/openapi.json', 'Postman, Insomnia, Swagger & typed SDK generation.'],
+            ['OAuth 2.1 Discovery', 'https://bangai.netlify.app/.well-known/oauth-protected-resource', 'Automatic MCP 2025-03-26 authentication discovery.']
+          ]
+        }
+      }
+    ]
+  },
+
+  // ── VIDEO PIPELINES ────────────────────────────────────────────────────────
   {
     slug: 'templates-list',
-    category: 'video-api',
     group: 'Video Pipelines',
-    title: 'List Autonomous Templates',
-    summary: 'Fetch all 7 Bang AI 1080p video templates with category metadata, scene count, language, credit price, and account unlock status.',
-    callout: 'Works even on a Free Sandbox discovery key so your agents or apps can inspect pricing dynamically before generating.',
+    title: 'List Video Templates',
+    summary: 'Retrieve all 7 autonomous 1080p video templates with categories, scene counts, languages, credit prices, and account unlock status.',
     method: 'GET',
     endpoint: '/templates',
     scope: 'read',
-    tier: 'Free Sandbox+',
+    tier: 'All Plans',
     responseExample: {
       success: true,
-      planId: 'starter',
       total: 7,
       templates: [
-        { id: 'world-mysteries', label: 'World Mysteries & Paranormal', category: 'Mystery & Documentary', scenes: 5, durationSeconds: 75, aspectRatio: '9:16', resolution: '1080p', language: 'English', credits: 65, minPlan: 'free', enabled: true, unlocked: true },
-        { id: '3am-horror', label: '3-AM Horror', category: 'Horror & Supernatural', scenes: 5, durationSeconds: 75, aspectRatio: '9:16', resolution: '1080p', language: 'Hinglish', credits: 65, minPlan: 'free', enabled: true, unlocked: true }
+        { id: 'world-mysteries', label: 'World Mysteries & Paranormal', category: 'Mystery & Documentary', scenes: 5, durationSeconds: 75, aspectRatio: '9:16', resolution: '1080p', language: 'English', credits: 65, unlocked: true },
+        { id: '3am-horror', label: '3-AM Horror', category: 'Horror & Supernatural', scenes: 5, durationSeconds: 75, aspectRatio: '9:16', resolution: '1080p', language: 'Hinglish', credits: 65, unlocked: true }
       ]
     }
   },
   {
     slug: 'templates-generate',
-    category: 'video-api',
     group: 'Video Pipelines',
-    title: 'Generate Autonomous Short',
+    title: 'Create 1-Click Autonomous Short',
     badge: 'Flagship',
-    summary: 'Generate a complete multi-scene 1080p Short (script, voice synthesis, visuals, animated subtitles, BGM, and optional YouTube auto-upload) in one API call.',
-    callout: 'Supports all 7 specialized pipelines: world-mysteries, last-24-hours, 3am-horror, time-travel-influencer, family-micro-drama, islamic-stories-hindi, and islamic-stories-60s.',
+    summary: 'Generate a complete broadcast-ready 1080p vertical Short from one prompt or topic — complete with script, voiceover, scene renders, captions, BGM, and optional YouTube upload.',
     method: 'POST',
     endpoint: '/templates/generate',
     scope: 'templates',
     tier: 'Starter+',
     params: [
-      { name: 'templateId', type: 'string', required: true, desc: 'One of the 7 active template slugs from GET /templates.' },
-      { name: 'topic', type: 'string', required: true, desc: 'Story premise or topic (optional only when storyMode is "random" on Islamic Stories).' },
-      { name: 'autoUploadToYouTube', type: 'boolean', required: false, desc: 'Automatically upload final MP4 to your connected YouTube channel.' },
-      { name: 'selectedChannelId', type: 'string', required: false, desc: 'Specific channelId from GET /channels (defaults to primary channel).' },
+      { name: 'templateId', type: 'string', required: true, desc: 'Template slug from GET /templates (e.g. world-mysteries, last-24-hours, 3am-horror, time-travel-influencer, family-micro-drama, islamic-stories-hindi, islamic-stories-60s).' },
+      { name: 'topic', type: 'string', required: true, desc: 'Topic or story premise (optional only when storyMode is "random" on Islamic Stories).' },
+      { name: 'autoUploadToYouTube', type: 'boolean', required: false, desc: 'Automatically upload final 1080p video to a connected YouTube channel.' },
+      { name: 'selectedChannelId', type: 'string', required: false, desc: 'Optional channelId from GET /channels (defaults to your primary connected channel).' },
       { name: 'youtubePrivacy', type: 'string', required: false, desc: 'public, unlisted, or private (default public).' },
-      { name: 'webhookUrl', type: 'string', required: false, desc: 'Optional per-job override HTTPS webhook URL (Studio Agency).' }
+      { name: 'webhookUrl', type: 'string', required: false, desc: 'Optional HTTPS callback URL when complete (Studio Agency).' }
     ],
     sampleBody: {
       templateId: 'world-mysteries',
-      topic: 'What really happened to the Flannan Isles lighthouse keepers in 1900',
+      topic: 'What happened to the Flannan Isles lighthouse keepers in 1900',
       autoUploadToYouTube: false,
       youtubePrivacy: 'public'
     },
@@ -263,32 +608,28 @@ export const DOC_PAGES = [
       threadId: 'tpl_1764892100_abc123',
       templateId: 'world-mysteries',
       status: 'PROCESSING',
-      autoUploadToYouTube: false,
       creditCost: 65,
       statusEndpoint: '/api/v1/jobs/job_4f7e2a1b9c8d0e11'
     }
   },
   {
     slug: 'videos-generate',
-    category: 'video-api',
     group: 'Video Pipelines',
-    title: 'Start Interactive AI Director',
-    badge: 'Pro+',
-    summary: 'Launch a custom multi-stage AI Director pipeline with exact voice selection, visual style, soundtrack, subtitle preset, and 1080p/4K output.',
-    callout: 'Set autoApprove: false to pause cleanly for human or AI-agent storyboard inspection via POST /videos/approve, or autoApprove: true for unattended full rendering.',
+    title: 'Interactive AI Video Director',
+    summary: 'Launch a custom multi-scene video pipeline with control over voice actor, visual aesthetic, subtitles, background music, 9:16/16:9/1:1 framing, and optional autoApprove.',
     method: 'POST',
     endpoint: '/videos/generate',
     scope: 'video_director',
     tier: 'Creator Pro+',
     params: [
-      { name: 'prompt', type: 'string', required: true, desc: 'Detailed creative premise or narrative angle.' },
-      { name: 'aspectRatio', type: 'string', required: false, desc: '9:16 (Shorts), 16:9 (Widescreen), or 1:1 (Square). Default 9:16.' },
-      { name: 'resolution', type: 'string', required: false, desc: '1080p (75 Cr base) or 4K (95 Cr).' },
-      { name: 'voiceId', type: 'string', required: false, desc: 'Voice ID from GET /voices (e.g. adam).' },
-      { name: 'visualStyle', type: 'string', required: false, desc: 'Visual aesthetic e.g. cinematic, anime, 3d-pixar, noir.' },
-      { name: 'musicId', type: 'string', required: false, desc: 'Optional soundtrack track ID from GET /music.' },
-      { name: 'autoApprove', type: 'boolean', required: false, desc: 'Skip manual storyboard & scene pauses and render end-to-end.' },
-      { name: 'autoUploadToYouTube', type: 'boolean', required: false, desc: 'Publish to connected YouTube channel once rendered.' }
+      { name: 'prompt', type: 'string', required: true, desc: 'Story brief or concept.' },
+      { name: 'aspectRatio', type: 'string', required: false, desc: '9:16 (Vertical), 16:9 (Landscape), or 1:1 (Square).' },
+      { name: 'resolution', type: 'string', required: false, desc: '1080p or 4K.' },
+      { name: 'voiceId', type: 'string', required: false, desc: 'Voice ID from GET /voices.' },
+      { name: 'visualStyle', type: 'string', required: false, desc: 'Visual aesthetic e.g. cinematic, anime, noir.' },
+      { name: 'musicId', type: 'string', required: false, desc: 'Track ID from GET /music.' },
+      { name: 'autoApprove', type: 'boolean', required: false, desc: 'Set true to skip storyboard & scene checkpoints and render straight through.' },
+      { name: 'autoUploadToYouTube', type: 'boolean', required: false, desc: 'Publish directly to YouTube when finished.' }
     ],
     sampleBody: {
       prompt: 'How the Antikythera Mechanism predicted eclipses 2,000 years ago',
@@ -311,11 +652,9 @@ export const DOC_PAGES = [
   },
   {
     slug: 'videos-approve',
-    category: 'video-api',
     group: 'Video Pipelines',
-    title: 'Approve or Refine AI Director Stage',
-    summary: 'Resume, refine, or cancel an interactive AI Video Director project waiting at READY_FOR_APPROVAL or SCENES_READY_FOR_APPROVAL.',
-    callout: 'Cancelling in Stage 1 automatically triggers partial credit refund back to your wallet minus minimal ideation compute.',
+    title: 'Approve or Refine Director Stage',
+    summary: 'Advance, revise, or cancel an interactive AI Director workflow waiting at READY_FOR_APPROVAL or SCENES_READY_FOR_APPROVAL.',
     method: 'POST',
     endpoint: '/videos/approve',
     scope: 'video_director',
@@ -323,8 +662,8 @@ export const DOC_PAGES = [
     params: [
       { name: 'threadId', type: 'string', required: true, desc: 'Director threadId (or provide jobId).' },
       { name: 'action', type: 'string', required: true, desc: 'APPROVE | APPROVE_SCENES | REFINE_STORY | REFINE_SCENES | CANCEL' },
-      { name: 'feedback', type: 'string', required: false, desc: 'Refinement instructions when calling REFINE_STORY or REFINE_SCENES.' },
-      { name: 'editedScenes', type: 'array', required: false, desc: 'Optional modified scene array for REFINE_SCENES.' }
+      { name: 'feedback', type: 'string', required: false, desc: 'Revision instructions when refining story or scenes.' },
+      { name: 'editedScenes', type: 'array', required: false, desc: 'Custom edited scenes list when refining scenes.' }
     ],
     sampleBody: {
       threadId: 'api_1764893000_fa12be',
@@ -337,28 +676,26 @@ export const DOC_PAGES = [
       action: 'APPROVE',
       status: 'GENERATING',
       refunded: false,
-      refundAmount: 0,
       message: "Director action 'APPROVE' applied."
     }
   },
   {
     slug: 'stock-studio-generate',
-    category: 'video-api',
     group: 'Video Pipelines',
-    title: 'Generate Cloud Stock Studio Short',
-    summary: 'Dispatch rapid transient Stock Footage Shorts via Bang AI Cloud Compute without mutating your saved 24-Hour Autopilot queue.',
+    title: 'Create Stock Studio Short',
+    summary: 'Trigger rapid narrated stock-footage Shorts without altering your scheduled 24-hour autopilot queue.',
     method: 'POST',
     endpoint: '/stock-studio/generate',
     scope: 'stock_studio',
     tier: 'Studio Agency',
     params: [
-      { name: 'topic', type: 'string', required: true, desc: 'Script premise or educational topic for the Short.' },
-      { name: 'creditMode', type: 'string', required: false, desc: 'bang_credits (12–22 Cr) or byok (0 Cr platform fee on Agency).' },
-      { name: 'selectedChannelId', type: 'string', required: false, desc: 'Target connected YouTube channelId.' },
-      { name: 'autoUploadToYouTube', type: 'boolean', required: false, desc: 'Upload rendered MP4 automatically.' }
+      { name: 'topic', type: 'string', required: true, desc: 'Educational or narrative topic.' },
+      { name: 'creditMode', type: 'string', required: false, desc: 'bang_credits or byok.' },
+      { name: 'selectedChannelId', type: 'string', required: false, desc: 'Connected YouTube channelId.' },
+      { name: 'autoUploadToYouTube', type: 'boolean', required: false, desc: 'Automatically upload final MP4 to YouTube.' }
     ],
     sampleBody: {
-      topic: '3 psychology tricks top speakers use in the first 5 seconds',
+      topic: '3 psychology habits persuasive speakers use in the first 5 seconds',
       creditMode: 'bang_credits',
       autoUploadToYouTube: false
     },
@@ -366,35 +703,33 @@ export const DOC_PAGES = [
       success: true,
       jobId: 'job_stk_3109e2f1a8c2',
       taskId: 'stk_920193a',
-      topic: '3 psychology tricks top speakers use in the first 5 seconds',
-      creditMode: 'bang_credits',
+      status: 'PROCESSING',
       creditCost: 12,
       statusEndpoint: '/api/v1/jobs/job_stk_3109e2f1a8c2'
     }
   },
   {
     slug: 'videos-upload',
-    category: 'video-api',
     group: 'Video Pipelines',
-    title: 'Publish Rendered Video to YouTube',
-    summary: 'Upload any completed Bang AI render (via threadId or videoUrl) directly to a user-connected YouTube channel via OAuth.',
+    title: 'Publish Video to YouTube',
+    summary: 'Upload any completed Bang AI render (via threadId or HTTPS MP4 URL) directly into a user-connected YouTube channel.',
     method: 'POST',
     endpoint: '/videos/upload',
     scope: 'templates',
     tier: 'Starter+',
     params: [
-      { name: 'videoUrl', type: 'string', required: true, desc: 'Rendered HTTPS MP4 URL (or supply completed threadId).' },
-      { name: 'channelId', type: 'string', required: false, desc: 'Connected channelId from GET /channels.' },
-      { name: 'title', type: 'string', required: false, desc: 'YouTube video title (recommended under 100 chars).' },
-      { name: 'description', type: 'string', required: false, desc: 'Video description and hashtags.' },
-      { name: 'tags', type: 'array', required: false, desc: 'Array of YouTube tags.' },
+      { name: 'videoUrl', type: 'string', required: true, desc: 'HTTPS MP4 URL (or supply completed threadId).' },
+      { name: 'channelId', type: 'string', required: false, desc: 'Channel ID from GET /channels.' },
+      { name: 'title', type: 'string', required: false, desc: 'Video title.' },
+      { name: 'description', type: 'string', required: false, desc: 'Video description & hashtags.' },
+      { name: 'tags', type: 'array', required: false, desc: 'Array of keywords.' },
       { name: 'privacy', type: 'string', required: false, desc: 'public, unlisted, or private.' }
     ],
     sampleBody: {
       videoUrl: 'https://cdn.bangai.app/renders/sample-short.mp4',
       title: 'The Mystery Beneath Yonaguni #shorts',
-      description: 'Generated with Bang AI Developer API.',
-      tags: ['mystery', 'shorts', 'history'],
+      description: 'Created with Bang AI.',
+      tags: ['mystery', 'shorts'],
       privacy: 'unlisted'
     },
     responseExample: {
@@ -405,51 +740,31 @@ export const DOC_PAGES = [
     }
   },
 
-  // ── 3. THUMBNAIL STUDIO API ──────────────────────────────────────────────
+  // ── THUMBNAILS & VISION ────────────────────────────────────────────────────
   {
     slug: 'models-vision',
-    category: 'thumbnail-api',
-    group: 'Thumbnail Studio',
+    group: 'Thumbnails & Vision',
     title: 'Bang AI Vision & Chat Models',
-    badge: '650+ Models',
-    summary: 'Explore Bang AI’s white-label Vision families (bang/...) with exact per-resolution pricing (1K, 2K, 4K), Text-to-Image vs Image-to-Image capabilities, and Bang AI 4.5 Chat models.',
-    callout: 'Always read supportedResolutions from GET /models (or filter with ?resolution=4K) before dispatching /thumbnails/generate so every call hits a verified crisp output.',
+    badge: '590+ Models',
+    summary: 'Discover Bang AI Vision models with verified supportedResolutions (1K, 2K, 4K), Text-to-Image vs Image-to-Image modes, and exact resolution pricing.',
     method: 'GET',
     endpoint: '/models?type=vision&limit=10',
     scope: 'read',
-    tier: 'Free Sandbox+',
+    tier: 'All Plans',
     responseExample: {
       success: true,
-      totalVisionModels: 654,
+      totalVisionModels: 593,
       visionModels: [
-        {
-          id: 'bang/gpt-image-2.6-ext',
-          name: 'GPT Image 2.6 Ext',
-          family: 'Bang GPT Vision',
-          mode: 'text-to-image',
-          supportedResolutions: ['1K'],
-          defaultResolution: '1K',
-          credits: 4,
-          creditsByResolution: { '1K': 4 }
-        },
-        {
-          id: 'bang/nano-banana-2',
-          name: 'Nano Banana 2',
-          family: 'Bang Nano Banana',
-          mode: 'text-to-image',
-          supportedResolutions: ['1K', '2K', '4K'],
-          defaultResolution: '2K',
-          credits: 5,
-          creditsByResolution: { '1K': 5, '2K': 8, '4K': 11 }
-        }
+        { id: 'bang/gpt-image-2.6-ext', name: 'GPT Image 2.6 Ext', family: 'Bang GPT Vision', mode: 'text-to-image', supportedResolutions: ['1K'], credits: 4, creditsByResolution: { '1K': 4 } },
+        { id: 'bang/nano-banana-2', name: 'Nano Banana 2', family: 'Bang Nano Banana', mode: 'text-to-image', supportedResolutions: ['1K', '2K', '4K'], credits: 5, creditsByResolution: { '1K': 5, '2K': 8, '4K': 11 } }
       ]
     },
     guideBlocks: [
       {
         id: 'families',
-        title: 'Clean Bang AI Vision Families',
+        title: 'Bang AI Vision Families',
         table: {
-          headers: ['Model Family', 'ID Pattern', 'Primary Strength', 'Supported Tiers'],
+          headers: ['Model Family', 'ID Pattern', 'Strengths', 'Resolutions'],
           rows: VISION_FAMILIES_GUIDE.map(f => [f.name, f.slugHint, f.strengths, f.resolutions.join(' / ')])
         }
       }
@@ -457,29 +772,26 @@ export const DOC_PAGES = [
   },
   {
     slug: 'thumbnails-generate',
-    category: 'thumbnail-api',
-    group: 'Thumbnail Studio',
+    group: 'Thumbnails & Vision',
     title: 'Generate High-CTR Thumbnail',
-    badge: 'Pro+',
-    summary: 'Render viral 1K, 2K, or 4K thumbnails in Text-to-Image or Image-to-Image mode with strict resolution protection and seamless multi-engine async failover.',
-    callout: 'Supply imageUrl (or upload via POST /media/upload first) alongside an *-edit model such as bang/gpt-image-2.6-flare-edit for studio Image-to-Image face-preserving restyling.',
+    summary: 'Generate 1K, 2K, or 4K thumbnails in Text-to-Image or Image-to-Image mode with strict resolution validation and transparent multi-cluster failover.',
     method: 'POST',
     endpoint: '/thumbnails/generate',
     scope: 'thumbnails',
     tier: 'Creator Pro+',
     params: [
-      { name: 'prompt', type: 'string', required: true, desc: 'Detailed high-CTR composition & typography prompt.' },
-      { name: 'model', type: 'string', required: false, desc: 'Canonical model ID from GET /models (default bang/gpt-image-2.6-ext).' },
-      { name: 'resolution', type: 'string', required: false, desc: '1K, 2K, or 4K (must exist in model supportedResolutions).' },
-      { name: 'aspectRatio', type: 'string', required: false, desc: '16:9 (YouTube Widescreen), 9:16 (Shorts Cover), 1:1, 4:3, 3:4.' },
-      { name: 'imageUrl', type: 'string', required: false, desc: 'Optional reference HTTPS image URL for Image-to-Image.' },
+      { name: 'prompt', type: 'string', required: true, desc: 'Detailed cover composition, subject expression & hook typography prompt.' },
+      { name: 'model', type: 'string', required: false, desc: 'Model ID from GET /models (default bang/gpt-image-2.6-ext).' },
+      { name: 'resolution', type: 'string', required: false, desc: '1K, 2K, or 4K (must be supported by selected model).' },
+      { name: 'aspectRatio', type: 'string', required: false, desc: '16:9, 9:16, 1:1, 4:3, or 3:4.' },
+      { name: 'imageUrl', type: 'string', required: false, desc: 'Optional reference image HTTPS URL for Image-to-Image edits.' },
       { name: 'webhookUrl', type: 'string', required: false, desc: 'Optional completion webhook URL.' }
     ],
     sampleBody: {
       model: 'bang/gpt-image-2.6-ext',
       resolution: '1K',
       aspectRatio: '16:9',
-      prompt: 'Dramatic wide studio shot of an ancient bronze vault cracking open inside a neon library, golden god-rays, bold yellow caption UNLOCKED, crisp ultra sharp YouTube thumbnail'
+      prompt: 'Wide cinematic thumbnail of a creator holding a glowing neon blueprint inside a sleek dark studio, bold yellow caption AUTOMATED, ultra crisp lighting'
     },
     responseExample: {
       success: true,
@@ -488,55 +800,49 @@ export const DOC_PAGES = [
       resolution: '1K',
       aspectRatio: '16:9',
       status: 'PROCESSING',
-      state: 'waiting',
-      resultUrl: null,
       creditCost: 4,
       statusEndpoint: '/api/v1/jobs/job_thumb_7c82d1a0b3e4'
     }
   },
   {
     slug: 'thumbnails-enhance',
-    category: 'thumbnail-api',
-    group: 'Thumbnail Studio',
-    title: 'AI High-CTR Prompt Architect',
-    summary: 'Expand a rough 4-word video idea into a studio-grade lighting, emotion, foreground/background depth, and title-typography prompt.',
+    group: 'Thumbnails & Vision',
+    title: 'AI Thumbnail Prompt Architect',
+    summary: 'Expand any short title or concept into a click-optimized visual prompt with rim lighting, framing, emotion, and bold title placement.',
     method: 'POST',
     endpoint: '/thumbnails/enhance-prompt',
     scope: 'thumbnails',
     tier: 'Creator Pro+',
     params: [
-      { name: 'prompt', type: 'string', required: false, desc: 'Topic or rough concept (or leave empty to generate an original viral concept).' },
+      { name: 'prompt', type: 'string', required: false, desc: 'Short title or rough concept.' },
       { name: 'aspectRatio', type: 'string', required: false, desc: '16:9, 9:16, or 1:1.' },
-      { name: 'hasReferenceImage', type: 'boolean', required: false, desc: 'Optimize phrasing for face/identity preservation in I2I mode.' }
+      { name: 'hasReferenceImage', type: 'boolean', required: false, desc: 'Preserve identity & likeness when restyling an uploaded photo.' }
     ],
     sampleBody: {
-      prompt: 'I built an AI agent that edits videos while I sleep',
+      prompt: 'How I automated my entire YouTube channel using n8n',
       aspectRatio: '16:9',
       hasReferenceImage: false
     },
     responseExample: {
       success: true,
-      enhancedPrompt: 'Ultra-sharp 16:9 viral YouTube thumbnail of an amazed tech creator illuminated by amber monitor light...',
-      durationMs: 680,
+      enhancedPrompt: 'High-contrast 16:9 viral YouTube thumbnail of an amazed creator beside glowing automation nodes and bold 3D gold title AUTOPILOT...',
+      durationMs: 650,
       creditCost: 0
     }
   },
   {
     slug: 'thumbnails-attach',
-    category: 'thumbnail-api',
-    group: 'Thumbnail Studio',
-    title: '1-Click Attach Thumbnail to YouTube',
-    badge: 'Unique to Bang AI',
-    summary: 'Programmatically set your newly generated 16:9 or 9:16 thumbnail directly onto any uploaded video on a connected YouTube channel.',
+    group: 'Thumbnails & Vision',
+    title: 'Attach Thumbnail to YouTube Video',
+    summary: 'Attach any generated image directly to an uploaded YouTube video or Short in one API request.',
     method: 'POST',
     endpoint: '/thumbnails/attach',
     scope: 'thumbnails',
     tier: 'Creator Pro+',
     params: [
-      { name: 'videoId', type: 'string', required: false, desc: 'YouTube video ID (e.g. dQw4w9WgXcQ), or pass youtubeUrl.' },
+      { name: 'videoId', type: 'string', required: false, desc: 'YouTube video ID, or supply full youtubeUrl.' },
       { name: 'youtubeUrl', type: 'string', required: false, desc: 'Full YouTube watch or Shorts URL.' },
-      { name: 'imageUrl', type: 'string', required: false, desc: 'HTTPS image URL (under 2 MB JPEG/PNG; or pass jpegBase64).' },
-      { name: 'jpegBase64', type: 'string', required: false, desc: 'Optional base64 data URI under 2 MB.' },
+      { name: 'imageUrl', type: 'string', required: false, desc: 'HTTPS image URL under 2 MB JPEG/PNG (or pass jpegBase64).' },
       { name: 'channelId', type: 'string', required: false, desc: 'Connected channelId owning the target video.' }
     ],
     sampleBody: {
@@ -547,114 +853,99 @@ export const DOC_PAGES = [
       success: true,
       videoId: 'YOUR_VIDEO_ID',
       youtubeUrl: 'https://youtube.com/watch?v=YOUR_VIDEO_ID',
-      channelId: 'UC...',
       creditCost: 2,
-      message: 'Thumbnail attached to YouTube video (YOUR_VIDEO_ID)!'
+      message: 'Thumbnail attached to YouTube video!'
     }
   },
 
-  // ── 4. CATALOG, MEDIA & CHAT ──────────────────────────────────────────────
+  // ── STUDIO CATALOG & CHAT ──────────────────────────────────────────────────
   {
     slug: 'account-me',
-    category: 'catalog-media',
-    group: 'Catalog & Utilities',
-    title: 'Get Account & Credit Balance',
-    summary: 'Inspect current plan, monthly + top-up credit buckets, active key scopes, RPM limits, and endpoint discovery URLs.',
+    group: 'Studio Catalog & Chat',
+    title: 'Account & Credit Balance',
+    summary: 'Fetch current subscription tier, monthly and top-up credit balances, rate-limit ceiling, and authorized scopes.',
     method: 'GET',
     endpoint: '/me',
     scope: 'read',
-    tier: 'Free Sandbox+',
+    tier: 'All Plans',
     responseExample: {
       success: true,
-      account: { id: 'usr_123', email: 'creator@example.com', planId: 'free', planName: 'Free Sandbox' },
-      credits: { subscriptionCredits: 0, topupCredits: 90, totalCredits: 90 },
-      api: { enabled: true, allowedScopes: ['read'], rpmLimit: 5, remainingRpmThisMinute: 4 }
+      account: { id: 'usr_123', email: 'creator@example.com', planId: 'pro', planName: 'Creator Pro' },
+      credits: { subscriptionCredits: 1200, topupCredits: 250, totalCredits: 1450 }
     }
   },
   {
     slug: 'account-usage',
-    category: 'catalog-media',
-    group: 'Catalog & Utilities',
-    title: 'Monthly Usage & Ledger Telemetry',
-    summary: 'Retrieve current month credits spent, refunded credits, rendered job counts, and recent immutable wallet transactions.',
+    group: 'Studio Catalog & Chat',
+    title: 'Usage & Transaction Ledger',
+    summary: 'Review monthly credits consumed, refunded credits, renders completed, and recent ledger entries.',
     method: 'GET',
     endpoint: '/usage',
     scope: 'read',
-    tier: 'Free Sandbox+',
+    tier: 'All Plans',
     responseExample: {
       success: true,
       credits: { total: 1450, spentThisMonth: 195, refundedThisMonth: 65 },
-      usage: { month: '2026-12', templatesThisMonth: 3, thumbnailsThisMonth: 4, apiCallsThisMonth: 7 },
-      recentTransactions: []
+      usage: { month: '2026-12', templatesThisMonth: 3, thumbnailsThisMonth: 4, apiCallsThisMonth: 7 }
     }
   },
   {
     slug: 'voices-catalog',
-    category: 'catalog-media',
-    group: 'Catalog & Utilities',
-    title: 'List Narrator Voices & Audio Preview',
-    summary: 'Fetch Bang AI studio voice actors with gender, accent, and use-case metadata plus clean white-label MP3 preview streams at GET /api/v1/voices/:voiceId/preview.',
+    group: 'Studio Catalog & Chat',
+    title: 'Studio Narrator Voices',
+    summary: 'Browse narrators by gender and accent, plus stream preview audio from /api/v1/voices/:voiceId/preview.',
     method: 'GET',
     endpoint: '/voices',
     scope: 'read',
-    tier: 'Free Sandbox+',
+    tier: 'All Plans',
     responseExample: {
       success: true,
       total: 10,
-      voices: [
-        { voiceId: 'pNInz6obpgDQGcFmaJgB', name: 'Adam', category: 'premade', gender: 'male', accent: 'american', previewEndpoint: '/api/v1/voices/pNInz6obpgDQGcFmaJgB/preview' }
-      ]
+      voices: [{ voiceId: 'pNInz6obpgDQGcFmaJgB', name: 'Adam', gender: 'male', accent: 'american' }]
     }
   },
   {
     slug: 'music-catalog',
-    category: 'catalog-media',
-    group: 'Catalog & Utilities',
-    title: 'List & Search Soundtrack Tracks',
-    summary: 'Browse curated royalty-free soundtrack tracks or filter dynamically with ?q=epic or ?mood=intense.',
+    group: 'Studio Catalog & Chat',
+    title: 'Soundtrack Music Library',
+    summary: 'Browse curated background tracks or search royalty-free music via ?q=epic or ?mood=suspense.',
     method: 'GET',
     endpoint: '/music',
     scope: 'read',
-    tier: 'Free Sandbox+',
+    tier: 'All Plans',
     responseExample: {
       success: true,
       total: 8,
-      tracks: [
-        { id: 'dark-mystery', name: 'Dark Mystery & Suspense', genre: 'Horror & Thriller', mood: 'Tense & Paranormal', tempo: '90 BPM', duration: 75 }
-      ]
+      tracks: [{ id: 'dark-mystery', name: 'Dark Mystery & Suspense', genre: 'Horror & Thriller', tempo: '90 BPM' }]
     }
   },
   {
     slug: 'youtube-channels',
-    category: 'catalog-media',
-    group: 'Catalog & Utilities',
-    title: 'List Connected YouTube Channels',
-    summary: 'List connected YouTube channels for passing channelId to video auto-upload or 1-click thumbnail attach (OAuth tokens are never exposed).',
+    group: 'Studio Catalog & Chat',
+    title: 'Connected YouTube Channels',
+    summary: 'Retrieve connected YouTube channel IDs for automated publishing and 1-click thumbnail binding.',
     method: 'GET',
     endpoint: '/channels',
     scope: 'read',
-    tier: 'Free Sandbox+',
+    tier: 'All Plans',
     responseExample: {
       success: true,
       total: 1,
-      channels: [
-        { channelId: 'UCxxxxxxxx', title: 'My Faceless Shorts Channel', isDefault: true, defaultPrivacy: 'public' }
-      ]
+      channels: [{ channelId: 'UCxxxxxxxx', title: 'My Shorts Channel', isDefault: true, defaultPrivacy: 'public' }]
     }
   },
   {
     slug: 'media-upload',
-    category: 'catalog-media',
-    group: 'Catalog & Utilities',
+    group: 'Studio Catalog & Chat',
     title: 'Upload Reference Media',
-    summary: 'Upload a base64 PNG/JPEG image and receive an HTTPS assetUrl ready for Image-to-Image thumbnails or character continuity.',
+    summary: 'Upload base64 PNG/JPEG photos to obtain an HTTPS assetUrl for Image-to-Image thumbnails or character likeness.',
     method: 'POST',
     endpoint: '/media/upload',
     scope: 'thumbnails',
     tier: 'Starter+',
     params: [
-      { name: 'base64Data', type: 'string', required: true, desc: 'Base64 string or data:image/png;base64,... payload.' },
-      { name: 'fileName', type: 'string', required: false, desc: 'Filename hint e.g. creator-face.png.' }
+      { name: 'base64Data', type: 'string', required: true, desc: 'Base64 PNG/JPEG data URI.' },
+      { name: 'fileName', type: 'string', required: false, desc: 'Optional filename.' }
     ],
     sampleBody: {
       fileName: 'reference.png',
@@ -667,89 +958,77 @@ export const DOC_PAGES = [
     }
   },
   {
-    slug: 'credits-estimate',
-    category: 'catalog-media',
-    group: 'Catalog & Utilities',
-    title: 'Pre-Flight Credit Estimator',
-    badge: 'Zero Cost',
-    summary: 'Calculate the exact Bang Credit cost and verify wallet sufficiency before launching any video, thumbnail, Stock Studio, or chat request.',
+    slug: 'user-preferences',
+    group: 'Studio Catalog & Chat',
+    title: 'Creator Defaults & AI Memory',
+    summary: 'Read or persist default creative preferences (niche, language, voice, aspect ratio, channel) shared across every MCP client and integration.',
     method: 'POST',
-    endpoint: '/credits/estimate',
+    endpoint: '/user-preferences',
     scope: 'read',
-    tier: 'Free Sandbox+',
+    tier: 'All Plans',
     params: [
-      { name: 'type', type: 'string', required: true, desc: 'template | video_director | thumbnail | thumbnail_attach | stock_studio | chat' },
-      { name: 'templateId', type: 'string', required: false, desc: 'Required when type=template.' },
-      { name: 'model', type: 'string', required: false, desc: 'Public bang/... model ID when type=thumbnail.' },
-      { name: 'resolution', type: 'string', required: false, desc: '1K | 2K | 4K (thumbnail) or 1080p | 4K_VIDEO (director).' }
+      { name: 'preferredLanguage', type: 'string', required: false, desc: 'Default script language e.g. English, Hindi.' },
+      { name: 'niche', type: 'string', required: false, desc: 'Channel focus e.g. History Mysteries, Tech Breakdown.' },
+      { name: 'defaultTemplateId', type: 'string', required: false, desc: 'Default template slug.' },
+      { name: 'defaultVoiceId', type: 'string', required: false, desc: 'Default narrator voiceId.' },
+      { name: 'defaultThumbnailResolution', type: 'string', required: false, desc: '1K | 2K | 4K.' }
     ],
     sampleBody: {
-      type: 'template',
-      templateId: 'world-mysteries'
+      preferredLanguage: 'English',
+      niche: 'Deep Ocean & History Mysteries',
+      defaultTemplateId: 'world-mysteries',
+      defaultThumbnailResolution: '2K'
     },
     responseExample: {
       success: true,
-      type: 'template',
-      creditCost: 65,
-      promoMultiplier: 1,
-      balance: 90,
-      sufficient: true,
-      tierUnlocked: false,
-      requiredPlan: 'starter',
-      templateId: 'world-mysteries',
-      resolution: '1080p'
+      preferences: { preferredLanguage: 'English', niche: 'Deep Ocean & History Mysteries', defaultTemplateId: 'world-mysteries' }
     }
   },
   {
     slug: 'chat-completions',
-    category: 'catalog-media',
-    group: 'Catalog & Utilities',
+    group: 'Studio Catalog & Chat',
     title: 'Bang AI 4.5 Chat Completions',
-    summary: 'Run completions across Bang AI 4.5 models (bang-ai-auto, bang-ai-ultra, bang-ai-thinking, bang-ai-search, bang-ai-vision, bang-ai-coder).',
+    summary: 'Generate hooks, scripts, visual ideas, and code across Bang AI 4.5 models (auto, ultra, thinking, search, vision, coder).',
     method: 'POST',
     endpoint: '/chat/completions',
     scope: 'chat',
     tier: 'Studio Agency',
     params: [
-      { name: 'message', type: 'string', required: true, desc: 'User prompt or pass OpenAI-style messages array.' },
+      { name: 'message', type: 'string', required: true, desc: 'Prompt message (or pass OpenAI-style messages array).' },
       { name: 'model', type: 'string', required: false, desc: 'bang-ai-auto | bang-ai-ultra | bang-ai-thinking | bang-ai-search | bang-ai-flash | bang-ai-coder' }
     ],
     sampleBody: {
       model: 'bang-ai-auto',
-      message: 'Give me 3 viral 5-word hooks for a video about deep ocean Bioluminescence.'
+      message: 'Write 3 punchy 5-word hooks for a Short about rogue ocean waves.'
     },
     responseExample: {
       success: true,
-      reply: '1. Light Born in Total Darkness\n2. Why Deep Creatures Glow Neon\n3. Nature’s Hidden Ocean Neon Sign',
+      reply: '1. Walls of Water Ten Stories Tall\n2. Ships That Vanished Without a Trace\n3. Why Scientists Feared the 100-Foot Wave',
       model: 'bang-ai-auto'
     }
   },
 
-  // ── 5. JOBS, ERRORS & WEBHOOKS ────────────────────────────────────────────
+  // ── JOBS & WEBHOOKS ────────────────────────────────────────────────────────
   {
     slug: 'jobs-list',
-    category: 'webhooks-jobs',
-    group: 'Jobs & Monitoring',
-    title: 'List Recent API Jobs',
-    summary: 'List recent jobs dispatched via API keys filterable by ?status=COMPLETED|PROCESSING|FAILED, ?type=template|thumbnail|video_director|stock_studio, and ?limit=.',
+    group: 'Jobs & Webhooks',
+    title: 'List Recent Jobs',
+    summary: 'List recent jobs created via API or MCP with optional filters (?limit=, ?status=, ?type=).',
     method: 'GET',
     endpoint: '/jobs?limit=10',
     scope: 'read',
-    tier: 'Free Sandbox+',
+    tier: 'All Plans',
     responseExample: {
       success: true,
-      total: 2,
-      jobs: [
-        { jobId: 'job_8b91...', type: 'template', status: 'COMPLETED', videoUrl: 'https://cdn.bangai.app/...mp4', creditCost: 65, refunded: false }
-      ]
+      total: 1,
+      jobs: [{ jobId: 'job_8b91...', type: 'template', status: 'COMPLETED', videoUrl: 'https://cdn.bangai.app/...mp4', creditCost: 65 }]
     }
   },
   {
     slug: 'jobs-poll',
-    category: 'webhooks-jobs',
-    group: 'Jobs & Monitoring',
+    group: 'Jobs & Webhooks',
     title: 'Poll Job Completion & Auto-Failover',
-    summary: 'Unified status check for any jobId. For thumbnail tasks, automatically performs transparent backup vision failover if the initial worker drops.',
+    summary: 'Check unified job status, download MP4/image outputs, inspect YouTube upload links, or trigger seamless backup failover on thumbnail tasks.',
     method: 'GET',
     endpoint: '/jobs/:jobId',
     scope: 'jobs',
@@ -759,19 +1038,16 @@ export const DOC_PAGES = [
       jobId: 'job_8b91c2a0f4d1e2a3',
       type: 'template',
       status: 'COMPLETED',
-      title: 'The Secret Underwater Ruins',
       videoUrl: 'https://cdn.bangai.app/renders/8b91.mp4',
       youtubeUrl: 'https://youtube.com/shorts/xyz123',
-      refunded: false,
       creditCost: 65
     }
   },
   {
     slug: 'jobs-cancel',
-    category: 'webhooks-jobs',
-    group: 'Jobs & Monitoring',
+    group: 'Jobs & Webhooks',
     title: 'Cancel Active Job',
-    summary: 'Cancels an active queued job (including Stage-1 AI Director storyboards with automatic partial refund).',
+    summary: 'Cancel an active queued render or Stage-1 AI Director storyboard with automatic eligible credit refund.',
     method: 'DELETE',
     endpoint: '/jobs/:jobId',
     scope: 'jobs',
@@ -786,169 +1062,53 @@ export const DOC_PAGES = [
   },
   {
     slug: 'webhooks-hmac',
-    category: 'webhooks-jobs',
-    group: 'Webhooks & Events',
-    title: 'HMAC-SHA256 Webhooks, Logs & Test Ping',
-    badge: 'Studio Agency',
-    summary: 'Receive push notifications when jobs finish or await approval, inspect live delivery latency logs, and verify cryptographic signatures.',
-    callout: 'Verify every webhook using X-BangAI-Timestamp and X-BangAI-Signature (sha256=<hex>) computed over "${timestamp}.${rawJsonBody}".',
+    group: 'Jobs & Webhooks',
+    title: 'Signed Webhooks & Live Logs',
+    summary: 'Configure HTTPS webhook notifications, test deliveries instantly, inspect latency logs, and verify X-BangAI-Signature headers.',
     method: 'GET',
     endpoint: '/webhooks/logs',
     scope: 'read',
-    tier: 'Free Read Logs / Agency Live Push',
+    tier: 'Test Ping All Plans / Live Push Agency',
     responseExample: {
       success: true,
       webhooksEnabled: true,
-      webhookUrl: 'https://api.yourapp.com/webhooks/bangai',
+      webhookUrl: 'https://your-n8n-or-api.com/webhook/bangai',
       webhookEvents: ['job.completed', 'job.failed'],
-      logs: [
-        { id: 'del_1', event: 'bangai.webhook.test', statusCode: 200, ok: true, latencyMs: 142, testMode: true }
-      ]
+      logs: [{ id: 'del_1', event: 'bangai.webhook.test', statusCode: 200, ok: true, latencyMs: 135 }]
     },
     guideBlocks: [
       {
         id: 'verify',
-        title: 'Signature Verification (Node.js & Python)',
+        title: 'HMAC-SHA256 Verification Snippet',
         paragraphs: [
-          'Every webhook delivers X-BangAI-Event, X-BangAI-Timestamp (Unix seconds), and X-BangAI-Signature (sha256=...). Reject timestamps older than 5 minutes to prevent replay attacks.'
+          'Every event sends X-BangAI-Event, X-BangAI-Timestamp, and X-BangAI-Signature: sha256=<hex>. Compute HMAC-SHA256 using your webhookSecret over "${timestamp}.${rawBody}".'
         ],
-        codeSnippet: `// Node.js signature check\nimport crypto from 'node:crypto';\n\nconst expected = 'sha256=' + crypto\n  .createHmac('sha256', process.env.BANGAI_WEBHOOK_SECRET)\n  .update(\`\${req.headers['x-bangai-timestamp']}.\${rawBody}\`)\n  .digest('hex');\n\nconst valid = crypto.timingSafeEqual(\n  Buffer.from(expected),\n  Buffer.from(req.headers['x-bangai-signature'] || '')\n);`
+        codeSnippet: `import crypto from 'node:crypto';\n\nconst expected = 'sha256=' + crypto\n  .createHmac('sha256', process.env.BANGAI_WEBHOOK_SECRET)\n  .update(\`\${req.headers['x-bangai-timestamp']}.\${rawBody}\`)\n  .digest('hex');\n\nconst verified = crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(req.headers['x-bangai-signature'] || ''));`
       }
     ]
   },
   {
     slug: 'error-codes',
-    category: 'webhooks-jobs',
-    group: 'Errors & Reliability',
+    group: 'Jobs & Webhooks',
     title: 'Error Codes & Retry Contract',
-    summary: 'Normalized JSON error structure with machine-readable code, retryable boolean, and requestId across all endpoints.',
+    summary: 'Predictable error payloads with machine-readable code, retryable boolean, and requestId tracing across every endpoint.',
     method: 'GET',
     endpoint: '/health',
     scope: 'Public',
-    tier: 'All',
+    tier: 'All Plans',
     guideBlocks: [
       {
         id: 'matrix',
-        title: 'Standard HTTP Error Reference',
+        title: 'HTTP Error Codes',
         table: {
-          headers: ['HTTP', 'Error Code', 'Retryable', 'Meaning & Resolution'],
+          headers: ['HTTP', 'Code', 'Retryable', 'Recommended Handling'],
           rows: [
-            ['400', 'UNSUPPORTED_MODEL_RESOLUTION', 'No', 'Requested resolution (e.g. 4K) is not in that model’s supportedResolutions array. Zero credits deducted.'],
-            ['401', 'UNAUTHORIZED / INVALID_API_KEY', 'No', 'Missing, expired, or revoked bg_live_ key.'],
-            ['402', 'INSUFFICIENT_CREDITS', 'No', 'Account credit balance is below required creditCost. Check GET /me or POST /credits/estimate.'],
-            ['403', 'API_SCOPE_FORBIDDEN', 'No', 'Current plan tier or API key scopes do not unlock this endpoint.'],
-            ['429', 'RATE_LIMIT_EXCEEDED', 'Yes', 'Per-minute RPM bucket reached. Wait Retry-After seconds before retrying.'],
-            ['502', 'ENGINE_DISPATCH_ERROR', 'Yes', 'Upstream render failed cleanly; reserved credits are automatically refunded.']
-          ]
-        }
-      }
-    ]
-  },
-
-  // ── 6. AI AGENTS & MCP ────────────────────────────────────────────────────
-  {
-    slug: 'mcp-overview',
-    category: 'ai-agents-mcp',
-    group: 'Model Context Protocol',
-    title: 'Native Bang AI MCP Server',
-    badge: 'MCP 2025-03-26',
-    summary: 'Plug Bang AI directly into Claude Desktop, Cursor, Windsurf, Claude Code, and VS Code Copilot over Streamable HTTP JSON-RPC 2.0 at /mcp.',
-    callout: 'Our Streamable HTTP MCP server exposes 20 strongly typed tools, 5 live documentation/catalog resources, and 3 workflow prompts under your normal bg_live_ API key.',
-    method: 'POST',
-    endpoint: '/mcp',
-    scope: 'read (per-tool scopes enforced)',
-    tier: 'Free Discovery / Paid Execution',
-    sampleBody: {
-      jsonrpc: '2.0',
-      id: 1,
-      method: 'tools/list',
-      params: {}
-    },
-    responseExample: {
-      jsonrpc: '2.0',
-      id: 1,
-      result: {
-        tools: [
-          { name: 'get_account_status', title: 'Get Bang AI Account & Credits' },
-          { name: 'list_templates', title: 'List Autonomous Video Templates' },
-          { name: 'estimate_credits', title: 'Estimate Bang Credit Cost' },
-          { name: 'generate_template_short', title: 'Generate Autonomous 1080p Template Short' }
-        ]
-      }
-    },
-    guideBlocks: [
-      {
-        id: 'client-config',
-        title: 'Claude Desktop / Cursor / Windsurf MCP Configuration',
-        paragraphs: [
-          'Paste the JSON below into claude_desktop_config.json, .cursor/mcp.json, or Windsurf mcp_config.json, replacing bg_live_YOUR_API_KEY_HERE with your key from #/api.'
-        ],
-        codeSnippet: `{\n  "mcpServers": {\n    "bang-ai": {\n      "type": "http",\n      "url": "https://bangai.netlify.app/mcp",\n      "headers": {\n        "Authorization": "Bearer bg_live_YOUR_API_KEY_HERE"\n      }\n    }\n  }\n}`
-      }
-    ]
-  },
-  {
-    slug: 'mcp-tools-reference',
-    category: 'ai-agents-mcp',
-    group: 'Model Context Protocol',
-    title: 'MCP Tools, Resources & Prompts Reference',
-    summary: 'Complete capability matrix exposed by POST https://bangai.netlify.app/mcp.',
-    method: 'GET',
-    endpoint: '/mcp',
-    scope: 'Public Metadata',
-    tier: 'All',
-    guideBlocks: [
-      {
-        id: 'tools-list',
-        title: '20 Native MCP Tools',
-        table: {
-          headers: ['Tool Name', 'Required Scope', 'Purpose'],
-          rows: [
-            ['get_account_status', 'read', 'Check plan tier, credit buckets & RPM remaining.'],
-            ['get_usage_summary', 'read', 'Monthly spend, refunds & transaction ledger.'],
-            ['list_templates', 'read', 'Inspect all 7 autonomous 1080p templates.'],
-            ['list_vision_models', 'read', 'Filter sanitized bang/... models & resolutions.'],
-            ['list_voices', 'read', 'Browse studio voices by gender & accent.'],
-            ['list_music_tracks', 'read', 'Search curated & royalty-free soundtracks.'],
-            ['list_youtube_channels', 'read', 'List connected YouTube publishing channels.'],
-            ['estimate_credits', 'read', 'Zero-cost pre-flight credit calculator.'],
-            ['generate_template_short', 'templates', '1-click autonomous 1080p Short generation.'],
-            ['create_director_video', 'video_director', 'Launch interactive 5-scene AI Director.'],
-            ['approve_director_video', 'video_director', 'Approve, refine, or cancel Director checkpoints.'],
-            ['generate_stock_short', 'stock_studio', 'Render Cloud Stock Studio Short.'],
-            ['upload_youtube_video', 'templates', 'Upload video to connected YouTube channel.'],
-            ['enhance_thumbnail_prompt', 'thumbnails', 'AI High-CTR prompt enhancer.'],
-            ['generate_thumbnail', 'thumbnails', 'Render 1K/2K/4K Neural Thumbnail.'],
-            ['attach_thumbnail_to_youtube', 'thumbnails', '1-click attach thumbnail to YouTube video.'],
-            ['bang_ai_chat', 'chat', 'Run Bang AI 4.5 conversational completions.'],
-            ['list_jobs / get_job_status / cancel_job', 'read / jobs', 'Monitor progress, failover & cancel jobs.']
-          ]
-        }
-      }
-    ]
-  },
-  {
-    slug: 'llms-and-openapi',
-    category: 'ai-agents-mcp',
-    group: 'AI Agent Exports',
-    title: '/llms.txt, OpenAPI 3.1 & Markdown Exports',
-    badge: 'Agent Ready',
-    summary: 'Give ChatGPT, Claude, Cursor, or custom coding agents full knowledge of Bang AI in one click.',
-    method: 'GET',
-    endpoint: '/llms.txt',
-    scope: 'Public',
-    tier: 'All',
-    guideBlocks: [
-      {
-        id: 'urls',
-        title: 'Machine-Readable Endpoints',
-        table: {
-          headers: ['Resource', 'URL', 'Best Used For'],
-          rows: [
-            ['LLMs.txt Index', 'https://bangai.netlify.app/llms.txt', 'Paste into ChatGPT, Claude Projects, Cursor @Docs, or Windsurf Context.'],
-            ['OpenAPI 3.1 Spec', 'https://bangai.netlify.app/openapi.json', 'Import into Postman, Insomnia, Swagger, or auto-generate TypeScript/Python SDKs.'],
-            ['Raw Markdown Reference', 'https://bangai.netlify.app/api/v1/docs.md', 'Lightweight plaintext docs for automated RAG ingestion.'],
-            ['MCP Server', 'https://bangai.netlify.app/mcp', 'Direct Streamable HTTP tool execution from AI agents.']
+            ['400', 'UNSUPPORTED_MODEL_RESOLUTION', 'No', 'Model does not support requested resolution. Pick from supportedResolutions (zero credits charged).'],
+            ['401', 'UNAUTHORIZED', 'No', 'Invalid/missing OAuth token or bg_live_ key. Refresh token or check Authorization header.'],
+            ['402', 'INSUFFICIENT_CREDITS', 'No', 'Account balance below required creditCost. Check GET /me or POST /credits/estimate.'],
+            ['403', 'API_SCOPE_FORBIDDEN', 'No', 'Current plan or key scope does not include this operation.'],
+            ['429', 'RATE_LIMIT_EXCEEDED', 'Yes', 'Respect Retry-After header seconds before retrying.'],
+            ['502', 'ENGINE_DISPATCH_ERROR', 'Yes', 'Upstream compute error; any reserved credits are refunded automatically.']
           ]
         }
       }
@@ -958,11 +1118,25 @@ export const DOC_PAGES = [
 
 export function buildEndpointCodeSnippet({ language = 'curl', method = 'GET', path = '/me', body = null, apiBase = 'https://bangai.netlify.app/api/v1', apiKey = 'bg_live_YOUR_API_KEY_HERE' }) {
   const cleanPath = path.startsWith('/') ? path : `/${path}`;
-  const fullUrl = cleanPath === '/llms.txt' || cleanPath === '/openapi.json'
+  const fullUrl = cleanPath === '/llms.txt' || cleanPath === '/llms-full.txt' || cleanPath === '/openapi.json'
     ? `${apiBase.replace(/\/api\/v1$/, '')}${cleanPath}`
     : `${apiBase}${cleanPath}`;
   const hasBody = Boolean(body) && method !== 'GET' && method !== 'DELETE';
   const jsonPretty = hasBody ? JSON.stringify(body, null, 2) : '';
+
+  if (language === 'n8n') {
+    return JSON.stringify({
+      nodeType: 'HTTP Request (n8n-nodes-base.httpRequest)',
+      method,
+      url: fullUrl,
+      authentication: 'Generic Credential Type -> Header Auth',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        ...(hasBody ? { 'Content-Type': 'application/json' } : {})
+      },
+      ...(hasBody ? { bodyParametersJson: body } : {})
+    }, null, 2);
+  }
 
   if (language === 'python') {
     if (!hasBody) {
@@ -973,17 +1147,17 @@ export function buildEndpointCodeSnippet({ language = 'curl', method = 'GET', pa
 
   if (language === 'nodejs') {
     if (!hasBody) {
-      return `const res = await fetch('${fullUrl}', {\n  method: '${method}',\n  headers: { 'Authorization': 'Bearer ${apiKey}' }\n});\nconst data = await res.json();\nconsole.log(data);`;
+      return `const res = await fetch('${fullUrl}', {\n  method: '${method}',\n  headers: { 'Authorization': 'Bearer ${apiKey}' }\n});\nconsole.log(await res.json());`;
     }
-    return `const res = await fetch('${fullUrl}', {\n  method: '${method}',\n  headers: {\n    'Authorization': 'Bearer ${apiKey}',\n    'Content-Type': 'application/json'\n  },\n  body: JSON.stringify(${jsonPretty})\n});\nconst data = await res.json();\nconsole.log(data);`;
+    return `const res = await fetch('${fullUrl}', {\n  method: 'POST',\n  headers: {\n    'Authorization': 'Bearer ${apiKey}',\n    'Content-Type': 'application/json'\n  },\n  body: JSON.stringify(${jsonPretty})\n});\nconsole.log(await res.json());`;
   }
 
   if (language === 'go') {
-    return `package main\n\nimport (\n  "bytes"\n  "fmt"\n  "net/http"\n  "io"\n)\n\nfunc main() {\n  ${hasBody ? `body := []byte(\`${jsonPretty}\`)\n  req, _ := http.NewRequest("${method}", "${fullUrl}", bytes.NewBuffer(body))` : `req, _ := http.NewRequest("${method}", "${fullUrl}", nil)`}\n  req.Header.Set("Authorization", "Bearer ${apiKey}")\n  req.Header.Set("Content-Type", "application/json")\n  resp, _ := (&http.Client{}).Do(req)\n  defer resp.Body.Close()\n  raw, _ := io.ReadAll(resp.Body)\n  fmt.Println(string(raw))\n}`;
+    return `req, _ := http.NewRequest("${method}", "${fullUrl}", ${hasBody ? 'bytes.NewBuffer(jsonBytes)' : 'nil'})\nreq.Header.Set("Authorization", "Bearer ${apiKey}")\nreq.Header.Set("Content-Type", "application/json")`;
   }
 
   if (language === 'php') {
-    return `<?php\n$ch = curl_init("${fullUrl}");\ncurl_setopt_array($ch, [\n  CURLOPT_CUSTOMREQUEST => "${method}",\n  CURLOPT_RETURNTRANSFER => true,\n  CURLOPT_HTTPHEADER => [\n    "Authorization: Bearer ${apiKey}",\n    "Content-Type: application/json"\n  ],${hasBody ? `\n  CURLOPT_POSTFIELDS => json_encode(${jsonPretty}),` : ''}\n]);\n$response = curl_exec($ch);\necho $response;`;
+    return `<?php\n$ch = curl_init("${fullUrl}");\ncurl_setopt_array($ch, [\n  CURLOPT_CUSTOMREQUEST => "${method}",\n  CURLOPT_RETURNTRANSFER => true,\n  CURLOPT_HTTPHEADER => ["Authorization: Bearer ${apiKey}", "Content-Type: application/json"]${hasBody ? `,\n  CURLOPT_POSTFIELDS => json_encode(${jsonPretty})` : ''}\n]);\necho curl_exec($ch);`;
   }
 
   if (!hasBody) {
@@ -994,24 +1168,24 @@ export function buildEndpointCodeSnippet({ language = 'curl', method = 'GET', pa
 
 export function exportDocPageToMarkdown(page, origin = 'https://bangai.netlify.app') {
   if (!page) return '';
-  const baseApi = `${origin.replace(/\/+$/, '')}/api/v1`;
+  const cleanOrigin = origin.replace(/\/+$/, '');
+  const baseApi = `${cleanOrigin}/api/v1`;
   const lines = [
     `# ${page.title}`,
     '',
     page.summary,
     '',
+    `- **Documentation URL:** ${cleanOrigin}/docs/${page.slug}`,
     `- **Endpoint:** \`${page.method} ${baseApi}${page.endpoint}\``,
-    `- **Required Scope:** \`${page.scope}\``,
-    `- **Minimum Plan Tier:** ${page.tier}`,
+    `- **Scope:** \`${page.scope}\``,
+    `- **Availability:** ${page.tier}`,
     ''
   ];
 
-  if (page.callout) {
-    lines.push(`> ${page.callout}`, '');
-  }
+  if (page.callout) lines.push(`> ${page.callout}`, '');
 
   if (Array.isArray(page.params) && page.params.length > 0) {
-    lines.push('## Parameters', '', '| Name | Type | Required | Description |', '| :--- | :--- | :--- | :--- |');
+    lines.push('## Parameters', '', '| Parameter | Type | Required | Description |', '| :--- | :--- | :--- | :--- |');
     for (const p of page.params) {
       lines.push(`| \`${p.name}\` | \`${p.type}\` | ${p.required ? 'Yes' : 'No'} | ${p.desc} |`);
     }
@@ -1031,7 +1205,7 @@ export function exportDocPageToMarkdown(page, origin = 'https://bangai.netlify.a
         lines.push('');
       }
       if (block.codeSnippet) {
-        lines.push('```', block.codeSnippet, '```', '');
+        lines.push('```json', block.codeSnippet, '```', '');
       }
     }
   }
@@ -1049,16 +1223,39 @@ export function exportDocPageToMarkdown(page, origin = 'https://bangai.netlify.a
     lines.push('## Example Response', '', '```json', JSON.stringify(page.responseExample, null, 2), '```', '');
   }
 
-  lines.push(`---\nFull AI Spec: ${origin.replace(/\/+$/, '')}/llms.txt | OpenAPI: ${origin.replace(/\/+$/, '')}/openapi.json`);
+  lines.push(`---\nFull Docs: ${cleanOrigin}/llms-full.txt | OpenAPI: ${cleanOrigin}/openapi.json | MCP: ${cleanOrigin}/mcp`);
   return lines.join('\n');
+}
+
+export function exportFullDocsCorpusMarkdown(origin = 'https://bangai.netlify.app') {
+  const cleanOrigin = origin.replace(/\/+$/, '');
+  const header = [
+    '# Bang AI — Complete Developer & Automation Documentation',
+    '',
+    `> Read any page individually at \`${cleanOrigin}/docs/<slug>.md\` or connect your AI agent directly via MCP at \`${cleanOrigin}/mcp\`.`,
+    '',
+    '## Table of Contents',
+    ...DOC_PAGES.map(p => `- [${p.title}](${cleanOrigin}/docs/${p.slug}.md) (\`${p.method} ${p.endpoint}\`)`),
+    '',
+    '---',
+    ''
+  ].join('\n');
+
+  const body = DOC_PAGES.map(p => exportDocPageToMarkdown(p, cleanOrigin)).join('\n\n---\n\n');
+  return `${header}${body}\n`;
 }
 
 export function buildAiAgentLaunchUrls(page, origin = 'https://bangai.netlify.app') {
   const cleanOrigin = origin.replace(/\/+$/, '');
-  const promptText = `Read the Bang AI API reference at ${cleanOrigin}/llms.txt (section: ${page?.title || 'Overview'}, endpoint: ${page?.method || 'GET'} ${cleanOrigin}/api/v1${page?.endpoint || '/me'}). Help me integrate this cleanly with error handling, credit checks, and polling.`;
+  const slug = page?.slug || 'getting-started';
+  const mdUrl = `${cleanOrigin}/docs/${slug}.md`;
+  const promptText = `Please read the Bang AI documentation page at ${mdUrl} (and ${cleanOrigin}/llms-full.txt for full context).\n\nWhen responding:\n1. First introduce what Bang AI is and how the platform works (all-in-one autonomous 1080p AI Shorts, Interactive Video Director, 1K-4K Neural Thumbnails, direct YouTube auto-publishing, and native n8n / MCP automation).\n2. Summarize everything covered on the "${page?.title || 'Getting Started'}" page clearly (purpose, endpoints/tools, parameters, auth/OAuth, n8n usage & safety guarantees).\n3. Ask me what I want to build or automate (e.g., an n8n workflow, a YouTube Shorts channel pipeline, a custom Node/Python integration, or a Claude/Gemini MCP setup) and guide me step by step.`;
+
   return {
+    mdUrl,
     chatGptUrl: `https://chatgpt.com/?q=${encodeURIComponent(promptText)}`,
     claudeUrl: `https://claude.ai/new?q=${encodeURIComponent(promptText)}`,
-    cursorPrompt: `Use the Bang AI API docs at ${cleanOrigin}/llms.txt and OpenAPI schema at ${cleanOrigin}/openapi.json (or connect MCP server at ${cleanOrigin}/mcp). Implement ${page?.title || 'the Bang AI workflow'} using Authorization: Bearer bg_live_... and verify X-RateLimit-Remaining and job completion cleanly.`
+    addToClaudeConnectorUrl: `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=${encodeURIComponent('Bang AI')}&connectorUrl=${encodeURIComponent(`${cleanOrigin}/mcp`)}`,
+    cursorPrompt: `Read Bang AI docs at ${mdUrl} and ${cleanOrigin}/llms-full.txt (or connect native MCP at ${cleanOrigin}/mcp). First summarize how Bang AI works and what "${page?.title || 'Getting Started'}" covers, then ask me what workflow (n8n, REST API, or MCP) I want to implement.`
   };
 }

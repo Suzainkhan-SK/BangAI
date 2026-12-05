@@ -12,6 +12,7 @@ import ProfilePage from './pages/ProfilePage';
 import SettingsPage from './pages/SettingsPage';
 import ApiDocsPage from './pages/ApiDocsPage';
 import DeveloperDocsPage from './pages/DeveloperDocsPage';
+import OAuthConsentPage from './pages/OAuthConsentPage';
 import PricingPage from './pages/PricingPage';
 import WalletPage from './pages/WalletPage';
 import ChatPage from './pages/ChatPage';
@@ -39,7 +40,10 @@ function resolveInitialRoute() {
     }
 
     const hash = window.location.hash;
-    const matched = matchRoute(hash);
+    const matchedHash = hash ? matchRoute(hash) : null;
+    const cleanPath = window.location.pathname && window.location.pathname !== '/' ? window.location.pathname : '';
+    const matchedPath = cleanPath ? matchRoute(cleanPath) : null;
+    const matched = matchedHash || matchedPath;
     const hasToken = !!(localStorage.getItem('bangai_token') || localStorage.getItem('shortsai_token'));
 
     if (matched) {
@@ -108,10 +112,19 @@ function AppContent() {
       }
 
       audioEngine.playSfx('boom');
-      const dashRoute = matchRoute('dashboard');
-      setCurrentRoute(dashRoute);
-      // Clean URL hash without params
-      window.history.replaceState({}, document.title, window.location.pathname + '#/dashboard');
+      let postUrl = '';
+      try {
+        postUrl = sessionStorage.getItem('bangai_post_login_url') || '';
+        if (postUrl) sessionStorage.removeItem('bangai_post_login_url');
+      } catch {}
+      if (postUrl && (postUrl.startsWith('/oauth/') || postUrl.startsWith('/docs'))) {
+        window.history.replaceState({}, document.title, postUrl);
+        setCurrentRoute(matchRoute(postUrl) || matchRoute('dashboard'));
+      } else {
+        const dashRoute = matchRoute('dashboard');
+        setCurrentRoute(dashRoute);
+        window.history.replaceState({}, document.title, window.location.pathname + '#/dashboard');
+      }
     }
   }, []);
 
@@ -168,19 +181,30 @@ function AppContent() {
     } catch (e) {}
   }, [theme]);
 
-  // Persist Current View to localStorage and URL Hash
+  // Persist Current View to localStorage and URL (supports clean /docs & /oauth URLs)
   useEffect(() => {
     try {
       if (currentRoute?.path !== undefined) {
         const persistPath = (currentRoute.path || 'landing').startsWith('dashboard/t/')
           ? 'dashboard'
           : (currentRoute.path || 'landing');
-        localStorage.setItem('shortsai_view', persistPath);
-        if (!currentRoute.path) {
-          if (window.location.hash) history.replaceState(null, '', window.location.pathname);
+        if (currentRoute.view !== 'oauth-authorize') {
+          localStorage.setItem('shortsai_view', persistPath);
+        }
+        if (currentRoute.view === 'docs') {
+          const cleanTarget = `/${currentRoute.path || 'docs'}`;
+          if (window.location.pathname !== cleanTarget || window.location.hash) {
+            window.history.replaceState(null, '', cleanTarget);
+          }
+        } else if (currentRoute.view === 'oauth-authorize') {
+          // Preserve exact OAuth query params cleanly
+        } else if (!currentRoute.path) {
+          if (window.location.hash || window.location.pathname !== '/') {
+            history.replaceState(null, '', '/');
+          }
         } else {
-          if (window.location.hash !== `#/${currentRoute.path}`) {
-            window.location.hash = `#/${currentRoute.path}`;
+          if (window.location.hash !== `#/${currentRoute.path}` || window.location.pathname !== '/') {
+            window.history.replaceState(null, '', `/#/${currentRoute.path}`);
           }
         }
       }
@@ -189,7 +213,7 @@ function AppContent() {
     // Ensure document body scroll lock is always cleared on route change
     if (typeof document !== 'undefined') {
       document.body.classList.remove('no-scroll');
-      const isScrollable = ['landing', 'login', 'register', 'pricing', 'api', 'docs', 'admin', 'privacy', 'terms', 'compliance', 'about', 'profile', 'settings', 'wallet'].includes(currentRoute?.view);
+      const isScrollable = ['landing', 'login', 'register', 'pricing', 'api', 'docs', 'oauth-authorize', 'admin', 'privacy', 'terms', 'compliance', 'about', 'profile', 'settings', 'wallet'].includes(currentRoute?.view);
       if (isScrollable) {
         document.body.style.overflow = '';
         document.documentElement.style.overflow = '';
@@ -197,10 +221,11 @@ function AppContent() {
     }
   }, [currentRoute]);
 
-  // Listen to browser Back/Forward (Hash Change)
+  // Listen to browser Back/Forward (Hash & Path Change)
   useEffect(() => {
-    const handleHashChange = () => {
-      const matched = matchRoute(window.location.hash);
+    const handleRouteSync = () => {
+      const matched = (window.location.hash ? matchRoute(window.location.hash) : null)
+        || (window.location.pathname && window.location.pathname !== '/' ? matchRoute(window.location.pathname) : null);
       const hasToken = !!(localStorage.getItem('bangai_token') || localStorage.getItem('shortsai_token'));
 
       if (matched) {
@@ -218,8 +243,12 @@ function AppContent() {
       window.scrollTo({ top: 0, behavior: 'instant' });
     };
 
-    window.addEventListener('hashchange', handleHashChange);
-    return () => window.removeEventListener('hashchange', handleHashChange);
+    window.addEventListener('hashchange', handleRouteSync);
+    window.addEventListener('popstate', handleRouteSync);
+    return () => {
+      window.removeEventListener('hashchange', handleRouteSync);
+      window.removeEventListener('popstate', handleRouteSync);
+    };
   }, [user]);
 
   const handleToggleTheme = () => {
@@ -241,10 +270,12 @@ function AppContent() {
     }
 
     setCurrentRoute(matched);
-    if (matched.path) {
-      window.location.hash = `#/${matched.path}`;
+    if (matched.view === 'docs') {
+      window.history.pushState(null, '', `/${matched.path || 'docs'}`);
+    } else if (matched.path) {
+      window.history.pushState(null, '', `/#/${matched.path}`);
     } else {
-      if (window.location.hash) history.replaceState(null, '', window.location.pathname);
+      window.history.replaceState(null, '', '/');
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -287,8 +318,9 @@ function AppContent() {
   const { isMobile } = useBreakpoint();
   const currentView = currentRoute?.view || 'landing';
   const currentRoutePath = currentRoute?.path || '';
-  const isScrollPage = ['landing', 'login', 'register', 'pricing', 'api', 'docs', 'admin', 'privacy', 'terms', 'compliance', 'about', 'profile', 'settings', 'wallet'].includes(currentView);
+  const isScrollPage = ['landing', 'login', 'register', 'pricing', 'api', 'docs', 'oauth-authorize', 'admin', 'privacy', 'terms', 'compliance', 'about', 'profile', 'settings', 'wallet'].includes(currentView);
   const lockViewport = !isScrollPage && !isMobile;
+  const hideGlobalNavbar = ['admin', 'docs', 'oauth-authorize'].includes(currentView);
 
   return (
     <div style={{
@@ -301,8 +333,8 @@ function AppContent() {
       flexDirection: 'column',
       width: '100%'
     }}>
-      {/* Universal Full-Width Navbar (hidden on admin control plane) */}
-      {currentView !== 'admin' && (
+      {/* Universal Full-Width Navbar (hidden on distraction-free Docs, OAuth Consent, and Admin) */}
+      {!hideGlobalNavbar && (
         <Navbar
           theme={theme}
           onToggleTheme={handleToggleTheme}
@@ -523,6 +555,14 @@ function AppContent() {
             docSlug={currentRoute?.params?.docSlug || 'getting-started'}
             theme={theme}
             onToggleTheme={handleToggleTheme}
+            onNavigate={handleNavigate}
+          />
+        )}
+
+        {currentView === 'oauth-authorize' && (
+          <OAuthConsentPage
+            user={user}
+            onAuthSuccess={(u) => setUser(u)}
             onNavigate={handleNavigate}
           />
         )}

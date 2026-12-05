@@ -64,11 +64,13 @@ function resolveApiRoute(event) {
 const STATIC_ROUTES = {
   '/health': { methods: ['GET'], isPublic: true },
   '/llms.txt': { methods: ['GET'], isPublic: true },
+  '/llms-full.txt': { methods: ['GET'], isPublic: true },
   '/openapi.json': { methods: ['GET'], isPublic: true },
   '/docs.md': { methods: ['GET'], isPublic: true },
   '/mcp': { methods: ['GET', 'POST'], isMcp: true },
   '/me': { methods: ['GET'], requiredScope: 'read' },
   '/usage': { methods: ['GET'], requiredScope: 'read' },
+  '/user-preferences': { methods: ['GET', 'POST'], requiredScope: 'read' },
   '/models': { methods: ['GET'], requiredScope: 'read' },
   '/templates': { methods: ['GET'], requiredScope: 'read' },
   '/voices': { methods: ['GET'], requiredScope: 'read' },
@@ -1389,6 +1391,38 @@ async function executeAuthenticatedRoute({
     };
   }
 
+  // ── 23) GET / POST /api/v1/user-preferences (Persistent Creator Prefs) ───
+  if (route === '/user-preferences') {
+    if (method === 'GET') {
+      return {
+        statusCode: 200,
+        headers: rateHeaders,
+        parsed: { success: true, preferences: auth.userDoc.mcpPreferences || {} }
+      };
+    }
+    if (method === 'POST') {
+      const current = auth.userDoc.mcpPreferences || {};
+      const next = { ...current };
+      for (const field of [
+        'preferredLanguage', 'niche', 'defaultTemplateId', 'defaultVoiceId',
+        'defaultVisualStyle', 'defaultAspectRatio', 'defaultThumbnailResolution',
+        'defaultChannelId', 'notes'
+      ]) {
+        if (body[field] !== undefined) next[field] = String(body[field] ?? '').trim().slice(0, 500);
+      }
+      next.updatedAt = new Date().toISOString();
+      await db.collection('users').updateOne(
+        { _id: auth.userDoc._id },
+        { $set: { mcpPreferences: next } }
+      );
+      return {
+        statusCode: 200,
+        headers: rateHeaders,
+        parsed: { success: true, preferences: next, message: 'Creator preferences saved across all connected AI agents.' }
+      };
+    }
+  }
+
   return errResp(404, { error: 'ENDPOINT_NOT_FOUND', message: `Unsupported route ${method} ${route}` });
 }
 
@@ -1417,7 +1451,7 @@ export const handler = async (event) => {
       headers: buildApiRateHeaders(baseCors, { requestId }),
       body: JSON.stringify(sanitizeErrorPayload({
         error: 'ENDPOINT_NOT_FOUND',
-        message: `Unknown route '${route}'. See ${origin}/openapi.json or ${origin}/#/docs.`
+        message: `Unknown route '${route}'. See ${origin}/openapi.json or ${origin}/docs.`
       }, { requestId }))
     };
   }
@@ -1446,11 +1480,13 @@ export const handler = async (event) => {
           status: 'operational',
           mcpSupported: true,
           endpoints: {
-            docs: `${origin}/#/docs`,
+            docs: `${origin}/docs`,
             developerHub: `${origin}/#/api`,
             llms: `${origin}/llms.txt`,
+            llmsFull: `${origin}/llms-full.txt`,
             openapi: `${origin}/openapi.json`,
-            mcp: `${origin}/mcp`
+            mcp: `${origin}/mcp`,
+            oauthDiscovery: `${origin}/.well-known/oauth-protected-resource`
           },
           timestamp: new Date().toISOString()
         })
@@ -1462,6 +1498,15 @@ export const handler = async (event) => {
         statusCode: 200,
         headers: { ...baseCors, 'Content-Type': 'text/markdown; charset=utf-8', 'X-Request-Id': requestId },
         body: generateLlmsTxt(origin, { mcpTools: MCP_TOOLS })
+      };
+    }
+
+    if (route === '/llms-full.txt') {
+      const snap = await getCatalogSnapshot();
+      return {
+        statusCode: 200,
+        headers: { ...baseCors, 'Content-Type': 'text/markdown; charset=utf-8', 'X-Request-Id': requestId },
+        body: generateDocsMarkdown(origin, 'all', { ...snap, mcpTools: MCP_TOOLS })
       };
     }
 
@@ -1535,33 +1580,39 @@ export const handler = async (event) => {
   const authHeader = event.headers?.authorization || event.headers?.Authorization || '';
   const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
   const apiKeyHeader = event.headers?.['x-api-key'] || event.headers?.['X-API-Key'] || '';
-  const rawToken = apiKeyHeader || bearer || '';
+  const rawToken = apiKeyHeader || bearer || String(query.apiKey || query.token || '').trim();
 
   // ── MCP STREAMABLE HTTP ROUTE (/api/v1/mcp or /mcp) ──────────────────────
   if (spec.isMcp) {
+    const acceptHdr = String(event.headers?.accept || event.headers?.Accept || '').toLowerCase();
+    const wwwAuth = `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource", scope="mcp:read mcp:tools"`;
+
     if (event.httpMethod === 'GET' && !rawToken) {
-      return handleMcpHttpRequest(event, { rateHeaders: buildApiRateHeaders(baseCors, { requestId }), origin });
+      if (query.discover === '1') {
+        return handleMcpHttpRequest(event, { rateHeaders: buildApiRateHeaders(baseCors, { requestId }), origin });
+      }
+      if (acceptHdr.includes('text/html')) {
+        return { statusCode: 302, headers: { Location: `${origin}/docs/mcp-overview`, 'Cache-Control': 'no-store' }, body: '' };
+      }
+      return {
+        statusCode: 401,
+        headers: { ...buildApiRateHeaders(baseCors, { requestId }), 'WWW-Authenticate': wwwAuth },
+        body: JSON.stringify(sanitizeErrorPayload({
+          error: 'UNAUTHORIZED',
+          message: `Authenticate via OAuth 2.1 (${origin}/.well-known/oauth-protected-resource) or pass Bearer bg_live_... API key.`
+        }, { requestId }))
+      };
     }
 
-    const rpcMsgs = Array.isArray(body) ? body : [body];
-    const isHandshakeOrPublicDocsOnly = !rawToken && rpcMsgs.every(m => {
-      const meth = String(m?.method || '');
-      if (['initialize', 'notifications/initialized', 'notifications/cancelled', 'ping', 'tools/list', 'resources/list', 'prompts/list', 'prompts/get'].includes(meth)) {
-        return true;
-      }
-      if (meth === 'resources/read') {
-        return String(m?.params?.uri || '').startsWith('bangai://docs/');
-      }
-      return false;
-    });
-
-    if (isHandshakeOrPublicDocsOnly) {
-      return handleMcpHttpRequest(event, {
-        rateHeaders: buildApiRateHeaders(baseCors, { requestId }),
-        origin,
-        getCatalogSnapshot: () => getCatalogSnapshot(null),
-        invokeRoute: async () => ({ statusCode: 401, parsed: sanitizeErrorPayload({ error: 'UNAUTHORIZED', message: 'Pass Authorization: Bearer bg_live_... header to execute Bang AI tools.' }, { requestId }) })
-      });
+    if (!rawToken) {
+      return {
+        statusCode: 401,
+        headers: { ...buildApiRateHeaders(baseCors, { requestId }), 'WWW-Authenticate': wwwAuth },
+        body: JSON.stringify(sanitizeErrorPayload({
+          error: 'UNAUTHORIZED',
+          message: `Authenticate via OAuth 2.1 (${origin}/.well-known/oauth-protected-resource) or pass Bearer bg_live_... API key.`
+        }, { requestId }))
+      };
     }
 
     try {
@@ -1579,7 +1630,10 @@ export const handler = async (event) => {
       if (!auth.ok) {
         return {
           statusCode: auth.statusCode || 401,
-          headers: buildApiRateHeaders(baseCors, { requestId }),
+          headers: {
+            ...buildApiRateHeaders(baseCors, { requestId }),
+            ...((auth.statusCode || 401) === 401 ? { 'WWW-Authenticate': wwwAuth } : {})
+          },
           body: JSON.stringify(sanitizeErrorPayload(auth, { requestId }))
         };
       }

@@ -24,8 +24,56 @@
   status = 200
 
 [[redirects]]
+  from = "/.well-known/oauth-protected-resource"
+  to = "/.netlify/functions/oauth-mcp?action=protected-resource"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/.well-known/oauth-protected-resource/*"
+  to = "/.netlify/functions/oauth-mcp?action=protected-resource"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/.well-known/oauth-authorization-server"
+  to = "/.netlify/functions/oauth-mcp?action=authorization-server"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/.well-known/openid-configuration"
+  to = "/.netlify/functions/oauth-mcp?action=authorization-server"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/oauth/register"
+  to = "/.netlify/functions/oauth-mcp?action=register"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/oauth/token"
+  to = "/.netlify/functions/oauth-mcp?action=token"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/oauth/revoke"
+  to = "/.netlify/functions/oauth-mcp?action=revoke"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/llms.txt"
   to = "/.netlify/functions/api-v1?path=llms.txt"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/llms-full.txt"
+  to = "/.netlify/functions/api-v1?path=llms-full.txt"
   status = 200
   force = true
 
@@ -63,6 +111,18 @@
   status = 200
 
 # Security and CORS Headers
+[[headers]]
+  for = "/docs/*.md"
+  [headers.values]
+    Access-Control-Allow-Origin = "*"
+    Content-Type = "text/markdown; charset=utf-8"
+
+[[headers]]
+  for = "/docs.md"
+  [headers.values]
+    Access-Control-Allow-Origin = "*"
+    Content-Type = "text/markdown; charset=utf-8"
+
 [[headers]]
   for = "/*"
   [headers.values]

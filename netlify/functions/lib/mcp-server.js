@@ -4,10 +4,79 @@
 
 import { generateLlmsTxt, generateOpenApiSpec } from './bang-api-specs.js';
 import { PUBLIC_TEMPLATE_DETAILS } from './bang-api-brand.js';
+import { BANG_AI_PLATFORM_GUIDE, searchBangAiKnowledge, buildN8nWorkflowBlueprint } from './bang-mcp-knowledge.js';
 
 export const MCP_PROTOCOL_VERSIONS = ['2025-03-26', '2024-11-05'];
 
 export const MCP_TOOLS = [
+  {
+    name: 'get_platform_guide',
+    title: 'Understand Bang AI Platform & Workflows',
+    description: 'Returns a structured guide explaining what Bang AI is, all core workflows (Templates, AI Director, Stock Studio, 4K Thumbnails, YouTube Publishing, n8n), plus the user’s saved creator preferences.',
+    requiredScope: 'read',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    directAction: 'platform_guide'
+  },
+  {
+    name: 'search_bang_ai_docs',
+    title: 'Search Bang AI Docs & API Guides',
+    description: 'Searches Bang AI documentation guides, endpoints, templates, and n8n automation patterns.',
+    requiredScope: 'read',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Keyword e.g. n8n, thumbnail, director, webhook, youtube, models' }
+      }
+    },
+    directAction: 'search_docs'
+  },
+  {
+    name: 'get_creator_preferences',
+    title: 'Get Saved Creator Preferences',
+    description: 'Reads your saved Bang AI preferences ("how you build": preferred niche, voice, language, aspect ratio, resolution, default YouTube channel, and style notes).',
+    requiredScope: 'read',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    route: { method: 'GET', path: '/user-preferences' }
+  },
+  {
+    name: 'save_creator_preferences',
+    title: 'Save Creator Preferences (Teach AI How You Build)',
+    description: 'Saves creator defaults cleanly across all connected AI clients (preferred language, niche, default templateId, voiceId, visualStyle, resolution, defaultChannelId, custom notes).',
+    requiredScope: 'read',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        preferredLanguage: { type: 'string' },
+        niche: { type: 'string' },
+        defaultTemplateId: { type: 'string' },
+        defaultVoiceId: { type: 'string' },
+        defaultVisualStyle: { type: 'string' },
+        defaultAspectRatio: { type: 'string', enum: ['9:16', '16:9', '1:1'] },
+        defaultThumbnailResolution: { type: 'string', enum: ['1K', '2K', '4K'] },
+        defaultChannelId: { type: 'string' },
+        notes: { type: 'string', description: 'Free-form creative instructions or rules to follow on every project' }
+      }
+    },
+    route: { method: 'POST', path: '/user-preferences' }
+  },
+  {
+    name: 'build_n8n_workflow',
+    title: 'Generate Import-Ready n8n Workflow JSON',
+    description: 'Builds a complete, ready-to-import n8n Workflow JSON configured for Bang AI HTTP Request nodes, polling, and optional YouTube auto-publishing.',
+    requiredScope: 'read',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        goal: { type: 'string', enum: ['daily_shorts', 'thumbnail_attach'], default: 'daily_shorts' },
+        templateId: { type: 'string', enum: Object.keys(PUBLIC_TEMPLATE_DETAILS) },
+        channelId: { type: 'string' },
+        autoUploadToYouTube: { type: 'boolean', default: false },
+        model: { type: 'string', default: 'bang/gpt-image-2.6-ext' },
+        resolution: { type: 'string', enum: ['1K', '2K', '4K'], default: '2K' }
+      }
+    },
+    directAction: 'build_n8n_workflow'
+  },
   {
     name: 'get_account_status',
     title: 'Get Bang AI Account & Credits',
@@ -316,6 +385,24 @@ export const MCP_TOOLS = [
 
 export const MCP_RESOURCES = [
   {
+    uri: 'bangai://guide/platform',
+    name: 'Bang AI Platform & Capabilities Overview',
+    description: 'What Bang AI is, all Studio/API workflows, n8n best practices, and safety guarantees.',
+    mimeType: 'application/json'
+  },
+  {
+    uri: 'bangai://guide/n8n',
+    name: 'n8n Ready-to-Import Workflow Blueprints',
+    description: 'Complete n8n workflow JSONs and HTTP node guides for automating Bang AI.',
+    mimeType: 'application/json'
+  },
+  {
+    uri: 'bangai://user/preferences',
+    name: 'Saved Creator Preferences',
+    description: 'Your personal defaults for voice, niche, language, resolution, and YouTube channel.',
+    mimeType: 'application/json'
+  },
+  {
     uri: 'bangai://docs/llms',
     name: 'Bang AI LLMs Reference',
     description: 'Complete AI-readable index of Bang AI endpoints, scopes, webhooks, and pricing.',
@@ -423,7 +510,11 @@ async function handleSingleMcpMessage(msg, ctx) {
         title: 'Bang AI Studio & Video Automation MCP',
         version: '1.1.0'
       },
-      instructions: 'Call list_templates or list_vision_models first to inspect live Bang AI pricing and supported resolutions, use estimate_credits for free cost checks, and poll get_job_status until COMPLETED.'
+      instructions: [
+        'Welcome to Bang AI MCP Server — an end-to-end AI Shorts, Interactive Video Director, 4K Neural Thumbnail, n8n Automation, and YouTube Publishing platform.',
+        'When a user starts or asks how to use Bang AI: briefly explain what Bang AI does (complete Shorts, AI Director, 4K Thumbnails, YouTube auto-publish), call get_platform_guide & get_creator_preferences to tailor help, and ask what they would like to automate (a 1080p Short, thumbnail, YouTube publish, or an n8n workflow).',
+        'Before paid generation: inspect templates/models (supportedResolutions) and run estimate_credits cleanly, then poll get_job_status until COMPLETED.'
+      ].join(' ')
     });
   }
 
@@ -444,6 +535,32 @@ async function handleSingleMcpMessage(msg, ctx) {
     const toolDef = MCP_TOOLS.find(t => t.name === toolName);
     if (!toolDef) {
       return jsonRpcErr(msg.id, -32602, `Unknown MCP tool: ${toolName}`);
+    }
+
+    if (toolDef.directAction === 'platform_guide') {
+      const prefs = auth?.userDoc?.mcpPreferences || {};
+      const outPayload = { success: true, platform: BANG_AI_PLATFORM_GUIDE, savedCreatorPreferences: prefs };
+      return jsonRpcOk(msg.id, {
+        content: [{ type: 'text', text: JSON.stringify(outPayload, null, 2) }],
+        structuredContent: outPayload,
+        isError: false
+      });
+    }
+    if (toolDef.directAction === 'search_docs') {
+      const resPayload = searchBangAiKnowledge(args.query || '');
+      return jsonRpcOk(msg.id, {
+        content: [{ type: 'text', text: JSON.stringify(resPayload, null, 2) }],
+        structuredContent: resPayload,
+        isError: false
+      });
+    }
+    if (toolDef.directAction === 'build_n8n_workflow') {
+      const n8nPayload = buildN8nWorkflowBlueprint(args);
+      return jsonRpcOk(msg.id, {
+        content: [{ type: 'text', text: JSON.stringify(n8nPayload, null, 2) }],
+        structuredContent: n8nPayload,
+        isError: false
+      });
     }
 
     let targetPath = toolDef.route.path || '';
@@ -487,6 +604,21 @@ async function handleSingleMcpMessage(msg, ctx) {
 
   if (method === 'resources/read') {
     const uri = String(params.uri || '').trim();
+    if (uri === 'bangai://guide/platform') {
+      return jsonRpcOk(msg.id, {
+        contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(BANG_AI_PLATFORM_GUIDE, null, 2) }]
+      });
+    }
+    if (uri === 'bangai://guide/n8n') {
+      return jsonRpcOk(msg.id, {
+        contents: [{ uri, mimeType: 'application/json', text: JSON.stringify({ dailyShorts: buildN8nWorkflowBlueprint({ goal: 'daily_shorts' }), thumbnailAttach: buildN8nWorkflowBlueprint({ goal: 'thumbnail_attach' }) }, null, 2) }]
+      });
+    }
+    if (uri === 'bangai://user/preferences') {
+      return jsonRpcOk(msg.id, {
+        contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(auth?.userDoc?.mcpPreferences || {}, null, 2) }]
+      });
+    }
     const snap = await getCatalogSnapshot();
     if (uri === 'bangai://docs/llms') {
       return jsonRpcOk(msg.id, {

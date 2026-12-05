@@ -56,7 +56,7 @@ export default function Footer({ onNavigate }) {
             <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '9px', fontSize: '13px' }}>
               {[
                 { label: 'REST API v1 Hub', view: 'api' },
-                { label: 'Documentation (#/docs)', view: 'docs' },
+                { label: 'Documentation (/docs)', view: 'docs' },
                 { label: 'Credit Wallet', view: 'wallet' },
                 { label: 'Studio Settings', view: 'settings' },
                 { label: 'Profile & OAuth', view: 'profile' }

@@ -9,6 +9,8 @@ export const ROUTES = [
   { path: 'api',                   view: 'api',              private: false },
   { path: 'docs',                  view: 'docs',             private: false },
   { path: 'docs/:docSlug',         view: 'docs',             private: false, param: 'docSlug' },
+  { path: 'oauth/authorize',       view: 'oauth-authorize',  private: false },
+  { path: 'mcp/authorize',         view: 'oauth-authorize',  private: false },
   { path: 'dashboard',             view: 'dashboard',        private: true  },
   { path: 'dashboard/t/:threadId', view: 'dashboard',        private: true, param: 'threadId' },
   { path: 'studio',                view: 'studio',           private: true, redirect: 'studio/voices' },
@@ -33,8 +35,8 @@ export const ROUTES = [
   { path: 'about',                 view: 'about',            private: false }
 ];
 
-export function normalizeRoutePath(rawHash) {
-  return String(rawHash || '').replace(/^#\/?/, '').split('?')[0].toLowerCase().trim();
+export function normalizeRoutePath(rawHashOrPath) {
+  return String(rawHashOrPath || '').replace(/^#/, '').replace(/^\/+/, '').split('?')[0].toLowerCase().trim();
 }
 
 export function matchRoute(rawHash) {

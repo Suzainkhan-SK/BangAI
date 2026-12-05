@@ -13,14 +13,17 @@ export function generateLlmsTxt(origin = 'https://bangai.netlify.app', { mcpTool
 > Bang AI is an end-to-end AI video & visual creation platform providing autonomous 1080p Shorts templates, interactive 2-stage AI Video Director pipelines, Stock Studio cloud renders, multi-resolution Neural Thumbnails (1K/2K/4K), 1-click YouTube attachment/publishing, and Bang AI Chat completions under a single Bearer API key (\`bg_live_...\`) and atomic credit ledger with automatic refunds on failures.
 
 - Base URL: \`${base}/api/v1\`
-- Interactive Docs Portal: \`${base}/#/docs\`
+- Interactive Docs Portal: \`${base}/docs\`
+- Getting Started Guide (Readable Markdown): \`${base}/docs/getting-started.md\`
+- n8n Automation Guide (Readable Markdown): \`${base}/docs/n8n-integration.md\`
 - Developer Console & Key Manager: \`${base}/#/api\`
+- Full Single-File LLM Reference: \`${base}/llms-full.txt\`
 - OpenAPI 3.1 JSON Spec: \`${base}/openapi.json\`
-- Raw Markdown Docs Export: \`${base}/api/v1/docs.md\`
-- Streamable HTTP MCP Endpoint: \`${base}/mcp\` (or \`${base}/api/v1/mcp\`)
+- Streamable HTTP MCP Endpoint (OAuth 2.1 + API Key): \`${base}/mcp\`
+- OAuth 2.1 Resource Metadata: \`${base}/.well-known/oauth-protected-resource\`
 
 ## Authentication & Plan Tiers
-Pass your key in \`Authorization: Bearer bg_live_...\` (or \`X-API-Key: bg_live_...\`).
+Connect using **1-Click OAuth 2.1** (Claude.ai, Google Gemini, ChatGPT Connectors) OR pass your secret API key in \`Authorization: Bearer bg_live_...\` / \`X-API-Key: bg_live_...\` / \`?apiKey=...\`.
 
 - **Free Sandbox (15 RPM, 1 key, \`read\` scope):** Inspect \`/me\`, \`/usage\`, \`/models\`, \`/templates\`, \`/voices\`, \`/music\`, \`/channels\`, \`/jobs\`, and \`POST /credits/estimate\`.
 - **Starter (15 RPM, 1 key, \`templates\`, \`jobs\`, \`read\`):** All Free endpoints + autonomous 1080p Templates, direct YouTube upload, media upload, and async job cancellation.
