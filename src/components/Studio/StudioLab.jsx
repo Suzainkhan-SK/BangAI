@@ -58,7 +58,7 @@ import { normalizeSubtitleStyle, normalizeSubtitlePosition, normalizeHex6 } from
 import { MUSIC_TRACKS as STATIC_MUSIC, MUSIC_MOODS, getMusicTrackById, resolveMusicId, mergeMusicCatalog } from '../../data/musicTracks';
 import { audioEngine } from '../../audio/audioEngine';
 import { useBreakpoint } from '../../hooks/useMediaQuery';
-import { synthesizeVoicePreview, createPrimedAudio, playPrimedAudio } from '../../lib/voicePreview';
+import { synthesizeVoicePreview, fetchVoiceSampleAudio, base64ToBlobUrl, createPrimedAudio, playPrimedAudio } from '../../lib/voicePreview';
 import { getAuthToken, getStoredUser, updateStoredUserBilling } from '../../utils/authClient';
 
 // ─── DURATION TARGETS ─────────────────────────────────────────────────
@@ -193,6 +193,7 @@ export default function StudioLab({
   const [visibleVoiceCount, setVisibleVoiceCount] = useState(40);
   const [customTtsText, setCustomTtsText] = useState('In the depths of space, a signal from an unknown civilization was just detected.');
   const [playingVoiceId, setPlayingVoiceId] = useState(null);
+  const [loadingSampleId, setLoadingSampleId] = useState(null);
   const [generatingVoiceId, setGeneratingVoiceId] = useState(null);
   const [voiceAudioCache, setVoiceAudioCache] = useState({}); // { voiceId: base64Audio }
   const [targetDuration, setTargetDuration] = useState(0); // seconds, 0 = no limit
@@ -333,28 +334,53 @@ export default function StudioLab({
     return true;
   });
 
-  // Play pre-recorded sample
-  const handlePlayVoiceSample = (e, voice) => {
+  // Play pre-recorded or auto-synthesized voice sample (100% CORS/codec safe)
+  const handlePlayVoiceSample = async (e, voice) => {
     e.stopPropagation();
-    if (playingVoiceId === voice.id) {
+    if (playingVoiceId === voice.id || loadingSampleId === voice.id) {
       if (voiceAudioRef.current) {
         voiceAudioRef.current.pause();
         voiceAudioRef.current = null;
       }
       setPlayingVoiceId(null);
+      setLoadingSampleId(null);
       return;
     }
 
-    if (voiceAudioRef.current) voiceAudioRef.current.pause();
+    if (voiceAudioRef.current) {
+      voiceAudioRef.current.pause();
+      voiceAudioRef.current = null;
+    }
 
-    const sampleUrl = voice.previewUrl;
-    if (sampleUrl) {
-      const audio = new Audio(sampleUrl);
-      voiceAudioRef.current = audio;
+    setVoiceTtsError(null);
+    const primedAudio = createPrimedAudio();
+    voiceAudioRef.current = primedAudio;
+    setLoadingSampleId(voice.id);
+
+    try {
+      const sampleSrc = await fetchVoiceSampleAudio(voice, { speed: currentVoiceSpeed });
+      if (!sampleSrc) {
+        throw new Error('Sample audio unavailable for this voice');
+      }
+      setLoadingSampleId(null);
       setPlayingVoiceId(voice.id);
-      audio.play().catch(() => setPlayingVoiceId(null));
-      audio.onended = () => setPlayingVoiceId(null);
-      audio.onerror = () => setPlayingVoiceId(null);
+      playPrimedAudio(primedAudio, sampleSrc, {
+        onEnded: () => {
+          setPlayingVoiceId(null);
+          voiceAudioRef.current = null;
+        },
+        onError: (errPlay) => {
+          console.warn('Voice sample playback failed:', errPlay);
+          setPlayingVoiceId(null);
+          setVoiceTtsError(`Could not play sample for ${voice.name}. Try "Generate TTS" right next to it.`);
+        }
+      });
+    } catch (err) {
+      console.warn('Sample resolution error:', err);
+      setLoadingSampleId(null);
+      setPlayingVoiceId(null);
+      try { primedAudio.pause(); } catch (_) {}
+      setVoiceTtsError(err?.message || `Sample unavailable for ${voice.name}.`);
     }
   };
 
@@ -371,25 +397,41 @@ export default function StudioLab({
     const cacheKey = `${voiceKey}_${currentVoiceSpeed}_${textToSpeak}`;
 
     if (voiceAudioCache[cacheKey]) {
-      if (voiceAudioRef.current) voiceAudioRef.current.pause();
+      if (voiceAudioRef.current) {
+        voiceAudioRef.current.pause();
+        voiceAudioRef.current = null;
+      }
       const cached = voiceAudioCache[cacheKey];
-      const audioSrc = typeof cached === 'string' && (cached.startsWith('http') || cached.startsWith('data:'))
+      const audioSrc = typeof cached === 'string' && (cached.startsWith('http') || cached.startsWith('blob:') || cached.startsWith('data:'))
         ? cached
-        : `data:${cached.mimeType || 'video/mp4'};base64,${cached.audio || cached}`;
-      const audio = voiceAudioRef.current || createPrimedAudio();
+        : (base64ToBlobUrl(cached.audio || cached, cached.mimeType || 'audio/mp4') || `data:audio/mp4;base64,${cached.audio || cached}`);
+      const audio = createPrimedAudio();
       voiceAudioRef.current = audio;
       setPlayingVoiceId(voice.id);
       audio.onloadedmetadata = () => {
-        setLastAudioDuration({ voiceId: voice.id, duration: audio.duration });
+        if (isFinite(audio.duration) && audio.duration > 0) {
+          setLastAudioDuration({ voiceId: voice.id, duration: audio.duration });
+        }
       };
       playPrimedAudio(audio, audioSrc, {
-        onEnded: () => setPlayingVoiceId(null),
-        onError: () => setPlayingVoiceId(null)
+        onEnded: () => {
+          setPlayingVoiceId(null);
+          voiceAudioRef.current = null;
+        },
+        onError: (errPlay) => {
+          console.warn('Cached TTS playback error:', errPlay);
+          setPlayingVoiceId(null);
+          setVoiceTtsError(errPlay?.message || 'Cached audio playback failed. Please try regenerating.');
+        }
       });
       return;
     }
 
     setVoiceTtsError(null);
+    if (voiceAudioRef.current) {
+      voiceAudioRef.current.pause();
+      voiceAudioRef.current = null;
+    }
     const primedAudio = createPrimedAudio();
     voiceAudioRef.current = primedAudio;
     setGeneratingVoiceId(voice.id);
@@ -406,13 +448,19 @@ export default function StudioLab({
         setVoiceAudioCache(prev => ({ ...prev, [cacheKey]: audioSrc }));
         setPlayingVoiceId(voice.id);
         primedAudio.onloadedmetadata = () => {
-          setLastAudioDuration({ voiceId: voice.id, duration: primedAudio.duration });
+          if (isFinite(primedAudio.duration) && primedAudio.duration > 0) {
+            setLastAudioDuration({ voiceId: voice.id, duration: primedAudio.duration });
+          }
         };
         playPrimedAudio(primedAudio, audioSrc, {
-          onEnded: () => setPlayingVoiceId(null),
+          onEnded: () => {
+            setPlayingVoiceId(null);
+            voiceAudioRef.current = null;
+          },
           onError: (errPlay) => {
             console.warn('Playback error:', errPlay);
             setPlayingVoiceId(null);
+            setVoiceTtsError(`Playback error for ${voice.name}. Please try clicking once more.`);
           }
         });
       } else {
@@ -655,15 +703,17 @@ export default function StudioLab({
     }
   };
 
-  // Render Subtitle Preview via json2video
+  // Render Real 1080x1920 Subtitle Clip natively via Zvid.io
   const handleRenderSubtitlePreview = async () => {
     setIsSubtitleRendering(true);
     setSubtitleRenderError(null);
-    setSubtitleRenderStatus('Initializing preview render...');
+    setSubtitleRenderStatus('Submitting Zvid.io kinetic subtitle job...');
     setRenderedSubtitleVideoUrl(null);
 
     const chosenVoice = voices.find(v => v.id === subtitleVoiceId) || voices[0];
     const authToken = getAuthToken();
+    const isDevanagari = /[\u0900-\u097F]/.test(subtitleCustomText || '');
+    const detectedLanguage = isDevanagari ? 'Hindi' : (/[\u0600-\u06FF]/.test(subtitleCustomText || '') ? 'Arabic' : 'English');
 
     try {
       const res = await fetch('/.netlify/functions/preview-subtitle', {
@@ -675,10 +725,11 @@ export default function StudioLab({
         body: JSON.stringify({
           subtitleSettings: currentSubtitleSettings,
           text: subtitleCustomText.substring(0, isEnforcedBilling ? maxPreviewChars : 520),
-          elevenLabsVoiceId: chosenVoice?.elevenLabsId || chosenVoice?.id || 'pNInz6obpgDQGcFmaJgB',
-          voiceId: chosenVoice?.id || 'adam',
-          language: 'Hinglish',
-          voiceSpeed: currentVoiceSpeed
+          voiceId: chosenVoice?.provider === 'azure' ? chosenVoice.id : (chosenVoice?.id || 'adam'),
+          elevenLabsVoiceId: chosenVoice?.provider === 'azure' ? '' : (chosenVoice?.elevenLabsId || chosenVoice?.id || 'pNInz6obpgDQGcFmaJgB'),
+          language: detectedLanguage,
+          voiceSpeed: currentVoiceSpeed,
+          backgroundColor: '#0F172A'
         })
       });
 
@@ -687,7 +738,7 @@ export default function StudioLab({
         updateStoredUserBilling(data.billing);
       }
       if (!res.ok || !data.success) {
-        throw new Error(data.message || data.error || 'Render failed');
+        throw new Error(data.message || data.error || 'Zvid render failed');
       }
 
       if (data.videoUrl) {
@@ -699,11 +750,11 @@ export default function StudioLab({
       if (data.project) {
         const projectId = data.project;
         const start = Date.now();
-        setSubtitleRenderStatus('Queued on Bang AI cloud renderer…');
+        setSubtitleRenderStatus(`Rendering natively on Zvid.io (${normalizeSubtitleStyle(currentSubtitleSettings.animation || currentSubtitleSettings.style).toUpperCase()})…`);
 
-        while (Date.now() - start < 150000) { // whisper transcription needs the headroom
-          await new Promise(r => setTimeout(r, 2500));
-          const pollRes = await fetch(`/.netlify/functions/preview-subtitle?project=${encodeURIComponent(projectId)}`, {
+        while (Date.now() - start < 150000) {
+          await new Promise(r => setTimeout(r, 2200));
+          const pollRes = await fetch(`/.netlify/functions/preview-subtitle?project=${encodeURIComponent(projectId)}&engine=zvid`, {
             headers: authToken ? { 'Authorization': `Bearer ${authToken}` } : undefined
           });
           const pollData = await pollRes.json();
@@ -714,14 +765,14 @@ export default function StudioLab({
             return;
           }
           if (pollData.status === 'error' || pollData.success === false) {
-            throw new Error(pollData.error || 'Render failed on cloud engine');
+            throw new Error(pollData.error || 'Render failed on Zvid.io engine');
           }
-          setSubtitleRenderStatus(`Rendering… ${Math.round((Date.now() - start) / 1000)}s`);
+          setSubtitleRenderStatus(`Zvid.io Rendering (1080×1920)… ${Math.round((Date.now() - start) / 1000)}s`);
         }
-        throw new Error('Subtitle render timed out after 150s. Please retry.');
+        throw new Error('Zvid subtitle render timed out after 150s. Please retry.');
       }
 
-      throw new Error(data.error || 'Bang AI render engine did not return a job id');
+      throw new Error(data.error || 'Zvid.io render engine did not return a job id');
     } catch (err) {
       setSubtitleRenderError(err.message || 'Network error rendering subtitles');
       setSubtitleRenderStatus(null);
@@ -1451,25 +1502,23 @@ export default function StudioLab({
 
                       {/* Compact Action Buttons with Min 38px Touch Targets */}
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        {voice.previewUrl && (
-                          <button type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handlePlayVoiceSample(e, voice);
-                            }}
-                            style={{
-                              flex: 1, background: isPlayingThis ? cardColor : 'var(--bg-input)',
-                              color: isPlayingThis ? '#000' : 'var(--text-primary)',
-                              border: `1px solid ${isPlayingThis ? cardColor : 'var(--border-subtle)'}`,
-                              borderRadius: '8px', padding: '7px 8px', fontSize: '11px',
-                              fontWeight: 700, cursor: 'pointer', display: 'flex',
-                              alignItems: 'center', justifyContent: 'center', gap: '4px',
-                              minHeight: '38px', touchAction: 'manipulation'
-                            }}>
-                            {isPlayingThis ? <Square size={11} fill="#000" /> : <Volume2 size={12} />}
-                            <span>{isPlayingThis ? 'Stop' : 'Sample'}</span>
-                          </button>
-                        )}
+                        <button type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handlePlayVoiceSample(e, voice);
+                          }}
+                          style={{
+                            flex: 1, background: isPlayingThis ? cardColor : 'var(--bg-input)',
+                            color: isPlayingThis ? '#000' : 'var(--text-primary)',
+                            border: `1px solid ${isPlayingThis ? cardColor : 'var(--border-subtle)'}`,
+                            borderRadius: '8px', padding: '7px 8px', fontSize: '11px',
+                            fontWeight: 700, cursor: 'pointer', display: 'flex',
+                            alignItems: 'center', justifyContent: 'center', gap: '4px',
+                            minHeight: '38px', touchAction: 'manipulation'
+                          }}>
+                          {loadingSampleId === voice.id ? <Loader2 size={11} className="animate-spin" /> : (isPlayingThis ? <Square size={11} fill="#000" /> : <Volume2 size={12} />)}
+                          <span>{loadingSampleId === voice.id ? 'Loading...' : (isPlayingThis ? 'Stop' : 'Sample')}</span>
+                        </button>
 
                         <button type="button"
                           onClick={(e) => {
@@ -1663,21 +1712,19 @@ export default function StudioLab({
 
                     {/* Action Buttons */}
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: 'auto', paddingTop: '8px', borderTop: '1px solid var(--border-subtle)' }}>
-                      {voice.previewUrl && (
-                        <button type="button" onClick={(e) => handlePlayVoiceSample(e, voice)}
-                          style={{
-                            flex: 1, background: isPlayingThis ? cardColor : 'var(--bg-input)',
-                            color: isPlayingThis ? '#000' : 'var(--text-primary)',
-                            border: `1px solid ${isPlayingThis ? cardColor : 'var(--border-subtle)'}`,
-                            borderRadius: '8px', padding: '6px 8px', fontSize: '11px',
-                            fontWeight: 700, cursor: 'pointer', display: 'flex',
-                            alignItems: 'center', justifyContent: 'center', gap: '4px',
-                            transition: 'all 0.15s ease'
-                          }}>
-                          {isPlayingThis ? <Square size={10} fill="#000" /> : <Volume2 size={11} />}
-                          <span>{isPlayingThis ? 'Stop' : 'Sample'}</span>
-                        </button>
-                      )}
+                      <button type="button" onClick={(e) => handlePlayVoiceSample(e, voice)}
+                        style={{
+                          flex: 1, background: isPlayingThis ? cardColor : 'var(--bg-input)',
+                          color: isPlayingThis ? '#000' : 'var(--text-primary)',
+                          border: `1px solid ${isPlayingThis ? cardColor : 'var(--border-subtle)'}`,
+                          borderRadius: '8px', padding: '6px 8px', fontSize: '11px',
+                          fontWeight: 700, cursor: 'pointer', display: 'flex',
+                          alignItems: 'center', justifyContent: 'center', gap: '4px',
+                          transition: 'all 0.15s ease'
+                        }}>
+                        {loadingSampleId === voice.id ? <Loader2 size={10} className="animate-spin" /> : (isPlayingThis ? <Square size={10} fill="#000" /> : <Volume2 size={11} />)}
+                        <span>{loadingSampleId === voice.id ? 'Loading...' : (isPlayingThis ? 'Stop' : 'Sample')}</span>
+                      </button>
 
                       <button type="button" onClick={(e) => handleGenerateTts(e, voice)}
                         disabled={!!generatingVoiceId}
@@ -2295,48 +2342,31 @@ export default function StudioLab({
                 )}
 
                 <div style={{
-                  background: '#000', borderRadius: '16px',
-                  border: '2px solid rgba(245,158,11,0.3)',
+                  background: '#05070e', borderRadius: '18px',
+                  border: '1.5px solid rgba(245,158,11,0.3)',
                   overflow: 'hidden', display: 'flex', flexDirection: 'column',
                   alignItems: 'center', justifyContent: 'center',
-                  minHeight: isMobile ? '320px' : '380px', position: 'relative', padding: isMobile ? '12px 8px' : '16px 12px'
+                  minHeight: isMobile ? '340px' : '420px', position: 'relative', padding: isMobile ? '14px 10px' : '18px 14px'
                 }}>
                   {isSubtitleRendering ? (
-                    <div style={{ padding: '40px', textAlign: 'center', color: '#fbbf24' }}>
-                      <Loader2 size={32} className="animate-spin" style={{ margin: '0 auto 14px' }} />
+                    <div style={{ padding: '40px 20px', textAlign: 'center', color: '#fbbf24' }}>
+                      <Loader2 size={34} className="animate-spin" style={{ margin: '0 auto 14px' }} />
                       <div style={{ fontSize: '14px', fontWeight: 800, marginBottom: '4px' }}>
-                        {subtitleRenderStatus || 'Rendering with Bang AI Studio...'}
+                        {subtitleRenderStatus || 'Rendering with Zvid.io 1080×1920 Engine...'}
                       </div>
                       <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                        Synthesizing voice & baking subtitle animations
-                      </div>
-                    </div>
-                  ) : renderedSubtitleVideoUrl ? (
-                    <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                      <video ref={subtitleVideoRef} src={renderedSubtitleVideoUrl}
-                        autoPlay loop controls playsInline
-                        style={{ width: '100%', maxHeight: '440px', objectFit: 'contain', borderRadius: '12px' }} />
-                      <div style={{
-                        width: '100%', padding: '10px 14px', background: 'rgba(0,0,0,0.85)',
-                        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                        borderTop: '1px solid rgba(255,255,255,0.1)', marginTop: '8px', borderRadius: '8px'
-                      }}>
-                        <span style={{ fontSize: '11px', color: '#34d399', fontWeight: 700 }}>
-                          ✅ Real Rendered MP4
-                        </span>
-                        <a href={renderedSubtitleVideoUrl} target="_blank" rel="noopener noreferrer"
-                          style={{ fontSize: '11px', color: '#fbbf24', display: 'flex', alignItems: 'center', gap: '4px', textDecoration: 'none' }}>
-                          <span>Open Clip</span>
-                          <ExternalLink size={11} />
-                        </a>
+                        Synthesizing voice &amp; burning native Zvid kinetic animations
                       </div>
                     </div>
                   ) : (
-                    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
                       <SubtitleLivePreview
                         subtitleSettings={currentSubtitleSettings}
                         text={subtitleCustomText}
-                        customFrameWidth={isMobile ? 220 : 270}
+                        customFrameWidth={isMobile ? 226 : 276}
+                        renderedVideoUrl={renderedSubtitleVideoUrl}
+                        onClearRenderedVideo={() => setRenderedSubtitleVideoUrl(null)}
+                        presetName={allSubtitlePresets.find(p => p.id === currentSubtitleSettings.presetId)?.name || ''}
                       />
                     </div>
                   )}

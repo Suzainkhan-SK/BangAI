@@ -1,8 +1,9 @@
 import React, { useState, useRef } from 'react';
 import { Type, Loader2, Play, Check, Palette, ChevronDown, ChevronUp } from 'lucide-react';
-import { SUBTITLE_STYLES, SUBTITLE_FONTS, SUBTITLE_POSITIONS, SUBTITLE_ANIMATIONS } from '../../data/subtitleStyles';
-import { normalizeSubtitleStyle, normalizeSubtitlePosition } from '../../lib/json2videoSubtitles';
+import { SUBTITLE_STYLES, SUBTITLE_FONTS, SUBTITLE_POSITIONS, SUBTITLE_ANIMATIONS, SLIDE_DIRECTIONS } from '../../data/subtitleStyles';
+import { normalizeSubtitleStyle, normalizeSubtitlePosition, normalizeHex6 } from '../../lib/json2videoSubtitles';
 import { useDesignStudioCatalog } from '../../hooks/useDesignStudioCatalog';
+import SubtitleLivePreview from '../Studio/SubtitleLivePreview';
 import { getAuthToken, updateStoredUserBilling } from '../../utils/authClient';
 
 export default function SubtitleStylePicker({ subtitleSettings, onSubtitleChange }) {
@@ -79,7 +80,7 @@ export default function SubtitleStylePicker({ subtitleSettings, onSubtitleChange
     onSubtitleChange(updated);
   };
 
-  // Generate real subtitle preview via json2video API
+  // Generate real 1080x1920 subtitle video clip natively via Zvid.io
   const handleRenderPreview = async () => {
     setIsRendering(true);
     setPreviewError(null);
@@ -95,7 +96,8 @@ export default function SubtitleStylePicker({ subtitleSettings, onSubtitleChange
         },
         body: JSON.stringify({
           subtitleSettings: settings,
-          text: 'This is how your viral subtitles will look in the final video. High retention and high energy!'
+          backgroundColor: '#0F172A',
+          text: 'This is how your viral Zvid subtitles will look in the final video. High retention and high energy!'
         })
       });
 
@@ -104,7 +106,7 @@ export default function SubtitleStylePicker({ subtitleSettings, onSubtitleChange
         updateStoredUserBilling(data.billing);
       }
       if (!res.ok || !data.success) {
-        throw new Error(data.message || data.error || 'Failed to render preview');
+        throw new Error(data.message || data.error || 'Failed to render Zvid subtitle preview');
       }
 
       if (data.videoUrl) {
@@ -116,9 +118,9 @@ export default function SubtitleStylePicker({ subtitleSettings, onSubtitleChange
         const projectId = data.project;
         const start = Date.now();
 
-        while (Date.now() - start < 45000) {
-          await new Promise(r => setTimeout(r, 2000));
-          const pollRes = await fetch(`/.netlify/functions/preview-subtitle?project=${encodeURIComponent(projectId)}`, {
+        while (Date.now() - start < 150000) {
+          await new Promise(r => setTimeout(r, 2200));
+          const pollRes = await fetch(`/.netlify/functions/preview-subtitle?project=${encodeURIComponent(projectId)}&engine=zvid`, {
             headers: authToken ? { 'Authorization': `Bearer ${authToken}` } : undefined
           });
           const pollData = await pollRes.json();
@@ -126,11 +128,11 @@ export default function SubtitleStylePicker({ subtitleSettings, onSubtitleChange
             setPreviewVideoUrl(pollData.videoUrl);
             return;
           }
-          if (pollData.status === 'error') {
-            throw new Error(pollData.error || 'Render failed');
+          if (pollData.status === 'error' || pollData.success === false) {
+            throw new Error(pollData.error || 'Zvid render failed');
           }
         }
-        throw new Error('Preview render timed out. Please retry.');
+        throw new Error('Zvid subtitle preview render timed out after 150s. Please retry.');
       }
     } catch (err) {
       setPreviewError(err.message || 'Network error');
@@ -159,9 +161,19 @@ export default function SubtitleStylePicker({ subtitleSettings, onSubtitleChange
             Subtitle Style Studio
           </span>
         </div>
-        <span className="badge-pill" style={{ background: 'rgba(245, 158, 11, 0.15)', color: '#fbbf24', border: '1px solid rgba(245, 158, 11, 0.3)', padding: '2px 8px', borderRadius: '20px', fontSize: '10px', fontWeight: 600 }}>
-          Real Preview
+        <span className="badge-pill" style={{ background: 'rgba(16, 185, 129, 0.14)', color: '#34d399', border: '1px solid rgba(16, 185, 129, 0.3)', padding: '2px 8px', borderRadius: '20px', fontSize: '10px', fontWeight: 700 }}>
+          Zvid 9:16 Native
         </span>
+      </div>
+
+      {/* Live Interactive 9:16 Zvid Simulation Canvas */}
+      <div style={{ display: 'flex', justifyContent: 'center', padding: '4px 0' }}>
+        <SubtitleLivePreview
+          subtitleSettings={settings}
+          text="Watch how these Zvid animated captions look live!"
+          customFrameWidth={195}
+          compact
+        />
       </div>
 
       {/* Preset Style Cards */}
@@ -267,6 +279,25 @@ export default function SubtitleStylePicker({ subtitleSettings, onSubtitleChange
             </select>
           </div>
 
+          {settings.animation === 'slide' && (
+            <div>
+              <label style={{ fontSize: '10px', color: 'var(--text-muted)', marginBottom: '3px', display: 'block' }}>Slide Direction</label>
+              <select
+                value={settings.direction || 'up'}
+                onChange={(e) => handleSettingChange('direction', e.target.value)}
+                style={{
+                  width: '100%', background: 'rgba(255, 255, 255, 0.05)',
+                  border: '1px solid var(--border-subtle)', borderRadius: '6px',
+                  padding: '5px 8px', color: '#ffffff', fontSize: '11px', outline: 'none', cursor: 'pointer'
+                }}
+              >
+                {SLIDE_DIRECTIONS.map(d => (
+                  <option key={d.id} value={d.id} style={{ background: '#1a1a2e' }}>{d.icon} {d.name}</option>
+                ))}
+              </select>
+            </div>
+          )}
+
           {/* Font Family */}
           <div>
             <label style={{ fontSize: '10px', color: 'var(--text-muted)', marginBottom: '3px', display: 'block' }}>Font Family</label>
@@ -310,8 +341,18 @@ export default function SubtitleStylePicker({ subtitleSettings, onSubtitleChange
             <ColorPicker label="Word Color" value={settings.wordColor} onChange={(v) => handleSettingChange('wordColor', v)} />
             <ColorPicker label="Line Color" value={settings.lineColor} onChange={(v) => handleSettingChange('lineColor', v)} />
             <ColorPicker label="Outline Color" value={settings.outlineColor} onChange={(v) => handleSettingChange('outlineColor', v)} />
-            <ColorPicker label="Box Color" value={settings.boxColor} onChange={(v) => handleSettingChange('boxColor', v)} />
+            <ColorPicker label="Pill Highlight" value={normalizeHex6(settings.activeWordBackground, '#16A34A')} onChange={(v) => handleSettingChange('activeWordBackground', v)} />
+            <ColorPicker label="Box Color" value={normalizeHex6(settings.boxColor, '#000000')} onChange={(v) => handleSettingChange('boxColor', v)} />
           </div>
+          {(settings.activeWordBackground || settings.boxColor) && (
+            <button
+              type="button"
+              onClick={() => onSubtitleChange({ ...settings, activeWordBackground: '', boxColor: '', backgroundOpacity: 0 })}
+              style={{ fontSize: '10px', color: '#f87171', background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.25)', borderRadius: '6px', padding: '4px 8px', cursor: 'pointer', fontWeight: 700 }}
+            >
+              Clear Background &amp; Pill Boxes
+            </button>
+          )}
 
           {/* Outline Width */}
           <div>
@@ -390,12 +431,12 @@ export default function SubtitleStylePicker({ subtitleSettings, onSubtitleChange
         {isRendering ? (
           <>
             <Loader2 size={14} className="spin-animation" />
-            Rendering Live Subtitle Preview...
+            Rendering via Zvid.io...
           </>
         ) : (
           <>
             <Play size={14} />
-            Generate Real Subtitle Preview
+            Render Zvid Live Video Clip
           </>
         )}
       </button>
@@ -413,12 +454,12 @@ export default function SubtitleStylePicker({ subtitleSettings, onSubtitleChange
             src={previewVideoUrl}
             autoPlay
             loop
-            muted
+            controls
             playsInline
-            style={{ width: '100%', display: 'block', maxHeight: '200px', objectFit: 'contain' }}
+            style={{ width: '100%', display: 'block', maxHeight: '240px', objectFit: 'contain' }}
           />
-          <div style={{ padding: '6px 10px', fontSize: '9px', color: 'var(--text-muted)', textAlign: 'center' }}>
-            ✅ Real Bang AI rendered preview
+          <div style={{ padding: '6px 10px', fontSize: '9.5px', color: '#34d399', fontWeight: 700, textAlign: 'center' }}>
+            ✅ Rendered natively with Zvid.io (1080×1920)
           </div>
         </div>
       )}

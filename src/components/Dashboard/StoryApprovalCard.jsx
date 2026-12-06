@@ -51,11 +51,12 @@ import {
 } from '../../data/voices';
 import { useVoiceCatalog } from '../../hooks/useVoiceCatalog';
 import { useDesignStudioCatalog } from '../../hooks/useDesignStudioCatalog';
-import { SUBTITLE_STYLES, SUBTITLE_FONTS, SUBTITLE_POSITIONS, resolveSubtitleConfig } from '../../data/subtitleStyles';
+import { SUBTITLE_STYLES, SUBTITLE_FONTS, SUBTITLE_POSITIONS, SUBTITLE_ANIMATIONS, SLIDE_DIRECTIONS, resolveSubtitleConfig } from '../../data/subtitleStyles';
+import SubtitleLivePreview from '../Studio/SubtitleLivePreview';
 import { MUSIC_TRACKS, MUSIC_MOODS, DEFAULT_MUSIC_ID, resolveMusicId, getMusicTrackById, PLAYABLE_TRACK_COUNT } from '../../data/musicTracks';
 import { useBreakpoint } from '../../hooks/useMediaQuery';
-import { ensureCamelCaseSubtitles, normalizeSubtitleStyle, normalizeSubtitlePosition } from '../../lib/json2videoSubtitles';
-import { synthesizeVoicePreview, createPrimedAudio, playPrimedAudio } from '../../lib/voicePreview';
+import { ensureCamelCaseSubtitles, normalizeSubtitleStyle, normalizeSubtitlePosition, normalizeHex6 } from '../../lib/json2videoSubtitles';
+import { synthesizeVoicePreview, fetchVoiceSampleAudio, createPrimedAudio, playPrimedAudio } from '../../lib/voicePreview';
 import { getAuthToken } from '../../utils/authClient';
 
 // Canonical Preset Definitions for Story Brief (Stage 1)
@@ -326,6 +327,7 @@ export default function StoryApprovalCard({
 
   // Audio Playback states for Voice Previews
   const [playingVoiceSampleId, setPlayingVoiceSampleId] = useState(null);
+  const [loadingVoiceSampleId, setLoadingVoiceSampleId] = useState(null);
   const [playingMusicId, setPlayingMusicId] = useState(null);
 
   // ─── 5-SCENE ADVANCED VOICE AUDITION & PLAYER STATE ──────────────
@@ -595,26 +597,46 @@ export default function StoryApprovalCard({
   };
 
   // ─── AUDIO PLAYBACK HANDLERS ─────────────────────────────────────
-  const handlePlayVoiceSample = (e, voice) => {
+  const handlePlayVoiceSample = async (e, voice) => {
     e.stopPropagation();
-    if (playingVoiceSampleId === voice.id) {
+    if (playingVoiceSampleId === voice.id || loadingVoiceSampleId === voice.id) {
       if (audioPlayerRef.current) {
         audioPlayerRef.current.pause();
         audioPlayerRef.current = null;
       }
       setPlayingVoiceSampleId(null);
+      setLoadingVoiceSampleId(null);
       return;
     }
 
-    if (audioPlayerRef.current) audioPlayerRef.current.pause();
+    if (audioPlayerRef.current) {
+      audioPlayerRef.current.pause();
+      audioPlayerRef.current = null;
+    }
 
-    if (voice.previewUrl) {
-      const audio = new Audio(voice.previewUrl);
-      audioPlayerRef.current = audio;
+    const primed = createPrimedAudio();
+    audioPlayerRef.current = primed;
+    setLoadingVoiceSampleId(voice.id);
+
+    try {
+      const sampleSrc = await fetchVoiceSampleAudio(voice, { speed: Number(voiceSpeed) || 1.05 });
+      if (!sampleSrc) throw new Error('Sample audio unavailable');
+      setLoadingVoiceSampleId(null);
       setPlayingVoiceSampleId(voice.id);
-      audio.play().catch(() => setPlayingVoiceSampleId(null));
-      audio.onended = () => setPlayingVoiceSampleId(null);
-      audio.onerror = () => setPlayingVoiceSampleId(null);
+      playPrimedAudio(primed, sampleSrc, {
+        onEnded: () => {
+          setPlayingVoiceSampleId(null);
+          audioPlayerRef.current = null;
+        },
+        onError: () => {
+          setPlayingVoiceSampleId(null);
+          audioPlayerRef.current = null;
+        }
+      });
+    } catch (_) {
+      setLoadingVoiceSampleId(null);
+      setPlayingVoiceSampleId(null);
+      try { primed.pause(); } catch (__) {}
     }
   };
 
@@ -685,7 +707,8 @@ function splitPitchTextIntoChunks(text, maxChars = 480) {
     // Check if full pitch is already in cache
     const fullCacheKey = `pitch_${chosenVoice.elevenLabsId || chosenVoice.id}_${voiceSpeed}_${pitchText.length}_${pitchText.substring(0, 40)}`;
     if (sceneAudioMap[fullCacheKey]) {
-      const audio = audioPlayerRef.current || createPrimedAudio();
+      if (audioPlayerRef.current) audioPlayerRef.current.pause();
+      const audio = createPrimedAudio();
       audioPlayerRef.current = audio;
       setIsPitchPlaying(true);
       playPrimedAudio(audio, sceneAudioMap[fullCacheKey], {
@@ -1058,7 +1081,7 @@ function splitPitchTextIntoChunks(text, maxChars = 480) {
     }
   }, [voiceVolume]);
 
-  // Render Real Subtitle Preview Video
+  // Render Real 1080x1920 Subtitle Clip natively via Zvid.io
   const handleRenderSubtitlePreview = async () => {
     setIsSubtitleRendering(true);
     setSubtitlePreviewError(null);
@@ -1066,10 +1089,10 @@ function splitPitchTextIntoChunks(text, maxChars = 480) {
 
     const sampleText = effectiveScenes && effectiveScenes[0]?.voiceoverText
       ? effectiveScenes[0].voiceoverText.substring(0, 140)
-      : (story.viralHook || 'Watch how these subtitles boost retention by 300%!');
+      : (story.viralHook || 'Watch how these Zvid subtitles boost retention by 300%!');
 
     const chosenVoice = selectedVoiceObj;
-
+    const isAzureV = chosenVoice?.provider === 'azure' || /^[a-z]{2,3}-[A-Z]{2,}-.*Neural$/i.test(chosenVoice?.id || '');
     const authToken = getAuthToken();
 
     try {
@@ -1083,13 +1106,15 @@ function splitPitchTextIntoChunks(text, maxChars = 480) {
           subtitleSettings: selectedSubtitleSettings,
           text: sampleText,
           voiceId: chosenVoice?.id || 'adam',
-          elevenLabsVoiceId: chosenVoice?.elevenLabsId || ''
+          elevenLabsVoiceId: isAzureV ? '' : (chosenVoice?.elevenLabsId || ''),
+          language: threadLanguage || '',
+          backgroundColor: '#0F172A'
         })
       });
 
       const data = await res.json();
       if (!data.success) {
-        throw new Error(data.message || data.error || 'Failed to initiate subtitle render');
+        throw new Error(data.message || data.error || 'Failed to initiate Zvid subtitle render');
       }
 
       if (data.videoUrl) {
@@ -1101,9 +1126,9 @@ function splitPitchTextIntoChunks(text, maxChars = 480) {
         const projectId = data.project;
         const start = Date.now();
 
-        while (Date.now() - start < 120000) {
-          await new Promise(r => setTimeout(r, 2000));
-          const pollRes = await fetch(`/.netlify/functions/preview-subtitle?project=${encodeURIComponent(projectId)}`, {
+        while (Date.now() - start < 150000) {
+          await new Promise(r => setTimeout(r, 2200));
+          const pollRes = await fetch(`/.netlify/functions/preview-subtitle?project=${encodeURIComponent(projectId)}&engine=zvid`, {
             headers: authToken ? { Authorization: `Bearer ${authToken}` } : undefined
           });
           const pollData = await pollRes.json();
@@ -1111,14 +1136,14 @@ function splitPitchTextIntoChunks(text, maxChars = 480) {
             setSubtitlePreviewVideoUrl(pollData.videoUrl);
             return;
           }
-          if (pollData.status === 'error') {
-            throw new Error(pollData.error || 'Render failed on cloud engine');
+          if (pollData.status === 'error' || pollData.success === false) {
+            throw new Error(pollData.error || 'Render failed on Zvid engine');
           }
         }
-        throw new Error('Subtitle render timed out. Please retry.');
+        throw new Error('Zvid subtitle render timed out after 150s. Please retry.');
       }
     } catch (err) {
-      setSubtitlePreviewError(err.message || 'Error communicating with subtitle renderer');
+      setSubtitlePreviewError(err.message || 'Error communicating with Zvid subtitle renderer');
     } finally {
       setIsSubtitleRendering(false);
     }
@@ -1854,28 +1879,26 @@ function splitPitchTextIntoChunks(text, maxChars = 480) {
                         </div>
 
                         <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
-                          {voice.previewUrl && (
-                            <button
-                              type="button"
-                              onClick={(e) => handlePlayVoiceSample(e, voice)}
-                              style={{
-                                background: isPlaying ? cardColor : 'var(--bg-input)',
-                                color: isPlaying ? '#000' : 'var(--text-primary)',
-                                border: '1px solid var(--border-subtle)',
-                                borderRadius: '6px',
-                                padding: '4px 8px',
-                                fontSize: '10px',
-                                fontWeight: 700,
-                                cursor: 'pointer',
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: '3px'
-                              }}
-                            >
-                              {isPlaying ? <Square size={9} fill="#000" /> : <Play size={9} />}
-                              <span>{isPlaying ? 'Stop' : 'Sample'}</span>
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            onClick={(e) => handlePlayVoiceSample(e, voice)}
+                            style={{
+                              background: isPlaying ? cardColor : 'var(--bg-input)',
+                              color: isPlaying ? '#000' : 'var(--text-primary)',
+                              border: '1px solid var(--border-subtle)',
+                              borderRadius: '6px',
+                              padding: '4px 8px',
+                              fontSize: '10px',
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '3px'
+                            }}
+                          >
+                            {loadingVoiceSampleId === voice.id ? <RefreshCw size={9} className="animate-spin" /> : (isPlaying ? <Square size={9} fill="#000" /> : <Play size={9} />)}
+                            <span>{loadingVoiceSampleId === voice.id ? 'Wait' : (isPlaying ? 'Stop' : 'Sample')}</span>
+                          </button>
                           {isSelected && (
                             <div style={{
                               width: '18px',
@@ -1932,72 +1955,25 @@ function splitPitchTextIntoChunks(text, maxChars = 480) {
           {/* TAB 2: SUBTITLES */}
           {activeMediaTab === 'subtitles' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              {/* 1. Live Animated Kinetic Subtitle Screen Preview (0ms delay) */}
+              {/* 1. Authentic 9:16 Zvid Simulation & MP4 Preview */}
               <div style={{
-                background: 'radial-gradient(ellipse at center, #18181b 0%, #09090b 100%)',
+                background: 'radial-gradient(ellipse at center, #111827 0%, #05070e 100%)',
                 border: '1.5px solid var(--border-subtle)',
                 borderRadius: '14px',
-                padding: '28px 20px',
+                padding: '16px',
                 display: 'flex',
                 flexDirection: 'column',
                 alignItems: 'center',
-                justifyContent: (selectedSubtitleSettings.position === 'top-center' || selectedSubtitleSettings.position === 'mid-top-center') ? 'flex-start' : ((selectedSubtitleSettings.position === 'mid-bottom-center' || selectedSubtitleSettings.position === 'bottom-center') ? 'flex-end' : 'center'),
-                minHeight: '130px',
-                position: 'relative',
-                overflow: 'hidden',
-                boxShadow: 'inset 0 0 30px rgba(0,0,0,0.9)'
+                gap: '10px'
               }}>
-                <div style={{
-                  position: 'absolute',
-                  top: '8px',
-                  left: '12px',
-                  fontSize: '9.5px',
-                  fontWeight: 800,
-                  color: 'rgba(255,255,255,0.4)',
-                  letterSpacing: '0.05em',
-                  textTransform: 'uppercase',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '4px'
-                }}>
-                  <span>⚡ Instant Live Kinetic Subtitle Simulation</span>
-                </div>
-
-                <div style={{
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  justifyContent: 'center',
-                  alignItems: 'center',
-                  gap: '8px 10px',
-                  maxWidth: '90%',
-                  textAlign: 'center'
-                }}>
-                  {['WATCH', 'HOW', 'THESE', 'VIRAL', 'SUBTITLES', 'BOOST', 'RETENTION'].map((word, idx) => {
-                    const isCurrent = idx === activeSubtitleWordIndex;
-                    const formattedWord = selectedSubtitleSettings.allCaps ? word.toUpperCase() : word.toLowerCase();
-                    return (
-                      <span
-                        key={idx}
-                        style={{
-                          fontFamily: selectedSubtitleSettings.fontFamily || 'Montserrat',
-                          fontWeight: 900,
-                          fontSize: `${Math.round((selectedSubtitleSettings.fontSize || 78) * 0.28)}px`,
-                          color: isCurrent ? (selectedSubtitleSettings.wordColor || '#FFE600') : (selectedSubtitleSettings.lineColor || '#FFFFFF'),
-                          textShadow: `0 0 6px ${selectedSubtitleSettings.outlineColor || '#000000'}, 0 3px 6px rgba(0,0,0,0.9)`,
-                          WebkitTextStroke: `${Math.max(1, Math.round((selectedSubtitleSettings.outlineWidth || 8) * 0.15))}px ${selectedSubtitleSettings.outlineColor || '#000000'}`,
-                          background: (isCurrent && selectedSubtitleSettings.boxColor) ? selectedSubtitleSettings.boxColor : 'transparent',
-                          padding: (isCurrent && selectedSubtitleSettings.boxColor) ? '3px 8px' : '0',
-                          borderRadius: selectedSubtitleSettings.boxColor ? '5px' : '0',
-                          transform: isCurrent ? 'scale(1.14)' : 'scale(1)',
-                          transition: 'all 0.12s ease',
-                          lineHeight: 1.2
-                        }}
-                      >
-                        {formattedWord}
-                      </span>
-                    );
-                  })}
-                </div>
+                <SubtitleLivePreview
+                  subtitleSettings={selectedSubtitleSettings}
+                  text={(effectiveScenes && effectiveScenes[0]?.voiceoverText ? effectiveScenes[0].voiceoverText.substring(0, 120) : '') || story.viralHook || 'Watch how Zvid animated subtitles skyrocket retention!'}
+                  customFrameWidth={isMobile ? 200 : 230}
+                  renderedVideoUrl={subtitlePreviewVideoUrl}
+                  onClearRenderedVideo={() => setSubtitlePreviewVideoUrl(null)}
+                  presetName={(allSubtitlePresets?.length ? allSubtitlePresets : SUBTITLE_STYLES).find(p => p.id === selectedSubtitleSettings.presetId)?.name || ''}
+                />
               </div>
 
               {/* Top YouTuber Preset Cards Grid */}
@@ -2176,34 +2152,41 @@ function splitPitchTextIntoChunks(text, maxChars = 480) {
                 </div>
               </div>
 
-              {/* Render Real Subtitle Preview Action */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  onClick={handleRenderSubtitlePreview}
-                  disabled={isSubtitleRendering}
-                  style={{
-                    background: isSubtitleRendering ? 'rgba(245,158,11,0.1)' : 'linear-gradient(135deg, #f59e0b, #d97706)',
-                    border: 'none', borderRadius: '8px', padding: '8px 16px',
-                    color: isSubtitleRendering ? '#f59e0b' : '#000',
-                    fontSize: '11.5px', fontWeight: 800, cursor: isSubtitleRendering ? 'not-allowed' : 'pointer',
-                    display: 'flex', alignItems: 'center', gap: '6px'
-                  }}
-                >
-                  {isSubtitleRendering ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} fill="#000" />}
-                  <span>{isSubtitleRendering ? 'Rendering Live Preview...' : 'Render Live Subtitle Preview Video'}</span>
-                </button>
-
-                {subtitlePreviewVideoUrl && (
-                  <a
-                    href={subtitlePreviewVideoUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    style={{ fontSize: '11px', color: '#34d399', display: 'flex', alignItems: 'center', gap: '4px', textDecoration: 'none', fontWeight: 700 }}
+              {/* Render Real Zvid Subtitle Preview Action */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    onClick={handleRenderSubtitlePreview}
+                    disabled={isSubtitleRendering}
+                    style={{
+                      background: isSubtitleRendering ? 'rgba(245,158,11,0.1)' : 'linear-gradient(135deg, #f59e0b, #d97706)',
+                      border: 'none', borderRadius: '8px', padding: '8px 16px',
+                      color: isSubtitleRendering ? '#f59e0b' : '#000',
+                      fontSize: '11.5px', fontWeight: 800, cursor: isSubtitleRendering ? 'not-allowed' : 'pointer',
+                      display: 'flex', alignItems: 'center', gap: '6px'
+                    }}
                   >
-                    <span>✓ Preview MP4 Ready (Open Video)</span>
-                    <ExternalLink size={12} />
-                  </a>
+                    {isSubtitleRendering ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} fill="#000" />}
+                    <span>{isSubtitleRendering ? 'Rendering Zvid 1080×1920 Preview...' : 'Render Live Zvid Subtitle Video'}</span>
+                  </button>
+
+                  {subtitlePreviewVideoUrl && (
+                    <a
+                      href={subtitlePreviewVideoUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ fontSize: '11px', color: '#34d399', display: 'flex', alignItems: 'center', gap: '4px', textDecoration: 'none', fontWeight: 700 }}
+                    >
+                      <span>✓ Zvid 1080×1920 MP4 Ready (Open Video)</span>
+                      <ExternalLink size={12} />
+                    </a>
+                  )}
+                </div>
+                {subtitlePreviewError && (
+                  <div style={{ fontSize: '11px', color: '#f87171', fontWeight: 600 }}>
+                    ⚠️ {subtitlePreviewError}
+                  </div>
                 )}
               </div>
             </div>

@@ -44,6 +44,16 @@ import { handler as chatHandler, BANG_AI_MODELS } from './chat.js';
 import { handler as listVoicesHandler } from './list-voices.js';
 import { handler as searchMusicHandler } from './search-music.js';
 import { handler as uploadMusicHandler } from './upload-music.js';
+import { handler as previewVoiceHandler } from './preview-voice.js';
+import { handler as previewSubtitleHandler } from './preview-subtitle.js';
+import {
+  SUBTITLE_STYLES,
+  SUBTITLE_FONTS,
+  SUBTITLE_POSITIONS,
+  SUBTITLE_ANIMATIONS,
+  SLIDE_DIRECTIONS
+} from '../../src/data/subtitleStyles.js';
+import { normalizeSubtitleStyle, normalizeSubtitlePosition, normalizeHex6 } from '../../src/lib/json2videoSubtitles.js';
 
 function resolveOrigin(event) {
   const proto = String(event.headers?.['x-forwarded-proto'] || 'https').split(',')[0].trim();
@@ -81,6 +91,9 @@ const STATIC_ROUTES = {
   '/models': { methods: ['GET'], requiredScope: 'read' },
   '/templates': { methods: ['GET'], requiredScope: 'read' },
   '/voices': { methods: ['GET'], requiredScope: 'read' },
+  '/voices/preview': { methods: ['GET', 'POST'], requiredScope: 'read' },
+  '/subtitles/presets': { methods: ['GET'], requiredScope: 'read' },
+  '/subtitles/preview': { methods: ['GET', 'POST'], requiredScope: 'templates' },
   '/music': { methods: ['GET'], requiredScope: 'read' },
   '/channels': { methods: ['GET'], requiredScope: 'read' },
   '/credits/estimate': { methods: ['POST'], requiredScope: 'read' },
@@ -106,9 +119,11 @@ function matchRouteSpec(route, method = 'GET') {
   }
   const voicePreviewMatch = route.match(/^\/voices\/([^/]+)\/preview$/);
   if (voicePreviewMatch) {
+    const reqMethod = String(method || 'GET').toUpperCase();
     return {
-      methods: ['GET'],
-      isPublic: true,
+      methods: ['GET', 'POST'],
+      isPublic: reqMethod === 'GET',
+      requiredScope: 'read',
       dynamic: 'voice_preview',
       voiceId: decodeURIComponent(voicePreviewMatch[1])
     };
@@ -184,7 +199,7 @@ function loadFullVoicesCatalog() {
       voiceId: String(v.voice_id || v.voiceId || v.id || '').trim(),
       slug: v.slug || v.id || '',
       name: sanitizeVendorBrand(v.name || v.id || ''),
-      provider: v.provider || 'elevenlabs',
+      provider: v.provider === 'azure' ? 'azure' : 'studio',
       tier: v.tier || 'pro',
       category: v.category || 'general',
       gender: v.gender || 'unknown',
@@ -193,7 +208,8 @@ function loadFullVoicesCatalog() {
       age: v.age || 'adult',
       description: sanitizeVendorBrand(v.description || `${v.name || v.id} (${v.language || 'Multilingual'})`),
       useCase: v.useCase || 'Shorts Narration',
-      previewEndpoint: v.id ? `/api/v1/voices/${encodeURIComponent(v.id)}/preview` : null
+      previewEndpoint: v.id ? `/api/v1/voices/${encodeURIComponent(v.id)}/preview` : null,
+      synthesizeEndpoint: '/api/v1/voices/preview'
     }));
   } catch {
     cachedFullVoicesBuild = [];
@@ -235,12 +251,23 @@ async function getCatalogSnapshot(auth = null, { includeVoices = false } = {}) {
   }
 
   const voices = includeVoices ? await getVoicesListCached() : [];
+  const subtitlePresets = SUBTITLE_STYLES.map(p => ({
+    id: p.id,
+    name: p.name,
+    badge: p.badge,
+    tier: p.tier,
+    description: sanitizeVendorBrand(p.description || ''),
+    animation: normalizeSubtitleStyle(p.animation || p.style),
+    fontFamily: p.fontFamily,
+    position: normalizeSubtitlePosition(p.position)
+  }));
   return {
     thumbConfig: visionEntry.thumbConfig,
     templates,
     visionModels: visionEntry.visionModels,
     chatModels,
     voices,
+    subtitlePresets,
     internalToPublic: visionEntry.internalToPublic
   };
 }
@@ -776,7 +803,10 @@ async function executeAuthenticatedRoute({
     if (g) voices = voices.filter(v => String(v.gender).toLowerCase() === g);
     if (a) voices = voices.filter(v => String(v.accent).toLowerCase().includes(a));
     if (l) voices = voices.filter(v => String(v.language || '').toLowerCase().includes(l));
-    if (p) voices = voices.filter(v => String(v.provider || '').toLowerCase() === p);
+    if (p) {
+      const pNorm = p === 'elevenlabs' ? 'studio' : p;
+      voices = voices.filter(v => String(v.provider || '').toLowerCase() === pNorm || String(v.provider || '').toLowerCase() === p);
+    }
     if (t) voices = voices.filter(v => String(v.tier || '').toLowerCase() === t);
     if (q) {
       voices = voices.filter(v =>
@@ -801,6 +831,208 @@ async function executeAuthenticatedRoute({
         voices: sliced
       }
     };
+  }
+
+  // ── 5b) GET /api/v1/subtitles/presets ───────────────────────────────────
+  if (method === 'GET' && route === '/subtitles/presets') {
+    const [settingsDoc, customSubDocs] = await Promise.all([
+      db.collection('platform_settings').findOne({ _id: 'design_studio' }).catch(() => null),
+      db.collection('design_studio_subtitles').find({}).sort({ featured: -1, createdAt: -1 }).toArray().catch(() => [])
+    ]);
+    const disabledIds = new Set(Array.isArray(settingsDoc?.disabledSubtitleIds) ? settingsDoc.disabledSubtitleIds : []);
+    const mergedMap = new Map();
+    for (const p of SUBTITLE_STYLES) {
+      mergedMap.set(p.id, { ...p, isCustom: false });
+    }
+    for (const c of customSubDocs) {
+      if (c?.id) {
+        mergedMap.set(c.id, { ...SUBTITLE_STYLES[0], ...c, isCustom: true });
+      }
+    }
+    const presets = Array.from(mergedMap.values())
+      .filter(p => !disabledIds.has(p.id))
+      .map(p => ({
+        id: p.id,
+        name: sanitizeVendorBrand(p.name || p.id),
+        badge: sanitizeVendorBrand(p.badge || ''),
+        tier: p.tier || 'free',
+        description: sanitizeVendorBrand(p.description || ''),
+        animation: normalizeSubtitleStyle(p.animation || p.style),
+        direction: p.direction || 'up',
+        fontFamily: p.fontFamily || 'Poppins',
+        fontSize: Number(p.fontSize || 76),
+        wordColor: normalizeHex6(p.wordColor, '#FFE600'),
+        lineColor: normalizeHex6(p.lineColor, '#FFFFFF'),
+        outlineColor: normalizeHex6(p.outlineColor, '#000000'),
+        outlineWidth: Number(p.outlineWidth ?? 8),
+        boxColor: p.boxColor ? normalizeHex6(p.boxColor, '#000000') : '',
+        backgroundOpacity: Number(p.backgroundOpacity ?? 0),
+        activeWordBackground: p.activeWordBackground ? normalizeHex6(p.activeWordBackground, '#16A34A') : '',
+        activeWordRadius: Number(p.activeWordRadius ?? 8),
+        position: normalizeSubtitlePosition(p.position),
+        allCaps: p.allCaps !== false,
+        maxWordsPerLine: Number(p.maxWordsPerLine || 3),
+        isCustom: Boolean(p.isCustom)
+      }));
+
+    return {
+      statusCode: 200,
+      headers: rateHeaders,
+      parsed: {
+        success: true,
+        total: presets.length,
+        presets,
+        animations: SUBTITLE_ANIMATIONS.map(a => ({ id: a.id, name: a.name, badge: a.badge, desc: sanitizeVendorBrand(a.desc || '') })),
+        fonts: SUBTITLE_FONTS.map(f => ({ id: f.id, family: f.family, name: f.name, tag: f.tag, supportsDevanagari: f.supportsDevanagari })),
+        positions: SUBTITLE_POSITIONS.map(p => ({ id: p.id, value: p.value, name: p.name })),
+        slideDirections: SLIDE_DIRECTIONS
+      }
+    };
+  }
+
+  // ── 5c) POST / GET /api/v1/subtitles/preview ─────────────────────────────
+  if (route === '/subtitles/preview') {
+    if (method === 'GET') {
+      const jobId = String(query.jobId || query.project || '').trim();
+      if (!jobId) {
+        return errResp(400, { error: 'MISSING_JOB_ID', message: 'Query parameter "jobId" is required.' });
+      }
+      const out = await delegateToHandler(previewSubtitleHandler, {
+        method: 'GET',
+        token: auth.internalToken,
+        query: { project: jobId }
+      });
+      if (out.statusCode >= 400 || out.parsed?.success === false) {
+        return errResp(out.statusCode || 400, out.parsed || { error: 'SUBTITLE_PREVIEW_FAILED' }, out.statusCode >= 500);
+      }
+      return {
+        statusCode: 200,
+        headers: rateHeaders,
+        parsed: {
+          success: true,
+          jobId: out.parsed.project || jobId,
+          engine: 'bang_kinetic_v2',
+          status: out.parsed.status === 'done' ? 'COMPLETED' : 'PROCESSING',
+          videoUrl: out.parsed.videoUrl || null,
+          duration: out.parsed.duration || null,
+          width: 1080,
+          height: 1920
+        }
+      };
+    }
+
+    if (method === 'POST') {
+      let resolvedSubSettings = body.subtitleSettings && typeof body.subtitleSettings === 'object' ? { ...body.subtitleSettings } : null;
+      if (!resolvedSubSettings) {
+        const styleId = String(body.subtitleStyle || body.presetId || 'mrbeast-viral').trim();
+        const presetMatch = SUBTITLE_STYLES.find(s => s.id === styleId) || SUBTITLE_STYLES[0];
+        resolvedSubSettings = { ...presetMatch };
+      }
+      const voiceSpec = body.voiceId ? await resolveVoiceSpecAsync(body.voiceId).catch(() => null) : null;
+      const out = await delegateToHandler(previewSubtitleHandler, {
+        method: 'POST',
+        token: auth.internalToken,
+        body: {
+          subtitleSettings: resolvedSubSettings,
+          text: String(body.text || body.sampleText || 'Watch how kinetic subtitles boost short-form viewer retention!').trim(),
+          voiceId: body.voiceId || 'adam',
+          elevenLabsVoiceId: voiceSpec?.provider === 'azure' ? '' : (voiceSpec?.resolvedId || body.elevenLabsVoiceId || ''),
+          language: body.language || '',
+          voiceSpeed: body.voiceSpeed || 1.1,
+          backgroundColor: body.backgroundColor || '#0F172A'
+        }
+      });
+      if (out.statusCode >= 400 || !out.parsed?.success) {
+        return errResp(out.statusCode || 400, out.parsed || { error: 'SUBTITLE_PREVIEW_FAILED' }, out.statusCode >= 500);
+      }
+      return {
+        statusCode: 200,
+        headers: rateHeaders,
+        parsed: {
+          success: true,
+          jobId: out.parsed.project || null,
+          engine: 'bang_kinetic_v2',
+          status: out.parsed.videoUrl ? 'COMPLETED' : 'PROCESSING',
+          videoUrl: out.parsed.videoUrl || null,
+          statusEndpoint: out.parsed.project ? `/api/v1/subtitles/preview?jobId=${encodeURIComponent(out.parsed.project)}` : null,
+          billing: out.parsed.billing || null
+        }
+      };
+    }
+  }
+
+  // ── 5d) POST / GET /api/v1/voices/preview & POST /api/v1/voices/:id/preview
+  if (route === '/voices/preview' || routeSpec?.dynamic === 'voice_preview') {
+    const targetVoiceId = String(routeSpec?.voiceId || body.voiceId || query.voiceId || '').trim();
+    if (method === 'GET') {
+      const proj = String(query.project || query.jobId || '').trim();
+      if (!proj) {
+        return errResp(400, { error: 'MISSING_PROJECT', message: 'Query parameter "project" or "jobId" is required.' });
+      }
+      const out = await delegateToHandler(previewVoiceHandler, {
+        method: 'GET',
+        token: auth.internalToken,
+        query: { project: proj }
+      });
+      if (out.statusCode >= 400 || out.parsed?.success === false) {
+        return errResp(out.statusCode || 400, out.parsed || { error: 'VOICE_PREVIEW_FAILED' }, out.statusCode >= 500);
+      }
+      const includeBase64 = Boolean(query.includeBase64 === 'true');
+      return {
+        statusCode: 200,
+        headers: rateHeaders,
+        parsed: {
+          success: true,
+          jobId: out.parsed.project || proj,
+          status: out.parsed.status === 'done' ? 'COMPLETED' : 'PROCESSING',
+          voiceId: targetVoiceId || out.parsed.voiceId || null,
+          audioUrl: out.parsed.audioUrl || null,
+          streamUrl: out.parsed.streamUrl ? `${origin}${out.parsed.streamUrl}` : null,
+          mimeType: out.parsed.mimeType || 'audio/mp4',
+          ...(includeBase64 && out.parsed.audio ? { audioBase64: out.parsed.audio } : {}),
+          billing: out.parsed.billing || null
+        }
+      };
+    }
+
+    if (method === 'POST') {
+      if (!targetVoiceId) {
+        return errResp(400, { error: 'MISSING_VOICE_ID', message: 'Field "voiceId" is required.' });
+      }
+      const text = String(body.text || 'Experience studio-grade AI voiceover narration powered by Bang AI.').trim();
+      const out = await delegateToHandler(previewVoiceHandler, {
+        method: 'POST',
+        token: auth.internalToken,
+        body: {
+          voiceId: targetVoiceId,
+          text,
+          speed: body.speed || 1.05,
+          provider: body.provider === 'studio' ? 'elevenlabs' : body.provider
+        }
+      });
+      if (out.statusCode >= 400 || !out.parsed?.success) {
+        return errResp(out.statusCode || 400, out.parsed || { error: 'VOICE_PREVIEW_FAILED' }, out.statusCode >= 500);
+      }
+      const includeBase64 = Boolean(body.includeBase64);
+      return {
+        statusCode: 200,
+        headers: rateHeaders,
+        parsed: {
+          success: true,
+          voiceId: out.parsed.voiceId || targetVoiceId,
+          tier: out.parsed.tier || 'starter',
+          cached: Boolean(out.parsed.cached),
+          jobId: out.parsed.project || null,
+          status: (out.parsed.status === 'done' || out.parsed.audioUrl || out.parsed.audio) ? 'COMPLETED' : 'PROCESSING',
+          audioUrl: out.parsed.audioUrl || null,
+          streamUrl: out.parsed.streamUrl ? `${origin}${out.parsed.streamUrl}` : (out.parsed.project ? `${origin}/.netlify/functions/preview-voice?stream=${encodeURIComponent(out.parsed.project)}` : null),
+          statusEndpoint: out.parsed.project ? `/api/v1/voices/preview?project=${encodeURIComponent(out.parsed.project)}` : null,
+          mimeType: out.parsed.mimeType || 'audio/mp4',
+          ...(includeBase64 && out.parsed.audio ? { audioBase64: out.parsed.audio } : {}),
+          billing: out.parsed.billing || null
+        }
+      };
+    }
   }
 
   // ── 6) GET /api/v1/music ─────────────────────────────────────────────────
@@ -986,6 +1218,7 @@ async function executeAuthenticatedRoute({
         ...(body.musicId ? { musicId: body.musicId } : {}),
         ...(body.musicTrackUrl ? { musicTrackUrl: body.musicTrackUrl } : {}),
         ...(body.musicVolume !== undefined ? { musicVolume: body.musicVolume } : {}),
+        ...(body.musicDuration !== undefined ? { musicDuration: body.musicDuration } : {}),
         seriesMode: body.seriesMode || 'auto',
         storyMode: resolvedStoryMode
       }
@@ -1052,6 +1285,7 @@ async function executeAuthenticatedRoute({
         musicId: body.musicId,
         musicTrackUrl: body.musicTrackUrl,
         musicVolume: body.musicVolume,
+        ...(body.musicDuration !== undefined ? { musicDuration: body.musicDuration } : {}),
         uploadMode: body.uploadMode === 'remix_ready' ? 'remix_ready' : 'standard',
         privacyStatus: body.privacyStatus || body.youtubePrivacy || 'public',
         language: body.language || 'English',
@@ -1125,6 +1359,8 @@ async function executeAuthenticatedRoute({
         voiceSpeed: body.voiceSpeed,
         musicId: body.musicId,
         musicTrackUrl: body.musicTrackUrl,
+        ...(body.musicVolume !== undefined ? { musicVolume: body.musicVolume } : {}),
+        ...(body.musicDuration !== undefined ? { musicDuration: body.musicDuration } : {}),
         subtitleStyle: body.subtitleStyle,
         subtitleSettings: body.subtitleSettings,
         uploadMode: body.uploadMode,
@@ -2153,9 +2389,16 @@ async function executeAuthenticatedRoute({
       for (const field of [
         'preferredLanguage', 'niche', 'defaultTemplateId', 'defaultVoiceId',
         'defaultVisualStyle', 'defaultAspectRatio', 'defaultThumbnailResolution',
-        'defaultChannelId', 'notes'
+        'defaultSubtitleStyle', 'defaultMusicId', 'defaultMusicTrackUrl',
+        'defaultUploadMode', 'defaultPrivacyStatus', 'defaultChannelId', 'notes'
       ]) {
         if (body[field] !== undefined) next[field] = String(body[field] ?? '').trim().slice(0, 500);
+      }
+      if (body.defaultMusicVolume !== undefined && Number.isFinite(Number(body.defaultMusicVolume))) {
+        next.defaultMusicVolume = Math.max(0, Math.min(0.6, Number(body.defaultMusicVolume)));
+      }
+      if (body.defaultSubtitleSettings && typeof body.defaultSubtitleSettings === 'object') {
+        next.defaultSubtitleSettings = body.defaultSubtitleSettings;
       }
       next.updatedAt = new Date().toISOString();
       await db.collection('users').updateOne(
@@ -2275,39 +2518,73 @@ export const handler = async (event) => {
       };
     }
 
-    // Dynamic white-label audio preview proxy (/api/v1/voices/:voiceId/preview)
+    // Dynamic white-label audio preview proxy (GET /api/v1/voices/:voiceId/preview)
     if (spec.dynamic === 'voice_preview') {
-      const voicesOut = await delegateToHandler(listVoicesHandler, { method: 'GET' }).catch(() => null);
-      const rawVoice = (voicesOut?.parsed?.voices || []).find(v => String(v.voice_id) === spec.voiceId);
-      const safePreview = rawVoice?.preview_url;
-      if (!safePreview || !/^https:\/\//i.test(safePreview)) {
-        return {
-          statusCode: 404,
-          headers: buildApiRateHeaders(baseCors, { requestId }),
-          body: JSON.stringify(sanitizeErrorPayload({ error: 'PREVIEW_NOT_FOUND', message: 'Voice preview audio not found.' }, { requestId }))
-        };
+      const db = await getDb().catch(() => null);
+      const curated = await getVoicesListCached().catch(() => []);
+      const full = loadFullVoicesCatalog();
+      const targetKey = String(spec.voiceId || '').toLowerCase();
+      const rawVoice =
+        curated.find(v => String(v.voiceId || '').toLowerCase() === targetKey || String(v.slug || '').toLowerCase() === targetKey) ||
+        full.find(v => String(v.voiceId || '').toLowerCase() === targetKey || String(v.slug || '').toLowerCase() === targetKey) ||
+        null;
+
+      if (db) {
+        const resolved = await resolveVoiceSpecAsync(spec.voiceId).catch(() => null);
+        const lookupIds = [...new Set([spec.voiceId, resolved?.resolvedId, rawVoice?.voiceId].filter(Boolean))];
+        const cached = lookupIds.length
+          ? await db.collection('voice_preview_cache').findOne(
+              { voiceId: { $in: lookupIds }, audioBase64: { $type: 'string', $ne: '' } },
+              { sort: { updatedAt: -1 } }
+            ).catch(() => null)
+          : null;
+        if (cached?.audioBase64) {
+          return {
+            statusCode: 200,
+            headers: {
+              'Access-Control-Allow-Origin': '*',
+              'Content-Type': cached.mimeType === 'audio/mpeg' ? 'audio/mpeg' : 'audio/mp4',
+              'Cache-Control': 'public, max-age=3600'
+            },
+            body: cached.audioBase64,
+            isBase64Encoded: true
+          };
+        }
       }
-      try {
-        const audioRes = await fetch(safePreview, { signal: AbortSignal.timeout(8000) });
-        if (!audioRes.ok) throw new Error('Audio stream unavailable');
-        const buf = Buffer.from(await audioRes.arrayBuffer());
-        return {
-          statusCode: 200,
-          headers: {
-            'Access-Control-Allow-Origin': '*',
-            'Content-Type': audioRes.headers.get('content-type') || 'audio/mpeg',
-            'Cache-Control': 'public, max-age=3600'
-          },
-          body: buf.toString('base64'),
-          isBase64Encoded: true
-        };
-      } catch {
-        return {
-          statusCode: 502,
-          headers: buildApiRateHeaders(baseCors, { requestId }),
-          body: JSON.stringify(sanitizeErrorPayload({ error: 'AUDIO_UNAVAILABLE', message: 'Voice preview stream temporarily unavailable.' }, { requestId, retryable: true }))
-        };
+
+      const safePreview = rawVoice?.previewUrl || rawVoice?.preview_url || '';
+      if (safePreview && /^https:\/\/(?:cdn\.json2video\.com|storage\.googleapis\.com\/eleven-public-prod)\//i.test(safePreview)) {
+        try {
+          const audioRes = await fetch(safePreview, { signal: AbortSignal.timeout(8000) });
+          if (audioRes.ok) {
+            const ct = String(audioRes.headers.get('content-type') || '').toLowerCase();
+            const buf = Buffer.from(await audioRes.arrayBuffer());
+            const head = buf.subarray(0, 64).toString('utf8').trimStart();
+            if (buf.length > 512 && !ct.includes('xml') && !ct.includes('json') && !head.startsWith('<')) {
+              const isMp4 = buf.subarray(4, 8).toString('ascii') === 'ftyp';
+              return {
+                statusCode: 200,
+                headers: {
+                  'Access-Control-Allow-Origin': '*',
+                  'Content-Type': isMp4 ? 'audio/mp4' : (ct.startsWith('audio/') ? ct.split(';')[0] : 'audio/mpeg'),
+                  'Cache-Control': 'public, max-age=3600'
+                },
+                body: buf.toString('base64'),
+                isBase64Encoded: true
+              };
+            }
+          }
+        } catch {}
       }
+
+      return {
+        statusCode: 404,
+        headers: buildApiRateHeaders(baseCors, { requestId }),
+        body: JSON.stringify(sanitizeErrorPayload({
+          error: 'PREVIEW_NOT_FOUND',
+          message: `Static sample unavailable for "${spec.voiceId}". Call POST /api/v1/voices/preview with Authorization Bearer token to synthesize a live sample.`
+        }, { requestId }))
+      };
     }
   }
 

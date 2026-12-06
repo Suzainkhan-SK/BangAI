@@ -520,10 +520,11 @@ export const DOC_PAGES = [
             ['get_platform_guide', 'Full Access', 'Teaches the AI everything about Bang AI + returns account credits, plan & saved preferences.'],
             ['get_latest_assets', 'Full Access', 'Fast 1-call snapshot of your latest Web/API Short (with scenes), thumbnail, schedules & channels.'],
             ['search_bang_ai_docs', 'Full Access', 'Searches guides, endpoints, n8n patterns & templates inside MCP.'],
-            ['get_creator_preferences / save_creator_preferences', 'Full Access', 'Reads and persists your niche, voice, style, resolution & channel defaults.'],
+            ['get_creator_preferences / save_creator_preferences', 'Full Access', 'Reads and persists your niche, voice, subtitle style, music track, Remix Ready uploadMode, resolution & channel defaults.'],
             ['build_n8n_workflow', 'Full Access', 'Generates ready-to-import n8n Workflow JSONs tailored to your goal.'],
             ['get_account_status / get_usage_summary', 'Full Access', 'Checks credits, subscription entitlements & recent ledger activity.'],
-            ['list_templates / list_vision_models / list_voices / list_music_tracks / list_youtube_channels', 'Full Access', 'Explores live catalogs, up to 1,000 vision models, 23,800+ Azure & Studio voices, BYOM/Openverse music & channels.'],
+            ['list_templates / list_vision_models / list_voices / list_music_tracks / list_subtitle_presets / list_youtube_channels', 'Full Access', 'Explores live catalogs, 590+ vision models, 23,800+ tiered voices, BYOM/Openverse music, 16+ verified kinetic subtitle presets (12 animations, 12 fonts) & channels.'],
+            ['preview_voice / preview_subtitle', 'Full Access / Plan + Credits', 'Auditions any voice ID with synthesized speech AND renders live 1080x1920 MP4 kinetic subtitle preview clips.'],
             ['upload_custom_music', 'Plan + Credits', 'Uploads your custom MP3/WAV/M4A/OGG soundtrack track (BYOM) for Director & Template Shorts.'],
             ['list_uploaded_youtube_videos / list_autopilot_schedules', 'Full Access', 'Lists YouTube videos ready for thumbnail attachment & inspects active Autopilot schedules.'],
             ['estimate_credits', 'Full Access', 'Calculates exact credit cost before running a generation.'],
@@ -599,7 +600,7 @@ export const DOC_PAGES = [
       { name: 'templateId', type: 'string', required: true, desc: 'Template slug from GET /templates (e.g. world-mysteries, last-24-hours, 3am-horror, time-travel-influencer, family-micro-drama, islamic-stories-hindi, islamic-stories-60s).' },
       { name: 'topic', type: 'string', required: true, desc: 'Topic or story premise (optional only when storyMode is "random" on Islamic Stories).' },
       { name: 'voiceId', type: 'string', required: false, desc: 'Optional Azure Neural (e.g. hi-IN-MadhurNeural) or Studio voice ID from GET /voices.' },
-      { name: 'subtitleStyle', type: 'string', required: false, desc: 'Optional Zvid subtitle preset (e.g. viral-pop, hormozi, neon-karaoke, progressive-bar).' },
+      { name: 'subtitleStyle', type: 'string', required: false, desc: 'Optional kinetic subtitle preset (e.g. mrbeast-viral, ali-abdaal, hindi-story-bold) from GET /subtitles/presets.' },
       { name: 'musicId', type: 'string', required: false, desc: 'Track ID from GET /music or "none" for YouTube Shorts Remix Ready mode.' },
       { name: 'musicTrackUrl', type: 'string', required: false, desc: 'Optional custom BYOM or HTTPS MP3 URL from POST /music/upload.' },
       { name: 'uploadMode', type: 'string', required: false, desc: '"standard" (default) or "remix_ready" (zero background music so you can add viral sound in YouTube Shorts).' },
@@ -639,10 +640,11 @@ export const DOC_PAGES = [
       { name: 'resolution', type: 'string', required: false, desc: '1080p or 4K.' },
       { name: 'voiceId', type: 'string', required: false, desc: 'Azure Neural or Studio voice ID from GET /voices.' },
       { name: 'visualStyle', type: 'string', required: false, desc: 'Visual aesthetic e.g. cinematic, anime, noir.' },
-      { name: 'subtitleStyle', type: 'string', required: false, desc: 'Zvid subtitle preset (viral-pop, hormozi, neon-karaoke, progressive-bar, punchy-bounce, etc.).' },
-      { name: 'subtitleSettings', type: 'object', required: false, desc: 'Custom Zvid subtitle settings object (12 animations, activeWord pill, box opacity, 9-grid position).' },
+      { name: 'subtitleStyle', type: 'string', required: false, desc: 'Kinetic subtitle preset slug from GET /subtitles/presets.' },
+      { name: 'subtitleSettings', type: 'object', required: false, desc: 'Custom kinetic subtitle settings object (12 animations, activeWord pill, box opacity, 9-grid position).' },
       { name: 'musicId', type: 'string', required: false, desc: 'Track ID from GET /music or "none".' },
       { name: 'musicTrackUrl', type: 'string', required: false, desc: 'Optional BYOM custom track URL from POST /music/upload.' },
+      { name: 'musicDuration', type: 'number', required: false, desc: 'Optional duration in seconds for custom BYOM audio tracks.' },
       { name: 'uploadMode', type: 'string', required: false, desc: '"standard" or "remix_ready" (strips BGM for YouTube mobile audio remixing).' },
       { name: 'privacyStatus', type: 'string', required: false, desc: 'public, unlisted, or private (default public).' },
       { name: 'autoApprove', type: 'boolean', required: false, desc: 'Set true to skip storyboard & scene checkpoints and render straight through.' },
@@ -923,6 +925,77 @@ export const DOC_PAGES = [
     }
   },
   {
+    slug: 'voices-preview',
+    group: 'Studio Catalog & Chat',
+    title: 'Audition & Synthesize Voice Preview',
+    summary: 'Stream a cached sample (GET /voices/:voiceId/preview) or synthesize live spoken audio for any narrator voice across the 23,800+ library (POST /voices/preview).',
+    method: 'POST',
+    endpoint: '/voices/preview',
+    scope: 'read',
+    tier: 'All Plans',
+    params: [
+      { name: 'voiceId', type: 'string', required: true, desc: 'Voice ID or slug from GET /voices.' },
+      { name: 'text', type: 'string', required: false, desc: 'Custom spoken test line (up to 520 characters).' },
+      { name: 'speed', type: 'number', required: false, desc: 'Speech rate 0.7 - 1.3 (default 1.05).' }
+    ],
+    sampleBody: {
+      voiceId: 'hi-IN-MadhurNeural',
+      text: 'Welcome to Bang AI Studio neural narration.',
+      speed: 1.05
+    },
+    responseExample: {
+      success: true,
+      voiceId: 'hi-IN-MadhurNeural',
+      status: 'COMPLETED',
+      audioUrl: 'https://bangai.netlify.app/.netlify/functions/preview-voice?stream=proj_123',
+      mimeType: 'audio/mp4'
+    }
+  },
+  {
+    slug: 'subtitles-presets',
+    group: 'Studio Catalog & Chat',
+    title: 'Kinetic Subtitle Presets & Animations',
+    summary: 'Fetch all 16+ curated & Admin custom subtitle presets, 12 kinetic animation modes, 12 Studio fonts (including Devanagari Hindi), and 9 screen alignment positions.',
+    method: 'GET',
+    endpoint: '/subtitles/presets',
+    scope: 'read',
+    tier: 'All Plans',
+    responseExample: {
+      success: true,
+      total: 16,
+      presets: [{ id: 'mrbeast-viral', name: 'MrBeast Viral Pop', animation: 'pop', fontFamily: 'Anton', wordColor: '#FFE600', position: 'bottom-center' }],
+      animations: [{ id: 'pop', name: 'Word Pop' }, { id: 'karaoke', name: 'Karaoke Sweep' }]
+    }
+  },
+  {
+    slug: 'subtitles-preview',
+    group: 'Studio Catalog & Chat',
+    title: 'Render Live 9:16 Subtitle Preview MP4',
+    summary: 'Render a real 1080x1920 vertical kinetic subtitle MP4 test video clip for any preset or custom styling object, or poll GET /subtitles/preview?jobId=... until ready.',
+    method: 'POST',
+    endpoint: '/subtitles/preview',
+    scope: 'templates',
+    tier: 'Starter+',
+    params: [
+      { name: 'subtitleStyle', type: 'string', required: false, desc: 'Preset ID from GET /subtitles/presets (e.g. mrbeast-viral).' },
+      { name: 'subtitleSettings', type: 'object', required: false, desc: 'Custom kinetic subtitle configuration JSON.' },
+      { name: 'text', type: 'string', required: false, desc: 'Caption script to render (Hindi or English, up to 220 characters).' },
+      { name: 'voiceId', type: 'string', required: false, desc: 'Optional narrator voiceId.' }
+    ],
+    sampleBody: {
+      subtitleStyle: 'mrbeast-viral',
+      text: 'Watch how kinetic subtitles skyrocket your viewer retention!',
+      voiceId: 'adam'
+    },
+    responseExample: {
+      success: true,
+      jobId: 'sub_9876543210',
+      engine: 'bang_kinetic_v2',
+      status: 'PROCESSING',
+      statusEndpoint: '/api/v1/subtitles/preview?jobId=sub_9876543210'
+    }
+  },
+  {
     slug: 'music-catalog',
     group: 'Studio Catalog & Chat',
     title: 'Soundtrack Music Library & Openverse CC0',
@@ -1017,6 +1090,10 @@ export const DOC_PAGES = [
       { name: 'niche', type: 'string', required: false, desc: 'Channel focus e.g. History Mysteries, Tech Breakdown.' },
       { name: 'defaultTemplateId', type: 'string', required: false, desc: 'Default template slug.' },
       { name: 'defaultVoiceId', type: 'string', required: false, desc: 'Default narrator voiceId.' },
+      { name: 'defaultSubtitleStyle', type: 'string', required: false, desc: 'Default kinetic subtitle preset slug.' },
+      { name: 'defaultMusicId', type: 'string', required: false, desc: 'Default soundtrack ID or "none".' },
+      { name: 'defaultMusicVolume', type: 'number', required: false, desc: 'Default BGM level (0.0 - 0.6).' },
+      { name: 'defaultUploadMode', type: 'string', required: false, desc: '"standard" or "remix_ready".' },
       { name: 'defaultThumbnailResolution', type: 'string', required: false, desc: '1K | 2K | 4K.' }
     ],
     sampleBody: {

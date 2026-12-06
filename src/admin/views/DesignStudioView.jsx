@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   Sparkles, Key, Music, Mic2, Type, Upload, Trash2, Check, RefreshCw, Play, Square,
-  ShieldCheck, AlertTriangle, Plus, CheckCircle2, Settings, Volume2, Loader2, Search, Zap
+  ShieldCheck, AlertTriangle, Plus, CheckCircle2, Settings, Volume2, Loader2, Search,
+  Zap, Eye, Copy, Film, Sliders, Radio, ShieldAlert
 } from 'lucide-react';
 import { adminService } from '../adminService';
 import voiceCatalogMeta from '../../data/voiceCatalogMeta.json';
@@ -15,6 +16,7 @@ import {
   SLIDE_DIRECTIONS
 } from '../../data/subtitleStyles';
 import { normalizeSubtitleStyle, normalizeSubtitlePosition, normalizeHex6 } from '../../lib/json2videoSubtitles';
+import { base64ToBlobUrl } from '../../lib/voicePreview';
 import SubtitleLivePreview from '../../components/Studio/SubtitleLivePreview';
 import { invalidateDesignStudioCatalog } from '../../hooks/useDesignStudioCatalog';
 
@@ -29,8 +31,13 @@ export default function DesignStudioView() {
   const [newJ2vKeysText, setNewJ2vKeysText] = useState('');
   const [newZvidKeysText, setNewZvidKeysText] = useState('');
   const [addingKeys, setAddingKeys] = useState(false);
+  const [keySearch, setKeySearch] = useState('');
+  const [keyFilter, setKeyFilter] = useState('all'); // 'all' | 'active' | 'low' | 'exhausted' | 'paid'
+  const [showAllJ2vKeys, setShowAllJ2vKeys] = useState(false);
 
   // Music Vault state
+  const [musicInputMode, setMusicInputMode] = useState('upload'); // 'upload' | 'url'
+  const [musicSearch, setMusicSearch] = useState('');
   const [musicTitle, setMusicTitle] = useState('');
   const [musicMood, setMusicMood] = useState('Commercial-Safe');
   const [musicCategory, setMusicCategory] = useState('viral');
@@ -43,7 +50,11 @@ export default function DesignStudioView() {
 
   // Voices state
   const [voiceSearch, setVoiceSearch] = useState('');
+  const [voiceTierFilter, setVoiceTierFilter] = useState('all'); // 'all' | 'free' | 'starter' | 'pro' | 'vip'
+  const [voiceProviderFilter, setVoiceProviderFilter] = useState('all'); // 'all' | 'azure' | 'elevenlabs'
   const [catalogLoaded, setCatalogLoaded] = useState(false);
+  const [auditioningVoiceId, setAuditioningVoiceId] = useState(null);
+  const [playingVoiceId, setPlayingVoiceId] = useState(null);
   const [voiceForm, setVoiceForm] = useState({
     id: '', name: '', provider: 'elevenlabs', tier: 'starter', category: 'storytelling',
     language: 'Hindi', badge: 'Creator Featured', flag: '🇮🇳 Hindi'
@@ -52,8 +63,12 @@ export default function DesignStudioView() {
 
   // Subtitles & Global Settings state
   const [subForm, setSubForm] = useState({ ...SUBTITLE_STYLES[0] });
+  const [adminSampleText, setAdminSampleText] = useState('Watch how Zvid kinetic captions skyrocket Shorts retention!');
+  const [adminBackdropBg, setAdminBackdropBg] = useState('#0F172A');
   const [validatingZvid, setValidatingZvid] = useState(false);
   const [zvidValidationResult, setZvidValidationResult] = useState(null);
+  const [renderingZvid, setRenderingZvid] = useState(false);
+  const [adminRenderedMp4Url, setAdminRenderedMp4Url] = useState(null);
   const [savingSubPreset, setSavingSubPreset] = useState(false);
   const [studioSettings, setStudioSettings] = useState({
     defaultVoiceId: 'pNInz6obpgDQGcFmaJgB',
@@ -152,6 +167,13 @@ export default function DesignStudioView() {
     } finally {
       setAddingKeys(false);
     }
+  };
+
+  const copyText = (txt, label = 'Copied') => {
+    try {
+      navigator.clipboard?.writeText(txt);
+      showToast(`${label} copied to clipboard`);
+    } catch (_) {}
   };
 
   // ─── MUSIC VAULT HANDLERS ───────────────────────────────────────
@@ -261,25 +283,82 @@ export default function DesignStudioView() {
     }
     audioRef.current?.pause();
     const url = track.previewUrl || track.audioUrl;
-    if (!url) return;
+    if (!url) return showToast('This track has no playable URL', 'error');
     const a = new Audio(url);
-    a.volume = 0.4;
+    a.volume = 0.45;
     audioRef.current = a;
     setPlayingTrackId(track.id);
-    a.play().catch(() => setPlayingTrackId(null));
+    a.play().catch((err) => {
+      setPlayingTrackId(null);
+      showToast(`Could not play "${track.name}": ${err.message}`, 'error');
+    });
     a.onended = () => setPlayingTrackId(null);
-    a.onerror = () => setPlayingTrackId(null);
+    a.onerror = () => {
+      setPlayingTrackId(null);
+      showToast(`Audio failed to load for "${track.name}"`, 'error');
+    };
   };
 
   // ─── VOICE HANDLERS ─────────────────────────────────────────────
   const searchedCatalogVoices = useMemo(() => {
     const q = voiceSearch.trim().toLowerCase();
     const all = getAllVoices();
-    if (!q) return all.slice(0, 24);
-    return all
-      .filter(v => `${v.name} ${v.id} ${v.language} ${v.accent}`.toLowerCase().includes(q))
-      .slice(0, 30);
-  }, [voiceSearch, catalogLoaded]);
+    const filtered = all.filter(v => {
+      if (voiceTierFilter !== 'all' && (v.tier || 'pro') !== voiceTierFilter) return false;
+      if (voiceProviderFilter !== 'all' && v.provider !== voiceProviderFilter) return false;
+      if (q && !`${v.name} ${v.id} ${v.language} ${v.accent}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+    return filtered.slice(0, 36);
+  }, [voiceSearch, voiceTierFilter, voiceProviderFilter, catalogLoaded]);
+
+  const handleAuditionAdminVoice = async (v) => {
+    if (playingVoiceId === v.id) {
+      audioRef.current?.pause();
+      setPlayingVoiceId(null);
+      return;
+    }
+    audioRef.current?.pause();
+    setAuditioningVoiceId(v.id);
+    setPlayingVoiceId(null);
+    try {
+      const urlStr = String(v.previewUrl || '');
+      if (urlStr.startsWith('https://cdn.json2video.com/')) {
+        const a = new Audio(urlStr);
+        a.volume = 0.85;
+        audioRef.current = a;
+        setPlayingVoiceId(v.id);
+        await a.play();
+        a.onended = () => setPlayingVoiceId(null);
+        a.onerror = () => setPlayingVoiceId(null);
+        return;
+      }
+      const res = await adminService.auditionDesignVoice({
+        voiceId: v.provider === 'azure' ? v.id : (v.elevenLabsId || v.id),
+        provider: v.provider,
+        previewUrl: urlStr
+      });
+      if (!res?.success || (!res.audio && !res.audioUrl)) {
+        throw new Error(res?.error || 'Could not audition voice');
+      }
+      const src = res.audio ? base64ToBlobUrl(res.audio, res.mimeType || 'audio/mp4') : res.audioUrl;
+      const a = new Audio(src);
+      a.volume = 0.85;
+      audioRef.current = a;
+      setPlayingVoiceId(v.id);
+      await a.play();
+      a.onended = () => setPlayingVoiceId(null);
+      a.onerror = () => {
+        setPlayingVoiceId(null);
+        showToast('Audio decoder rejected stream for this voice', 'error');
+      };
+    } catch (e) {
+      showToast(e.message || 'Voice audition failed', 'error');
+      setPlayingVoiceId(null);
+    } finally {
+      setAuditioningVoiceId(null);
+    }
+  };
 
   const handleSaveVoice = async (e) => {
     e.preventDefault();
@@ -304,13 +383,46 @@ export default function DesignStudioView() {
     setValidatingZvid(true);
     setZvidValidationResult(null);
     try {
-      const res = await adminService.validateZvidSubtitlePreset(subForm, 'Watch how these Zvid captions perform on production Shorts!');
+      const res = await adminService.validateZvidSubtitlePreset(subForm, adminSampleText);
       setZvidValidationResult(res);
       showToast(res?.valid ? 'Zvid Schema Validator: 100% VALID!' : `Validation failed: ${res?.message}`, res?.valid ? 'success' : 'error');
     } catch (e) {
       showToast(e.message, 'error');
     } finally {
       setValidatingZvid(false);
+    }
+  };
+
+  const handleRenderAdminZvidClip = async () => {
+    setRenderingZvid(true);
+    setAdminRenderedMp4Url(null);
+    try {
+      const startRes = await adminService.renderZvidSubtitlePreset({
+        preset: subForm,
+        sampleText: adminSampleText,
+        backgroundColor: adminBackdropBg
+      });
+      if (!startRes?.success || !startRes.jobId) {
+        throw new Error(startRes?.error || 'Zvid render failed to start');
+      }
+      const start = Date.now();
+      while (Date.now() - start < 120000) {
+        await new Promise(r => setTimeout(r, 2000));
+        const poll = await adminService.renderZvidSubtitlePreset({ jobId: startRes.jobId });
+        if (poll?.status === 'done' && poll.videoUrl) {
+          setAdminRenderedMp4Url(poll.videoUrl);
+          showToast('Rendered real 1080×1920 Zvid MP4 preview!');
+          return;
+        }
+        if (poll?.status === 'error' || poll?.success === false) {
+          throw new Error(poll?.error || 'Zvid rendering failed');
+        }
+      }
+      throw new Error('Zvid render timed out after 120s');
+    } catch (e) {
+      showToast(e.message, 'error');
+    } finally {
+      setRenderingZvid(false);
     }
   };
 
@@ -346,48 +458,189 @@ export default function DesignStudioView() {
     }
   };
 
+  // Computed metrics
+  const j2vEntries = adminData?.keys?.json2video?.entries || [];
+  const zvidEntries = adminData?.keys?.zvid?.entries || [];
+  const totalZvidCredits = zvidEntries.reduce((acc, k) => acc + (Number(k.balance) || 0), 0);
+  const j2vStats = useMemo(() => {
+    let active = 0, low = 0, exhausted = 0, paid = 0;
+    for (const k of j2vEntries) {
+      if (k.planId > 0) paid++;
+      if (k.status === 'active') active++;
+      else if (k.status === 'low') low++;
+      else exhausted++;
+    }
+    return { active, low, exhausted, paid, total: j2vEntries.length };
+  }, [j2vEntries]);
+
+  const filteredJ2vEntries = useMemo(() => {
+    const q = keySearch.trim().toLowerCase();
+    return j2vEntries.filter(entry => {
+      if (keyFilter === 'paid' && !(entry.planId > 0)) return false;
+      if (['active', 'low', 'exhausted'].includes(keyFilter) && entry.status !== keyFilter) return false;
+      if (q && !`${entry.masked} ${entry.key} ${entry.planName}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [j2vEntries, keySearch, keyFilter]);
+
+  const builtInMusicList = useMemo(
+    () => MUSIC_TRACKS.filter(t => t.id !== 'none').map(t => ({
+      id: t.id,
+      name: t.name,
+      mood: t.mood || t.genre,
+      bpm: t.tempo || 'Studio',
+      duration: t.duration || 'Built-in',
+      audioUrl: t.audioUrl,
+      source: 'bangai_cdn'
+    })),
+    []
+  );
+
+  const filteredCustomMusic = useMemo(() => {
+    const q = musicSearch.trim().toLowerCase();
+    const list = adminData?.music || [];
+    if (!q) return list;
+    return list.filter(m => `${m.name} ${m.mood} ${m.category} ${m.id}`.toLowerCase().includes(q));
+  }, [adminData?.music, musicSearch]);
+
+  const filteredBuiltInMusic = useMemo(() => {
+    const q = musicSearch.trim().toLowerCase();
+    if (!q) return builtInMusicList;
+    return builtInMusicList.filter(m => `${m.name} ${m.mood} ${m.id}`.toLowerCase().includes(q));
+  }, [builtInMusicList, musicSearch]);
+
   const stats = voiceCatalogMeta?.stats || { total: 23858, azure: 657, elevenlabs: 23201, tiers: { free: 679, starter: 2978, pro: 14228, vip: 5973 } };
   const mergedPresets = useMemo(() => {
     const custom = adminData?.subtitlePresets || [];
-    const map = new Map(SUBTITLE_STYLES.map(s => [s.id, s]));
-    custom.forEach(c => map.set(c.id, { ...SUBTITLE_STYLES[0], ...c }));
+    const customIds = new Set(custom.map(c => c.id));
+    const map = new Map(SUBTITLE_STYLES.map(s => [s.id, { ...s, isCustomDb: customIds.has(s.id) }]));
+    custom.forEach(c => map.set(c.id, { ...SUBTITLE_STYLES[0], ...c, isCustomDb: true }));
     return Array.from(map.values());
-  }, [adminData]);
+  }, [adminData?.subtitlePresets]);
+
+  const labelStyle = {
+    display: 'block',
+    fontSize: 11.5,
+    fontWeight: 700,
+    color: 'var(--admin-text-sub)',
+    marginBottom: 6,
+    letterSpacing: '0.02em'
+  };
 
   return (
     <div className="admin-view-container">
       {/* Header */}
       <div className="admin-view-header">
         <div>
-          <h1 className="admin-view-title">Design Studio Control Plane</h1>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4 }}>
+            <h1 className="admin-view-title" style={{ margin: 0 }}>Design Studio Control Plane</h1>
+            <span className="admin-badge admin-badge-green">
+              <span className="admin-status-dot" /> Production Engine
+            </span>
+          </div>
           <p className="admin-view-desc">
-            Manage live JSON2Video + Zvid.io API keys, publish commercial-safe Music Vault & moderate BYOM uploads, govern 23,858+ voices by plan tier, and validate 100% Zvid-supported subtitles.
+            Govern JSON2Video voice keys &amp; Zvid.io render keys, publish commercial-safe Music Vault &amp; moderate BYOM audio, manage 23,858+ tiered narrators, and design verified 1080×1920 Zvid subtitle presets.
           </p>
         </div>
-        <button onClick={fetchAll} disabled={loading} className="admin-btn admin-btn-primary">
-          {loading ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />}
-          <span>Refresh Live State</span>
-        </button>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            onClick={() => handleRepairKeys('all', false)}
+            disabled={!!repairingService}
+            className="admin-btn admin-btn-secondary"
+          >
+            {repairingService ? <Loader2 size={14} className="spin" /> : <Zap size={14} color="var(--admin-accent-amber)" />}
+            <span>Probe All Keys</span>
+          </button>
+          <button type="button" onClick={fetchAll} disabled={loading} className="admin-btn admin-btn-primary">
+            {loading ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />}
+            <span>Refresh Live State</span>
+          </button>
+        </div>
       </div>
 
       {/* Live Toast */}
       {toast && (
         <div style={{
-          marginBottom: 14, padding: '10px 14px', borderRadius: 10,
+          padding: '12px 16px', borderRadius: 12, display: 'flex', alignItems: 'center', justifyContent: 'space-between',
           background: toast.type === 'error' ? 'rgba(239,68,68,0.16)' : 'rgba(16,185,129,0.16)',
           border: `1px solid ${toast.type === 'error' ? 'rgba(239,68,68,0.4)' : 'rgba(16,185,129,0.4)'}`,
           color: toast.type === 'error' ? '#fca5a5' : '#6ee7b7',
           fontWeight: 700, fontSize: 13
         }}>
-          {toast.msg}
+          <span>{toast.msg}</span>
+          <button type="button" onClick={() => setToast(null)} style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', fontWeight: 900 }}>✕</button>
         </div>
       )}
 
+      {/* Top KPI Overview Strip */}
+      <div className="admin-grid-4">
+        <div className="admin-kpi-card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--admin-text-sub)' }}>JSON2VIDEO VOICE POOL</span>
+            <Key size={16} color="var(--admin-accent-cyan)" />
+          </div>
+          <div style={{ fontSize: 24, fontWeight: 900, color: 'var(--admin-text-main)' }}>
+            {j2vStats.active} <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--admin-text-sub)' }}>/ {j2vStats.total} active</span>
+          </div>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <span className="admin-badge admin-badge-amber">Low: {j2vStats.low}</span>
+            <span className="admin-badge admin-badge-red">0s: {j2vStats.exhausted}</span>
+            <span className="admin-badge admin-badge-purple">{adminData?.keys?.json2video?.hasPaidKey ? `Paid (${j2vStats.paid})` : 'Free Mode'}</span>
+          </div>
+        </div>
+
+        <div className="admin-kpi-card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--admin-text-sub)' }}>ZVID.IO RENDER POOL</span>
+            <Film size={16} color="var(--admin-accent-green)" />
+          </div>
+          <div style={{ fontSize: 24, fontWeight: 900, color: 'var(--admin-text-main)' }}>
+            {totalZvidCredits.toLocaleString()} <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--admin-text-sub)' }}>credits</span>
+          </div>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <span className="admin-badge admin-badge-green">{zvidEntries.filter(k => k.status === 'active').length}/{zvidEntries.length} Healthy Keys</span>
+            <span className="admin-badge admin-badge-cyan">1080×1920 Shorts</span>
+          </div>
+        </div>
+
+        <div className="admin-kpi-card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--admin-text-sub)' }}>MUSIC VAULT &amp; BYOM</span>
+            <Music size={16} color="var(--admin-accent-purple)" />
+          </div>
+          <div style={{ fontSize: 24, fontWeight: 900, color: 'var(--admin-text-main)' }}>
+            {(adminData?.music?.length || 0) + builtInMusicList.length} <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--admin-text-sub)' }}>curated tracks</span>
+          </div>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <span className="admin-badge admin-badge-purple">BYOM: {adminData?.byomTotal || 0}</span>
+            <span className="admin-badge admin-badge-cyan">{adminData?.capabilities?.r2Configured ? 'R2 30MB' : 'Blobs 4.2MB'}</span>
+          </div>
+        </div>
+
+        <div className="admin-kpi-card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--admin-text-sub)' }}>VOICES &amp; ZVID CAPTIONS</span>
+            <Sparkles size={16} color="var(--admin-accent-amber)" />
+          </div>
+          <div style={{ fontSize: 24, fontWeight: 900, color: 'var(--admin-text-main)' }}>
+            {stats.total.toLocaleString()} <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--admin-text-sub)' }}>voices</span>
+          </div>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <span className="admin-badge admin-badge-green">{mergedPresets.length} Presets</span>
+            <span className="admin-badge admin-badge-amber">12 Animations</span>
+          </div>
+        </div>
+      </div>
+
       {/* Navigation Tabs */}
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 18 }}>
+      <div style={{
+        display: 'flex', gap: 8, flexWrap: 'wrap', padding: 6, borderRadius: 14,
+        background: 'var(--admin-bg-elevated)', border: '1px solid var(--admin-border-glass)'
+      }}>
         {[
-          { id: 'keys', label: `API Key Vault (${(adminData?.keys?.json2video?.total || 0) + (adminData?.keys?.zvid?.total || 0)})`, icon: Key },
-          { id: 'music', label: `Music Vault & BYOM (${(adminData?.music?.length || 0) + MUSIC_TRACKS.length - 1})`, icon: Music },
+          { id: 'keys', label: `API Key Vault (${j2vEntries.length + zvidEntries.length})`, icon: Key },
+          { id: 'music', label: `Music Vault & BYOM (${(adminData?.music?.length || 0) + builtInMusicList.length})`, icon: Music },
           { id: 'voices', label: `Voices & Tiers (${stats.total.toLocaleString()})`, icon: Mic2 },
           { id: 'subtitles', label: `Zvid Subtitles & Defaults (${mergedPresets.length})`, icon: Type }
         ].map((t) => {
@@ -400,12 +653,14 @@ export default function DesignStudioView() {
               onClick={() => setActiveTab(t.id)}
               className="admin-btn"
               style={{
-                background: active ? 'linear-gradient(135deg, #6366f1, #4f46e5)' : 'var(--admin-bg-card)',
-                color: active ? '#fff' : 'var(--admin-text-muted)',
-                borderColor: active ? '#6366f1' : 'var(--admin-border)'
+                flex: '1 1 auto',
+                background: active ? 'linear-gradient(135deg, var(--admin-accent-cyan), var(--admin-accent-purple))' : 'transparent',
+                color: active ? '#ffffff' : 'var(--admin-text-sub)',
+                border: active ? 'none' : '1px solid transparent',
+                boxShadow: active ? '0 4px 14px rgba(6, 182, 212, 0.25)' : 'none'
               }}
             >
-              <Icon size={14} />
+              <Icon size={15} />
               <span>{t.label}</span>
             </button>
           );
@@ -414,359 +669,849 @@ export default function DesignStudioView() {
 
       {/* ══════════════════ TAB 1: KEY VAULT (JSON2VIDEO + ZVID) ══════════════════ */}
       {activeTab === 'keys' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          {/* Summary Action Strip */}
-          <div className="admin-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
-            <div>
-              <div style={{ fontWeight: 800, fontSize: 15, color: 'var(--admin-text-main)' }}>
-                Zero Direct ElevenLabs — Unified JSON2Video Voice + Zvid Render Engine
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+          {/* Bulk Health Action Bar */}
+          <div className="admin-card" style={{ gap: 14 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+              <div>
+                <h2 style={{ margin: 0, fontSize: 16, fontWeight: 800 }}>Live Balance Probe &amp; Auto-Purge Console</h2>
+                <p style={{ margin: '4px 0 0', fontSize: 12.5, color: 'var(--admin-text-sub)' }}>
+                  Direct ElevenLabs billing is retired — all voices run via unified JSON2Video rotation and all Shorts captions render on Zvid.io.
+                </p>
               </div>
-              <div style={{ fontSize: 12, color: 'var(--admin-text-muted)', marginTop: 4 }}>
-                JSON2Video Pool: <strong>{adminData?.keys?.json2video?.total || 0} keys</strong> ({adminData?.keys?.json2video?.hasPaidKey ? 'Paid Key Active (VIP Voices Unlocked)' : 'Free Pool Active'}) •
-                Zvid Render Pool: <strong>{adminData?.keys?.zvid?.total || 0} keys</strong>
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  disabled={!!repairingService}
+                  onClick={() => handleRepairKeys('all', false)}
+                  className="admin-btn admin-btn-primary"
+                >
+                  {repairingService === 'all-probe' ? <Loader2 size={14} className="spin" /> : <ShieldCheck size={14} />}
+                  <span>Verify All Balances Now</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!!repairingService}
+                  onClick={() => handleRepairKeys('all', true)}
+                  className="admin-btn admin-btn-danger"
+                >
+                  {repairingService === 'all-purge' ? <Loader2 size={14} className="spin" /> : <Trash2 size={14} />}
+                  <span>Purge Dead &amp; 0s Keys</span>
+                </button>
               </div>
-            </div>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                disabled={Boolean(repairingService)}
-                onClick={() => handleRepairKeys('all', false)}
-                className="admin-btn admin-btn-primary"
-              >
-                {repairingService === 'all-probe' ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />}
-                <span>Probe All Balances (Free)</span>
-              </button>
-              <button
-                type="button"
-                disabled={Boolean(repairingService)}
-                onClick={() => handleRepairKeys('all', true)}
-                className="admin-btn"
-                style={{ background: 'rgba(239,68,68,0.16)', color: '#fca5a5', borderColor: 'rgba(239,68,68,0.35)' }}
-              >
-                {repairingService === 'all-purge' ? <Loader2 size={14} className="spin" /> : <Trash2 size={14} />}
-                <span>Purge 0s & Suspended Keys</span>
-              </button>
             </div>
           </div>
 
-          <div className="admin-grid admin-grid-2">
-            {/* Zvid.io Key Manager */}
-            <div className="admin-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {/* Side-by-Side Key Managers */}
+          <div className="admin-grid-2">
+            {/* Zvid.io Key Vault */}
+            <div className="admin-card" style={{ gap: 14 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <h3 style={{ margin: 0, fontSize: 14, fontWeight: 800 }}>🎬 Zvid.io Render API Keys</h3>
-                <span className="admin-badge admin-badge-cyan">{adminData?.keys?.zvid?.total || 0} Keys</span>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: 15, fontWeight: 800 }}>🎬 Zvid.io Subtitle Render Keys</h3>
+                  <span style={{ fontSize: 12, color: 'var(--admin-text-sub)' }}>Powers live clips &amp; full 1080×1920 renders</span>
+                </div>
+                <span className="admin-badge admin-badge-green">{totalZvidCredits.toLocaleString()} Cr Total</span>
               </div>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <input
-                  className="admin-input"
-                  value={newZvidKeysText}
-                  onChange={e => setNewZvidKeysText(e.target.value)}
-                  placeholder="Paste zvid_... key(s) comma/space separated"
-                />
-                <button type="button" disabled={addingKeys} onClick={() => handleAppendKeys('zvid')} className="admin-btn admin-btn-primary">
-                  <Plus size={14} /> Add
-                </button>
+
+              <div>
+                <label style={labelStyle}>Add Zvid API Key(s)</label>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <input
+                    className="admin-input"
+                    value={newZvidKeysText}
+                    onChange={e => setNewZvidKeysText(e.target.value)}
+                    placeholder="Paste zvid_... key(s) comma/newline separated"
+                  />
+                  <button type="button" disabled={addingKeys} onClick={() => handleAppendKeys('zvid')} className="admin-btn admin-btn-primary">
+                    <Plus size={14} /> Add
+                  </button>
+                </div>
               </div>
-              <div style={{ maxHeight: 320, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
-                {(adminData?.keys?.zvid?.entries || []).map((k) => (
-                  <div key={k.key} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 10px', borderRadius: 8, background: 'rgba(255,255,255,0.03)', border: '1px solid var(--admin-border)' }}>
-                    <div>
-                      <div style={{ fontFamily: 'monospace', fontSize: 12, fontWeight: 700 }}>{k.masked}</div>
-                      <div style={{ fontSize: 11, color: k.status === 'active' ? '#34d399' : '#f87171' }}>
-                        {k.status === 'active' ? `${k.balance ?? '?'} Credits Ready` : `${k.error || k.status}`}
-                      </div>
-                    </div>
-                    <button type="button" onClick={() => handleRemoveSingleKey('zvid', k.key)} className="admin-btn" style={{ padding: '4px 8px', color: '#f87171' }}>
-                      <Trash2 size={12} />
-                    </button>
-                  </div>
-                ))}
+
+              <div className="admin-table-container" style={{ maxHeight: 360, overflowY: 'auto' }}>
+                <table className="admin-table">
+                  <thead>
+                    <tr>
+                      <th>Key</th>
+                      <th>Credits</th>
+                      <th>Status</th>
+                      <th style={{ textAlign: 'right' }}>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {zvidEntries.map((entry) => (
+                      <tr key={entry.key}>
+                        <td style={{ fontFamily: 'JetBrains Mono, monospace', fontSize: 12 }}>{entry.masked}</td>
+                        <td style={{ fontWeight: 800 }}>{entry.balance != null ? entry.balance.toLocaleString() : 'Unknown'}</td>
+                        <td>
+                          <span className={`admin-badge ${entry.status === 'active' ? 'admin-badge-green' : 'admin-badge-red'}`}>
+                            {entry.status === 'active' ? 'Active' : entry.error || entry.status}
+                          </span>
+                        </td>
+                        <td style={{ textAlign: 'right' }}>
+                          <div style={{ display: 'inline-flex', gap: 6 }}>
+                            <button type="button" onClick={() => copyText(entry.key, 'Zvid key')} className="admin-btn admin-btn-secondary" style={{ padding: '4px 8px', fontSize: 11 }}>
+                              <Copy size={12} />
+                            </button>
+                            <button type="button" onClick={() => handleRemoveSingleKey('zvid', entry.key)} className="admin-btn admin-btn-danger" style={{ padding: '4px 8px', fontSize: 11 }}>
+                              <Trash2 size={12} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                    {zvidEntries.length === 0 && (
+                      <tr><td colSpan={4} style={{ textAlign: 'center', color: 'var(--admin-text-sub)' }}>No Zvid keys found in pool.</td></tr>
+                    )}
+                  </tbody>
+                </table>
               </div>
             </div>
 
             {/* JSON2Video Key Manager */}
-            <div className="admin-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div className="admin-card" style={{ gap: 14 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <h3 style={{ margin: 0, fontSize: 14, fontWeight: 800 }}>🎙️ JSON2Video Unified Voice Keys</h3>
-                <span className="admin-badge admin-badge-cyan">{adminData?.keys?.json2video?.total || 0} Keys</span>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: 15, fontWeight: 800 }}>🎙️ JSON2Video Voice Pool</h3>
+                  <span style={{ fontSize: 12, color: 'var(--admin-text-sub)' }}>Unified Azure Neural + ElevenLabs Library TTS</span>
+                </div>
+                <span className="admin-badge admin-badge-cyan">{j2vStats.total} Keys</span>
               </div>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <input
-                  className="admin-input"
-                  value={newJ2vKeysText}
-                  onChange={e => setNewJ2vKeysText(e.target.value)}
-                  placeholder="Paste JSON2Video key(s) comma/space separated"
-                />
-                <button type="button" disabled={addingKeys} onClick={() => handleAppendKeys('j2v')} className="admin-btn admin-btn-primary">
-                  <Plus size={14} /> Add
+
+              <div>
+                <label style={labelStyle}>Append JSON2Video Key(s)</label>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <input
+                    className="admin-input"
+                    value={newJ2vKeysText}
+                    onChange={e => setNewJ2vKeysText(e.target.value)}
+                    placeholder="Paste JSON2Video key(s) comma/space separated"
+                  />
+                  <button type="button" disabled={addingKeys} onClick={() => handleAppendKeys('j2v')} className="admin-btn admin-btn-primary">
+                    <Plus size={14} /> Add
+                  </button>
+                </div>
+              </div>
+
+              {/* Search & Filter Row */}
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <div style={{ position: 'relative', flex: 1, minWidth: 160 }}>
+                  <Search size={14} style={{ position: 'absolute', left: 10, top: 12, color: 'var(--admin-text-sub)' }} />
+                  <input
+                    className="admin-input"
+                    value={keySearch}
+                    onChange={e => setKeySearch(e.target.value)}
+                    placeholder="Search key prefix or plan..."
+                    style={{ paddingLeft: 32 }}
+                  />
+                </div>
+                <select className="admin-select" value={keyFilter} onChange={e => setKeyFilter(e.target.value)} style={{ width: 'auto', minWidth: 120 }}>
+                  <option value="all">All ({j2vStats.total})</option>
+                  <option value="active">Active ({j2vStats.active})</option>
+                  <option value="low">Low &lt;5s ({j2vStats.low})</option>
+                  <option value="exhausted">0s Dead ({j2vStats.exhausted})</option>
+                  <option value="paid">Paid ({j2vStats.paid})</option>
+                </select>
+              </div>
+
+              <div className="admin-table-container" style={{ maxHeight: 310, overflowY: 'auto' }}>
+                <table className="admin-table">
+                  <thead>
+                    <tr>
+                      <th>Key</th>
+                      <th>Quota</th>
+                      <th>Status</th>
+                      <th style={{ textAlign: 'right' }}>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(showAllJ2vKeys ? filteredJ2vEntries : filteredJ2vEntries.slice(0, 40)).map((entry) => (
+                      <tr key={entry.key}>
+                        <td style={{ fontFamily: 'JetBrains Mono, monospace', fontSize: 12 }}>
+                          <div>{entry.masked}</div>
+                          <div style={{ fontSize: 10.5, color: 'var(--admin-text-sub)', fontFamily: 'inherit' }}>{entry.planName}</div>
+                        </td>
+                        <td style={{ fontWeight: 700 }}>{entry.seconds != null ? `${entry.seconds}s` : 'Unchecked'}</td>
+                        <td>
+                          <span className={`admin-badge ${entry.status === 'active' ? 'admin-badge-green' : entry.status === 'low' ? 'admin-badge-amber' : 'admin-badge-red'}`}>
+                            {entry.status}
+                          </span>
+                        </td>
+                        <td style={{ textAlign: 'right' }}>
+                          <div style={{ display: 'inline-flex', gap: 6 }}>
+                            <button type="button" onClick={() => copyText(entry.key, 'JSON2Video key')} className="admin-btn admin-btn-secondary" style={{ padding: '4px 8px', fontSize: 11 }}>
+                              <Copy size={12} />
+                            </button>
+                            <button type="button" onClick={() => handleRemoveSingleKey('j2v', entry.key)} className="admin-btn admin-btn-danger" style={{ padding: '4px 8px', fontSize: 11 }}>
+                              <Trash2 size={12} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {filteredJ2vEntries.length > 40 && (
+                <button type="button" onClick={() => setShowAllJ2vKeys(!showAllJ2vKeys)} className="admin-btn admin-btn-secondary" style={{ fontSize: 12 }}>
+                  {showAllJ2vKeys ? 'Collapse Key List' : `Show All ${filteredJ2vEntries.length} Matching Keys`}
                 </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ══════════════════ TAB 2: MUSIC VAULT & BYOM ══════════════════ */}
+      {activeTab === 'music' && (
+        <div className="admin-grid-2" style={{ alignItems: 'start' }}>
+          {/* Left: Publish New Music Track */}
+          <div className="admin-card" style={{ gap: 14 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+              <h3 style={{ margin: 0, fontSize: 15, fontWeight: 800 }}>🎵 Publish Track to Global Studio</h3>
+              <span className={`admin-badge ${adminData?.capabilities?.r2Configured ? 'admin-badge-green' : 'admin-badge-cyan'}`}>
+                {adminData?.capabilities?.r2Configured ? 'Cloudflare R2 (30 MB)' : 'Netlify Blobs (4.2 MB)'}
+              </span>
+            </div>
+
+            {/* Mode Switcher */}
+            <div style={{ display: 'flex', gap: 6, background: 'var(--admin-bg-elevated)', padding: 4, borderRadius: 10 }}>
+              <button
+                type="button"
+                onClick={() => setMusicInputMode('upload')}
+                className="admin-btn"
+                style={{
+                  flex: 1, padding: '7px 10px', fontSize: 12,
+                  background: musicInputMode === 'upload' ? 'var(--admin-accent-purple)' : 'transparent',
+                  color: musicInputMode === 'upload' ? '#fff' : 'var(--admin-text-sub)'
+                }}
+              >
+                <Upload size={13} /> Upload Audio File
+              </button>
+              <button
+                type="button"
+                onClick={() => setMusicInputMode('url')}
+                className="admin-btn"
+                style={{
+                  flex: 1, padding: '7px 10px', fontSize: 12,
+                  background: musicInputMode === 'url' ? 'var(--admin-accent-cyan)' : 'transparent',
+                  color: musicInputMode === 'url' ? '#fff' : 'var(--admin-text-sub)'
+                }}
+              >
+                <Plus size={13} /> Link HTTPS Audio URL
+              </button>
+            </div>
+
+            <div className="admin-grid-2" style={{ gap: 12 }}>
+              <div>
+                <label style={labelStyle}>Track Display Title</label>
+                <input className="admin-input" value={musicTitle} onChange={e => setMusicTitle(e.target.value)} placeholder="e.g. Dark Cyber Tension" />
               </div>
-              <div style={{ maxHeight: 320, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
-                {(adminData?.keys?.json2video?.entries || []).slice(0, 60).map((k) => (
-                  <div key={k.key} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 10px', borderRadius: 8, background: 'rgba(255,255,255,0.03)', border: '1px solid var(--admin-border)' }}>
-                    <div>
-                      <div style={{ fontFamily: 'monospace', fontSize: 12, fontWeight: 700 }}>
-                        #{k.index + 1} • {k.masked}
-                      </div>
-                      <div style={{ fontSize: 11, color: k.status === 'active' ? '#34d399' : k.status === 'low' ? '#fbbf24' : '#f87171' }}>
-                        {k.seconds !== null ? `${k.seconds}s quota` : 'Not yet probed'} • {k.planName}
+              <div>
+                <label style={labelStyle}>Mood Tag</label>
+                <input className="admin-input" value={musicMood} onChange={e => setMusicMood(e.target.value)} placeholder="Dark & Dramatic" />
+              </div>
+              <div>
+                <label style={labelStyle}>Category</label>
+                <select className="admin-select" value={musicCategory} onChange={e => setMusicCategory(e.target.value)}>
+                  <option value="viral">🔥 Viral / Trending</option>
+                  <option value="dark">🌒 Dark &amp; Mystery</option>
+                  <option value="epic">⚡ Epic / Phonk / Trailer</option>
+                  <option value="chill">🌊 Chill / Lofi</option>
+                  <option value="emotional">💔 Emotional / Story</option>
+                  <option value="upbeat">✨ Upbeat Pop</option>
+                  <option value="professional">💼 Tech / Finance</option>
+                </select>
+              </div>
+              <div>
+                <label style={labelStyle}>Tempo / BPM</label>
+                <input className="admin-input" value={musicBpm} onChange={e => setMusicBpm(e.target.value)} placeholder="120 BPM" />
+              </div>
+            </div>
+
+            {musicInputMode === 'upload' ? (
+              <div style={{
+                padding: 18, borderRadius: 12, textAlign: 'center',
+                border: '1.5px dashed var(--admin-border-glow)', background: 'var(--admin-bg-elevated)'
+              }}>
+                <input
+                  ref={musicFileRef}
+                  type="file"
+                  accept="audio/mpeg,audio/mp3,audio/wav,audio/ogg,audio/mp4,.mp3,.wav,.m4a,.ogg"
+                  onChange={e => e.target.files?.[0] && handleAdminUploadAudio(e.target.files[0])}
+                  style={{ display: 'none' }}
+                />
+                <button
+                  type="button"
+                  disabled={musicUploading}
+                  onClick={() => musicFileRef.current?.click()}
+                  className="admin-btn admin-btn-primary"
+                >
+                  {musicUploading ? <Loader2 size={14} className="spin" /> : <Upload size={14} />}
+                  <span>{musicUploading ? 'Publishing Track...' : 'Choose MP3 / WAV / M4A / OGG File'}</span>
+                </button>
+                <div style={{ fontSize: 11.5, color: 'var(--admin-text-sub)', marginTop: 8 }}>
+                  Immediately syncs to Design Studio, AI Director, Templates &amp; REST API `/music`.
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={handleSaveMusicByUrl} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div>
+                  <label style={labelStyle}>Public Direct MP3/M4A/WAV URL</label>
+                  <input className="admin-input" value={musicUrlInput} onChange={e => setMusicUrlInput(e.target.value)} placeholder="https://cdn.example.com/track.mp3" />
+                </div>
+                <button type="submit" disabled={musicUploading} className="admin-btn admin-btn-success">
+                  {musicUploading ? <Loader2 size={14} className="spin" /> : <Check size={14} />}
+                  <span>Publish Track URL to Vault</span>
+                </button>
+              </form>
+            )}
+
+            {/* Quick Openverse & Freesound API Capability Banner */}
+            <div style={{
+              padding: 12, borderRadius: 10, background: 'var(--admin-bg-elevated)',
+              border: '1px solid var(--admin-border-glass)', fontSize: 12, color: 'var(--admin-text-sub)',
+              display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10
+            }}>
+              <span>CC0 Search APIs: <strong>Openverse Live Active</strong></span>
+              <span className={`admin-badge ${adminData?.capabilities?.freesoundConfigured ? 'admin-badge-green' : 'admin-badge-amber'}`}>
+                Freesound: {adminData?.capabilities?.freesoundConfigured ? 'Connected' : 'Optional Env'}
+              </span>
+            </div>
+          </div>
+
+          {/* Right: Unified Music Vault + Built-In CDN + BYOM Moderation */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <div className="admin-card" style={{ gap: 12 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                <h3 style={{ margin: 0, fontSize: 15, fontWeight: 800 }}>🎼 Published Catalog ({(adminData?.music?.length || 0) + builtInMusicList.length})</h3>
+                <div style={{ position: 'relative', minWidth: 200 }}>
+                  <Search size={13} style={{ position: 'absolute', left: 10, top: 11, color: 'var(--admin-text-sub)' }} />
+                  <input
+                    className="admin-input"
+                    value={musicSearch}
+                    onChange={e => setMusicSearch(e.target.value)}
+                    placeholder="Filter tracks..."
+                    style={{ padding: '7px 10px 7px 30px', fontSize: 12 }}
+                  />
+                </div>
+              </div>
+
+              {/* Admin Uploaded Custom Vault */}
+              <div style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--admin-text-sub)', textTransform: 'uppercase' }}>
+                Admin Custom Vault ({filteredCustomMusic.length})
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 210, overflowY: 'auto' }}>
+                {filteredCustomMusic.map(m => (
+                  <div key={m.id} style={{
+                    display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '10px 12px',
+                    borderRadius: 10, background: 'var(--admin-bg-elevated)', border: '1px solid var(--admin-border-glass)'
+                  }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                      <button type="button" onClick={() => togglePlayPreview(m)} className="admin-btn admin-btn-primary" style={{ padding: '6px 10px' }}>
+                        {playingTrackId === m.id ? <Square size={12} fill="#fff" /> : <Play size={12} fill="#fff" />}
+                      </button>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 800, fontSize: 13 }}>{m.name}</div>
+                        <div style={{ fontSize: 11, color: 'var(--admin-text-sub)' }}>{m.mood} • {m.bpm || 'Studio'} • {m.duration || 'Custom'}</div>
                       </div>
                     </div>
-                    <button type="button" onClick={() => handleRemoveSingleKey('j2v', k.key)} className="admin-btn" style={{ padding: '4px 8px', color: '#f87171' }}>
+                    <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                      <button type="button" onClick={() => setStudioSettings(s => ({ ...s, defaultMusicId: m.id }))} className="admin-btn admin-btn-secondary" style={{ padding: '5px 8px', fontSize: 11 }}>
+                        Set Default
+                      </button>
+                      <button type="button" onClick={async () => { await adminService.deleteDesignMusic(m.id); await invalidateDesignStudioCatalog(); fetchAll(); }} className="admin-btn admin-btn-danger" style={{ padding: '5px 8px' }}>
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+                {filteredCustomMusic.length === 0 && (
+                  <div style={{ fontSize: 12, color: 'var(--admin-text-sub)', padding: '8px 0' }}>No custom Admin tracks uploaded yet.</div>
+                )}
+              </div>
+
+              {/* Built-In Self-Hosted CDN Vault */}
+              <div style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--admin-text-sub)', textTransform: 'uppercase', marginTop: 6 }}>
+                Built-In Self-Hosted CDN Library ({filteredBuiltInMusic.length})
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 210, overflowY: 'auto' }}>
+                {filteredBuiltInMusic.map(m => (
+                  <div key={m.id} style={{
+                    display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '8px 12px',
+                    borderRadius: 10, background: 'var(--admin-bg-elevated)', border: '1px solid var(--admin-border-glass)'
+                  }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                      <button type="button" onClick={() => togglePlayPreview(m)} className="admin-btn admin-btn-secondary" style={{ padding: '6px 9px' }}>
+                        {playingTrackId === m.id ? <Square size={12} /> : <Play size={12} />}
+                      </button>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 700, fontSize: 12.5 }}>{m.name}</div>
+                        <div style={{ fontSize: 10.5, color: 'var(--admin-text-sub)' }}>{m.mood} • {m.bpm} • {m.duration}</div>
+                      </div>
+                    </div>
+                    <button type="button" onClick={() => setStudioSettings(s => ({ ...s, defaultMusicId: m.id }))} className="admin-btn admin-btn-secondary" style={{ padding: '4px 9px', fontSize: 11 }}>
+                      {studioSettings.defaultMusicId === m.id ? '✓ Default' : 'Set Default'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* User BYOM Moderation Card */}
+            <div className="admin-card" style={{ gap: 10 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <h3 style={{ margin: 0, fontSize: 14, fontWeight: 800 }}>🎧 Creator BYOM Uploads Queue ({adminData?.byomTotal || 0})</h3>
+                <span className="admin-badge admin-badge-cyan">Auto-Streamed</span>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 200, overflowY: 'auto' }}>
+                {(adminData?.byomTracks || []).map(t => (
+                  <div key={t.id} style={{
+                    display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 12px',
+                    borderRadius: 10, background: 'var(--admin-bg-elevated)', border: '1px solid var(--admin-border-glass)'
+                  }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                      <button type="button" onClick={() => togglePlayPreview(t)} className="admin-btn admin-btn-secondary" style={{ padding: '5px 8px' }}>
+                        {playingTrackId === t.id ? <Square size={11} /> : <Play size={11} />}
+                      </button>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 700, fontSize: 12 }}>{t.name}</div>
+                        <div style={{ fontSize: 10.5, color: 'var(--admin-text-sub)' }}>{t.email} • {t.storageProvider}</div>
+                      </div>
+                    </div>
+                    <button type="button" onClick={async () => { await adminService.purgeByomTrack(t.id); fetchAll(); }} className="admin-btn admin-btn-danger" style={{ padding: '5px 8px' }}>
                       <Trash2 size={12} />
                     </button>
                   </div>
                 ))}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ══════════════════ TAB 2: MUSIC VAULT & BYOM MODERATION ══════════════════ */}
-      {activeTab === 'music' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          {/* Upload / Add Track Card */}
-          <div className="admin-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-              <h3 style={{ margin: 0, fontSize: 15, fontWeight: 800 }}>🎵 Publish Commercial-Safe Music to Design Studio</h3>
-              <div style={{ display: 'flex', gap: 6 }}>
-                <span className="admin-badge admin-badge-cyan">
-                  Storage: {adminData?.capabilities?.r2Configured ? 'Cloudflare R2 (30MB)' : 'Netlify Blobs Day-1 (4.2MB)'}
-                </span>
-                <span className="admin-badge" style={{ background: adminData?.capabilities?.freesoundConfigured ? 'rgba(16,185,129,0.18)' : 'rgba(245,158,11,0.15)', color: adminData?.capabilities?.freesoundConfigured ? '#34d399' : '#fbbf24' }}>
-                  Openverse CC0 Active {adminData?.capabilities?.freesoundConfigured ? '+ Freesound CC0 Active' : '(Freesound Key Optional)'}
-                </span>
-              </div>
-            </div>
-
-            <div className="admin-grid admin-grid-3" style={{ gap: 10 }}>
-              <input className="admin-input" placeholder="Track Name (e.g. Epic Cinematic Rise)" value={musicTitle} onChange={e => setMusicTitle(e.target.value)} />
-              <input className="admin-input" placeholder="Mood (e.g. Dark & Suspense)" value={musicMood} onChange={e => setMusicMood(e.target.value)} />
-              <select className="admin-select" value={musicCategory} onChange={e => setMusicCategory(e.target.value)}>
-                <option value="viral">Viral / Hooks</option>
-                <option value="epic">Epic & Heroic</option>
-                <option value="dark">Dark & Tense</option>
-                <option value="emotional">Emotional</option>
-                <option value="upbeat">Upbeat & Fun</option>
-                <option value="chill">Chill & Ambient</option>
-                <option value="professional">Corporate / News</option>
-              </select>
-            </div>
-
-            <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-              <input ref={musicFileRef} type="file" accept=".mp3,.wav,.m4a,.ogg,.aac,.flac,audio/*" style={{ display: 'none' }}
-                onChange={e => handleAdminUploadAudio(e.target.files?.[0])} />
-              <button type="button" disabled={musicUploading} onClick={() => musicFileRef.current?.click()} className="admin-btn admin-btn-primary">
-                {musicUploading ? <Loader2 size={14} className="spin" /> : <Upload size={14} />}
-                <span>Upload Audio File Directly</span>
-              </button>
-              <span style={{ fontSize: 12, color: 'var(--admin-text-muted)' }}>OR link verified CC0 URL:</span>
-              <form onSubmit={handleSaveMusicByUrl} style={{ display: 'flex', gap: 6, flex: 1, minWidth: 240 }}>
-                <input className="admin-input" placeholder="https://.../track.mp3" value={musicUrlInput} onChange={e => setMusicUrlInput(e.target.value)} />
-                <button type="submit" disabled={musicUploading} className="admin-btn">Save URL</button>
-              </form>
-            </div>
-          </div>
-
-          <div className="admin-grid admin-grid-2">
-            {/* Admin Vault Tracks */}
-            <div className="admin-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <h3 style={{ margin: 0, fontSize: 14, fontWeight: 800 }}>🏛️ Admin Music Vault ({adminData?.music?.length || 0} Custom + {MUSIC_TRACKS.length - 1} Built-in)</h3>
-              {(adminData?.music || []).length === 0 && (
-                <div style={{ fontSize: 12, color: 'var(--admin-text-muted)' }}>
-                  No custom Admin tracks uploaded yet — 8 self-hosted CDN tracks + Openverse CC0 are live.
-                </div>
-              )}
-              {(adminData?.music || []).map(t => (
-                <div key={t.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: 10, borderRadius: 8, background: 'rgba(255,255,255,0.03)', border: '1px solid var(--admin-border)' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <button type="button" onClick={() => togglePlayPreview(t)} className="admin-btn" style={{ padding: '6px 8px' }}>
-                      {playingTrackId === t.id ? <Square size={12} /> : <Play size={12} />}
-                    </button>
-                    <div>
-                      <div style={{ fontSize: 13, fontWeight: 700 }}>{t.name}</div>
-                      <div style={{ fontSize: 11, color: 'var(--admin-text-muted)' }}>{t.mood} • {t.duration} • {t.storageBackend || 'URL'}</div>
-                    </div>
-                  </div>
-                  <button type="button" onClick={async () => { await adminService.deleteDesignMusic(t.id); await invalidateDesignStudioCatalog(); await fetchAll(); }} className="admin-btn" style={{ color: '#f87171' }}>
-                    <Trash2 size={13} />
-                  </button>
-                </div>
-              ))}
-            </div>
-
-            {/* User BYOM Moderation */}
-            <div className="admin-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <h3 style={{ margin: 0, fontSize: 14, fontWeight: 800 }}>🎧 User BYOM Uploads Moderation ({adminData?.byomTotal || 0} Total)</h3>
-              {(adminData?.byomTracks || []).length === 0 && (
-                <div style={{ fontSize: 12, color: 'var(--admin-text-muted)' }}>No user BYOM uploads recorded yet.</div>
-              )}
-              {(adminData?.byomTracks || []).map(t => (
-                <div key={t.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: 10, borderRadius: 8, background: 'rgba(255,255,255,0.03)', border: '1px solid var(--admin-border)' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <button type="button" onClick={() => togglePlayPreview(t)} className="admin-btn" style={{ padding: '6px 8px' }}>
-                      {playingTrackId === t.id ? <Square size={12} /> : <Play size={12} />}
-                    </button>
-                    <div>
-                      <div style={{ fontSize: 12.5, fontWeight: 700 }}>{t.name}</div>
-                      <div style={{ fontSize: 10.5, color: 'var(--admin-text-muted)' }}>{t.userEmail || t.userId} • {((t.fileSize || 0) / 1024).toFixed(0)} KB</div>
-                    </div>
-                  </div>
-                  <button type="button" onClick={async () => { await adminService.purgeByomTrack(t.id); await invalidateDesignStudioCatalog(); await fetchAll(); }} className="admin-btn" style={{ color: '#f87171' }}>
-                    <Trash2 size={13} /> Purge
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ══════════════════ TAB 3: VOICES CATALOG & TIER GOVERNANCE ══════════════════ */}
-      {activeTab === 'voices' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <div className="admin-card" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 12 }}>
-            <div><div style={{ fontSize: 11, color: 'var(--admin-text-muted)' }}>Live JSON2Video Sync</div><div style={{ fontSize: 22, fontWeight: 900 }}>{stats.total.toLocaleString()}</div></div>
-            <div><div style={{ fontSize: 11, color: 'var(--admin-text-muted)' }}>Free (Azure Neural + Core)</div><div style={{ fontSize: 22, fontWeight: 900, color: '#34d399' }}>{stats.tiers?.free || 679}</div></div>
-            <div><div style={{ fontSize: 11, color: 'var(--admin-text-muted)' }}>Starter Creator Pack</div><div style={{ fontSize: 22, fontWeight: 900, color: '#a5b4fc' }}>{stats.tiers?.starter || 2978}</div></div>
-            <div><div style={{ fontSize: 11, color: 'var(--admin-text-muted)' }}>Creator Pro Library</div><div style={{ fontSize: 22, fontWeight: 900, color: '#fbbf24' }}>{(stats.tiers?.pro || 14228).toLocaleString()}</div></div>
-            <div><div style={{ fontSize: 11, color: 'var(--admin-text-muted)' }}>VIP (Requires Paid J2V Key)</div><div style={{ fontSize: 22, fontWeight: 900, color: '#f87171' }}>{(stats.tiers?.vip || 5973).toLocaleString()}</div></div>
-          </div>
-
-          <div className="admin-grid admin-grid-2">
-            {/* Add / Override Voice Tier */}
-            <form onSubmit={handleSaveVoice} className="admin-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <h3 style={{ margin: 0, fontSize: 14, fontWeight: 800 }}>🎙️ Add or Re-Tier JSON2Video Voice</h3>
-              <div className="admin-grid admin-grid-2" style={{ gap: 8 }}>
-                <input className="admin-input" placeholder="Voice ID (e.g. hi-IN-MadhurNeural or ID)" value={voiceForm.id} onChange={e => setVoiceForm({ ...voiceForm, id: e.target.value })} />
-                <input className="admin-input" placeholder="Display Name" value={voiceForm.name} onChange={e => setVoiceForm({ ...voiceForm, name: e.target.value })} />
-                <select className="admin-select" value={voiceForm.provider} onChange={e => setVoiceForm({ ...voiceForm, provider: e.target.value })}>
-                  <option value="elevenlabs">ElevenLabs (via JSON2Video)</option>
-                  <option value="azure">Microsoft Azure Neural (via JSON2Video)</option>
-                </select>
-                <select className="admin-select" value={voiceForm.tier} onChange={e => setVoiceForm({ ...voiceForm, tier: e.target.value })}>
-                  <option value="free">Free Tier (All Plans)</option>
-                  <option value="starter">Starter+ Tier</option>
-                  <option value="pro">Creator Pro Only</option>
-                  <option value="vip">VIP (Paid Key Only)</option>
-                </select>
-                <input className="admin-input" placeholder="Language (e.g. Hindi)" value={voiceForm.language} onChange={e => setVoiceForm({ ...voiceForm, language: e.target.value })} />
-                <input className="admin-input" placeholder="Badge (e.g. Storyteller)" value={voiceForm.badge} onChange={e => setVoiceForm({ ...voiceForm, badge: e.target.value })} />
-              </div>
-              <button type="submit" disabled={savingVoice} className="admin-btn admin-btn-primary">
-                {savingVoice ? <Loader2 size={14} className="spin" /> : <Plus size={14} />}
-                <span>Save & Sync Voice Tier</span>
-              </button>
-
-              <div style={{ marginTop: 8, fontWeight: 700, fontSize: 12 }}>Admin Curated Voices ({adminData?.voices?.length || 0}):</div>
-              {(adminData?.voices || []).map(v => (
-                <div key={v.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: 8, borderRadius: 8, background: 'rgba(255,255,255,0.03)', border: '1px solid var(--admin-border)' }}>
-                  <div>
-                    <div style={{ fontSize: 12.5, fontWeight: 700 }}>{v.name} <span style={{ color: '#a5b4fc', fontSize: 10 }}>({v.tier})</span></div>
-                    <div style={{ fontSize: 10.5, fontFamily: 'monospace', color: 'var(--admin-text-muted)' }}>{v.id} • {v.provider}</div>
-                  </div>
-                  <button type="button" onClick={async () => { await adminService.deleteDesignVoice(v.id); await invalidateDesignStudioCatalog(); await fetchAll(); }} className="admin-btn" style={{ color: '#f87171' }}>
-                    <Trash2 size={12} />
-                  </button>
-                </div>
-              ))}
-            </form>
-
-            {/* Quick Voice Explorer to Pick Any of 23.8K */}
-            <div className="admin-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <h3 style={{ margin: 0, fontSize: 14, fontWeight: 800 }}>🔎 Quick Assign From 23,858 Synced Voices</h3>
-              <input className="admin-input" placeholder="Search by name, Hindi, Azure, Neural, or ID..." value={voiceSearch} onChange={e => setVoiceSearch(e.target.value)} />
-              <div style={{ maxHeight: 360, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
-                {searchedCatalogVoices.map(v => (
-                  <div key={v.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: 8, borderRadius: 8, background: 'rgba(255,255,255,0.025)', border: '1px solid var(--admin-border)' }}>
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontSize: 12, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{v.name}</div>
-                      <div style={{ fontSize: 10, color: 'var(--admin-text-muted)' }}>{v.provider} • {v.tier} • {v.language}</div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setVoiceForm({
-                        id: v.id,
-                        name: v.name,
-                        provider: v.provider || 'elevenlabs',
-                        tier: v.tier || 'starter',
-                        category: v.category || 'storytelling',
-                        language: v.language || 'English',
-                        badge: v.badge || 'Curated',
-                        flag: v.flag || '🌍'
-                      })}
-                      className="admin-btn"
-                      style={{ fontSize: 11, padding: '4px 8px' }}
-                    >
-                      Edit Tier
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ══════════════════ TAB 4: ZVID SUBTITLE PRESETS & DEFAULTS ══════════════════ */}
-      {activeTab === 'subtitles' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <div className="admin-grid admin-grid-2">
-            {/* Left: Zvid Subtitle Builder + Validator */}
-            <div className="admin-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                <h3 style={{ margin: 0, fontSize: 14, fontWeight: 800 }}>✨ Zvid.io Subtitle Preset Studio</h3>
-                <select
-                  className="admin-select"
-                  value={subForm.id}
-                  onChange={e => {
-                    const hit = mergedPresets.find(p => p.id === e.target.value);
-                    if (hit) setSubForm({ ...hit });
-                  }}
-                  style={{ width: 'auto', minWidth: 190 }}
-                >
-                  {mergedPresets.map(p => (
-                    <option key={p.id} value={p.id}>{p.name} ({normalizeSubtitleStyle(p.animation || p.style)})</option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="admin-grid admin-grid-2" style={{ gap: 8 }}>
-                <input className="admin-input" placeholder="Preset ID" value={subForm.id || ''} onChange={e => setSubForm({ ...subForm, id: e.target.value })} />
-                <input className="admin-input" placeholder="Preset Name" value={subForm.name || ''} onChange={e => setSubForm({ ...subForm, name: e.target.value })} />
-                <select className="admin-select" value={normalizeSubtitleStyle(subForm.animation || subForm.style)} onChange={e => setSubForm({ ...subForm, animation: e.target.value, style: e.target.value })}>
-                  {SUBTITLE_ANIMATIONS.map(a => <option key={a.id} value={a.id}>{a.name} ({a.id})</option>)}
-                </select>
-                <select className="admin-select" value={subForm.fontFamily || 'Poppins'} onChange={e => setSubForm({ ...subForm, fontFamily: e.target.value })}>
-                  {SUBTITLE_FONTS.map(f => <option key={f.id} value={f.family}>{f.name}</option>)}
-                </select>
-                <select className="admin-select" value={normalizeSubtitlePosition(subForm.position)} onChange={e => setSubForm({ ...subForm, position: e.target.value })}>
-                  {SUBTITLE_POSITIONS.map(p => <option key={p.id} value={p.value}>{p.name}</option>)}
-                </select>
-                {normalizeSubtitleStyle(subForm.animation || subForm.style) === 'slide' ? (
-                  <select className="admin-select" value={subForm.direction || 'up'} onChange={e => setSubForm({ ...subForm, direction: e.target.value })}>
-                    {SLIDE_DIRECTIONS.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
-                  </select>
-                ) : (
-                  <input className="admin-input" type="number" min={48} max={110} value={subForm.fontSize || 76} onChange={e => setSubForm({ ...subForm, fontSize: Number(e.target.value) })} />
+                {(!adminData?.byomTracks || adminData.byomTracks.length === 0) && (
+                  <div style={{ fontSize: 12, color: 'var(--admin-text-sub)' }}>No user BYOM uploads recorded yet.</div>
                 )}
               </div>
+            </div>
+          </div>
+        </div>
+      )}
 
-              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-                <label style={{ fontSize: 11 }}>Active Word <input type="color" value={normalizeHex6(subForm.wordColor, '#FFE600')} onChange={e => setSubForm({ ...subForm, wordColor: e.target.value })} /></label>
-                <label style={{ fontSize: 11 }}>Text <input type="color" value={normalizeHex6(subForm.lineColor, '#FFFFFF')} onChange={e => setSubForm({ ...subForm, lineColor: e.target.value })} /></label>
-                <label style={{ fontSize: 11 }}>Stroke <input type="color" value={normalizeHex6(subForm.outlineColor, '#000000')} onChange={e => setSubForm({ ...subForm, outlineColor: e.target.value })} /></label>
-                <label style={{ fontSize: 11 }}>Pill Highlight <input type="color" value={normalizeHex6(subForm.activeWordBackground, '#16A34A')} onChange={e => setSubForm({ ...subForm, activeWordBackground: e.target.value })} /></label>
-                <button type="button" onClick={() => setSubForm({ ...subForm, activeWordBackground: '', boxColor: '' })} className="admin-btn" style={{ padding: '4px 8px', fontSize: 10 }}>Clear Boxes</button>
+      {/* ══════════════════ TAB 3: VOICES & TIERS (23,858 JSON2VIDEO VOICES) ══════════════════ */}
+      {activeTab === 'voices' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+          {/* Clickable 4-Tier Allocation Overview */}
+          <div className="admin-grid-4">
+            {[
+              { id: 'free', label: 'FREE PLAN ACCESS', val: stats.tiers?.free ?? 679, sub: '657 Azure HD + 22 Core', badge: 'admin-badge-green' },
+              { id: 'starter', label: 'STARTER TIER', val: stats.tiers?.starter ?? 2978, sub: 'Hindi Storytellers + Top Library', badge: 'admin-badge-cyan' },
+              { id: 'pro', label: 'CREATOR PRO', val: stats.tiers?.pro ?? 14228, sub: 'Full Standard Multilingual Library', badge: 'admin-badge-purple' },
+              { id: 'vip', label: 'VIP / PAID KEY GATE', val: stats.tiers?.vip ?? 5973, sub: adminData?.keys?.json2video?.hasPaidKey ? 'Paid Key Unlocked' : 'Needs Paid J2V Key', badge: 'admin-badge-amber' }
+            ].map(item => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setVoiceTierFilter(prev => prev === item.id ? 'all' : item.id)}
+                className="admin-kpi-card"
+                style={{
+                  textAlign: 'left', cursor: 'pointer',
+                  borderColor: voiceTierFilter === item.id ? 'var(--admin-accent-cyan)' : 'var(--admin-border-glass)',
+                  boxShadow: voiceTierFilter === item.id ? '0 0 0 1px var(--admin-accent-cyan)' : 'var(--admin-card-shadow)'
+                }}
+              >
+                <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--admin-text-sub)' }}>{item.label}</div>
+                <div style={{ fontSize: 22, fontWeight: 900, color: 'var(--admin-text-main)' }}>{item.val.toLocaleString()}</div>
+                <span className={`admin-badge ${item.badge}`}>{item.sub}</span>
+              </button>
+            ))}
+          </div>
+
+          <div className="admin-grid-2" style={{ alignItems: 'start' }}>
+            {/* Add / Override Voice Tier Form */}
+            <form onSubmit={handleSaveVoice} className="admin-card" style={{ gap: 14 }}>
+              <h3 style={{ margin: 0, fontSize: 15, fontWeight: 800 }}>🎙️ Add or Re-Tier Voice Entry</h3>
+              <p style={{ margin: 0, fontSize: 12, color: 'var(--admin-text-sub)' }}>
+                Click any voice on the right to pre-fill, or enter any JSON2Video / Azure Voice ID to feature it or assign a subscription tier.
+              </p>
+
+              <div className="admin-grid-2" style={{ gap: 12 }}>
+                <div>
+                  <label style={labelStyle}>Voice ID (JSON2Video / Azure)</label>
+                  <input className="admin-input" placeholder="e.g. hi-IN-ArjunNeural" value={voiceForm.id} onChange={e => setVoiceForm({ ...voiceForm, id: e.target.value })} />
+                </div>
+                <div>
+                  <label style={labelStyle}>Display Name</label>
+                  <input className="admin-input" placeholder="e.g. Arjun Storyteller" value={voiceForm.name} onChange={e => setVoiceForm({ ...voiceForm, name: e.target.value })} />
+                </div>
+                <div>
+                  <label style={labelStyle}>Engine Model</label>
+                  <select className="admin-select" value={voiceForm.provider} onChange={e => setVoiceForm({ ...voiceForm, provider: e.target.value })}>
+                    <option value="elevenlabs">ElevenLabs (via JSON2Video)</option>
+                    <option value="azure">Microsoft Azure Neural (via JSON2Video)</option>
+                  </select>
+                </div>
+                <div>
+                  <label style={labelStyle}>Subscription Tier Gate</label>
+                  <select className="admin-select" value={voiceForm.tier} onChange={e => setVoiceForm({ ...voiceForm, tier: e.target.value })}>
+                    <option value="free">Free Plan</option>
+                    <option value="starter">Starter Plan</option>
+                    <option value="pro">Creator Pro</option>
+                    <option value="vip">VIP (Paid J2V Key)</option>
+                  </select>
+                </div>
+                <div>
+                  <label style={labelStyle}>Language Tag</label>
+                  <input className="admin-input" placeholder="Hindi / English" value={voiceForm.language} onChange={e => setVoiceForm({ ...voiceForm, language: e.target.value })} />
+                </div>
+                <div>
+                  <label style={labelStyle}>UI Badge</label>
+                  <input className="admin-input" placeholder="Creator Featured" value={voiceForm.badge} onChange={e => setVoiceForm({ ...voiceForm, badge: e.target.value })} />
+                </div>
+              </div>
+
+              <button type="submit" disabled={savingVoice} className="admin-btn admin-btn-primary">
+                {savingVoice ? <Loader2 size={14} className="spin" /> : <CheckCircle2 size={14} />}
+                <span>Publish Custom Voice / Tier Override</span>
+              </button>
+
+              {/* Saved Custom Overrides */}
+              {(adminData?.voices || []).length > 0 && (
+                <div style={{ marginTop: 8, paddingTop: 12, borderTop: '1px solid var(--admin-border-glass)' }}>
+                  <div style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--admin-text-sub)', marginBottom: 8 }}>
+                    ACTIVE ADMIN OVERRIDES ({adminData.voices.length})
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 180, overflowY: 'auto' }}>
+                    {adminData.voices.map(v => (
+                      <div key={v.id} style={{
+                        display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 10px',
+                        borderRadius: 8, background: 'var(--admin-bg-elevated)', fontSize: 12
+                      }}>
+                        <div>
+                          <strong>{v.name}</strong> <span className="admin-badge admin-badge-purple">{v.tier}</span>
+                          <div style={{ fontSize: 10.5, color: 'var(--admin-text-sub)', fontFamily: 'JetBrains Mono, monospace' }}>{v.id}</div>
+                        </div>
+                        <button type="button" onClick={async () => { await adminService.deleteDesignVoice(v.id); await invalidateDesignStudioCatalog(); fetchAll(); }} className="admin-btn admin-btn-danger" style={{ padding: '4px 8px' }}>
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </form>
+
+            {/* Right: Live 23,858+ Voice Explorer with Play Audition */}
+            <div className="admin-card" style={{ gap: 12 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                <h3 style={{ margin: 0, fontSize: 15, fontWeight: 800 }}>🔊 Live Voice Explorer &amp; Audition</h3>
+                <span className="admin-badge admin-badge-cyan">{catalogLoaded ? '23,858 Loaded' : 'Loading...'}</span>
               </div>
 
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <button type="button" disabled={validatingZvid} onClick={handleValidatePresetOnZvid} className="admin-btn admin-btn-primary">
-                  {validatingZvid ? <Loader2 size={14} className="spin" /> : <ShieldCheck size={14} />}
-                  <span>Validate Live Against Zvid API (Free)</span>
+                <div style={{ position: 'relative', flex: 1, minWidth: 160 }}>
+                  <Search size={14} style={{ position: 'absolute', left: 10, top: 12, color: 'var(--admin-text-sub)' }} />
+                  <input
+                    className="admin-input"
+                    value={voiceSearch}
+                    onChange={e => setVoiceSearch(e.target.value)}
+                    placeholder="Search name, ID, Hindi, Arabic..."
+                    style={{ paddingLeft: 32 }}
+                  />
+                </div>
+                <select className="admin-select" value={voiceProviderFilter} onChange={e => setVoiceProviderFilter(e.target.value)} style={{ width: 'auto' }}>
+                  <option value="all">All Engines</option>
+                  <option value="azure">Azure Neural</option>
+                  <option value="elevenlabs">ElevenLabs Studio</option>
+                </select>
+                <select className="admin-select" value={voiceTierFilter} onChange={e => setVoiceTierFilter(e.target.value)} style={{ width: 'auto' }}>
+                  <option value="all">All Tiers</option>
+                  <option value="free">Free</option>
+                  <option value="starter">Starter</option>
+                  <option value="pro">Pro</option>
+                  <option value="vip">VIP</option>
+                </select>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 430, overflowY: 'auto' }}>
+                {searchedCatalogVoices.map(v => {
+                  const isBusy = auditioningVoiceId === v.id;
+                  const isPlaying = playingVoiceId === v.id;
+                  return (
+                    <div key={v.id} style={{
+                      display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, padding: '9px 12px',
+                      borderRadius: 10, background: 'var(--admin-bg-elevated)', border: '1px solid var(--admin-border-glass)', fontSize: 12
+                    }}>
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ fontWeight: 800, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 200 }}>{v.name}</span>
+                          <span className="admin-badge admin-badge-purple">{v.tier || 'pro'}</span>
+                          <span className="admin-badge admin-badge-cyan">{v.provider}</span>
+                        </div>
+                        <div style={{ fontSize: 10.5, color: 'var(--admin-text-sub)', marginTop: 2 }}>
+                          {v.language} • <code style={{ fontSize: 10 }}>{v.id}</code>
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                        <button
+                          type="button"
+                          onClick={() => handleAuditionAdminVoice(v)}
+                          disabled={isBusy}
+                          className={`admin-btn ${isPlaying ? 'admin-btn-success' : 'admin-btn-secondary'}`}
+                          style={{ padding: '5px 9px', fontSize: 11 }}
+                        >
+                          {isBusy ? <Loader2 size={12} className="spin" /> : (isPlaying ? <Square size={11} /> : <Volume2 size={12} />)}
+                          <span>{isBusy ? 'Synth...' : (isPlaying ? 'Stop' : 'Play')}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setVoiceForm({ ...voiceForm, id: v.id, name: v.name, provider: v.provider, tier: v.tier || 'starter', language: v.language || 'English' })}
+                          className="admin-btn admin-btn-secondary"
+                          style={{ padding: '5px 9px', fontSize: 11 }}
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => { setStudioSettings(s => ({ ...s, defaultVoiceId: v.id })); showToast(`Default Voice set to ${v.name} (click Save Defaults on Tab 4)`); }}
+                          className="admin-btn admin-btn-secondary"
+                          style={{ padding: '5px 9px', fontSize: 11 }}
+                          title="Set as Default Voice"
+                        >
+                          Default
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ══════════════════ TAB 4: ZVID SUBTITLES & GLOBAL SETTINGS ══════════════════ */}
+      {activeTab === 'subtitles' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 20, alignItems: 'start' }}>
+            {/* Left: Zvid Subtitle Designer */}
+            <div className="admin-card" style={{ gap: 16 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800 }}>✨ Zvid.io Kinetic Subtitle Preset Studio</h3>
+                  <span style={{ fontSize: 12, color: 'var(--admin-text-sub)' }}>Every preset validates &amp; renders 100% natively on Zvid.io (1080×1920)</span>
+                </div>
+                <span className="admin-badge admin-badge-green">{mergedPresets.length} Verified Presets</span>
+              </div>
+
+              {/* Verified & Admin Custom Presets Pills */}
+              <div>
+                <label style={labelStyle}>Load Existing Preset or Edit Custom Preset</label>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', maxHeight: 130, overflowY: 'auto', padding: 8, borderRadius: 10, background: 'var(--admin-bg-elevated)', border: '1px solid var(--admin-border-glass)' }}>
+                  {mergedPresets.map(p => {
+                    const isActive = subForm.id === p.id;
+                    return (
+                      <div key={p.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        <button
+                          type="button"
+                          onClick={() => { setSubForm({ ...p }); setZvidValidationResult(null); setAdminRenderedMp4Url(null); }}
+                          className="admin-btn"
+                          style={{
+                            padding: '5px 11px', fontSize: 11.5, borderRadius: 8,
+                            background: isActive ? (p.wordColor || '#FFE600') : 'var(--admin-bg-card)',
+                            color: isActive ? '#000' : 'var(--admin-text-main)',
+                            borderColor: isActive ? 'transparent' : 'var(--admin-border-glass)'
+                          }}
+                        >
+                          <span>{p.name}</span>
+                        </button>
+                        {p.isCustomDb && (
+                          <button
+                            type="button"
+                            onClick={async () => { await adminService.deleteDesignSubtitlePreset(p.id); await invalidateDesignStudioCatalog(); fetchAll(); }}
+                            title="Delete custom preset"
+                            style={{ background: 'rgba(239,68,68,0.16)', border: 'none', color: '#fca5a5', borderRadius: 6, padding: '4px 6px', cursor: 'pointer', fontSize: 10 }}
+                          >
+                            ✕
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Sample Text with EN / HI Toggle */}
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                  <label style={{ ...labelStyle, marginBottom: 0 }}>Canvas &amp; Render Sample Script</label>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button type="button" onClick={() => setAdminSampleText('Watch how Zvid kinetic captions skyrocket Shorts retention!')} className="admin-btn admin-btn-secondary" style={{ padding: '2px 8px', fontSize: 10.5 }}>
+                      🇺🇸 English
+                    </button>
+                    <button type="button" onClick={() => setAdminSampleText('ये एक AI ट्रिक आपके शॉर्ट्स को रातों-रात वायरल कर सकती है!')} className="admin-btn admin-btn-secondary" style={{ padding: '2px 8px', fontSize: 10.5 }}>
+                      🇮🇳 Hindi Devanagari
+                    </button>
+                  </div>
+                </div>
+                <input
+                  className="admin-input"
+                  value={adminSampleText}
+                  onChange={e => setAdminSampleText(e.target.value)}
+                  placeholder="Enter sample sentence..."
+                />
+              </div>
+
+              {/* Identity, Animation & Typography */}
+              <div className="admin-grid-2" style={{ gap: 12 }}>
+                <div>
+                  <label style={labelStyle}>Preset Slug ID</label>
+                  <input className="admin-input" value={subForm.id || ''} onChange={e => setSubForm({ ...subForm, id: e.target.value })} placeholder="preset-slug" />
+                </div>
+                <div>
+                  <label style={labelStyle}>Display Name</label>
+                  <input className="admin-input" value={subForm.name || ''} onChange={e => setSubForm({ ...subForm, name: e.target.value })} placeholder="Preset Display Name" />
+                </div>
+                <div>
+                  <label style={labelStyle}>Zvid Animation Mode (12 Native)</label>
+                  <select className="admin-select" value={normalizeSubtitleStyle(subForm.animation || subForm.style)} onChange={e => setSubForm({ ...subForm, animation: e.target.value, style: e.target.value })}>
+                    {SUBTITLE_ANIMATIONS.map(a => <option key={a.id} value={a.id}>{a.name} ({a.id})</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label style={labelStyle}>Font Family (Google Fonts + Zvid)</label>
+                  <select className="admin-select" value={subForm.fontFamily || 'Poppins'} onChange={e => setSubForm({ ...subForm, fontFamily: e.target.value })}>
+                    {SUBTITLE_FONTS.map(f => <option key={f.id} value={f.family}>{f.name}</option>)}
+                  </select>
+                </div>
+
+                {normalizeSubtitleStyle(subForm.animation || subForm.style) === 'slide' ? (
+                  <div>
+                    <label style={labelStyle}>Slide Motion Direction</label>
+                    <select className="admin-select" value={subForm.direction || 'up'} onChange={e => setSubForm({ ...subForm, direction: e.target.value })}>
+                      {SLIDE_DIRECTIONS.map(d => <option key={d.id} value={d.id}>{d.icon} {d.name}</option>)}
+                    </select>
+                  </div>
+                ) : (
+                  <div>
+                    <label style={labelStyle}>Words Per Caption Phrase</label>
+                    <input className="admin-input" type="number" min={1} max={6} value={subForm.maxWordsPerLine || 3} onChange={e => setSubForm({ ...subForm, maxWordsPerLine: Number(e.target.value) })} />
+                  </div>
+                )}
+
+                <div>
+                  <label style={labelStyle}>Font Size ({subForm.fontSize || 76}px on 1920p)</label>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <input type="range" min={48} max={110} step={2} value={subForm.fontSize || 76} onChange={e => setSubForm({ ...subForm, fontSize: Number(e.target.value) })} style={{ flex: 1, accentColor: 'var(--admin-accent-cyan)' }} />
+                    <span style={{ fontSize: 12, fontWeight: 800, minWidth: 38 }}>{subForm.fontSize || 76}px</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* 9-Grid Visual Position Picker + Typography Style Flags */}
+              <div className="admin-grid-2" style={{ gap: 12 }}>
+                <div>
+                  <label style={labelStyle}>9-Grid Zvid Alignment ({normalizeSubtitlePosition(subForm.position)})</label>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5 }}>
+                    {SUBTITLE_POSITIONS.map(pos => {
+                      const isPos = normalizeSubtitlePosition(subForm.position) === pos.value;
+                      return (
+                        <button
+                          key={pos.id}
+                          type="button"
+                          onClick={() => setSubForm({ ...subForm, position: pos.value })}
+                          style={{
+                            padding: '6px 4px', borderRadius: 7, fontSize: 10, fontWeight: 700, cursor: 'pointer',
+                            background: isPos ? 'rgba(6, 182, 212, 0.22)' : 'var(--admin-bg-elevated)',
+                            border: `1px solid ${isPos ? 'var(--admin-accent-cyan)' : 'var(--admin-border-glass)'}`,
+                            color: isPos ? 'var(--admin-accent-cyan)' : 'var(--admin-text-sub)'
+                          }}
+                        >
+                          {pos.id.replace('-', ' ')}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <label style={labelStyle}>Font Style &amp; Stroke Thickness ({subForm.outlineWidth ?? 8}px)</label>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {[
+                      { key: 'bold', label: 'Bold', active: subForm.bold !== false },
+                      { key: 'italic', label: 'Italic', active: Boolean(subForm.italic) },
+                      { key: 'allCaps', label: 'ALL CAPS', active: subForm.transform === 'uppercase' || subForm.allCaps }
+                    ].map(f => (
+                      <button
+                        key={f.key}
+                        type="button"
+                        onClick={() => {
+                          if (f.key === 'allCaps') {
+                            const nextCaps = !(subForm.transform === 'uppercase' || subForm.allCaps);
+                            setSubForm({ ...subForm, allCaps: nextCaps, transform: nextCaps ? 'uppercase' : 'none' });
+                          } else {
+                            setSubForm({ ...subForm, [f.key]: !f.active });
+                          }
+                        }}
+                        className={`admin-btn ${f.active ? 'admin-btn-primary' : 'admin-btn-secondary'}`}
+                        style={{ padding: '5px 10px', fontSize: 11 }}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                  <input type="range" min={0} max={20} step={1} value={subForm.outlineWidth ?? 8} onChange={e => setSubForm({ ...subForm, outlineWidth: Number(e.target.value) })} style={{ width: '100%', accentColor: 'var(--admin-accent-amber)' }} />
+                </div>
+              </div>
+
+              {/* Color Swatches & Background Pill Controls */}
+              <div style={{
+                padding: 12, borderRadius: 12, background: 'var(--admin-bg-elevated)',
+                border: '1px solid var(--admin-border-glass)', display: 'flex', flexDirection: 'column', gap: 10
+              }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--admin-text-sub)' }}>Colors, Word Pill &amp; Caption Container Box</span>
+                  <button
+                    type="button"
+                    onClick={() => setSubForm({ ...subForm, activeWordBackground: '', boxColor: '', backgroundOpacity: 0 })}
+                    className="admin-btn admin-btn-secondary"
+                    style={{ padding: '4px 9px', fontSize: 10.5 }}
+                  >
+                    Clear Pill &amp; Box
+                  </button>
+                </div>
+                <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <label style={{ fontSize: 11.5, display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <input type="color" value={normalizeHex6(subForm.wordColor, '#FFE600')} onChange={e => setSubForm({ ...subForm, wordColor: e.target.value })} />
+                    <span>Active Word</span>
+                  </label>
+                  <label style={{ fontSize: 11.5, display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <input type="color" value={normalizeHex6(subForm.lineColor, '#FFFFFF')} onChange={e => setSubForm({ ...subForm, lineColor: e.target.value })} />
+                    <span>Base Text</span>
+                  </label>
+                  <label style={{ fontSize: 11.5, display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <input type="color" value={normalizeHex6(subForm.outlineColor, '#000000')} onChange={e => setSubForm({ ...subForm, outlineColor: e.target.value })} />
+                    <span>Stroke</span>
+                  </label>
+                  <label style={{ fontSize: 11.5, display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <input type="color" value={normalizeHex6(subForm.activeWordBackground, '#16A34A')} onChange={e => setSubForm({ ...subForm, activeWordBackground: e.target.value })} />
+                    <span>Word Pill</span>
+                  </label>
+                  <label style={{ fontSize: 11.5, display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <input type="color" value={normalizeHex6(subForm.boxColor, '#000000')} onChange={e => setSubForm({ ...subForm, boxColor: e.target.value, backgroundOpacity: subForm.backgroundOpacity || 0.75 })} />
+                    <span>Container Box</span>
+                  </label>
+                </div>
+              </div>
+
+              {/* Action Buttons */}
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                <button type="button" disabled={validatingZvid} onClick={handleValidatePresetOnZvid} className="admin-btn admin-btn-secondary">
+                  {validatingZvid ? <Loader2 size={14} className="spin" /> : <ShieldCheck size={14} color="var(--admin-accent-cyan)" />}
+                  <span>Validate Schema (Free)</span>
                 </button>
-                <button type="button" disabled={savingSubPreset} onClick={handleSaveSubtitlePreset} className="admin-btn">
+                <button type="button" disabled={renderingZvid} onClick={handleRenderAdminZvidClip} className="admin-btn admin-btn-primary">
+                  {renderingZvid ? <Loader2 size={14} className="spin" /> : <Play size={14} />}
+                  <span>{renderingZvid ? 'Rendering Zvid MP4...' : 'Render Live Zvid MP4'}</span>
+                </button>
+                <button type="button" disabled={savingSubPreset} onClick={handleSaveSubtitlePreset} className="admin-btn admin-btn-success">
                   {savingSubPreset ? <Loader2 size={14} className="spin" /> : <CheckCircle2 size={14} />}
                   <span>Save Preset to Catalog</span>
                 </button>
@@ -774,13 +1519,13 @@ export default function DesignStudioView() {
 
               {zvidValidationResult && (
                 <div style={{
-                  padding: 10, borderRadius: 8, fontSize: 11.5,
+                  padding: 12, borderRadius: 10, fontSize: 12,
                   background: zvidValidationResult.valid ? 'rgba(16,185,129,0.12)' : 'rgba(239,68,68,0.14)',
                   border: `1px solid ${zvidValidationResult.valid ? 'rgba(16,185,129,0.35)' : 'rgba(239,68,68,0.4)'}`
                 }}>
-                  <strong>Zvid Response (HTTP {zvidValidationResult.httpStatus}):</strong> {zvidValidationResult.message}
+                  <strong>Zvid Validator (HTTP {zvidValidationResult.httpStatus}):</strong> {zvidValidationResult.message}
                   {zvidValidationResult.compiledSubtitle && (
-                    <pre style={{ marginTop: 6, fontSize: 10, maxHeight: 140, overflow: 'auto', opacity: 0.9 }}>
+                    <pre style={{ marginTop: 8, fontSize: 10.5, maxHeight: 160, overflow: 'auto', opacity: 0.9, padding: 8, borderRadius: 8, background: 'rgba(0,0,0,0.35)' }}>
                       {JSON.stringify(zvidValidationResult.compiledSubtitle, null, 2)}
                     </pre>
                   )}
@@ -788,47 +1533,65 @@ export default function DesignStudioView() {
               )}
             </div>
 
-            {/* Right: Live 9:16 Safe-Zone Simulator */}
-            <div className="admin-card" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
+            {/* Right: Sticky Live 9:16 Safe-Zone Simulator & Zvid MP4 Monitor */}
+            <div className="admin-card" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14, position: 'sticky', top: 20 }}>
               <div style={{ width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <h3 style={{ margin: 0, fontSize: 14, fontWeight: 800 }}>📱 Live 9:16 Safe-Zone Simulator</h3>
+                <h3 style={{ margin: 0, fontSize: 15, fontWeight: 800 }}>📱 9:16 Studio Monitor</h3>
                 <span className="admin-badge admin-badge-cyan">1080 × 1920 ZVID</span>
               </div>
-              <SubtitleLivePreview subtitleSettings={subForm} customFrameWidth={230} />
+              <SubtitleLivePreview
+                subtitleSettings={subForm}
+                text={adminSampleText}
+                customFrameWidth={268}
+                renderedVideoUrl={adminRenderedMp4Url}
+                onClearRenderedVideo={() => setAdminRenderedMp4Url(null)}
+                onBackdropChange={setAdminBackdropBg}
+                presetName={subForm.name || subForm.id}
+              />
             </div>
           </div>
 
           {/* Global Design Studio Defaults */}
-          <div className="admin-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <h3 style={{ margin: 0, fontSize: 14, fontWeight: 800 }}>⚙️ Global Design Studio Governance & Defaults</h3>
-            <div className="admin-grid admin-grid-3" style={{ gap: 10 }}>
+          <div className="admin-card" style={{ gap: 14 }}>
+            <h3 style={{ margin: 0, fontSize: 15, fontWeight: 800 }}>⚙️ Global Design Studio Governance &amp; Defaults</h3>
+            <div className="admin-grid-3" style={{ gap: 14 }}>
               <div>
-                <label style={{ fontSize: 11, color: 'var(--admin-text-muted)' }}>Default Voice ID</label>
+                <label style={labelStyle}>Default Narrator Voice ID</label>
                 <input className="admin-input" value={studioSettings.defaultVoiceId} onChange={e => setStudioSettings({ ...studioSettings, defaultVoiceId: e.target.value })} />
               </div>
               <div>
-                <label style={{ fontSize: 11, color: 'var(--admin-text-muted)' }}>Default Music ID</label>
-                <input className="admin-input" value={studioSettings.defaultMusicId} onChange={e => setStudioSettings({ ...studioSettings, defaultMusicId: e.target.value })} />
+                <label style={labelStyle}>Default Background Music</label>
+                <select className="admin-select" value={studioSettings.defaultMusicId} onChange={e => setStudioSettings({ ...studioSettings, defaultMusicId: e.target.value })}>
+                  {builtInMusicList.map(m => <option key={m.id} value={m.id}>{m.name} ({m.id})</option>)}
+                  {(adminData?.music || []).map(m => <option key={m.id} value={m.id}>{m.name} (Admin Vault)</option>)}
+                </select>
               </div>
               <div>
-                <label style={{ fontSize: 11, color: 'var(--admin-text-muted)' }}>Default Music Volume ({Math.round((studioSettings.defaultMusicVolume || 0.25) * 100)}%)</label>
-                <input type="range" min={0} max={0.5} step={0.05} value={studioSettings.defaultMusicVolume ?? 0.25} onChange={e => setStudioSettings({ ...studioSettings, defaultMusicVolume: parseFloat(e.target.value) })} style={{ width: '100%' }} />
+                <label style={labelStyle}>Default Zvid Subtitle Preset</label>
+                <select className="admin-select" value={studioSettings.defaultSubtitlePresetId} onChange={e => setStudioSettings({ ...studioSettings, defaultSubtitlePresetId: e.target.value })}>
+                  {mergedPresets.map(p => <option key={p.id} value={p.id}>{p.name} ({p.id})</option>)}
+                </select>
               </div>
             </div>
-            <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', alignItems: 'center' }}>
-              <label style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
+
+            <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', alignItems: 'center', paddingTop: 4 }}>
+              <div style={{ minWidth: 210 }}>
+                <label style={labelStyle}>Default Music Volume ({Math.round((studioSettings.defaultMusicVolume || 0.25) * 100)}%)</label>
+                <input type="range" min={0} max={0.5} step={0.05} value={studioSettings.defaultMusicVolume ?? 0.25} onChange={e => setStudioSettings({ ...studioSettings, defaultMusicVolume: parseFloat(e.target.value) })} style={{ width: '100%', accentColor: 'var(--admin-accent-cyan)' }} />
+              </div>
+              <label style={{ fontSize: 12.5, display: 'flex', alignItems: 'center', gap: 7, cursor: 'pointer' }}>
                 <input type="checkbox" checked={studioSettings.byomEnabled !== false} onChange={e => setStudioSettings({ ...studioSettings, byomEnabled: e.target.checked })} />
-                Allow Bring Your Own Music (BYOM)
+                <span>Allow Bring Your Own Music (BYOM)</span>
               </label>
-              <label style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
+              <label style={{ fontSize: 12.5, display: 'flex', alignItems: 'center', gap: 7, cursor: 'pointer' }}>
                 <input type="checkbox" checked={studioSettings.shortsRemixEnabled !== false} onChange={e => setStudioSettings({ ...studioSettings, shortsRemixEnabled: e.target.checked })} />
-                Allow YouTube Shorts Remix Ready Mode
+                <span>Allow YouTube Shorts Remix Ready Mode</span>
               </label>
-              <label style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
+              <label style={{ fontSize: 12.5, display: 'flex', alignItems: 'center', gap: 7, cursor: 'pointer' }}>
                 <input type="checkbox" checked={studioSettings.cc0SearchEnabled !== false} onChange={e => setStudioSettings({ ...studioSettings, cc0SearchEnabled: e.target.checked })} />
-                Enable Live Openverse/Freesound CC0 Search
+                <span>Enable Live Openverse/Freesound CC0 Search</span>
               </label>
-              <button type="button" disabled={savingSettings} onClick={handleSaveGlobalSettings} className="admin-btn admin-btn-primary">
+              <button type="button" disabled={savingSettings} onClick={handleSaveGlobalSettings} className="admin-btn admin-btn-primary" style={{ marginLeft: 'auto' }}>
                 {savingSettings ? <Loader2 size={14} className="spin" /> : <Settings size={14} />}
                 <span>Save Global Settings</span>
               </button>

@@ -28,6 +28,18 @@ function makeCacheKey({ resolvedId, model, speed, text }) {
     .digest('hex');
 }
 
+function isTrustedSampleProxyUrl(raw = '') {
+  const s = String(raw || '').trim();
+  return s.startsWith('https://storage.googleapis.com/eleven-public-prod/') ||
+    s.startsWith('https://cdn.json2video.com/');
+}
+
+function isTrustedStreamUrl(raw = '') {
+  const s = String(raw || '').trim();
+  return /^https:\/\/(?:[a-z0-9-]+\.)*json2video(?:-cdn\d*)?\.(?:com|s3\.amazonaws\.com)\//i.test(s) ||
+    /^https:\/\/json2video-cdn\d+\.s3\.amazonaws\.com\//i.test(s);
+}
+
 async function fetchMediaAsBase64(url) {
   if (!url) return null;
   try {
@@ -56,7 +68,7 @@ async function savePreviewCache(db, previewDoc, audioUrl, base64Audio) {
           speed: previewDoc.speed || 1.0,
           audioUrl: audioUrl || '',
           audioBase64: base64Audio || null,
-          mimeType: 'video/mp4',
+          mimeType: 'audio/mp4',
           updatedAt: new Date()
         }
       },
@@ -125,11 +137,113 @@ export const handler = async (event) => {
     }
   }
 
-  // ─── 1. GET: POLL JSON2VIDEO TTS PROJECT STATUS ──────────────────────────────
+  // ─── 1. GET: SAMPLE PROXY / STREAM PROXY / POLL JSON2VIDEO TTS PROJECT ───────
   if (event.httpMethod === 'GET') {
     try {
-      const projectId = String(event.queryStringParameters?.project || '').trim();
-      const clientApiKey = String(event.queryStringParameters?.apiKey || '').trim();
+      const qs = event.queryStringParameters || {};
+
+      // 1a) Same-origin CORS-safe sample proxy (fixes GCS text/plain, missing ACAO, and dead 404/401 URLs)
+      if (qs.sampleUrl !== undefined || qs.sampleVoiceId !== undefined) {
+        const rawSampleUrl = String(qs.sampleUrl || '').trim();
+        const rawSampleVoiceId = String(qs.sampleVoiceId || '').trim();
+        const resolvedVoice = rawSampleVoiceId ? await resolveVoiceSpecAsync(rawSampleVoiceId).catch(() => null) : null;
+        const voiceLookupIds = [...new Set([rawSampleVoiceId, resolvedVoice?.resolvedId].filter(Boolean))];
+
+        if (db && voiceLookupIds.length > 0) {
+          const cachedSample = await db.collection('voice_preview_cache').findOne(
+            { voiceId: { $in: voiceLookupIds }, audioBase64: { $type: 'string', $ne: '' } },
+            { sort: { updatedAt: -1 } }
+          ).catch(() => null);
+          if (cachedSample?.audioBase64) {
+            return {
+              statusCode: 200,
+              headers: HEADERS,
+              body: JSON.stringify({
+                success: true,
+                cached: true,
+                source: 'cache',
+                mimeType: cachedSample.mimeType === 'audio/mpeg' ? 'audio/mpeg' : 'audio/mp4',
+                audio: cachedSample.audioBase64,
+                audioUrl: cachedSample.audioUrl || null
+              })
+            };
+          }
+        }
+
+        if (rawSampleUrl && isTrustedSampleProxyUrl(rawSampleUrl)) {
+          try {
+            const upstream = await fetch(rawSampleUrl, { signal: AbortSignal.timeout(7000) });
+            if (upstream.ok) {
+              const ct = String(upstream.headers.get('content-type') || '').toLowerCase();
+              const buf = Buffer.from(await upstream.arrayBuffer());
+              const headAscii = buf.subarray(0, 64).toString('utf8').trimStart();
+              const isErrorPayload = ct.includes('xml') || ct.includes('html') || ct.includes('json') ||
+                headAscii.startsWith('<?xml') || headAscii.startsWith('<Error') || headAscii.startsWith('<html') || headAscii.startsWith('{');
+              if (buf.length > 512 && buf.length <= MAX_CACHE_BYTES && !isErrorPayload) {
+                const isMp4 = buf.subarray(4, 8).toString('ascii') === 'ftyp';
+                const mimeType = isMp4 ? 'audio/mp4' : (ct.startsWith('audio/') ? ct.split(';')[0] : 'audio/mpeg');
+                return {
+                  statusCode: 200,
+                  headers: HEADERS,
+                  body: JSON.stringify({
+                    success: true,
+                    cached: false,
+                    source: 'sample_proxy',
+                    mimeType,
+                    audio: buf.toString('base64')
+                  })
+                };
+              }
+            }
+          } catch (_) {}
+        }
+
+        return {
+          statusCode: 200,
+          headers: HEADERS,
+          body: JSON.stringify({
+            success: true,
+            fallbackSynth: true,
+            reason: 'Pre-recorded sample unavailable upstream; synthesize via Studio TTS.'
+          })
+        };
+      }
+
+      // 1b) Authenticated same-origin stream proxy for large (>1.4MB) JSON2Video S3 MP4 renders (bypasses S3 ACAO null)
+      if (qs.stream) {
+        const streamProjectId = String(qs.stream || '').trim();
+        let targetUrl = '';
+        if (db) {
+          const pDoc = await db.collection('previews').findOne({ project: streamProjectId }).catch(() => null);
+          if (pDoc?.audioUrl && isTrustedStreamUrl(pDoc.audioUrl)) targetUrl = pDoc.audioUrl;
+          if (!targetUrl && pDoc?.cacheKey) {
+            const cDoc = await db.collection('voice_preview_cache').findOne({ _id: pDoc.cacheKey }).catch(() => null);
+            if (cDoc?.audioUrl && isTrustedStreamUrl(cDoc.audioUrl)) targetUrl = cDoc.audioUrl;
+          }
+        }
+        if (!targetUrl) {
+          return { statusCode: 404, headers: HEADERS, body: JSON.stringify({ success: false, error: 'Stream not found for project' }) };
+        }
+        const upstream = await fetch(targetUrl, { signal: AbortSignal.timeout(10000) });
+        if (!upstream.ok) {
+          return { statusCode: 502, headers: HEADERS, body: JSON.stringify({ success: false, error: `Upstream returned ${upstream.status}` }) };
+        }
+        const buf = Buffer.from(await upstream.arrayBuffer());
+        return {
+          statusCode: 200,
+          isBase64Encoded: true,
+          headers: {
+            'Content-Type': 'audio/mp4',
+            'Access-Control-Allow-Origin': '*',
+            'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+            'Cache-Control': 'public, max-age=86400'
+          },
+          body: buf.toString('base64')
+        };
+      }
+
+      const projectId = String(qs.project || '').trim();
+      const clientApiKey = String(qs.apiKey || '').trim();
       if (!projectId) {
         return {
           statusCode: 400,
@@ -179,6 +293,10 @@ export const handler = async (event) => {
         const base64Audio = await fetchMediaAsBase64(movie.url);
         if (db && previewDoc) {
           await savePreviewCache(db, previewDoc, movie.url, base64Audio);
+          await db.collection('previews').updateOne(
+            { project: projectId },
+            { $set: { audioUrl: movie.url, updatedAt: new Date() } }
+          ).catch(() => {});
         }
         const billing = await commitBillingOnce(db, projectId, authPayload);
 
@@ -190,8 +308,9 @@ export const handler = async (event) => {
             status: 'done',
             provider: previewDoc?.model || 'elevenlabs',
             audioUrl: movie.url,
+            streamUrl: `/.netlify/functions/preview-voice?stream=${encodeURIComponent(projectId)}`,
             audio: base64Audio,
-            mimeType: 'video/mp4',
+            mimeType: 'audio/mp4',
             project: projectId,
             billing
           })
@@ -307,7 +426,7 @@ export const handler = async (event) => {
               tier: voiceSpec.tier,
               audio: cached.audioBase64 || null,
               audioUrl: cached.audioUrl || null,
-              mimeType: cached.mimeType || 'video/mp4',
+              mimeType: cached.mimeType === 'audio/mpeg' ? 'audio/mpeg' : 'audio/mp4',
               billing: preAuth.billing || null
             })
           };
@@ -373,11 +492,11 @@ export const handler = async (event) => {
         ).catch(() => {});
       }
 
-      // Fast server-side poll up to 5.5s so short samples resolve in a single HTTP request!
+      // Fast server-side poll up to 7.5s so short samples resolve in a single HTTP request!
       const start = Date.now();
       let movieUrl = null;
-      while (Date.now() - start < 5500) {
-        await new Promise(r => setTimeout(r, 950));
+      while (Date.now() - start < 7500) {
+        await new Promise(r => setTimeout(r, 900));
         try {
           const statusRes = await fetch(`https://api.json2video.com/v2/movies?project=${encodeURIComponent(projectId)}`, {
             headers: { 'x-api-key': apiKey },
@@ -406,13 +525,18 @@ export const handler = async (event) => {
       const base64Audio = await fetchMediaAsBase64(movieUrl);
       if (db) {
         await savePreviewCache(db, { cacheKey, voiceId: voiceSpec.resolvedId, model: voiceSpec.model, speed: voiceSpeed }, movieUrl, base64Audio);
+        await db.collection('previews').updateOne(
+          { project: projectId },
+          { $set: { audioUrl: movieUrl, updatedAt: new Date() } }
+        ).catch(() => {});
       }
       return {
         status: 'done',
         project: projectId,
         audio: base64Audio,
         audioUrl: movieUrl,
-        mimeType: 'video/mp4'
+        streamUrl: `/.netlify/functions/preview-voice?stream=${encodeURIComponent(projectId)}`,
+        mimeType: 'audio/mp4'
       };
     }, 10);
 
@@ -434,7 +558,8 @@ export const handler = async (event) => {
         project: json2VideoResult.project,
         audio: json2VideoResult.audio || null,
         audioUrl: json2VideoResult.audioUrl || null,
-        mimeType: json2VideoResult.mimeType || 'video/mp4',
+        streamUrl: json2VideoResult.streamUrl || (json2VideoResult.project ? `/.netlify/functions/preview-voice?stream=${encodeURIComponent(json2VideoResult.project)}` : null),
+        mimeType: json2VideoResult.mimeType || 'audio/mp4',
         billing: finalBilling
       })
     };

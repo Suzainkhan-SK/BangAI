@@ -1,40 +1,105 @@
-import React, { useEffect, useState, useMemo, useRef } from 'react';
-import { normalizeSubtitleStyle, normalizeSubtitlePosition, normalizeHex6 } from '../../lib/json2videoSubtitles.js';
+import React, { useEffect, useState, useMemo } from 'react';
+import { Play, Pause, RotateCcw, Eye, EyeOff, Film, Smartphone, ExternalLink, Sparkles } from 'lucide-react';
+import { normalizeSubtitleStyle, normalizeSubtitlePosition, normalizeSlideDirection, normalizeHex6 } from '../../lib/json2videoSubtitles.js';
 
-const BG_THEMES = [
-  { id: 'midnight', label: 'Dark Studio', style: 'radial-gradient(circle at 50% 25%, #312e81 0%, #0b0b12 65%, #050508 100%)' },
-  { id: 'cyber', label: 'Cyber Neon', style: 'linear-gradient(155deg, #083344 0%, #1e1b4b 55%, #4c0519 100%)' },
-  { id: 'sunny', label: 'Bright Sky', style: 'linear-gradient(175deg, #38bdf8 0%, #60a5fa 45%, #1e293b 100%)' },
-  { id: 'horror', label: '3 AM Horror', style: 'radial-gradient(circle at 50% 45%, #450a0a 0%, #09090b 75%)' }
+const SCENE_BACKDROPS = [
+  {
+    id: 'midnight',
+    label: 'Dark Studio',
+    swatch: '#312e81',
+    zvidBg: '#0F172A',
+    background: 'radial-gradient(ellipse at 50% 20%, rgba(99,102,241,0.42) 0%, rgba(15,23,42,0.95) 55%, #05070e 100%)',
+    orbA: 'rgba(99, 102, 241, 0.35)',
+    orbB: 'rgba(6, 182, 212, 0.25)'
+  },
+  {
+    id: 'cyber',
+    label: 'Cyber Neon',
+    swatch: '#ec4899',
+    zvidBg: '#120824',
+    background: 'linear-gradient(155deg, #06283d 0%, #1e1042 48%, #4c0519 100%)',
+    orbA: 'rgba(236, 72, 153, 0.36)',
+    orbB: 'rgba(34, 211, 238, 0.28)'
+  },
+  {
+    id: 'gold',
+    label: 'Luxury Finance',
+    swatch: '#f59e0b',
+    zvidBg: '#14110B',
+    background: 'radial-gradient(circle at 50% 24%, rgba(245,158,11,0.28) 0%, #18181b 60%, #09090b 100%)',
+    orbA: 'rgba(251, 191, 36, 0.25)',
+    orbB: 'rgba(217, 119, 6, 0.18)'
+  },
+  {
+    id: 'horror',
+    label: '3 AM Thriller',
+    swatch: '#ef4444',
+    zvidBg: '#120709',
+    background: 'radial-gradient(circle at 50% 35%, rgba(153,27,27,0.48) 0%, #0b070a 65%, #040406 100%)',
+    orbA: 'rgba(220, 38, 38, 0.32)',
+    orbB: 'rgba(88, 28, 135, 0.22)'
+  },
+  {
+    id: 'sky',
+    label: 'Outdoor Vlog',
+    swatch: '#38bdf8',
+    zvidBg: '#0C2D48',
+    background: 'linear-gradient(175deg, #0284c7 0%, #3b82f6 42%, #1e293b 100%)',
+    orbA: 'rgba(250, 204, 21, 0.28)',
+    orbB: 'rgba(255, 255, 255, 0.22)'
+  }
 ];
 
 const DEVANAGARI_RE = /[\u0900-\u097F]/;
+const LATIN_ONLY_FONTS = ['Montserrat', 'Anton', 'Inter', 'Bebas Neue', 'Luckiest Guy', 'Bangers', 'Oswald', 'Permanent Marker'];
+
+function hexToRgba(hex, opacity) {
+  const clean = normalizeHex6(hex, '#000000').replace('#', '');
+  const r = parseInt(clean.slice(0, 2), 16) || 0;
+  const g = parseInt(clean.slice(2, 4), 16) || 0;
+  const b = parseInt(clean.slice(4, 6), 16) || 0;
+  return `rgba(${r},${g},${b},${opacity})`;
+}
 
 export default function SubtitleLivePreview({
   subtitleSettings = {},
   text = 'Watch how Zvid animated captions skyrocket your viewer retention!',
   customFrameWidth,
-  compact = false
+  compact = false,
+  renderedVideoUrl = null,
+  onClearRenderedVideo,
+  onBackdropChange,
+  presetName = ''
 }) {
   const [activeWordIndex, setActiveWordIndex] = useState(0);
   const [charStep, setCharStep] = useState(0);
   const [isPlaying, setIsPlaying] = useState(true);
   const [showSafeZone, setShowSafeZone] = useState(true);
+  const [showGrid, setShowGrid] = useState(false);
   const [bgId, setBgId] = useState('midnight');
-  const containerRef = useRef(null);
+  const [viewMode, setViewMode] = useState(renderedVideoUrl ? 'mp4' : 'canvas'); // 'canvas' | 'mp4'
+
+  useEffect(() => {
+    if (renderedVideoUrl) {
+      setViewMode('mp4');
+    } else {
+      setViewMode('canvas');
+    }
+  }, [renderedVideoUrl]);
 
   const cleanText = String(text || 'Watch how Zvid animated captions skyrocket your viewer retention!').trim();
   const words = useMemo(() => cleanText.split(/\s+/).filter(Boolean), [cleanText]);
 
   const animation = normalizeSubtitleStyle(subtitleSettings.animation || subtitleSettings.style);
-  const direction = String(subtitleSettings.direction || 'up').toLowerCase();
+  const direction = normalizeSlideDirection(subtitleSettings.direction);
   const position = normalizeSubtitlePosition(subtitleSettings.position);
   const isOneWord = animation === 'one-word';
   const maxWordsPerLine = isOneWord ? 1 : Math.max(1, Math.min(8, Number(subtitleSettings.maxWordsPerLine) || 3));
 
   const hasDevanagari = DEVANAGARI_RE.test(cleanText);
   let fontFamily = subtitleSettings.fontFamily || 'Poppins';
-  if (hasDevanagari && ['Montserrat', 'Anton', 'Inter', 'Bebas Neue', 'Luckiest Guy', 'Bangers', 'Oswald', 'Permanent Marker'].includes(fontFamily)) {
+  const fontFallbackApplied = hasDevanagari && LATIN_ONLY_FONTS.includes(fontFamily);
+  if (fontFallbackApplied) {
     fontFamily = 'Noto Sans Devanagari';
   }
 
@@ -46,34 +111,34 @@ export default function SubtitleLivePreview({
   const isItalic = Boolean(subtitleSettings.italic);
   const wordColor = normalizeHex6(subtitleSettings.wordColor, '#FFE600');
   const activeBgColor = subtitleSettings.activeWordBackground ? normalizeHex6(subtitleSettings.activeWordBackground, '#16A34A') : '';
-  const activeBgRadius = Number(subtitleSettings.activeWordRadius ?? 8);
+  const activeBgRadius = Math.max(0, Math.min(30, Number(subtitleSettings.activeWordRadius ?? 8)));
   const lineColor = normalizeHex6(subtitleSettings.lineColor, '#FFFFFF');
   const outlineColor = normalizeHex6(subtitleSettings.outlineColor, '#000000');
-  const outlineWidthRaw = Number(subtitleSettings.outlineWidth ?? 8);
+  const outlineWidthRaw = Math.max(0, Math.min(24, Number(subtitleSettings.outlineWidth ?? 8)));
   const boxColor = subtitleSettings.boxColor ? normalizeHex6(subtitleSettings.boxColor, '#000000') : '';
-  const boxOpacity = boxColor ? Number(subtitleSettings.backgroundOpacity ?? 0.72) : 0;
-  const boxPadding = Number(subtitleSettings.backgroundPadding ?? 12);
-  const boxRadius = Number(subtitleSettings.backgroundRadius ?? 10);
+  const boxOpacity = boxColor ? Math.max(0, Math.min(1, Number(subtitleSettings.backgroundOpacity ?? 0.72))) : 0;
+  const boxPadding = Math.max(0, Math.min(40, Number(subtitleSettings.backgroundPadding ?? 12)));
+  const boxRadius = Math.max(0, Math.min(30, Number(subtitleSettings.backgroundRadius ?? 10)));
 
-  // Word / typewriter animation clock
+  // Word / typewriter clock matching natural narration cadence
   useEffect(() => {
-    if (!isPlaying || words.length === 0) return;
+    if (!isPlaying || words.length === 0 || viewMode === 'mp4') return;
     if (animation === 'none' || animation === 'normal') {
       setActiveWordIndex(0);
       return;
     }
-    const intervalMs = animation === 'one-word' ? 360 : 420;
+    const intervalMs = animation === 'one-word' ? 350 : animation === 'typewriter' ? 520 : 410;
     const timer = setInterval(() => {
       setActiveWordIndex((prev) => (prev + 1) % words.length);
     }, intervalMs);
     return () => clearInterval(timer);
-  }, [words.length, animation, isPlaying]);
+  }, [words.length, animation, isPlaying, viewMode]);
 
   useEffect(() => {
     setActiveWordIndex(0);
   }, [cleanText, maxWordsPerLine, animation]);
 
-  // Phrase chunking matching Zvid maxWordsPerLine
+  // Phrase chunks identical to Zvid maxWordsPerLine grouping
   const chunks = useMemo(() => {
     const out = [];
     for (let i = 0; i < words.length; i += maxWordsPerLine) {
@@ -85,34 +150,34 @@ export default function SubtitleLivePreview({
     return out;
   }, [words, maxWordsPerLine]);
 
-  const currentChunkIdx = chunks.findIndex(
+  const currentChunkIdx = Math.max(0, chunks.findIndex(
     (c) => activeWordIndex >= c.startIdx && activeWordIndex < c.startIdx + c.words.length
-  );
-  const activeChunk = chunks[Math.max(0, currentChunkIdx)] || { startIdx: 0, words: [] };
+  ));
+  const activeChunk = chunks[currentChunkIdx] || { startIdx: 0, words: [] };
   const chunkText = activeChunk.words.join(' ');
 
-  // Typewriter char clock per chunk
+  // Typewriter char clock per active phrase chunk
   useEffect(() => {
-    if (animation !== 'typewriter' || !isPlaying) {
+    if (animation !== 'typewriter' || !isPlaying || viewMode === 'mp4') {
       setCharStep(chunkText.length);
       return;
     }
     setCharStep(0);
-    const stepMs = Math.max(18, Math.floor(320 / Math.max(chunkText.length, 4)));
+    const stepMs = Math.max(16, Math.floor(380 / Math.max(chunkText.length, 4)));
     const t = setInterval(() => {
       setCharStep((prev) => Math.min(chunkText.length, prev + 1));
     }, stepMs);
     return () => clearInterval(t);
-  }, [currentChunkIdx, chunkText, animation, isPlaying]);
+  }, [currentChunkIdx, chunkText, animation, isPlaying, viewMode]);
 
-  // Responsive preview scaling (Zvid canvas height = 1920px)
-  const frameWidth = customFrameWidth || (compact ? 210 : 252);
+  // Accurate 1080x1920 proportional typography & stroke scaling
+  const frameWidth = customFrameWidth || (compact ? 204 : 276);
   const frameHeight = Math.round(frameWidth * (16 / 9));
+  const scaleFactor = frameHeight / 1920;
   const rawSize = Number(subtitleSettings.fontSize) || 76;
-  const previewFontPx = Math.max(12, Math.min(34, rawSize * (frameHeight / 1920) * 1.1));
-  const strokePx = Math.max(0, outlineWidthRaw * (frameHeight / 1920) * 0.9);
+  const previewFontPx = Math.max(11, Math.min(36, rawSize * scaleFactor * 1.12));
+  const strokePx = Math.max(0, outlineWidthRaw * scaleFactor * 1.45);
 
-  // 9-grid position coordinates inside 9:16 viewport
   const getPosStyles = () => {
     const isTop = position.startsWith('top');
     const isBottom = position.startsWith('bottom');
@@ -120,12 +185,12 @@ export default function SubtitleLivePreview({
     const isRight = position.endsWith('right');
 
     const topPct = isTop ? '13%' : isBottom ? '70%' : '47%';
-    const translateY = isTop ? '0%' : isBottom ? '-50%' : '-50%';
+    const translateY = isTop ? '0%' : '-50%';
 
     return {
       top: topPct,
-      left: isLeft ? '7%' : isRight ? 'auto' : '50%',
-      right: isRight ? '7%' : 'auto',
+      left: isLeft ? '6%' : isRight ? 'auto' : '50%',
+      right: isRight ? '6%' : 'auto',
       transform: `translate(${isLeft || isRight ? '0%' : '-50%'}, ${translateY})`,
       justifyContent: isLeft ? 'flex-start' : isRight ? 'flex-end' : 'center',
       textAlign: isLeft ? 'left' : isRight ? 'right' : 'center'
@@ -133,280 +198,463 @@ export default function SubtitleLivePreview({
   };
 
   const posStyle = getPosStyles();
-  const buildTextShadow = (px, color) => {
-    if (px <= 0.15) return 'none';
-    const d = Math.max(0.8, Math.min(px, 3.2)).toFixed(2);
-    const diag = (d * 0.72).toFixed(2);
-    return `
-      -${d}px -${d}px 0 ${color},
-      ${d}px -${d}px 0 ${color},
-      -${d}px ${d}px 0 ${color},
-      ${d}px ${d}px 0 ${color},
-      0 -${d}px 0 ${color},
-      0 ${d}px 0 ${color},
-      -${d}px 0 0 ${color},
-      ${d}px 0 0 ${color},
-      ${diag}px ${diag}px 4px rgba(0,0,0,0.55)
-    `;
-  };
 
-  // Slide / Fade wrapper key triggers smooth CSS entrance on every caption beat
-  const slideTransform = (() => {
-    if (animation !== 'slide') return 'none';
-    if (direction === 'up') return 'translateY(10px)';
-    if (direction === 'down') return 'translateY(-10px)';
-    if (direction === 'left') return 'translateX(14px)';
-    if (direction === 'right') return 'translateX(-14px)';
-    return 'translateY(10px)';
+  // Sharp paint-order stroke + depth shadow (prevents blurry blobs)
+  const buildCrispStrokeStyle = (textColor) => ({
+    fontFamily: `'${fontFamily}', sans-serif`,
+    fontSize: `${previewFontPx}px`,
+    fontWeight: isBold ? 900 : 600,
+    fontStyle: isItalic ? 'italic' : 'normal',
+    color: textColor,
+    textTransform: transformMode,
+    WebkitTextStroke: strokePx > 0.25 ? `${strokePx.toFixed(2)}px ${outlineColor}` : '0px transparent',
+    paintOrder: 'stroke fill',
+    textShadow: strokePx > 0.25
+      ? `0 ${Math.max(1, strokePx * 0.6).toFixed(1)}px ${Math.max(3, strokePx * 2.2).toFixed(1)}px rgba(0,0,0,0.68)`
+      : '0 2px 6px rgba(0,0,0,0.5)',
+    wordBreak: 'break-word',
+    lineHeight: 1.18
+  });
+
+  const slideOffset = (() => {
+    if (direction === 'up') return 'translateY(14px)';
+    if (direction === 'down') return 'translateY(-14px)';
+    if (direction === 'left') return 'translateX(18px)';
+    if (direction === 'right') return 'translateX(-18px)';
+    return 'translateY(14px)';
   })();
 
-  const activeTheme = BG_THEMES.find(b => b.id === bgId) || BG_THEMES[0];
+  const activeTheme = SCENE_BACKDROPS.find(b => b.id === bgId) || SCENE_BACKDROPS[0];
 
-  const hexToRgba = (hex, opacity) => {
-    const clean = hex.replace('#', '');
-    const r = parseInt(clean.slice(0, 2), 16) || 0;
-    const g = parseInt(clean.slice(2, 4), 16) || 0;
-    const b = parseInt(clean.slice(4, 6), 16) || 0;
-    return `rgba(${r},${g},${b},${opacity})`;
+  const handleSelectBackdrop = (id) => {
+    setBgId(id);
+    const chosen = SCENE_BACKDROPS.find(b => b.id === id);
+    if (chosen && typeof onBackdropChange === 'function') {
+      onBackdropChange(chosen.zvidBg);
+    }
   };
 
   const containerBoxStyle = boxColor && boxOpacity > 0
     ? {
         backgroundColor: hexToRgba(boxColor, boxOpacity),
-        padding: `${Math.max(4, Math.round(boxPadding * 0.45))}px ${Math.max(6, Math.round(boxPadding * 0.65))}px`,
-        borderRadius: `${Math.max(4, Math.round(boxRadius * 0.6))}px`
+        padding: `${Math.max(4, Math.round(boxPadding * 0.48))}px ${Math.max(7, Math.round(boxPadding * 0.7))}px`,
+        borderRadius: `${Math.max(4, Math.round(boxRadius * 0.6))}px`,
+        boxShadow: '0 6px 20px rgba(0,0,0,0.42)'
       }
-    : { padding: '2px 6px' };
+    : { padding: '2px 4px' };
+
+  const progressPct = words.length > 0 ? Math.round(((activeWordIndex + 1) / words.length) * 100) : 0;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: compact ? 8 : 11, width: '100%' }}>
       <style>{`
-        @keyframes zvidPopWord { 0% { transform: scale(0.86); } 60% { transform: scale(1.13); } 100% { transform: scale(1.07); } }
-        @keyframes zvidBounceWord { 0% { transform: translateY(4px) scale(0.95); } 50% { transform: translateY(-5px) scale(1.1); } 100% { transform: translateY(-1px) scale(1.05); } }
-        @keyframes zvidFadeChunk { from { opacity: 0.25; } to { opacity: 1; } }
-        @keyframes zvidSlideChunk { from { opacity: 0.2; transform: ${slideTransform}; } to { opacity: 1; transform: translate(0, 0); } }
+        @keyframes zvidPopWord { 0% { transform: scale(0.82); } 58% { transform: scale(1.16); } 100% { transform: scale(1.07); } }
+        @keyframes zvidBounceWord { 0% { transform: translateY(5px) scale(0.92); } 50% { transform: translateY(-7px) scale(1.12); } 100% { transform: translateY(-1px) scale(1.04); } }
+        @keyframes zvidOneWordSlam { 0% { transform: scale(0.7); opacity: 0.3; } 65% { transform: scale(1.12); opacity: 1; } 100% { transform: scale(1.04); opacity: 1; } }
+        @keyframes zvidFadeChunk { from { opacity: 0.15; transform: scale(0.97); } to { opacity: 1; transform: scale(1); } }
+        @keyframes zvidSlideChunk { from { opacity: 0.12; transform: ${slideOffset}; } to { opacity: 1; transform: translate(0, 0); } }
+        @keyframes zvidStudioDrift { 0%, 100% { transform: translate(0, 0) scale(1); } 50% { transform: translate(6px, -8px) scale(1.08); } }
       `}</style>
 
-      {/* Top micro controls bar */}
-      {!compact && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
+      {/* Canvas vs Rendered MP4 Switcher if MP4 exists */}
+      {renderedVideoUrl && (
+        <div style={{
+          display: 'inline-flex', padding: 3, borderRadius: 10,
+          background: 'rgba(15, 23, 42, 0.85)', border: '1px solid rgba(255,255,255,0.12)', gap: 4
+        }}>
+          <button
+            type="button"
+            onClick={() => setViewMode('canvas')}
+            style={{
+              padding: '5px 10px', borderRadius: 7, fontSize: 10.5, fontWeight: 800, cursor: 'pointer',
+              display: 'flex', alignItems: 'center', gap: 5, border: 'none',
+              background: viewMode === 'canvas' ? 'rgba(99,102,241,0.28)' : 'transparent',
+              color: viewMode === 'canvas' ? '#C7D2FE' : '#94A3B8'
+            }}
+          >
+            <Smartphone size={12} />
+            <span>Live Simulator</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('mp4')}
+            style={{
+              padding: '5px 10px', borderRadius: 7, fontSize: 10.5, fontWeight: 800, cursor: 'pointer',
+              display: 'flex', alignItems: 'center', gap: 5, border: 'none',
+              background: viewMode === 'mp4' ? 'rgba(16,185,129,0.24)' : 'transparent',
+              color: viewMode === 'mp4' ? '#34D399' : '#94A3B8'
+            }}
+          >
+            <Film size={12} />
+            <span>Rendered Zvid MP4</span>
+          </button>
+        </div>
+      )}
+
+      {/* Backdrop & HUD Chrome Controls */}
+      {!compact && viewMode === 'canvas' && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap', justifyContent: 'center' }}>
           <button
             type="button"
             onClick={() => setIsPlaying(!isPlaying)}
+            title={isPlaying ? 'Pause simulation' : 'Play simulation'}
             style={{
-              padding: '4px 10px', borderRadius: 99, fontSize: 11, fontWeight: 700, cursor: 'pointer',
-              background: isPlaying ? 'rgba(99,102,241,0.18)' : 'rgba(16,185,129,0.2)',
+              padding: '4px 9px', borderRadius: 99, fontSize: 10.5, fontWeight: 800, cursor: 'pointer',
+              background: isPlaying ? 'rgba(99,102,241,0.2)' : 'rgba(16,185,129,0.2)',
               color: isPlaying ? '#A5B4FC' : '#34D399',
-              border: '1px solid rgba(255,255,255,0.12)'
+              border: '1px solid rgba(255,255,255,0.14)', display: 'flex', alignItems: 'center', gap: 4
             }}
           >
-            {isPlaying ? '⏸ Pause' : '▶ Play'}
+            {isPlaying ? <Pause size={11} /> : <Play size={11} />}
+            <span>{isPlaying ? 'Pause' : 'Play'}</span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => { setActiveWordIndex(0); setIsPlaying(true); }}
+            title="Restart sequence"
+            style={{
+              padding: '4px 8px', borderRadius: 99, fontSize: 10.5, fontWeight: 700, cursor: 'pointer',
+              background: 'rgba(255,255,255,0.06)', color: '#CBD5E1',
+              border: '1px solid rgba(255,255,255,0.12)', display: 'flex', alignItems: 'center', gap: 4
+            }}
+          >
+            <RotateCcw size={10} />
+          </button>
+
           <button
             type="button"
             onClick={() => setShowSafeZone(!showSafeZone)}
             style={{
-              padding: '4px 10px', borderRadius: 99, fontSize: 11, fontWeight: 700, cursor: 'pointer',
+              padding: '4px 9px', borderRadius: 99, fontSize: 10.5, fontWeight: 700, cursor: 'pointer',
               background: showSafeZone ? 'rgba(245,158,11,0.16)' : 'rgba(255,255,255,0.06)',
               color: showSafeZone ? '#FCD34D' : '#94A3B8',
-              border: `1px solid ${showSafeZone ? 'rgba(245,158,11,0.35)' : 'rgba(255,255,255,0.1)'}`
+              border: `1px solid ${showSafeZone ? 'rgba(245,158,11,0.35)' : 'rgba(255,255,255,0.12)'}`,
+              display: 'flex', alignItems: 'center', gap: 4
             }}
           >
-            {showSafeZone ? '📐 Shorts Safe-Zone On' : '📐 Safe-Zone Off'}
+            {showSafeZone ? <Eye size={11} /> : <EyeOff size={11} />}
+            <span>Shorts HUD</span>
           </button>
-          <select
-            value={bgId}
-            onChange={(e) => setBgId(e.target.value)}
-            aria-label="Preview Background Scene"
+
+          <button
+            type="button"
+            onClick={() => setShowGrid(!showGrid)}
             style={{
-              padding: '4px 8px', borderRadius: 99, fontSize: 11, fontWeight: 600,
-              background: 'rgba(255,255,255,0.07)', color: '#E2E8F0',
-              border: '1px solid rgba(255,255,255,0.12)', outline: 'none'
+              padding: '4px 9px', borderRadius: 99, fontSize: 10.5, fontWeight: 700, cursor: 'pointer',
+              background: showGrid ? 'rgba(6,182,212,0.18)' : 'rgba(255,255,255,0.06)',
+              color: showGrid ? '#67E8F9' : '#94A3B8',
+              border: `1px solid ${showGrid ? 'rgba(6,182,212,0.35)' : 'rgba(255,255,255,0.12)'}`
             }}
           >
-            {BG_THEMES.map(b => <option key={b.id} value={b.id} style={{ background: '#0f172a' }}>🎬 {b.label}</option>)}
-          </select>
+            9-Grid
+          </button>
+
+          {/* Scene swatch pills */}
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '2px 6px', borderRadius: 99, background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)' }}>
+            {SCENE_BACKDROPS.map(b => (
+              <button
+                key={b.id}
+                type="button"
+                title={`Scene: ${b.label}`}
+                onClick={() => handleSelectBackdrop(b.id)}
+                style={{
+                  width: 14, height: 14, borderRadius: '50%', background: b.swatch, cursor: 'pointer',
+                  border: bgId === b.id ? '2px solid #FFFFFF' : '1px solid rgba(255,255,255,0.3)',
+                  transform: bgId === b.id ? 'scale(1.18)' : 'scale(1)', transition: 'transform 0.15s ease'
+                }}
+              />
+            ))}
+          </div>
         </div>
       )}
 
-      {/* 9:16 Zvid Simulation Viewport */}
+      {/* 9:16 Hardware Phone Bezel */}
       <div
-        ref={containerRef}
         style={{
-          width: frameWidth,
-          height: frameHeight,
-          background: activeTheme.style,
-          borderRadius: 20,
-          border: '2px solid rgba(255,255,255,0.15)',
-          boxShadow: '0 22px 48px rgba(0,0,0,0.55), inset 0 0 36px rgba(99,102,241,0.18)',
-          position: 'relative',
-          overflow: 'hidden',
-          display: 'flex',
-          flexDirection: 'column',
-          userSelect: 'none'
+          width: frameWidth + 10,
+          padding: 5,
+          borderRadius: 26,
+          background: 'linear-gradient(145deg, #27272a, #09090b)',
+          boxShadow: '0 24px 56px rgba(0,0,0,0.65), 0 0 0 1px rgba(255,255,255,0.14)',
+          position: 'relative'
         }}
       >
-        {/* Top Phone Notch + Zvid Animation Badge */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 10px 0', zIndex: 10 }}>
-          <span style={{
-            padding: '2px 7px', borderRadius: 6, background: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(4px)',
-            color: '#C7D2FE', fontSize: 9, fontWeight: 800, letterSpacing: '0.03em'
-          }}>
-            ZVID • {animation.toUpperCase()}{animation === 'slide' ? ` (${direction})` : ''}
-          </span>
-          <span style={{
-            padding: '2px 7px', borderRadius: 6, background: 'rgba(0,0,0,0.45)',
-            color: '#94A3B8', fontSize: 9, fontWeight: 700
-          }}>
-            9:16
-          </span>
-        </div>
-
-        {/* Toggleable YouTube Shorts / Reels HUD Safe-Zone */}
-        {showSafeZone && (
-          <>
-            {/* Inner Safe Box Outline */}
-            <div style={{
-              position: 'absolute',
-              top: '9%', left: '6%', right: '16%', bottom: '18%',
-              border: '1px dashed rgba(252,211,77,0.35)',
-              borderRadius: 10,
-              pointerEvents: 'none',
-              zIndex: 2
-            }} />
-            {/* Right-side engagement stack */}
-            <div style={{
-              position: 'absolute', right: 8, bottom: '16%',
-              display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10,
-              opacity: 0.42, pointerEvents: 'none', zIndex: 3
-            }}>
-              {['👍', '💬', '↗️', '🎵'].map((ic, idx) => (
-                <div key={idx} style={{
-                  width: 24, height: 24, borderRadius: 99, background: 'rgba(0,0,0,0.48)',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11
-                }}>
-                  {ic}
-                </div>
-              ))}
-            </div>
-            {/* Bottom channel meta zone */}
-            <div style={{
-              position: 'absolute', left: 10, right: 44, bottom: 10,
-              display: 'flex', flexDirection: 'column', gap: 4, opacity: 0.42, pointerEvents: 'none', zIndex: 3
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                <div style={{ width: 16, height: 16, borderRadius: 99, background: '#6366F1' }} />
-                <div style={{ width: 64, height: 6, borderRadius: 3, background: '#fff' }} />
-              </div>
-              <div style={{ width: '80%', height: 5, borderRadius: 3, background: 'rgba(255,255,255,0.85)' }} />
-            </div>
-          </>
-        )}
-
-        {/* Active Caption Render Layer */}
         <div
-          key={`${currentChunkIdx}-${animation}`}
           style={{
-            position: 'absolute',
-            top: posStyle.top,
-            left: posStyle.left,
-            right: posStyle.right,
-            transform: posStyle.transform,
-            width: (posStyle.left === '50%') ? '86%' : '74%',
-            zIndex: 15,
+            width: frameWidth,
+            height: frameHeight,
+            background: viewMode === 'mp4' ? '#000000' : activeTheme.background,
+            borderRadius: 21,
+            position: 'relative',
+            overflow: 'hidden',
             display: 'flex',
-            justifyContent: posStyle.justifyContent,
-            textAlign: posStyle.textAlign,
-            animation: animation === 'fade'
-              ? 'zvidFadeChunk 0.25s ease-out'
-              : animation === 'slide'
-                ? 'zvidSlideChunk 0.25s cubic-bezier(0.22, 1, 0.36, 1)'
-                : 'none'
+            flexDirection: 'column',
+            userSelect: 'none'
           }}
         >
-          <div style={{
-            display: 'inline-flex',
-            flexWrap: 'wrap',
-            justifyContent: posStyle.justifyContent,
-            alignItems: 'center',
-            gap: '0.2em 0.3em',
-            lineHeight: 1.24,
-            ...containerBoxStyle
-          }}>
-            {animation === 'typewriter' ? (
-              <span
+          {viewMode === 'mp4' && renderedVideoUrl ? (
+            <div style={{ width: '100%', height: '100%', position: 'relative', display: 'flex', flexDirection: 'column' }}>
+              <video
+                src={renderedVideoUrl}
+                autoPlay
+                loop
+                controls
+                playsInline
+                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+              />
+            </div>
+          ) : (
+            <>
+              {/* Subtle Ambient Motion Lighting inside 9:16 video */}
+              <div style={{
+                position: 'absolute', top: '12%', left: '-15%', width: '75%', height: '42%',
+                borderRadius: '50%', background: activeTheme.orbA, filter: 'blur(36px)',
+                animation: isPlaying ? 'zvidStudioDrift 7s ease-in-out infinite' : 'none',
+                pointerEvents: 'none', zIndex: 1
+              }} />
+              <div style={{
+                position: 'absolute', bottom: '18%', right: '-15%', width: '70%', height: '38%',
+                borderRadius: '50%', background: activeTheme.orbB, filter: 'blur(38px)',
+                animation: isPlaying ? 'zvidStudioDrift 9s ease-in-out infinite reverse' : 'none',
+                pointerEvents: 'none', zIndex: 1
+              }} />
+
+              {/* Subtle Film Horizon Silhouette & Studio Grid */}
+              <div style={{
+                position: 'absolute', inset: 0,
+                backgroundImage: 'radial-gradient(rgba(255,255,255,0.06) 1px, transparent 1px)',
+                backgroundSize: '18px 18px',
+                opacity: 0.35, pointerEvents: 'none', zIndex: 1
+              }} />
+
+              {/* Dynamic Island + Top Studio Badge Row */}
+              <div style={{
+                display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                padding: '9px 10px 0', zIndex: 12, position: 'relative'
+              }}>
+                <span style={{
+                  padding: '2px 7px', borderRadius: 6, background: 'rgba(0,0,0,0.58)',
+                  backdropFilter: 'blur(6px)', border: '1px solid rgba(255,255,255,0.12)',
+                  color: '#E0E7FF', fontSize: 8.5, fontWeight: 800, letterSpacing: '0.03em'
+                }}>
+                  ZVID • {animation.toUpperCase()}{animation === 'slide' ? ` (${direction})` : ''}
+                </span>
+
+                {/* Hardware Dynamic Island */}
+                <div style={{
+                  width: 38, height: 9, borderRadius: 99, background: '#050507',
+                  border: '1px solid rgba(255,255,255,0.1)'
+                }} />
+
+                <span style={{
+                  padding: '2px 6px', borderRadius: 6, background: 'rgba(0,0,0,0.52)',
+                  color: '#94A3B8', fontSize: 8.5, fontWeight: 700
+                }}>
+                  {rawSize}px
+                </span>
+              </div>
+
+              {/* Optional 9-Grid Alignment Reticle */}
+              {showGrid && (
+                <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 4 }}>
+                  <div style={{ position: 'absolute', left: '33.33%', top: 0, bottom: 0, borderLeft: '1px dashed rgba(34,211,238,0.35)' }} />
+                  <div style={{ position: 'absolute', left: '66.66%', top: 0, bottom: 0, borderLeft: '1px dashed rgba(34,211,238,0.35)' }} />
+                  <div style={{ position: 'absolute', top: '26%', left: 0, right: 0, borderTop: '1px dashed rgba(34,211,238,0.35)' }} />
+                  <div style={{ position: 'absolute', top: '62%', left: 0, right: 0, borderTop: '1px dashed rgba(34,211,238,0.35)' }} />
+                </div>
+              )}
+
+              {/* YouTube Shorts / Reels Safe-Zone HUD */}
+              {showSafeZone && (
+                <>
+                  <div style={{
+                    position: 'absolute',
+                    top: '9%', left: '5%', right: '16%', bottom: '18%',
+                    border: '1px dashed rgba(252,211,77,0.38)',
+                    borderRadius: 10, pointerEvents: 'none', zIndex: 3
+                  }}>
+                    <span style={{
+                      position: 'absolute', top: -1, right: 5, fontSize: 7.5, fontWeight: 800,
+                      color: 'rgba(252,211,77,0.75)', letterSpacing: '0.04em'
+                    }}>
+                      SAFE AREA
+                    </span>
+                  </div>
+
+                  {/* Right Engagement Chrome */}
+                  <div style={{
+                    position: 'absolute', right: 8, bottom: '16%',
+                    display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 9,
+                    opacity: 0.62, pointerEvents: 'none', zIndex: 4
+                  }}>
+                    {['👍', '💬', '↗️', '🎵'].map((ic, idx) => (
+                      <div key={idx} style={{
+                        width: 24, height: 24, borderRadius: 99, background: 'rgba(0,0,0,0.52)',
+                        border: '1px solid rgba(255,255,255,0.14)',
+                        display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 10.5
+                      }}>
+                        {ic}
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Bottom Channel Title / Overlay Bar */}
+                  <div style={{
+                    position: 'absolute', left: 10, right: 44, bottom: 12,
+                    display: 'flex', flexDirection: 'column', gap: 4, opacity: 0.65, pointerEvents: 'none', zIndex: 4
+                  }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                      <div style={{ width: 16, height: 16, borderRadius: 99, background: 'linear-gradient(135deg,#6366f1,#ec4899)' }} />
+                      <span style={{ fontSize: 8.5, fontWeight: 800, color: '#fff' }}>@BangAIStudio</span>
+                      <span style={{ fontSize: 7.5, fontWeight: 700, padding: '1px 5px', borderRadius: 99, background: '#fff', color: '#000' }}>Subscribe</span>
+                    </div>
+                    <div style={{ fontSize: 8, color: 'rgba(255,255,255,0.85)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {presetName ? `Style: ${presetName} • #Shorts` : '1080×1920 Zvid Captions • #Shorts'}
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {/* Active Caption Render Layer */}
+              <div
+                key={`${currentChunkIdx}-${animation}-${direction}`}
                 style={{
-                  fontFamily: `'${fontFamily}', sans-serif`,
-                  fontSize: `${previewFontPx}px`,
-                  fontWeight: isBold ? 900 : 600,
-                  fontStyle: isItalic ? 'italic' : 'normal',
-                  color: wordColor,
-                  textTransform: transformMode,
-                  textShadow: buildTextShadow(strokePx, outlineColor),
-                  wordBreak: 'break-word'
+                  position: 'absolute',
+                  top: posStyle.top,
+                  left: posStyle.left,
+                  right: posStyle.right,
+                  transform: posStyle.transform,
+                  width: posStyle.left === '50%' ? '88%' : '76%',
+                  zIndex: 18,
+                  display: 'flex',
+                  justifyContent: posStyle.justifyContent,
+                  textAlign: posStyle.textAlign,
+                  animation: animation === 'fade'
+                    ? 'zvidFadeChunk 0.28s ease-out'
+                    : animation === 'slide'
+                      ? 'zvidSlideChunk 0.28s cubic-bezier(0.22, 1, 0.36, 1)'
+                      : 'none'
                 }}
               >
-                {chunkText.slice(0, charStep)}
-                <span style={{ opacity: 0.75 }}>|</span>
-              </span>
-            ) : (
-              activeChunk.words.map((word, wIdx) => {
-                const absIdx = activeChunk.startIdx + wIdx;
-                const isStatic = animation === 'none' || animation === 'normal';
-                const isCurrent = !isStatic && absIdx === activeWordIndex;
-                const isPastOrCurrent = !isStatic && absIdx <= activeWordIndex;
+                <div style={{
+                  display: 'inline-flex',
+                  flexWrap: 'wrap',
+                  justifyContent: posStyle.justifyContent,
+                  alignItems: 'center',
+                  gap: '0.18em 0.28em',
+                  ...containerBoxStyle
+                }}>
+                  {animation === 'typewriter' ? (
+                    <span style={buildCrispStrokeStyle(wordColor)}>
+                      {chunkText.slice(0, charStep)}
+                      <span style={{ opacity: 0.85, color: lineColor }}>|</span>
+                    </span>
+                  ) : (
+                    activeChunk.words.map((word, wIdx) => {
+                      const absIdx = activeChunk.startIdx + wIdx;
+                      const isStatic = animation === 'none' || animation === 'normal';
+                      const isCurrent = !isStatic && absIdx === activeWordIndex;
+                      const isPastOrCurrent = !isStatic && absIdx <= activeWordIndex;
 
-                // Progressive reveals sequentially up to current word
-                const isHiddenInProgressive = animation === 'progressive' && !isPastOrCurrent;
-                if (isHiddenInProgressive) return null;
+                      if (animation === 'progressive' && !isPastOrCurrent) {
+                        return null;
+                      }
 
-                let renderedColor = lineColor;
-                if (!isStatic) {
-                  if (animation === 'fill' || animation === 'karaoke' || animation === 'progressive') {
-                    renderedColor = isPastOrCurrent ? wordColor : lineColor;
-                  } else if (isCurrent) {
-                    renderedColor = wordColor;
-                  }
-                }
+                      let renderedColor = lineColor;
+                      if (!isStatic) {
+                        if (animation === 'fill' || animation === 'karaoke' || animation === 'progressive') {
+                          renderedColor = isPastOrCurrent ? wordColor : lineColor;
+                        } else if (isCurrent) {
+                          renderedColor = wordColor;
+                        }
+                      }
 
-                const useActiveHighlightPill = isCurrent && activeBgColor;
-                const wordAnim = isCurrent
-                  ? animation === 'pop'
-                    ? 'zvidPopWord 0.22s ease-out forwards'
-                    : animation === 'bounce'
-                      ? 'zvidBounceWord 0.26s ease-out forwards'
-                      : 'none'
-                  : 'none';
+                      const useActiveHighlightPill = isCurrent && (activeBgColor || animation === 'highlight');
+                      const effectivePillBg = activeBgColor || (animation === 'highlight' ? hexToRgba(wordColor, 0.25) : 'transparent');
+                      const wordAnim = isCurrent
+                        ? animation === 'pop'
+                          ? 'zvidPopWord 0.22s ease-out forwards'
+                          : animation === 'bounce'
+                            ? 'zvidBounceWord 0.26s ease-out forwards'
+                            : animation === 'one-word'
+                              ? 'zvidOneWordSlam 0.22s ease-out forwards'
+                              : 'none'
+                        : 'none';
 
-                return (
-                  <span
-                    key={`${absIdx}-${word}`}
-                    style={{
-                      display: 'inline-block',
-                      fontFamily: `'${fontFamily}', sans-serif`,
-                      fontSize: `${previewFontPx}px`,
-                      fontWeight: isBold ? 900 : 600,
-                      fontStyle: isItalic ? 'italic' : 'normal',
-                      color: renderedColor,
-                      backgroundColor: useActiveHighlightPill ? activeBgColor : 'transparent',
-                      padding: useActiveHighlightPill ? `1px ${Math.max(4, Math.round(activeBgRadius * 0.75))}px` : '0',
-                      borderRadius: useActiveHighlightPill ? `${Math.max(3, Math.round(activeBgRadius * 0.65))}px` : 0,
-                      textTransform: transformMode,
-                      textShadow: buildTextShadow(strokePx, outlineColor),
-                      animation: wordAnim,
-                      transform: isCurrent && !activeBgColor && (animation === 'highlight' || animation === 'one-word') ? 'scale(1.08)' : 'none',
-                      transition: 'color 0.08s ease, background-color 0.08s ease, transform 0.12s ease',
-                      wordBreak: 'break-word'
-                    }}
-                  >
-                    {word}
-                  </span>
-                );
-              })
-            )}
-          </div>
+                      return (
+                        <span
+                          key={`${absIdx}-${word}`}
+                          style={{
+                            display: 'inline-block',
+                            ...buildCrispStrokeStyle(renderedColor),
+                            backgroundColor: useActiveHighlightPill ? effectivePillBg : 'transparent',
+                            padding: useActiveHighlightPill ? `1px ${Math.max(4, Math.round(activeBgRadius * 0.72))}px` : '0',
+                            borderRadius: useActiveHighlightPill ? `${Math.max(3, Math.round(activeBgRadius * 0.65))}px` : 0,
+                            animation: wordAnim,
+                            transform: isCurrent && !useActiveHighlightPill && animation === 'highlight' ? 'scale(1.08)' : 'none',
+                            transition: 'color 0.08s ease, background-color 0.08s ease, transform 0.12s ease'
+                          }}
+                        >
+                          {word}
+                        </span>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+
+              {/* Bottom Playback Timeline Scrubber inside Frame */}
+              <div style={{
+                position: 'absolute', left: 0, right: 0, bottom: 0, height: 3,
+                background: 'rgba(255,255,255,0.12)', zIndex: 20
+              }}>
+                <div style={{
+                  width: `${progressPct}%`, height: '100%',
+                  background: `linear-gradient(90deg, #6366f1, ${wordColor})`,
+                  transition: 'width 0.18s linear'
+                }} />
+              </div>
+            </>
+          )}
         </div>
       </div>
+
+      {/* Live Metadata Footer Pill (Desktop/Admin) */}
+      {!compact && (
+        <div style={{
+          display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 6,
+          fontSize: 10.5, color: '#94A3B8'
+        }}>
+          <span style={{ padding: '2px 8px', borderRadius: 99, background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)', color: '#E2E8F0', fontWeight: 700 }}>
+            {fontFamily}
+          </span>
+          <span style={{ padding: '2px 8px', borderRadius: 99, background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)' }}>
+            {position}
+          </span>
+          {fontFallbackApplied && (
+            <span style={{ padding: '2px 8px', borderRadius: 99, background: 'rgba(16,185,129,0.12)', border: '1px solid rgba(16,185,129,0.3)', color: '#34D399', fontWeight: 700 }}>
+              🇮🇳 Auto Hindi Font Safe
+            </span>
+          )}
+          {viewMode === 'mp4' && renderedVideoUrl && (
+            <>
+              <a href={renderedVideoUrl} target="_blank" rel="noopener noreferrer"
+                style={{ color: '#FCD34D', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 3, textDecoration: 'none' }}>
+                <Sparkles size={11} />
+                <span>Open MP4</span>
+                <ExternalLink size={10} />
+              </a>
+              {typeof onClearRenderedVideo === 'function' && (
+                <button type="button" onClick={onClearRenderedVideo}
+                  style={{ background: 'none', border: 'none', color: '#94A3B8', fontSize: 10, cursor: 'pointer', textDecoration: 'underline' }}>
+                  Reset
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 }

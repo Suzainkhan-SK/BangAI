@@ -36,7 +36,10 @@ Connect using **1-Click OAuth 2.1** (Claude.ai, Google Gemini, ChatGPT Connector
 - \`GET ${base}/api/v1/usage\` — Monthly credit consumption, refunds, quotas, and recent ledger entries
 - \`GET ${base}/api/v1/models\` — Sanitized Bang AI Vision (\`bang/...\`) and Bang AI 4.5 Chat models with resolution pricing
 - \`GET ${base}/api/v1/templates\` — All 7 autonomous 1080p video templates & pricing
-- \`GET ${base}/api/v1/voices\` — Unified 23,800+ Azure Neural HD & Studio voices (\`?language=\`, \`?provider=\`, \`?tier=\`, \`?q=\`, \`?all=true\`)
+- \`GET ${base}/api/v1/voices\` — Unified 23,800+ Neural & Studio voices (\`?language=\`, \`?provider=\`, \`?tier=\`, \`?q=\`, \`?all=true\`)
+- \`POST ${base}/api/v1/voices/preview\` & \`GET ${base}/api/v1/voices/:voiceId/preview\` — Audition / synthesize live spoken audio samples for any voice
+- \`GET ${base}/api/v1/subtitles/presets\` — List all 16+ verified kinetic subtitle presets, 12 animation modes, 12 fonts & 9 positions
+- \`POST ${base}/api/v1/subtitles/preview\` — Render or poll a real 1080×1920 kinetic subtitle MP4 preview clip
 - \`GET ${base}/api/v1/music\` — Curated tracks, Admin Vault, user BYOM uploads & commercial-safe Openverse CC0 audio (\`?q=\`, \`?source=\`)
 - \`POST ${base}/api/v1/music/upload\` — Upload custom MP3/WAV/M4A/OGG BYOM background music for Shorts & Director videos
 - \`GET ${base}/api/v1/channels\` — Connected YouTube channels (metadata only, zero tokens exposed)
@@ -157,17 +160,99 @@ export function generateOpenApiSpec(origin = 'https://bangai.netlify.app', { tem
       '/voices': {
         get: {
           tags: ['Account & Discovery'],
-          summary: 'List Unified 23,800+ Azure Neural & Studio Voices',
+          summary: 'List Unified 23,800+ Neural & Studio Voices',
           parameters: [
             { name: 'language', in: 'query', schema: { type: 'string' } },
-            { name: 'provider', in: 'query', schema: { type: 'string', enum: ['azure', 'elevenlabs'] } },
+            { name: 'provider', in: 'query', schema: { type: 'string', enum: ['azure', 'studio'] } },
             { name: 'tier', in: 'query', schema: { type: 'string', enum: ['free', 'starter', 'pro', 'vip'] } },
             { name: 'gender', in: 'query', schema: { type: 'string' } },
             { name: 'all', in: 'query', schema: { type: 'boolean' } },
             { name: 'limit', in: 'query', schema: { type: 'integer', default: 80 } },
             { name: 'q', in: 'query', schema: { type: 'string' } }
           ],
-          responses: { 200: { description: 'Tiered Azure Neural & Studio voices' }, ...standardErrors }
+          responses: { 200: { description: 'Tiered Neural & Studio voices' }, ...standardErrors }
+        }
+      },
+      '/voices/preview': {
+        post: {
+          tags: ['Account & Discovery'],
+          summary: 'Synthesize Live Narrator Voice Preview Audio',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['voiceId'],
+                  properties: {
+                    voiceId: { type: 'string' },
+                    text: { type: 'string' },
+                    speed: { type: 'number', default: 1.05 },
+                    includeBase64: { type: 'boolean', default: false }
+                  }
+                }
+              }
+            }
+          },
+          responses: { 200: { description: 'Synthesized audioUrl & stream status' }, ...standardErrors }
+        },
+        get: {
+          tags: ['Account & Discovery'],
+          summary: 'Poll Synthesized Voice Preview Job',
+          parameters: [{ name: 'project', in: 'query', required: true, schema: { type: 'string' } }],
+          responses: { 200: { description: 'Voice preview status & audioUrl' }, ...standardErrors }
+        }
+      },
+      '/voices/{voiceId}/preview': {
+        get: {
+          tags: ['Account & Discovery'],
+          summary: 'Stream Pre-Recorded or Cached Voice Sample Audio',
+          parameters: [{ name: 'voiceId', in: 'path', required: true, schema: { type: 'string' } }],
+          responses: { 200: { description: 'Audio/MP4 or Audio/MPEG stream' }, 404: { description: 'No cached sample; call POST /voices/preview' } }
+        },
+        post: {
+          tags: ['Account & Discovery'],
+          summary: 'Synthesize Custom Spoken Audio for Specific Voice ID',
+          parameters: [{ name: 'voiceId', in: 'path', required: true, schema: { type: 'string' } }],
+          responses: { 200: { description: 'Audio synthesis result' }, ...standardErrors }
+        }
+      },
+      '/subtitles/presets': {
+        get: {
+          tags: ['Account & Discovery'],
+          summary: 'List Kinetic Subtitle Presets, 12 Animations, 12 Fonts & 9 Positions',
+          responses: { 200: { description: 'Complete verified kinetic subtitle studio catalog' }, ...standardErrors }
+        }
+      },
+      '/subtitles/preview': {
+        post: {
+          tags: ['Video Pipelines'],
+          summary: 'Render 1080x1920 Live Kinetic Subtitle Preview MP4',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    subtitleStyle: { type: 'string', example: 'mrbeast-viral' },
+                    subtitleSettings: { type: 'object' },
+                    text: { type: 'string' },
+                    voiceId: { type: 'string' },
+                    voiceSpeed: { type: 'number', default: 1.1 },
+                    backgroundColor: { type: 'string', default: '#0F172A' }
+                  }
+                }
+              }
+            }
+          },
+          responses: { 200: { description: 'Subtitle preview render job queued or completed' }, ...standardErrors }
+        },
+        get: {
+          tags: ['Video Pipelines'],
+          summary: 'Poll Kinetic Subtitle Preview MP4 Render Status',
+          parameters: [{ name: 'jobId', in: 'query', required: true, schema: { type: 'string' } }],
+          responses: { 200: { description: 'Rendered MP4 videoUrl when ready' }, ...standardErrors }
         }
       },
       '/music': {
@@ -255,6 +340,7 @@ export function generateOpenApiSpec(origin = 'https://bangai.netlify.app', { tem
                     musicId: { type: 'string' },
                     musicTrackUrl: { type: 'string', format: 'uri' },
                     musicVolume: { type: 'number' },
+                    musicDuration: { type: 'number' },
                     uploadMode: { type: 'string', enum: ['standard', 'remix_ready'], default: 'standard' },
                     autoUploadToYouTube: { type: 'boolean', default: false },
                     selectedChannelId: { type: 'string' },
@@ -290,6 +376,7 @@ export function generateOpenApiSpec(origin = 'https://bangai.netlify.app', { tem
                     musicId: { type: 'string' },
                     musicTrackUrl: { type: 'string', format: 'uri' },
                     musicVolume: { type: 'number' },
+                    musicDuration: { type: 'number' },
                     uploadMode: { type: 'string', enum: ['standard', 'remix_ready'], default: 'standard' },
                     privacyStatus: { type: 'string', enum: ['public', 'unlisted', 'private'], default: 'public' },
                     language: { type: 'string', default: 'English' },

@@ -45,7 +45,13 @@ export const BANG_AI_PLATFORM_GUIDE = {
       name: 'Direct YouTube OAuth Publishing & Bang AI 4.5 Chat',
       endpoint: 'POST /api/v1/videos/upload + POST /api/v1/chat/completions',
       mcpTool: 'upload_youtube_video / bang_ai_chat',
-      summary: 'Publish completed videos directly to user-connected YouTube channels or brainstorm viral scripts via Bang AI 4.5.'
+      summary: 'Publish completed videos directly to user-connected YouTube channels (with Standard BGM or Shorts Remix Ready mode) or brainstorm viral scripts via Bang AI 4.5.'
+    },
+    {
+      name: 'Design Studio Audio & Kinetic Subtitle Catalogs',
+      endpoint: 'GET /api/v1/voices + POST /api/v1/voices/preview + GET /api/v1/music + GET /api/v1/subtitles/presets + POST /api/v1/subtitles/preview',
+      mcpTool: 'list_voices / preview_voice / list_music_tracks / upload_custom_music / list_subtitle_presets / preview_subtitle',
+      summary: 'Browse & audition 23,800+ tiered voices, manage BYOM & CC0 background tracks, inspect all 16+ verified kinetic subtitle presets (12 animations, 12 fonts), and render live 1080x1920 subtitle previews.'
     }
   ],
   n8nIntegrationTips: [

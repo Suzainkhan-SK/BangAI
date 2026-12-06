@@ -28,7 +28,7 @@ import {
   loadJson2VideoVoices
 } from '../../data/voices';
 import { useDesignStudioCatalog } from '../../hooks/useDesignStudioCatalog';
-import { synthesizeVoicePreview, createPrimedAudio, playPrimedAudio } from '../../lib/voicePreview';
+import { synthesizeVoicePreview, fetchVoiceSampleAudio, createPrimedAudio, playPrimedAudio } from '../../lib/voicePreview';
 
 export default function VoiceMatrix({ selectedVoiceId, onSelectVoice, voiceSpeed = 1.10, onVoiceSpeedChange }) {
   // Provider: 'all' | 'elevenlabs' | 'json2video'
@@ -41,6 +41,7 @@ export default function VoiceMatrix({ selectedVoiceId, onSelectVoice, voiceSpeed
   
   const [visibleCount, setVisibleCount] = useState(30);
   const [playingVoiceId, setPlayingVoiceId] = useState(null);
+  const [loadingSampleId, setLoadingSampleId] = useState(null);
   const [generatingVoiceId, setGeneratingVoiceId] = useState(null);
   const [speed, setSpeed] = useState(Number(voiceSpeed) || 1.10);
   const [stability, setStability] = useState(75);
@@ -95,29 +96,37 @@ export default function VoiceMatrix({ selectedVoiceId, onSelectVoice, voiceSpeed
     setVisibleCount(30);
   }, [providerFilter, categoryFilter, languageFilter, accentFilter, genderFilter, searchQuery]);
 
-  // Play pre-recorded preview sample
-  const handlePlaySample = (e, voice) => {
+  // Play pre-recorded or auto-synthesized voice sample (100% CORS/codec safe)
+  const handlePlaySample = async (e, voice) => {
     e.stopPropagation();
 
-    if (playingVoiceId === voice.id) {
+    if (playingVoiceId === voice.id || loadingSampleId === voice.id) {
       if (audioRef.current) {
         audioRef.current.pause();
         audioRef.current = null;
       }
       setPlayingVoiceId(null);
+      setLoadingSampleId(null);
       return;
     }
 
     if (audioRef.current) {
       audioRef.current.pause();
+      audioRef.current = null;
     }
 
-    if (voice.previewUrl) {
-      const audio = audioRef.current || createPrimedAudio();
-      audioRef.current = audio;
+    setPreviewError(null);
+    const primed = createPrimedAudio();
+    audioRef.current = primed;
+    setLoadingSampleId(voice.id);
+
+    try {
+      const sampleSrc = await fetchVoiceSampleAudio(voice, { speed });
+      if (!sampleSrc) throw new Error('Sample audio unavailable');
+      setLoadingSampleId(null);
       setPlayingVoiceId(voice.id);
 
-      playPrimedAudio(audio, voice.previewUrl, {
+      playPrimedAudio(primed, sampleSrc, {
         onEnded: () => {
           setPlayingVoiceId(null);
           audioRef.current = null;
@@ -125,8 +134,14 @@ export default function VoiceMatrix({ selectedVoiceId, onSelectVoice, voiceSpeed
         onError: () => {
           setPlayingVoiceId(null);
           audioRef.current = null;
+          setPreviewError(`Could not play sample for ${voice.name}. Try Preview button.`);
         }
       });
+    } catch (err) {
+      setLoadingSampleId(null);
+      setPlayingVoiceId(null);
+      try { primed.pause(); } catch (_) {}
+      setPreviewError(err?.message || 'Failed to play voice sample');
     }
   };
 
@@ -533,29 +548,27 @@ export default function VoiceMatrix({ selectedVoiceId, onSelectVoice, voiceSpeed
               {/* Action Buttons */}
               <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
                 {/* Sample Audio Button */}
-                {voice.previewUrl && (
-                  <button
-                    type="button"
-                    onClick={(e) => handlePlaySample(e, voice)}
-                    title="Play audio sample"
-                    style={{
-                      background: isPlayingThis && !isGeneratingThis ? accentColor : 'rgba(255, 255, 255, 0.06)',
-                      color: isPlayingThis && !isGeneratingThis ? '#000000' : '#ffffff',
-                      border: 'none',
-                      borderRadius: '5px',
-                      padding: '3px 6px',
-                      fontSize: '9.5px',
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '3px'
-                    }}
-                  >
-                    {isPlayingThis ? <Square size={8} fill="#000000" /> : <Volume2 size={9} />}
-                    <span>{isPlayingThis ? 'Stop' : 'Sample'}</span>
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={(e) => handlePlaySample(e, voice)}
+                  title="Play audio sample"
+                  style={{
+                    background: isPlayingThis && !isGeneratingThis ? accentColor : 'rgba(255, 255, 255, 0.06)',
+                    color: isPlayingThis && !isGeneratingThis ? '#000000' : '#ffffff',
+                    border: 'none',
+                    borderRadius: '5px',
+                    padding: '3px 6px',
+                    fontSize: '9.5px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '3px'
+                  }}
+                >
+                  {loadingSampleId === voice.id ? <Loader2 size={8} className="animate-spin" /> : (isPlayingThis ? <Square size={8} fill="#000000" /> : <Volume2 size={9} />)}
+                  <span>{loadingSampleId === voice.id ? 'Wait' : (isPlayingThis ? 'Stop' : 'Sample')}</span>
+                </button>
 
                 {/* Selected Checkmark */}
                 {isSelected && (

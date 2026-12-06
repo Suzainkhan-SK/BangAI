@@ -41,7 +41,7 @@ export const MCP_TOOLS = [
   {
     name: 'save_creator_preferences',
     title: 'Save Creator Preferences (Teach AI How You Build)',
-    description: 'Saves creator defaults cleanly across all connected AI clients (preferred language, niche, default templateId, voiceId, visualStyle, resolution, defaultChannelId, custom notes).',
+    description: 'Saves creator defaults cleanly across all connected AI clients (preferred language, niche, default templateId, voiceId, visualStyle, subtitle preset, music track, Remix Ready uploadMode, resolution, defaultChannelId, and notes).',
     requiredScope: 'read',
     inputSchema: {
       type: 'object',
@@ -53,6 +53,13 @@ export const MCP_TOOLS = [
         defaultVisualStyle: { type: 'string' },
         defaultAspectRatio: { type: 'string', enum: ['9:16', '16:9', '1:1'] },
         defaultThumbnailResolution: { type: 'string', enum: ['1K', '2K', '4K'] },
+        defaultSubtitleStyle: { type: 'string', description: 'Default kinetic subtitle preset slug from list_subtitle_presets' },
+        defaultSubtitleSettings: { type: 'object', description: 'Optional custom kinetic subtitle settings JSON' },
+        defaultMusicId: { type: 'string', description: 'Track ID from list_music_tracks or "none"' },
+        defaultMusicTrackUrl: { type: 'string' },
+        defaultMusicVolume: { type: 'number', description: '0.0 to 0.6' },
+        defaultUploadMode: { type: 'string', enum: ['standard', 'remix_ready'] },
+        defaultPrivacyStatus: { type: 'string', enum: ['public', 'unlisted', 'private'] },
         defaultChannelId: { type: 'string' },
         notes: { type: 'string', description: 'Free-form creative instructions or rules to follow on every project' }
       }
@@ -129,7 +136,7 @@ export const MCP_TOOLS = [
         gender: { type: 'string' },
         accent: { type: 'string' },
         language: { type: 'string', description: 'e.g. English, Hindi, Spanish, Arabic' },
-        provider: { type: 'string', enum: ['azure', 'elevenlabs'] },
+        provider: { type: 'string', enum: ['azure', 'studio'] },
         tier: { type: 'string', enum: ['free', 'starter', 'pro', 'vip'] },
         all: { type: 'boolean', description: 'Set true to search the full 23,800+ voice catalog' },
         limit: { type: 'integer', minimum: 1, maximum: 200, default: 60 },
@@ -137,6 +144,50 @@ export const MCP_TOOLS = [
       }
     },
     route: { method: 'GET', path: '/voices', queryFromArgs: true }
+  },
+  {
+    name: 'preview_voice',
+    title: 'Synthesize or Poll Narrator Voice Audio Preview',
+    description: 'Auditions any voice ID from list_voices by synthesizing spoken MP4/AAC audio for custom or sample text (or polling jobId/project until ready).',
+    requiredScope: 'read',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        voiceId: { type: 'string', description: 'Voice ID or slug from list_voices (e.g. hi-IN-MadhurNeural, adam, 4BoDaQ6aygOP6fpsUmJe)' },
+        text: { type: 'string', description: 'Line to synthesize (up to 520 characters)' },
+        speed: { type: 'number', default: 1.05, description: 'Speech speed between 0.7 and 1.3' },
+        provider: { type: 'string', enum: ['azure', 'studio'] },
+        jobId: { type: 'string', description: 'Pass jobId/project to poll an async voice synthesis job instead of creating a new one' }
+      }
+    },
+    directAction: 'preview_voice'
+  },
+  {
+    name: 'list_subtitle_presets',
+    title: 'List Kinetic Subtitle Presets, Animations, Fonts & Positions',
+    description: 'Lists all 16+ curated & Admin custom kinetic subtitle presets plus all 12 supported animations (pop, highlight, bounce, karaoke, one-word, fill, progressive, slide, typewriter, fade, normal, none), 12 Studio fonts (incl. Hindi Devanagari), and 9 positions.',
+    requiredScope: 'read',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    route: { method: 'GET', path: '/subtitles/presets' }
+  },
+  {
+    name: 'preview_subtitle',
+    title: 'Render or Poll Real 9:16 Kinetic Subtitle MP4 Clip',
+    description: 'Renders a real 1080x1920 MP4 kinetic subtitle preview video using a preset slug or custom subtitleSettings, or polls jobId until the MP4 videoUrl is ready.',
+    requiredScope: 'templates',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        subtitleStyle: { type: 'string', description: 'Preset ID from list_subtitle_presets (e.g. mrbeast-viral, ali-abdaal, hindi-story-bold)' },
+        subtitleSettings: { type: 'object', description: 'Optional custom kinetic subtitle configuration object' },
+        text: { type: 'string', description: 'Caption text to render (Hindi or English supported, up to 220 characters)' },
+        voiceId: { type: 'string', description: 'Optional narrator voice ID from list_voices' },
+        voiceSpeed: { type: 'number', default: 1.1 },
+        backgroundColor: { type: 'string', default: '#0F172A' },
+        jobId: { type: 'string', description: 'Pass jobId to poll a running subtitle preview job' }
+      }
+    },
+    directAction: 'preview_subtitle'
   },
   {
     name: 'list_music_tracks',
@@ -210,9 +261,11 @@ export const MCP_TOOLS = [
         topic: { type: 'string', description: 'Story topic, prompt, or episode subject' },
         voiceId: { type: 'string', description: 'Optional override voice ID (e.g. hi-IN-MadhurNeural, adam)' },
         subtitleStyle: { type: 'string', description: 'Optional subtitle preset e.g. viral-pop, hormozi, neon-karaoke, progressive-bar' },
-        subtitleSettings: { type: 'object', description: 'Optional Zvid subtitle configuration object' },
+        subtitleSettings: { type: 'object', description: 'Optional kinetic subtitle configuration object' },
         musicId: { type: 'string', description: 'Track ID from list_music_tracks or "none" for Shorts Remix Ready' },
         musicTrackUrl: { type: 'string', description: 'Custom BYOM or HTTPS MP3 audio URL' },
+        musicVolume: { type: 'number', default: 0.25 },
+        musicDuration: { type: 'number', description: 'Optional duration in seconds of custom BYOM audio track' },
         uploadMode: { type: 'string', enum: ['standard', 'remix_ready'], default: 'standard' },
         autoUploadToYouTube: { type: 'boolean', default: false },
         selectedChannelId: { type: 'string' },
@@ -242,6 +295,7 @@ export const MCP_TOOLS = [
         musicId: { type: 'string' },
         musicTrackUrl: { type: 'string', description: 'Optional custom BYOM audio URL' },
         musicVolume: { type: 'number', default: 0.08 },
+        musicDuration: { type: 'number', description: 'Optional BYOM audio duration in seconds' },
         subtitleStyle: { type: 'string' },
         subtitleSettings: { type: 'object' },
         uploadMode: { type: 'string', enum: ['standard', 'remix_ready'], default: 'standard' },
@@ -505,6 +559,12 @@ export const MCP_RESOURCES = [
     name: 'Bang AI Narrator Voices Catalog',
     description: 'Available studio voice actors and accents.',
     mimeType: 'application/json'
+  },
+  {
+    uri: 'bangai://catalog/subtitles',
+    name: 'Bang AI Kinetic Subtitle Presets Catalog',
+    description: 'All verified kinetic subtitle presets, 12 animation modes, 12 fonts, and 9 screen positions.',
+    mimeType: 'application/json'
   }
 ];
 
@@ -582,11 +642,12 @@ async function handleSingleMcpMessage(msg, ctx) {
       serverInfo: {
         name: 'Bang AI MCP Server',
         title: 'Bang AI Studio & Video Automation MCP',
-        version: '1.2.0'
+        version: '1.3.0'
       },
       instructions: [
-        'Welcome to Bang AI MCP Server — an end-to-end AI Shorts, Interactive Video Director, 4K Neural Thumbnail, Daily Autopilot, n8n Automation, and YouTube Publishing platform.',
+        'Welcome to Bang AI MCP Server — an end-to-end AI Shorts, Interactive Video Director, Design Studio (23,800+ tiered voices, curated + BYOM music + CC0 audio, 16+ verified kinetic subtitle presets), 4K Neural Thumbnail, Daily Autopilot, n8n Automation, and YouTube Publishing platform.',
         'IMPORTANT: MCP has NO artificial API-tier or scope barriers — users have full workspace access limited ONLY by their Bang AI subscription tier entitlements and Bang Credits.',
+        'Use list_voices + preview_voice, list_music_tracks + upload_custom_music, and list_subtitle_presets + preview_subtitle before triggering renders when customizing Design Studio styles or Remix Ready mode.',
         'When users ask about ANY previously generated video, Short, thumbnail, MP4 link, or YouTube upload (including items created on the Bang AI Web Studio dashboard, Templates UI, AI Director, Thumbnail Studio, or Autopilot), call get_latest_assets or list_jobs — both return unified Web + API + MCP + Autopilot creations!',
         'Use get_job_status to retrieve full details, MP4 videoUrl, youtubeUrl, and complete scene-by-scene narration/prompts for any jobId/threadId/thumb_id.',
         'Use list_uploaded_youtube_videos to find YouTube videoIds for 1-click attach_thumbnail_to_youtube, and list_autopilot_schedules to inspect daily schedules.',
@@ -650,6 +711,32 @@ async function handleSingleMcpMessage(msg, ctx) {
         content: [{ type: 'text', text: JSON.stringify(n8nPayload, null, 2) }],
         structuredContent: n8nPayload,
         isError: false
+      });
+    }
+    if (toolDef.directAction === 'preview_voice') {
+      const hasJobId = Boolean(args.jobId || args.project);
+      const res = hasJobId
+        ? await invokeRoute({ method: 'GET', route: '/voices/preview', query: { project: String(args.jobId || args.project) }, body: {}, auth })
+        : await invokeRoute({ method: 'POST', route: '/voices/preview', query: {}, body: args, auth });
+      const payload = res?.parsed || {};
+      const failed = (res?.statusCode || 500) >= 400 || payload.success === false;
+      return jsonRpcOk(msg.id, {
+        content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
+        structuredContent: payload,
+        isError: failed
+      });
+    }
+    if (toolDef.directAction === 'preview_subtitle') {
+      const hasJobId = Boolean(args.jobId || args.project);
+      const res = hasJobId
+        ? await invokeRoute({ method: 'GET', route: '/subtitles/preview', query: { jobId: String(args.jobId || args.project) }, body: {}, auth })
+        : await invokeRoute({ method: 'POST', route: '/subtitles/preview', query: {}, body: args, auth });
+      const payload = res?.parsed || {};
+      const failed = (res?.statusCode || 500) >= 400 || payload.success === false;
+      return jsonRpcOk(msg.id, {
+        content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
+        structuredContent: payload,
+        isError: failed
       });
     }
 
@@ -739,6 +826,11 @@ async function handleSingleMcpMessage(msg, ctx) {
     if (uri === 'bangai://catalog/voices') {
       return jsonRpcOk(msg.id, {
         contents: [{ uri, mimeType: 'application/json', text: JSON.stringify({ voices: snap.voices }, null, 2) }]
+      });
+    }
+    if (uri === 'bangai://catalog/subtitles') {
+      return jsonRpcOk(msg.id, {
+        contents: [{ uri, mimeType: 'application/json', text: JSON.stringify({ presets: snap.subtitlePresets || [] }, null, 2) }]
       });
     }
     return jsonRpcErr(msg.id, -32002, `Resource not found: ${uri}`);

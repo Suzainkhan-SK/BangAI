@@ -79,7 +79,10 @@ export async function playWithWebAudio(audioSrc, { volume = 1.0, onEnded, onTime
       }
       arrayBuffer = bytes.buffer;
     } else {
-      const res = await fetch(audioSrc);
+      const token = getAuthToken();
+      const isSameOriginApi = audioSrc.startsWith('/.netlify/functions/');
+      const res = await fetch(audioSrc, isSameOriginApi && token ? { headers: { Authorization: `Bearer ${token}` } } : undefined);
+      if (!res.ok) throw new Error(`HTTP ${res.status} loading audio buffer`);
       arrayBuffer = await res.arrayBuffer();
     }
 
@@ -142,6 +145,41 @@ export async function playWithWebAudio(audioSrc, { volume = 1.0, onEnded, onTime
  * Supports up to 90s timeout to guarantee completion on a single tap.
  */
 const VOICE_CLIENT_CACHE = new Map();
+const VOICE_SAMPLE_CACHE = new Map();
+
+export function base64ToBlobUrl(base64, mimeType = 'audio/mp4') {
+  if (!base64) return null;
+  const cleanB64 = String(base64).includes('base64,') ? String(base64).split('base64,')[1] : String(base64);
+  const safeMime = mimeType === 'video/mp4' ? 'audio/mp4' : (mimeType || 'audio/mp4');
+  const binaryStr = atob(cleanB64);
+  const len = binaryStr.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i++) {
+    bytes[i] = binaryStr.charCodeAt(i);
+  }
+  return URL.createObjectURL(new Blob([bytes], { type: safeMime }));
+}
+
+async function resolveItemPlayableUrl(item, authToken) {
+  if (!item) return null;
+  if (item.audio) {
+    return base64ToBlobUrl(item.audio, item.mimeType || 'audio/mp4');
+  }
+  if (item.streamUrl) {
+    try {
+      const res = await fetch(item.streamUrl, {
+        headers: authToken ? { Authorization: `Bearer ${authToken}` } : undefined
+      });
+      if (res.ok) {
+        const blob = await res.blob();
+        if (blob.size > 256) {
+          return URL.createObjectURL(new Blob([blob], { type: 'audio/mp4' }));
+        }
+      }
+    } catch (_) {}
+  }
+  return item.audioUrl || null;
+}
 
 export async function synthesizeVoicePreview({
   voiceId,
@@ -187,15 +225,8 @@ export async function synthesizeVoicePreview({
     throw new Error(data.message || data.error || `Voice preview request failed with HTTP ${res.status}`);
   }
 
-  const formatAudioSrc = (item) => {
-    if (item.audio) {
-      return `data:${item.mimeType || 'video/mp4'};base64,${item.audio}`;
-    }
-    return item.audioUrl || null;
-  };
-
-  if (data.audio || data.audioUrl) {
-    const src = formatAudioSrc(data);
+  if (data.audio || data.audioUrl || data.streamUrl) {
+    const src = await resolveItemPlayableUrl(data, authToken);
     if (src) {
       VOICE_CLIENT_CACHE.set(cacheKey, src);
       return src;
@@ -225,8 +256,8 @@ export async function synthesizeVoicePreview({
             updateStoredUserBilling(pollData.billing);
           }
 
-          if (pollData.success && (pollData.audio || pollData.audioUrl)) {
-            const src = formatAudioSrc(pollData);
+          if (pollData.success && (pollData.audio || pollData.audioUrl || pollData.streamUrl) && pollData.status !== 'running' && pollData.status !== 'rendering') {
+            const src = await resolveItemPlayableUrl(pollData, authToken);
             if (src) {
               VOICE_CLIENT_CACHE.set(cacheKey, src);
               return src;
@@ -249,6 +280,72 @@ export async function synthesizeVoicePreview({
   }
 
   throw new Error('No audio returned from voice synthesis service');
+}
+
+/**
+ * Resolves a 100% playable audio URL for ANY voice's "Sample" button:
+ * - Azure CDN (*.mp3): plays directly (CORS clean + audio/mpeg)
+ * - GCS / ElevenLabs / broken 401/404/text-plain URLs: fetches via authenticated CORS-clean proxy or auto-synthesizes & caches!
+ */
+export async function fetchVoiceSampleAudio(voice, { speed = 1.05 } = {}) {
+  if (!voice) throw new Error('Voice object required');
+  const voiceKey = voice.provider === 'azure' ? voice.id : (voice.elevenLabsId || voice.id);
+  const provider = voice.provider || (voice.elevenLabsId === '' && /^[a-z]{2,3}-[A-Z]{2,}/.test(voice.id) ? 'azure' : 'elevenlabs');
+  const cacheId = `${voiceKey}:${voice.previewUrl || ''}`;
+
+  if (VOICE_SAMPLE_CACHE.has(cacheId)) {
+    return VOICE_SAMPLE_CACHE.get(cacheId);
+  }
+
+  const rawUrl = String(voice.previewUrl || '').trim();
+  if (rawUrl.startsWith('https://cdn.json2video.com/')) {
+    VOICE_SAMPLE_CACHE.set(cacheId, rawUrl);
+    return rawUrl;
+  }
+
+  const authToken = getAuthToken();
+
+  // Check cache / CORS-safe same-origin binary sample proxy if GCS or known voice
+  if (authToken) {
+    const qs = new URLSearchParams({ sampleVoiceId: voiceKey });
+    if (rawUrl.startsWith('https://storage.googleapis.com/eleven-public-prod/')) {
+      qs.set('sampleUrl', rawUrl);
+    }
+    try {
+      const proxyRes = await fetch(`/.netlify/functions/preview-voice?${qs.toString()}`, {
+        headers: { Authorization: `Bearer ${authToken}` }
+      });
+      if (proxyRes.ok) {
+        const proxyData = await proxyRes.json().catch(() => ({}));
+        if (proxyData?.audio) {
+          const blobUrl = base64ToBlobUrl(proxyData.audio, proxyData.mimeType || 'audio/mpeg');
+          if (blobUrl) {
+            VOICE_SAMPLE_CACHE.set(cacheId, blobUrl);
+            return blobUrl;
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  // Fallback for broken 401 api.us.elevenlabs.io or dead GCS 404 samples: synthesize stock sample line
+  const isIndic = /hindi|marathi|nepali/i.test(voice.language || '') || String(voice.flag || '').includes('🇮🇳');
+  const sampleText = String(voice.sampleText || '').trim() || (
+    isIndic
+      ? 'नमस्ते, यह बैंग एआई स्टूडियो की आवाज़ का एक सैंपल है।'
+      : 'Hi there, experience studio-quality AI narration powered by Bang AI.'
+  );
+
+  const synthUrl = await synthesizeVoicePreview({
+    voiceId: voiceKey,
+    text: sampleText,
+    speed,
+    provider
+  });
+  if (synthUrl) {
+    VOICE_SAMPLE_CACHE.set(cacheId, synthUrl);
+  }
+  return synthUrl;
 }
 
 /**
@@ -284,7 +381,7 @@ export function playPrimedAudio(audio, audioSrc, { volume = 1.0, onEnded, onErro
           onEnded,
           onTimeUpdate: (currentTime, duration) => {
             if (typeof onTimeUpdate === 'function') {
-              audio.currentTime = currentTime;
+              try { audio.currentTime = currentTime; } catch (_) {}
               onTimeUpdate();
             }
           }

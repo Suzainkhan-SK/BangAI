@@ -9,7 +9,7 @@ import { extractUserFromAuthHeader } from './lib/auth.js';
 import { withZvidRetry, withJson2VideoRetry, getZvidPool, getJson2VideoPool, JSON2VIDEO_KEYS } from './api-keys.js';
 import { authorizeDesignPreview, findUserByIdentity, assertUserActive } from './lib/billing-engine.js';
 import { resolveVoiceSpecAsync } from './lib/voice-tiers.js';
-import { toZvidSubtitleSettings, detectSubtitleLanguage } from '../../src/lib/json2videoSubtitles.js';
+import { toZvidSubtitleSettings, detectSubtitleLanguage, normalizeHex6 } from '../../src/lib/json2videoSubtitles.js';
 
 const HEADERS = {
   'Content-Type': 'application/json',
@@ -153,7 +153,8 @@ export const handler = async (event) => {
   // ─── 1. GET: POLL ZVID (OR LEGACY JSON2VIDEO) PREVIEW STATUS ──────────────────
   if (event.httpMethod === 'GET') {
     try {
-      const projectId = String(event.queryStringParameters?.project || '').trim();
+      const qs = event.queryStringParameters || {};
+      const projectId = String(qs.project || '').trim();
       if (!projectId) {
         return {
           statusCode: 400,
@@ -167,7 +168,10 @@ export const handler = async (event) => {
         previewDoc = await db.collection('previews').findOne({ project: projectId });
       }
 
-      const engine = previewDoc?.engine || 'zvid';
+      const explicitEngine = String(qs.engine || '').toLowerCase().trim();
+      const engine = explicitEngine === 'json2video' && previewDoc?.engine === 'json2video'
+        ? 'json2video'
+        : (previewDoc?.engine === 'json2video' && !explicitEngine ? 'json2video' : 'zvid');
 
       if (engine === 'zvid') {
         const zvidPool = await getZvidPool().catch(() => []);
@@ -209,9 +213,12 @@ export const handler = async (event) => {
             body: JSON.stringify({
               success: true,
               engine: 'zvid',
+              engineLabel: 'Zvid.io Native Kinetic Renderer (1080x1920)',
               status: 'done',
               videoUrl,
               duration: jobData.duration || jobData.result?.duration || null,
+              width: 1080,
+              height: 1920,
               project: projectId
             })
           };
@@ -285,7 +292,7 @@ export const handler = async (event) => {
   // ─── 2. POST: SUBMIT NATIVE ZVID.IO SUBTITLE VIDEO PREVIEW ──────────────────
   if (event.httpMethod === 'POST') {
     try {
-      const { subtitleSettings, text, voiceId, elevenLabsVoiceId, language, voiceSpeed } = JSON.parse(event.body || '{}');
+      const { subtitleSettings, text, voiceId, elevenLabsVoiceId, language, voiceSpeed, backgroundColor } = JSON.parse(event.body || '{}');
 
       if (!subtitleSettings) {
         return {
@@ -332,6 +339,7 @@ export const handler = async (event) => {
 
       const dur = Number(Math.max(3.5, Math.min(12.0, narration.durationSec || 4.5)).toFixed(2));
       const zvidSubtitle = toZvidSubtitleSettings(subtitleSettings, previewText, dur, detectedLang);
+      const safeBg = normalizeHex6(backgroundColor, '#0F172A').slice(0, 7);
 
       const isVideoContainer = /\.mp4(?:$|\?)/i.test(narration.url);
       const zvidInnerPayload = {
@@ -339,11 +347,11 @@ export const handler = async (event) => {
         duration: dur,
         resolution: 'youtube-short',
         frameRate: 30,
-        backgroundColor: '#0B0B12',
+        backgroundColor: safeBg,
         outputFormat: 'mp4',
-        // Zvid rejects video/mp4 inside audios[].src — route JSON2Video TTS .mp4 via visuals with volume=1.0
+        // Keep narration audio stream intact with opacity:0 so JSON2Video's blank 360p video track doesn't paint black over studio backgroundColor
         visuals: isVideoContainer
-          ? [{ type: 'VIDEO', src: narration.url, volume: 1.0, resize: 'cover', enterBegin: 0, exitEnd: dur }]
+          ? [{ type: 'VIDEO', src: narration.url, volume: 1.0, opacity: 0, enterBegin: 0, exitEnd: dur }]
           : [],
         audios: isVideoContainer
           ? []
@@ -407,6 +415,7 @@ export const handler = async (event) => {
         body: JSON.stringify({
           success: true,
           engine: 'zvid',
+          engineLabel: 'Zvid.io Native Kinetic Renderer (1080x1920)',
           status: 'rendering',
           project: zvidSubmit.jobId,
           billing: committed?.billing || preAuth.billing || null

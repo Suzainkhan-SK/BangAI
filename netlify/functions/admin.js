@@ -40,9 +40,12 @@ import {
 import {
   refreshKeyPools,
   clearQuarantine,
-  getFreesoundApiKey
+  getFreesoundApiKey,
+  withZvidRetry,
+  withJson2VideoRetry,
+  getZvidPool
 } from './api-keys.js';
-import { clearVoiceTierCaches, resolveVoiceSpecSync } from './lib/voice-tiers.js';
+import { clearVoiceTierCaches, resolveVoiceSpecSync, resolveVoiceSpecAsync } from './lib/voice-tiers.js';
 import {
   getR2Config,
   createR2PresignedPutUrl,
@@ -53,7 +56,7 @@ import {
   MAX_BLOBS_UPLOAD_BYTES,
   MAX_R2_UPLOAD_BYTES
 } from './lib/r2-storage.js';
-import { toZvidSubtitleSettings } from '../../src/lib/json2videoSubtitles.js';
+import { toZvidSubtitleSettings, detectSubtitleLanguage, normalizeHex6 } from '../../src/lib/json2videoSubtitles.js';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'bang-ai-jwt-production-secret-9a8b7c6d5e4f3a2b1c0';
 const ADMIN_TOKEN_EXPIRY_MS = 24 * 60 * 60 * 1000; // 24 Hours
@@ -11637,6 +11640,171 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
             details: zJson.details || [],
             compiledSubtitle: subtitle
           })
+        };
+      }
+
+      case 'render-zvid-subtitle-preview': {
+        if (body.jobId) {
+          const zPool = await getZvidPool().catch(() => []);
+          const pDoc = await db.collection('previews').findOne({ project: String(body.jobId).trim() }).catch(() => null);
+          const candidates = [...new Set([pDoc?.apiKey, ...zPool].filter(Boolean))];
+          for (const k of candidates) {
+            try {
+              const r = await fetch(`https://api.zvid.io/api/jobs/${encodeURIComponent(String(body.jobId).trim())}`, {
+                headers: { 'x-api-key': k },
+                signal: AbortSignal.timeout(7000)
+              });
+              const d = await r.json().catch(() => ({}));
+              if (r.ok && (d.state || d.status || d.jobId)) {
+                const state = String(d.state || d.status || '').toLowerCase();
+                const videoUrl = d.result?.url || d.url || d.videoUrl || d.outputUrl || null;
+                if ((state === 'completed' || state === 'done') && videoUrl) {
+                  return { statusCode: 200, headers: corsHeaders, body: JSON.stringify({ success: true, engine: 'zvid', status: 'done', videoUrl, jobId: body.jobId }) };
+                }
+                if (state === 'failed' || state === 'error') {
+                  return { statusCode: 200, headers: corsHeaders, body: JSON.stringify({ success: false, engine: 'zvid', status: 'error', error: d.error || d.message || 'Zvid render failed' }) };
+                }
+                return { statusCode: 200, headers: corsHeaders, body: JSON.stringify({ success: true, engine: 'zvid', status: 'rendering', state, progress: d.progress ?? null, jobId: body.jobId }) };
+              }
+            } catch (_) {}
+          }
+          return { statusCode: 404, headers: corsHeaders, body: JSON.stringify({ success: false, error: 'Zvid render job not found yet' }) };
+        }
+
+        const preset = body.preset || body.subtitleSettings;
+        if (!preset) throw new Error('preset payload is required');
+        const sampleText = String(body.sampleText || 'Watch how Zvid animated captions boost retention!').trim().slice(0, 220);
+        const safeBg = normalizeHex6(body.backgroundColor, '#0F172A').slice(0, 7);
+        const dur = 4.2;
+        const subtitle = toZvidSubtitleSettings(preset, sampleText, dur, detectSubtitleLanguage(sampleText));
+        const payload = {
+          name: `admin-sub-${Date.now()}`,
+          duration: dur,
+          resolution: 'youtube-short',
+          frameRate: 30,
+          backgroundColor: safeBg,
+          outputFormat: 'mp4',
+          visuals: [],
+          audios: [{ src: 'https://bangai.netlify.app/music/mystery2.mp3', volume: 0.35, enter: 0, exit: dur }],
+          subtitle
+        };
+
+        const submitted = await withZvidRetry(async (apiKey) => {
+          const zRes = await fetch('https://api.zvid.io/api/render/api-key', {
+            method: 'POST',
+            headers: { 'x-api-key': apiKey, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ payload }),
+            signal: AbortSignal.timeout(12000)
+          });
+          const zData = await zRes.json().catch(() => ({}));
+          if (!zRes.ok || !zData.jobId) {
+            const err = new Error(zData.message || zData.error || `Zvid HTTP ${zRes.status}`);
+            err.status = zRes.status;
+            throw err;
+          }
+          return { jobId: zData.jobId, apiKey };
+        }, 4);
+
+        await db.collection('previews').updateOne(
+          { project: submitted.jobId },
+          { $set: { project: submitted.jobId, engine: 'zvid', apiKey: submitted.apiKey, adminTest: true, createdAt: new Date() } },
+          { upsert: true }
+        ).catch(() => {});
+
+        return {
+          statusCode: 200,
+          headers: corsHeaders,
+          body: JSON.stringify({ success: true, engine: 'zvid', status: 'rendering', jobId: submitted.jobId })
+        };
+      }
+
+      case 'audition-design-voice': {
+        const rawVoiceId = String(body.voiceId || '').trim();
+        if (!rawVoiceId) throw new Error('voiceId is required');
+        const previewUrl = String(body.previewUrl || '').trim();
+        const voiceSpec = await resolveVoiceSpecAsync(rawVoiceId, body.provider).catch(() => ({ resolvedId: rawVoiceId, model: body.provider === 'azure' ? 'azure' : 'elevenlabs' }));
+
+        // 1. Check Mongo cache first
+        const cached = await db.collection('voice_preview_cache').findOne(
+          { voiceId: { $in: [rawVoiceId, voiceSpec.resolvedId] }, audioBase64: { $type: 'string', $ne: '' } },
+          { sort: { updatedAt: -1 } }
+        ).catch(() => null);
+        if (cached?.audioBase64) {
+          return {
+            statusCode: 200,
+            headers: corsHeaders,
+            body: JSON.stringify({ success: true, source: 'cache', mimeType: cached.mimeType === 'audio/mpeg' ? 'audio/mpeg' : 'audio/mp4', audio: cached.audioBase64 })
+          };
+        }
+
+        // 2. Proxy trusted GCS / Azure CDN URL cleanly if valid
+        if (previewUrl.startsWith('https://storage.googleapis.com/eleven-public-prod/') || previewUrl.startsWith('https://cdn.json2video.com/')) {
+          try {
+            const up = await fetch(previewUrl, { signal: AbortSignal.timeout(7000) });
+            if (up.ok) {
+              const ct = String(up.headers.get('content-type') || '').toLowerCase();
+              const buf = Buffer.from(await up.arrayBuffer());
+              const head = buf.subarray(0, 64).toString('utf8').trimStart();
+              if (buf.length > 512 && buf.length < 1500000 && !ct.includes('xml') && !ct.includes('json') && !head.startsWith('<')) {
+                return {
+                  statusCode: 200,
+                  headers: corsHeaders,
+                  body: JSON.stringify({ success: true, source: 'sample_proxy', mimeType: 'audio/mpeg', audio: buf.toString('base64') })
+                };
+              }
+            }
+          } catch (_) {}
+        }
+
+        // 3. Fallback synthesis via JSON2Video
+        const sampleText = String(body.text || 'Hi there, experience crystal clear Bang AI narration.').trim().slice(0, 240);
+        const ttsOut = await withJson2VideoRetry(async (apiKey) => {
+          const cr = await fetch('https://api.json2video.com/v2/movies', {
+            method: 'POST',
+            headers: { 'x-api-key': apiKey, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              resolution: 'preview',
+              quality: 'low',
+              scenes: [{ elements: [{ type: 'voice', voice: voiceSpec.resolvedId, model: voiceSpec.model, text: sampleText, speed: 1.05 }] }]
+            }),
+            signal: AbortSignal.timeout(9000)
+          });
+          const cd = await cr.json().catch(() => ({}));
+          if (!cr.ok || !cd.project) {
+            const e = new Error(cd.message || cd.error || `HTTP ${cr.status}`);
+            e.status = cr.status;
+            throw e;
+          }
+          const t0 = Date.now();
+          while (Date.now() - t0 < 9500) {
+            await new Promise(r => setTimeout(r, 950));
+            const pr = await fetch(`https://api.json2video.com/v2/movies?project=${encodeURIComponent(cd.project)}`, {
+              headers: { 'x-api-key': apiKey },
+              signal: AbortSignal.timeout(5000)
+            });
+            const pd = await pr.json().catch(() => ({}));
+            if (pd?.movie?.status === 'done' && pd?.movie?.url) {
+              const mr = await fetch(pd.movie.url, { signal: AbortSignal.timeout(8000) });
+              if (mr.ok) {
+                const b64 = Buffer.from(await mr.arrayBuffer()).toString('base64');
+                const cacheKey = crypto.createHash('sha256').update(`${voiceSpec.model}:${voiceSpec.resolvedId}:1.05:${sampleText}`).digest('hex');
+                await db.collection('voice_preview_cache').updateOne(
+                  { _id: cacheKey },
+                  { $set: { _id: cacheKey, voiceId: voiceSpec.resolvedId, model: voiceSpec.model, speed: 1.05, audioUrl: pd.movie.url, audioBase64: b64, mimeType: 'audio/mp4', updatedAt: new Date() } },
+                  { upsert: true }
+                ).catch(() => {});
+                return { mimeType: 'audio/mp4', audio: b64, audioUrl: pd.movie.url };
+              }
+            }
+            if (pd?.movie?.status === 'error') throw new Error(pd.movie.message || 'Voice synthesis failed');
+          }
+          throw new Error('Voice synthesis timed out; please retry.');
+        }, 6);
+
+        return {
+          statusCode: 200,
+          headers: corsHeaders,
+          body: JSON.stringify({ success: true, source: 'synthesized', ...ttsOut })
         };
       }
 

@@ -71,7 +71,7 @@ export function buildApiRateHeaders(baseCors, { rpmLimit = 0, remainingRpm = 0, 
  */
 export function sanitizeErrorPayload(payload = {}, { requestId = '', defaultCode = 'API_ERROR', retryable = false } = {}) {
   const rawCode = String(payload.code || payload.error || defaultCode).trim();
-  const safeCode = /N8N|MODAL|KOVAPI|REAPI|KIE|XKIRO|ELEVENLABS/i.test(rawCode)
+  const safeCode = /N8N|MODAL|KOVAPI|REAPI|KIE|XKIRO|ELEVENLABS|ZVID|JSON2VIDEO|J2V/i.test(rawCode)
     ? 'ENGINE_DISPATCH_ERROR'
     : rawCode;
 
@@ -404,7 +404,7 @@ export function sanitizeVoicesForApi(voices = []) {
       voiceId,
       slug: v.slug || v.id || voiceId,
       name: sanitizeVendorBrand(v.name || voiceId),
-      provider: v.provider || (v.source === 'azure' ? 'azure' : 'studio'),
+      provider: v.provider === 'azure' || v.source === 'azure' ? 'azure' : 'studio',
       tier: v.tier || v.labels?.tier || 'free',
       category: v.category || 'premade',
       gender: v.gender || v.labels?.gender || 'unknown',
