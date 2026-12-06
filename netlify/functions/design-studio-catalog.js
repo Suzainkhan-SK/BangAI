@@ -37,8 +37,10 @@ export const handler = async (event) => {
     let byomTracks = [];
     let settings = {
       defaultVoiceId: 'pNInz6obpgDQGcFmaJgB',
+      defaultVoiceSpeed: 1.10,
       defaultMusicId: 'mystery2',
       defaultSubtitlePresetId: 'viral-hormozi',
+      defaultWordSpacing: 'normal',
       defaultMusicVolume: 0.25,
       byomEnabled: true,
       shortsRemixEnabled: true,

@@ -42,8 +42,10 @@ import {
   VOICE_ACCENTS, 
   filterVoices,
   getAllVoices, 
-  getVoiceById
+  getVoiceById,
+  clampVoiceSpeed
 } from '../../data/voices';
+import VoiceSpeedControl from './VoiceSpeedControl';
 import { useVoiceCatalog } from '../../hooks/useVoiceCatalog';
 import { useDesignStudioCatalog, invalidateDesignStudioCatalog } from '../../hooks/useDesignStudioCatalog';
 import SubtitleLivePreview from './SubtitleLivePreview';
@@ -54,7 +56,14 @@ import {
   SUBTITLE_ANIMATIONS,
   SLIDE_DIRECTIONS
 } from '../../data/subtitleStyles';
-import { normalizeSubtitleStyle, normalizeSubtitlePosition, normalizeHex6 } from '../../lib/json2videoSubtitles';
+import {
+  normalizeSubtitleStyle,
+  normalizeSubtitlePosition,
+  normalizeHex6,
+  WORD_SPACING_OPTIONS,
+  normalizeWordSpacing,
+  getWordSpacingMeta
+} from '../../lib/json2videoSubtitles';
 import { MUSIC_TRACKS as STATIC_MUSIC, MUSIC_MOODS, getMusicTrackById, resolveMusicId, mergeMusicCatalog } from '../../data/musicTracks';
 import { audioEngine } from '../../audio/audioEngine';
 import { useBreakpoint } from '../../hooks/useMediaQuery';
@@ -179,10 +188,7 @@ export default function StudioLab({
 
   // ─── 1. VOICE STUDIO STATE ───────────────────────────────────────
   const [voices, setVoices] = useState(getAllVoices);
-  const [currentVoiceSpeed, setCurrentVoiceSpeed] = useState(() => {
-    const v = Number(voiceSpeed);
-    return isFinite(v) && v > 0 ? Math.max(1.10, Math.min(1.50, v)) : 1.10;
-  });
+  const [currentVoiceSpeed, setCurrentVoiceSpeed] = useState(() => clampVoiceSpeed(voiceSpeed, 1.10));
   const [isLoadingVoices, setIsLoadingVoices] = useState(false);
   const [voiceProviderFilter, setVoiceProviderFilter] = useState('all');
   const [voiceLanguageFilter, setVoiceLanguageFilter] = useState('all');
@@ -224,10 +230,12 @@ export default function StudioLab({
       backgroundRadius: 10,
       position: 'bottom-center',
       allCaps: true,
-      maxWordsPerLine: 3
+      maxWordsPerLine: 3,
+      wordSpacing: 'normal'
     };
   });
   const [subtitleCustomText, setSubtitleCustomText] = useState('Watch how these animated subtitles boost your viewer retention by 300%!');
+  const [subtitleBackdropBg, setSubtitleBackdropBg] = useState('#0F172A');
   const [isSubtitleRendering, setIsSubtitleRendering] = useState(false);
   const [renderedSubtitleVideoUrl, setRenderedSubtitleVideoUrl] = useState(null);
   const [subtitleRenderError, setSubtitleRenderError] = useState(null);
@@ -274,7 +282,7 @@ export default function StudioLab({
     if (voiceSpeed !== undefined) {
       const v = Number(voiceSpeed);
       if (isFinite(v) && v > 0) {
-        setCurrentVoiceSpeed(Math.max(1.10, Math.min(1.50, v)));
+        setCurrentVoiceSpeed(clampVoiceSpeed(v, 1.10));
       }
     }
   }, [voiceSpeed]);
@@ -328,9 +336,21 @@ export default function StudioLab({
     setVisibleVoiceCount(40);
   }, [voiceProviderFilter, voiceCategoryFilter, voiceLanguageFilter, voiceAccentFilter, voiceGenderFilter, voiceSearchQuery]);
 
-  // Filter music tracks by mood
+  // Filter music tracks by mood (smartly matches BYOM, CC0, Admin Vault, and mood/category)
+  const matchesMusicMood = (t, moodId) => {
+    if (!moodId || moodId === 'all') return true;
+    if (moodId === 'byom') return t.source === 'byom' || t.category === 'byom';
+    if (moodId === 'none') return t.id === 'none' || t.mood === 'none';
+    if (moodId === 'cc0') return ['admin_vault', 'openverse_cc0', 'freesound_cc0', 'self-hosted'].includes(t.source) || Boolean(t.copyrightCleared);
+    return t.mood === moodId || t.category === moodId;
+  };
+  const musicSearchLower = musicSearchQuery.trim().toLowerCase();
   const filteredMusic = musicTracks.filter(t => {
-    if (musicMoodFilter !== 'all' && t.mood !== musicMoodFilter) return false;
+    if (!matchesMusicMood(t, musicMoodFilter)) return false;
+    if (musicSearchLower && !Array.isArray(searchMusicResults)) {
+      const hay = `${t.name || ''} ${t.artist || ''} ${t.genre || ''} ${t.moodLabel || t.mood || ''} ${(t.tags || []).join(' ')}`.toLowerCase();
+      if (!hay.includes(musicSearchLower)) return false;
+    }
     return true;
   });
 
@@ -729,7 +749,7 @@ export default function StudioLab({
           elevenLabsVoiceId: chosenVoice?.provider === 'azure' ? '' : (chosenVoice?.elevenLabsId || chosenVoice?.id || 'pNInz6obpgDQGcFmaJgB'),
           language: detectedLanguage,
           voiceSpeed: currentVoiceSpeed,
-          backgroundColor: '#0F172A'
+          backgroundColor: subtitleBackdropBg || '#0F172A'
         })
       });
 
@@ -807,7 +827,8 @@ export default function StudioLab({
       backgroundRadius: preset.backgroundRadius ?? 10,
       position: normalizeSubtitlePosition(preset.position),
       allCaps: preset.allCaps !== undefined ? Boolean(preset.allCaps) : (preset.transform === 'uppercase'),
-      maxWordsPerLine: preset.maxWordsPerLine || currentSubtitleSettings.maxWordsPerLine || 3
+      maxWordsPerLine: preset.maxWordsPerLine || currentSubtitleSettings.maxWordsPerLine || 3,
+      wordSpacing: normalizeWordSpacing(preset.wordSpacing ?? currentSubtitleSettings.wordSpacing)
     };
     setCurrentSubtitleSettings(updated);
     if (typeof onSubtitleChange === 'function') onSubtitleChange(updated);
@@ -1178,59 +1199,16 @@ export default function StudioLab({
             )}
           </div>
 
-          {/* Voiceover Speed Selector */}
-          <div style={{
-            background: 'var(--bg-card)',
-            border: '1px solid var(--border-subtle)',
-            borderRadius: '12px',
-            padding: '12px 16px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: '10px'
-          }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <span style={{ fontSize: '14px' }}>⚡</span>
-              <span style={{ fontSize: '11.5px', fontWeight: 800, color: 'var(--text-primary)' }}>Voiceover Pacing / Speed:</span>
-              <span style={{ fontSize: '11.5px', fontWeight: 900, color: '#6366f1' }}>{currentVoiceSpeed}x</span>
-            </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
-              {[
-                { val: 1.10, label: isMobile ? '1.10x' : '1.10x Calibrated' },
-                { val: 1.20, label: isMobile ? '1.20x' : '1.20x Dynamic' },
-                { val: 1.30, label: isMobile ? '1.30x' : '1.30x Viral' },
-                { val: 1.40, label: isMobile ? '1.40x' : '1.40x Fast' },
-                { val: 1.50, label: isMobile ? '1.50x' : '1.50x Ultra' }
-              ].map(s => {
-                const isSelected = Math.abs(currentVoiceSpeed - s.val) < 0.01;
-                return (
-                  <button
-                    key={s.val}
-                    type="button"
-                    onClick={() => {
-                      setCurrentVoiceSpeed(s.val);
-                      if (typeof onVoiceSpeedChange === 'function') onVoiceSpeedChange(s.val);
-                    }}
-                    style={{
-                      background: isSelected ? 'linear-gradient(135deg, #6366f1, #4f46e5)' : 'var(--bg-input)',
-                      border: `1px solid ${isSelected ? '#6366f1' : 'var(--border-subtle)'}`,
-                      color: isSelected ? '#ffffff' : 'var(--text-muted)',
-                      padding: isMobile ? '4px 8px' : '4px 10px',
-                      borderRadius: '7px',
-                      fontSize: '11px',
-                      fontWeight: isSelected ? 800 : 600,
-                      cursor: 'pointer',
-                      transition: 'all 0.12s ease'
-                    }}
-                  >
-                    {s.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          {/* Voiceover Speed Selector (Full JSON2Video 0.50x–4.00x) */}
+          <VoiceSpeedControl
+            value={currentVoiceSpeed}
+            onChange={(nextSpeed) => {
+              setCurrentVoiceSpeed(nextSpeed);
+              if (typeof onVoiceSpeedChange === 'function') onVoiceSpeedChange(nextSpeed);
+            }}
+            compact={isMobile}
+            accentColor="#6366f1"
+          />
 
           {/* Provider Switcher Tabs — grid on desktop, swipeable rail on phones */}
           <div
@@ -2233,6 +2211,41 @@ export default function StudioLab({
                       style={{ width: '100%', accentColor: '#f59e0b', cursor: 'pointer' }} />
                   </div>
 
+                  {/* Word Spacing Between Captions (Solved Zvid Tight Collision) */}
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                      <label style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)' }}>
+                        Space Between Words (Zvid &amp; Simulator)
+                      </label>
+                      <span style={{ fontSize: '10px', fontWeight: 800, color: '#34d399' }}>
+                        {getWordSpacingMeta(currentSubtitleSettings.wordSpacing).label}
+                      </span>
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'repeat(2, 1fr)' : 'repeat(4, 1fr)', gap: '6px' }}>
+                      {WORD_SPACING_OPTIONS.map((opt) => {
+                        const isWs = normalizeWordSpacing(currentSubtitleSettings.wordSpacing) === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            title={opt.desc}
+                            onClick={() => handleUpdateSubtitleSetting('wordSpacing', opt.id)}
+                            style={{
+                              padding: '7px 8px', borderRadius: '8px', cursor: 'pointer', textAlign: 'left',
+                              background: isWs ? 'rgba(16,185,129,0.16)' : 'var(--bg-input)',
+                              border: `1.5px solid ${isWs ? '#10b981' : 'var(--border-subtle)'}`,
+                              color: isWs ? '#34d399' : 'var(--text-secondary)',
+                              display: 'flex', flexDirection: 'column', gap: '2px'
+                            }}
+                          >
+                            <span style={{ fontSize: '11px', fontWeight: 800 }}>{opt.label}</span>
+                            <span style={{ fontSize: '9px', opacity: 0.78 }}>{opt.badge}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
                   {/* 9-Grid Zvid Position Matrix */}
                   <div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
@@ -2342,8 +2355,9 @@ export default function StudioLab({
                 )}
 
                 <div style={{
-                  background: '#05070e', borderRadius: '18px',
-                  border: '1.5px solid rgba(245,158,11,0.3)',
+                  background: 'linear-gradient(165deg, rgba(15,23,42,0.92), rgba(5,7,14,0.98))', borderRadius: '18px',
+                  border: '1px solid rgba(255,255,255,0.1)',
+                  boxShadow: '0 16px 40px rgba(0,0,0,0.45)',
                   overflow: 'hidden', display: 'flex', flexDirection: 'column',
                   alignItems: 'center', justifyContent: 'center',
                   minHeight: isMobile ? '340px' : '420px', position: 'relative', padding: isMobile ? '14px 10px' : '18px 14px'
@@ -2363,9 +2377,10 @@ export default function StudioLab({
                       <SubtitleLivePreview
                         subtitleSettings={currentSubtitleSettings}
                         text={subtitleCustomText}
-                        customFrameWidth={isMobile ? 226 : 276}
+                        customFrameWidth={isMobile ? 226 : 272}
                         renderedVideoUrl={renderedSubtitleVideoUrl}
                         onClearRenderedVideo={() => setRenderedSubtitleVideoUrl(null)}
+                        onBackdropChange={setSubtitleBackdropBg}
                         presetName={allSubtitlePresets.find(p => p.id === currentSubtitleSettings.presetId)?.name || ''}
                       />
                     </div>
@@ -2397,6 +2412,7 @@ export default function StudioLab({
                     <span>Position: <strong style={{ color: 'var(--text-primary)' }}>{currentSubtitleSettings.position}</strong></span>
                     <span>All Caps: <strong style={{ color: 'var(--text-primary)' }}>{currentSubtitleSettings.allCaps ? 'Yes' : 'No'}</strong></span>
                     <span>Words/Line: <strong style={{ color: 'var(--text-primary)' }}>{currentSubtitleSettings.maxWordsPerLine || 3}</strong></span>
+                    <span>Word Gap: <strong style={{ color: '#34d399' }}>{getWordSpacingMeta(currentSubtitleSettings.wordSpacing).label}</strong></span>
                   </div>
                 </div>
               </div>
@@ -2408,6 +2424,81 @@ export default function StudioLab({
       {/* ═══ TAB 3: BACKGROUND MUSIC, BYOM & SHORTS REMIX ═════════════ */}
       {activeTab === 'music' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+          <style>{`
+            @keyframes eqBarBounce { 0%, 100% { height: 28%; } 50% { height: 95%; } }
+          `}</style>
+
+          {/* Active Mix & Live Audition Strip */}
+          {(() => {
+            const activeTrack = musicTracks.find(m => m.id === selectedMusicId) || getMusicTrackById(selectedMusicId, musicTracks);
+            const auditionTrack = playingMusicId ? musicTracks.find(m => m.id === playingMusicId) : null;
+            const accentCol = activeTrack?.color || '#06b6d4';
+            return (
+              <div style={{
+                background: `linear-gradient(135deg, ${accentCol}18 0%, rgba(15,23,42,0.88) 65%)`,
+                border: `1.5px solid ${accentCol}45`,
+                borderRadius: '14px',
+                padding: '12px 16px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '12px'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0, flex: 1 }}>
+                  <div style={{
+                    width: '40px', height: '40px', borderRadius: '11px',
+                    background: `${accentCol}24`, border: `1px solid ${accentCol}55`,
+                    display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0
+                  }}>
+                    {playingMusicId ? (
+                      <div style={{ display: 'flex', alignItems: 'flex-end', gap: '2px', height: '16px' }}>
+                        <span style={{ width: '3px', borderRadius: '2px', background: accentCol, animation: 'eqBarBounce 0.6s ease-in-out infinite' }} />
+                        <span style={{ width: '3px', borderRadius: '2px', background: '#22d3ee', animation: 'eqBarBounce 0.45s ease-in-out infinite 0.15s' }} />
+                        <span style={{ width: '3px', borderRadius: '2px', background: accentCol, animation: 'eqBarBounce 0.7s ease-in-out infinite 0.3s' }} />
+                      </div>
+                    ) : (
+                      <Music size={18} color={accentCol} />
+                    )}
+                  </div>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: '10px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em', color: accentCol }}>
+                      {auditionTrack ? `Now Auditioning: ${auditionTrack.name}` : (currentUploadMode === 'remix_ready' || selectedMusicId === 'none' ? 'Shorts Remix Ready · Voiceover Only' : 'Selected Mix Soundtrack')}
+                    </div>
+                    <div style={{ fontSize: '13.5px', fontWeight: 800, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {activeTrack?.name || 'No Background Music'}
+                    </div>
+                    <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <span>{activeTrack?.moodLabel || activeTrack?.genre || 'Royalty-Free'}</span>
+                      <span>•</span>
+                      <span>Level: <strong style={{ color: '#22d3ee' }}>{Math.round(currentMusicVolume * 100)}%</strong> ({Math.round(currentMusicVolume * duckGain * 100)}% under speech)</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                  {playingMusicId && (
+                    <button type="button"
+                      onClick={() => { if (musicAudioRef.current) musicAudioRef.current.pause(); setPlayingMusicId(null); }}
+                      style={{
+                        padding: '6px 11px', borderRadius: '8px', border: '1px solid rgba(239,68,68,0.35)',
+                        background: 'rgba(239,68,68,0.14)', color: '#fca5a5',
+                        fontSize: '11px', fontWeight: 800, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '5px'
+                      }}>
+                      <Square size={10} fill="currentColor" /> Stop Audio
+                    </button>
+                  )}
+                  <span style={{
+                    padding: '4px 9px', borderRadius: '99px', fontSize: '10px', fontWeight: 800,
+                    background: 'rgba(16,185,129,0.14)', color: '#34d399', border: '1px solid rgba(16,185,129,0.3)',
+                    display: 'inline-flex', alignItems: 'center', gap: '4px'
+                  }}>
+                    <ShieldCheck size={12} /> 100% Content ID Free
+                  </span>
+                </div>
+              </div>
+            );
+          })()}
           {/* Row A: Dual Workflow Cards — Upload Mode + Bring Your Own Music */}
           <div style={{
             display: 'grid',
@@ -2589,27 +2680,41 @@ export default function StudioLab({
               </button>
             </div>
 
-            {/* Mood Filter Chips */}
+            {/* Mood Filter Chips with Live Counts */}
             <div
               className={isMobile ? 'rail' : undefined}
-              style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: isMobile ? 'nowrap' : 'wrap' }}
+              style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: isMobile ? 'nowrap' : 'wrap' }}
             >
-              {(MUSIC_MOODS || []).map(mood => (
-                <button key={mood.id} type="button"
-                  onClick={() => setMusicMoodFilter(mood.id)}
-                  style={{
-                    paddingTop: '4px', paddingBottom: '4px', paddingLeft: '10px', paddingRight: '10px',
-                    borderRadius: '7px',
-                    border: `1px solid ${musicMoodFilter === mood.id ? '#06b6d4' : 'var(--border-subtle)'}`,
-                    background: musicMoodFilter === mood.id ? 'rgba(6,182,212,0.12)' : 'var(--bg-input)',
-                    color: musicMoodFilter === mood.id ? '#22d3ee' : 'var(--text-muted)',
-                    fontSize: '11px', fontWeight: 700, cursor: 'pointer',
-                    display: 'flex', alignItems: 'center', gap: '4px',
-                    whiteSpace: 'nowrap'
-                  }}>
-                  <span>{mood.icon}</span> {mood.label}
-                </button>
-              ))}
+              {(MUSIC_MOODS || []).map(mood => {
+                const count = musicTracks.filter(t => matchesMusicMood(t, mood.id)).length;
+                const active = musicMoodFilter === mood.id;
+                return (
+                  <button key={mood.id} type="button"
+                    onClick={() => setMusicMoodFilter(mood.id)}
+                    style={{
+                      paddingTop: '5px', paddingBottom: '5px', paddingLeft: '10px', paddingRight: '9px',
+                      borderRadius: '8px',
+                      border: `1px solid ${active ? '#06b6d4' : 'var(--border-subtle)'}`,
+                      background: active ? 'rgba(6,182,212,0.15)' : 'var(--bg-input)',
+                      color: active ? '#22d3ee' : 'var(--text-muted)',
+                      fontSize: '11px', fontWeight: 700, cursor: 'pointer',
+                      display: 'flex', alignItems: 'center', gap: '5px',
+                      whiteSpace: 'nowrap',
+                      boxShadow: active ? '0 0 12px rgba(6,182,212,0.18)' : 'none',
+                      transition: 'all 0.14s ease'
+                    }}>
+                    <span>{mood.icon}</span>
+                    <span>{mood.label}</span>
+                    <span style={{
+                      fontSize: '9.5px', fontWeight: 800, padding: '1px 5px', borderRadius: '99px',
+                      background: active ? 'rgba(34,211,238,0.22)' : 'rgba(255,255,255,0.06)',
+                      color: active ? '#67e8f9' : 'var(--text-muted)'
+                    }}>
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
 
             {/* Volume + Ducking Responsive Cards */}
@@ -2786,6 +2891,17 @@ export default function StudioLab({
                 <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
                   Automatically softens music track whenever narration plays for studio clarity.
                 </span>
+                {/* Visual Audio Balance Bar */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', marginTop: '2px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9px', color: 'var(--text-muted)' }}>
+                    <span>Under-Voice Output</span>
+                    <span style={{ color: '#22d3ee', fontWeight: 700 }}>{Math.round(currentMusicVolume * duckGain * 100)}% vs 100% Voice</span>
+                  </div>
+                  <div style={{ height: '5px', borderRadius: '99px', background: 'rgba(255,255,255,0.08)', overflow: 'hidden', position: 'relative' }}>
+                    <div style={{ width: `${Math.min(100, Math.round(currentMusicVolume * 100))}%`, height: '100%', background: 'rgba(6,182,212,0.28)', position: 'absolute', left: 0, top: 0 }} />
+                    <div style={{ width: `${Math.min(100, Math.round(currentMusicVolume * duckGain * 100))}%`, height: '100%', background: 'linear-gradient(90deg, #06b6d4, #10b981)', position: 'relative', transition: 'width 0.15s ease' }} />
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -2809,11 +2925,14 @@ export default function StudioLab({
                       onSelectMusic(track.id, track.audioUrl || '');
                     }}
                     style={{
-                      background: isSelected ? 'var(--bg-card-hover)' : 'var(--bg-card)',
+                      background: isSelected
+                        ? `linear-gradient(155deg, ${(track.color || '#6366F1')}1a 0%, var(--bg-card-hover) 100%)`
+                        : 'var(--bg-card)',
                       border: `1.5px solid ${isSelected ? (track.color || '#6366F1') : 'var(--border-subtle)'}`,
+                      borderLeft: `4px solid ${track.color || '#6366F1'}`,
                       borderRadius: '12px', padding: '10px 12px', cursor: 'pointer',
                       display: 'flex', flexDirection: 'column', gap: '6px',
-                      boxShadow: isSelected ? `0 0 14px ${(track.color || '#6366F1')}30` : 'none',
+                      boxShadow: isSelected ? `0 4px 16px ${(track.color || '#6366F1')}28` : 'none',
                       transition: 'all 0.15s ease',
                       touchAction: 'manipulation'
                     }}>
@@ -2833,7 +2952,15 @@ export default function StudioLab({
                             cursor: 'pointer', transition: 'all 0.15s ease', flexShrink: 0,
                             touchAction: 'manipulation'
                           }}>
-                          {isPlayingThis ? <Square size={13} /> : <Play size={14} fill="currentColor" />}
+                          {track.id === 'none' ? (
+                            <Mic2 size={14} />
+                          ) : isPlayingThis ? (
+                            <div style={{ display: 'flex', alignItems: 'flex-end', gap: '2px', height: '14px' }}>
+                              <span style={{ width: '3px', borderRadius: '2px', background: '#fff', animation: 'eqBarBounce 0.6s ease-in-out infinite' }} />
+                              <span style={{ width: '3px', borderRadius: '2px', background: '#fff', animation: 'eqBarBounce 0.45s ease-in-out infinite 0.15s' }} />
+                              <span style={{ width: '3px', borderRadius: '2px', background: '#fff', animation: 'eqBarBounce 0.7s ease-in-out infinite 0.3s' }} />
+                            </div>
+                          ) : <Play size={14} fill="currentColor" />}
                         </button>
                         <div style={{ minWidth: 0, flex: 1 }}>
                           <div style={{
@@ -2884,39 +3011,58 @@ export default function StudioLab({
                 );
               }
 
-              {/* Desktop View Kept 100% Intact */}
+              {/* Desktop View Polished Music Cards */}
               return (
                 <div key={track.id}
                   onClick={() => onSelectMusic(track.id, track.audioUrl || '')}
                   style={{
-                    background: isSelected ? 'var(--bg-card-hover)' : 'var(--bg-card)',
+                    background: isSelected
+                      ? `linear-gradient(155deg, ${(track.color || '#6366F1')}1a 0%, var(--bg-card-hover) 100%)`
+                      : 'var(--bg-card)',
                     border: `1.5px solid ${isSelected ? (track.color || '#6366F1') : 'var(--border-subtle)'}`,
-                    borderRadius: '14px', padding: '12px', cursor: 'pointer',
-                    display: 'flex', flexDirection: 'column', gap: '8px',
-                    boxShadow: isSelected ? `0 0 14px ${(track.color || '#6366F1')}30` : 'none',
-                    transition: 'all 0.2s ease'
+                    borderLeft: `4px solid ${track.color || '#6366F1'}`,
+                    borderRadius: '14px', padding: '13px', cursor: 'pointer',
+                    display: 'flex', flexDirection: 'column', gap: '9px',
+                    boxShadow: isSelected ? `0 8px 24px ${(track.color || '#6366F1')}24` : 'none',
+                    transition: 'all 0.18s ease'
                   }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: 1 }}>
                       <button type="button" onClick={(e) => handleTogglePlayMusic(e, track)}
+                        title={track.id === 'none' ? 'Select voiceover only' : (isPlayingThis ? 'Stop preview' : 'Play preview')}
                         style={{
-                          width: '36px', height: '36px', borderRadius: '10px', flexShrink: 0,
+                          width: '38px', height: '38px', borderRadius: '11px', flexShrink: 0,
                           background: isPlayingThis ? (track.color || '#6366F1') : 'var(--bg-input)',
                           color: isPlayingThis ? '#fff' : 'var(--text-primary)',
                           border: `1px solid ${isPlayingThis ? (track.color || '#6366F1') : 'var(--border-subtle)'}`,
                           display: 'flex', alignItems: 'center', justifyContent: 'center',
-                          cursor: 'pointer', transition: 'all 0.15s ease'
+                          cursor: 'pointer', transition: 'all 0.15s ease',
+                          boxShadow: isPlayingThis ? `0 0 14px ${(track.color || '#6366F1')}66` : 'none'
                         }}>
-                        {isPlayingThis ? <Square size={12} /> : <Play size={13} fill="currentColor" />}
+                        {track.id === 'none' ? (
+                          <Mic2 size={15} />
+                        ) : isPlayingThis ? (
+                          <div style={{ display: 'flex', alignItems: 'flex-end', gap: '2px', height: '14px' }}>
+                            <span style={{ width: '3px', borderRadius: '2px', background: '#fff', animation: 'eqBarBounce 0.6s ease-in-out infinite' }} />
+                            <span style={{ width: '3px', borderRadius: '2px', background: '#fff', animation: 'eqBarBounce 0.45s ease-in-out infinite 0.15s' }} />
+                            <span style={{ width: '3px', borderRadius: '2px', background: '#fff', animation: 'eqBarBounce 0.7s ease-in-out infinite 0.3s' }} />
+                          </div>
+                        ) : (
+                          <Play size={14} fill="currentColor" />
+                        )}
                       </button>
                       <div style={{ minWidth: 0, flex: 1 }}>
                         <div style={{ fontSize: '13px', fontWeight: 800, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                           {track.name}
                         </div>
-                        <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
+                        <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap', marginTop: '2px' }}>
                           <span>{track.artist || 'BangAI Vault'}</span>
-                          <span style={{ padding: '1px 5px', borderRadius: '4px', fontSize: '9px', fontWeight: 700, background: 'rgba(16,185,129,0.12)', color: '#34d399' }}>
-                            {track.source === 'byom' ? 'BYOM' : track.source === 'openverse_cc0' ? 'Openverse CC0' : track.source === 'admin_vault' ? 'Admin Vault' : 'Commercial-Safe'}
+                          <span style={{
+                            padding: '1px 6px', borderRadius: '99px', fontSize: '9px', fontWeight: 800,
+                            background: track.source === 'byom' ? 'rgba(99,102,241,0.16)' : 'rgba(16,185,129,0.14)',
+                            color: track.source === 'byom' ? '#a5b4fc' : '#34d399'
+                          }}>
+                            {track.source === 'byom' ? 'BYOM' : track.source === 'openverse_cc0' ? 'Openverse CC0' : track.source === 'admin_vault' ? 'Admin Vault' : track.id === 'none' ? 'Remix Ready' : 'Royalty-Free'}
                           </span>
                         </div>
                       </div>
@@ -2930,24 +3076,25 @@ export default function StudioLab({
                           <Trash2 size={12} />
                         </button>
                       )}
-                      {isSelected && (
+                      {isSelected ? (
                         <div style={{
-                          width: '20px', height: '20px', borderRadius: '50%',
-                          background: track.color || '#6366F1', display: 'flex',
-                          alignItems: 'center', justifyContent: 'center'
+                          padding: '3px 8px', borderRadius: '99px',
+                          background: track.color || '#6366F1', color: '#fff',
+                          fontSize: '9.5px', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '3px'
                         }}>
-                          <Check size={12} color="#fff" strokeWidth={3} />
+                          <Check size={10} strokeWidth={3} /> Selected
                         </div>
+                      ) : (
+                        <span style={{ fontSize: '9.5px', color: 'var(--text-muted)', fontWeight: 600 }}>Use</span>
                       )}
                     </div>
                   </div>
 
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '10.5px', color: 'var(--text-muted)' }}>
                     <span>{track.moodLabel || track.mood}</span>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <span>{track.tempo || track.bpm || 'Studio'}</span>
-                      <span>•</span>
-                      <span>{track.duration || 'Custom'}</span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                      <span style={{ padding: '1px 6px', borderRadius: '5px', background: 'rgba(255,255,255,0.05)', fontSize: '9.5px', fontWeight: 700 }}>{track.tempo || track.bpm || 'Studio'}</span>
+                      <span style={{ padding: '1px 6px', borderRadius: '5px', background: 'rgba(255,255,255,0.05)', fontSize: '9.5px', fontWeight: 700 }}>{track.duration || 'Custom'}</span>
                     </div>
                   </div>
 

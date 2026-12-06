@@ -11246,8 +11246,10 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
             subtitlePresets: subtitleDocs,
             settings: settingsDoc || {
               defaultVoiceId: 'pNInz6obpgDQGcFmaJgB',
+              defaultVoiceSpeed: 1.10,
               defaultMusicId: 'mystery2',
               defaultSubtitlePresetId: 'mrbeast-viral',
+              defaultWordSpacing: 'normal',
               defaultMusicVolume: 0.25,
               byomEnabled: true,
               shortsRemixEnabled: true,
@@ -11368,11 +11370,14 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
 
       case 'save-design-studio-settings': {
         const { settings = {} } = body;
+        const rawDefSpeed = parseFloat(settings.defaultVoiceSpeed);
         const clean = {
           _id: 'design_studio',
           defaultVoiceId: String(settings.defaultVoiceId || 'pNInz6obpgDQGcFmaJgB').trim(),
+          defaultVoiceSpeed: Number.isFinite(rawDefSpeed) && rawDefSpeed > 0 ? Math.min(Math.max(Number(rawDefSpeed.toFixed(2)), 0.5), 4.0) : 1.10,
           defaultMusicId: String(settings.defaultMusicId || 'mystery2').trim(),
           defaultSubtitlePresetId: String(settings.defaultSubtitlePresetId || 'mrbeast-viral').trim(),
+          defaultWordSpacing: ['compact', 'normal', 'wide', 'extra'].includes(String(settings.defaultWordSpacing || 'normal')) ? String(settings.defaultWordSpacing) : 'normal',
           defaultMusicVolume: Math.max(0, Math.min(0.5, Number(settings.defaultMusicVolume ?? 0.25))),
           byomEnabled: settings.byomEnabled !== false,
           shortsRemixEnabled: settings.shortsRemixEnabled !== false,
@@ -11722,23 +11727,27 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
         const rawVoiceId = String(body.voiceId || '').trim();
         if (!rawVoiceId) throw new Error('voiceId is required');
         const previewUrl = String(body.previewUrl || '').trim();
+        const rawSpd = parseFloat(body.speed);
+        const auditionSpeed = Number.isFinite(rawSpd) && rawSpd > 0 ? Math.min(Math.max(Number(rawSpd.toFixed(2)), 0.5), 4.0) : 1.05;
         const voiceSpec = await resolveVoiceSpecAsync(rawVoiceId, body.provider).catch(() => ({ resolvedId: rawVoiceId, model: body.provider === 'azure' ? 'azure' : 'elevenlabs' }));
 
-        // 1. Check Mongo cache first
-        const cached = await db.collection('voice_preview_cache').findOne(
-          { voiceId: { $in: [rawVoiceId, voiceSpec.resolvedId] }, audioBase64: { $type: 'string', $ne: '' } },
-          { sort: { updatedAt: -1 } }
-        ).catch(() => null);
-        if (cached?.audioBase64) {
-          return {
-            statusCode: 200,
-            headers: corsHeaders,
-            body: JSON.stringify({ success: true, source: 'cache', mimeType: cached.mimeType === 'audio/mpeg' ? 'audio/mpeg' : 'audio/mp4', audio: cached.audioBase64 })
-          };
+        // 1. Check Mongo cache first (only when using default preview speed ~1.05)
+        if (Math.abs(auditionSpeed - 1.05) < 0.02) {
+          const cached = await db.collection('voice_preview_cache').findOne(
+            { voiceId: { $in: [rawVoiceId, voiceSpec.resolvedId] }, audioBase64: { $type: 'string', $ne: '' } },
+            { sort: { updatedAt: -1 } }
+          ).catch(() => null);
+          if (cached?.audioBase64) {
+            return {
+              statusCode: 200,
+              headers: corsHeaders,
+              body: JSON.stringify({ success: true, source: 'cache', mimeType: cached.mimeType === 'audio/mpeg' ? 'audio/mpeg' : 'audio/mp4', audio: cached.audioBase64 })
+            };
+          }
         }
 
-        // 2. Proxy trusted GCS / Azure CDN URL cleanly if valid
-        if (previewUrl.startsWith('https://storage.googleapis.com/eleven-public-prod/') || previewUrl.startsWith('https://cdn.json2video.com/')) {
+        // 2. Proxy trusted GCS / Azure CDN URL cleanly if valid and default speed
+        if (Math.abs(auditionSpeed - 1.05) < 0.02 && (previewUrl.startsWith('https://storage.googleapis.com/eleven-public-prod/') || previewUrl.startsWith('https://cdn.json2video.com/'))) {
           try {
             const up = await fetch(previewUrl, { signal: AbortSignal.timeout(7000) });
             if (up.ok) {
@@ -11762,11 +11771,11 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
           const cr = await fetch('https://api.json2video.com/v2/movies', {
             method: 'POST',
             headers: { 'x-api-key': apiKey, 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              resolution: 'preview',
-              quality: 'low',
-              scenes: [{ elements: [{ type: 'voice', voice: voiceSpec.resolvedId, model: voiceSpec.model, text: sampleText, speed: 1.05 }] }]
-            }),
+              body: JSON.stringify({
+                resolution: 'preview',
+                quality: 'low',
+                scenes: [{ elements: [{ type: 'voice', voice: voiceSpec.resolvedId, model: voiceSpec.model, text: sampleText, speed: auditionSpeed }] }]
+              }),
             signal: AbortSignal.timeout(9000)
           });
           const cd = await cr.json().catch(() => ({}));
@@ -11787,10 +11796,10 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
               const mr = await fetch(pd.movie.url, { signal: AbortSignal.timeout(8000) });
               if (mr.ok) {
                 const b64 = Buffer.from(await mr.arrayBuffer()).toString('base64');
-                const cacheKey = crypto.createHash('sha256').update(`${voiceSpec.model}:${voiceSpec.resolvedId}:1.05:${sampleText}`).digest('hex');
+                const cacheKey = crypto.createHash('sha256').update(`${voiceSpec.model}:${voiceSpec.resolvedId}:${auditionSpeed.toFixed(2)}:${sampleText}`).digest('hex');
                 await db.collection('voice_preview_cache').updateOne(
                   { _id: cacheKey },
-                  { $set: { _id: cacheKey, voiceId: voiceSpec.resolvedId, model: voiceSpec.model, speed: 1.05, audioUrl: pd.movie.url, audioBase64: b64, mimeType: 'audio/mp4', updatedAt: new Date() } },
+                  { $set: { _id: cacheKey, voiceId: voiceSpec.resolvedId, model: voiceSpec.model, speed: auditionSpeed, audioUrl: pd.movie.url, audioBase64: b64, mimeType: 'audio/mp4', updatedAt: new Date() } },
                   { upsert: true }
                 ).catch(() => {});
                 return { mimeType: 'audio/mp4', audio: b64, audioUrl: pd.movie.url };

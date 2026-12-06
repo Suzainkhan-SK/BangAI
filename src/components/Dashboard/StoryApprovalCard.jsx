@@ -38,6 +38,7 @@ import {
   Info
 } from 'lucide-react';
 import { audioEngine } from '../../audio/audioEngine';
+import VoiceSpeedControl from '../Studio/VoiceSpeedControl';
 import { 
   VOICES, 
   JSON2VIDEO_VOICES, 
@@ -55,7 +56,14 @@ import { SUBTITLE_STYLES, SUBTITLE_FONTS, SUBTITLE_POSITIONS, SUBTITLE_ANIMATION
 import SubtitleLivePreview from '../Studio/SubtitleLivePreview';
 import { MUSIC_TRACKS, MUSIC_MOODS, DEFAULT_MUSIC_ID, resolveMusicId, getMusicTrackById, PLAYABLE_TRACK_COUNT } from '../../data/musicTracks';
 import { useBreakpoint } from '../../hooks/useMediaQuery';
-import { ensureCamelCaseSubtitles, normalizeSubtitleStyle, normalizeSubtitlePosition, normalizeHex6 } from '../../lib/json2videoSubtitles';
+import {
+  ensureCamelCaseSubtitles,
+  normalizeSubtitleStyle,
+  normalizeSubtitlePosition,
+  normalizeHex6,
+  WORD_SPACING_OPTIONS,
+  normalizeWordSpacing
+} from '../../lib/json2videoSubtitles';
 import { synthesizeVoicePreview, fetchVoiceSampleAudio, createPrimedAudio, playPrimedAudio } from '../../lib/voicePreview';
 import { getAuthToken } from '../../utils/authClient';
 
@@ -267,10 +275,12 @@ export default function StoryApprovalCard({
       boxColor: '',
       position: 'bottom-center',
       allCaps: true,
-      maxWordsPerLine: 3
+      maxWordsPerLine: 3,
+      wordSpacing: 'normal'
     };
   };
   const [selectedSubtitleSettings, setSelectedSubtitleSettings] = useState(seedSubtitleSettings);
+  const [subtitleBackdropBg, setSubtitleBackdropBg] = useState('#0F172A');
   const subtitleTouchedRef = useRef(false);
   useEffect(() => {
     if (subtitleTouchedRef.current) return;
@@ -1108,7 +1118,8 @@ function splitPitchTextIntoChunks(text, maxChars = 480) {
           voiceId: chosenVoice?.id || 'adam',
           elevenLabsVoiceId: isAzureV ? '' : (chosenVoice?.elevenLabsId || ''),
           language: threadLanguage || '',
-          backgroundColor: '#0F172A'
+          voiceSpeed: Number(voiceSpeed) || 1.10,
+          backgroundColor: subtitleBackdropBg || '#0F172A'
         })
       });
 
@@ -1592,56 +1603,14 @@ function splitPitchTextIntoChunks(text, maxChars = 480) {
           {/* TAB 1: VOICES */}
           {activeMediaTab === 'voice' && (
             <div>
-              {/* Voiceover Speed Selector */}
-              <div style={{
-                background: 'var(--bg-card)',
-                border: '1px solid var(--border-subtle)',
-                borderRadius: '10px',
-                padding: '10px 14px',
-                marginBottom: '12px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                flexWrap: 'wrap',
-                gap: '8px'
-              }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <span style={{ fontSize: '13px' }}>⚡</span>
-                  <span style={{ fontSize: '11px', fontWeight: 800, color: 'var(--text-primary)' }}>Voiceover Pacing / Speed:</span>
-                  <span style={{ fontSize: '11px', fontWeight: 900, color: '#6366f1' }}>{voiceSpeed}x</span>
-                </div>
-
-                <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
-                  {[
-                    { val: 1.10, label: '1.10x Calibrated (Recommended)' },
-                    { val: 1.20, label: '1.20x Dynamic' },
-                    { val: 1.30, label: '1.30x Viral' },
-                    { val: 1.40, label: '1.40x High Energy' },
-                    { val: 1.50, label: '1.50x Ultra Fast' }
-                  ].map(s => {
-                    const isSelected = Math.abs(voiceSpeed - s.val) < 0.01;
-                    return (
-                      <button
-                        key={s.val}
-                        type="button"
-                        onClick={() => { speedTouchedRef.current = true; setVoiceSpeed(s.val); }}
-                        style={{
-                          background: isSelected ? 'linear-gradient(135deg, #6366f1, #4f46e5)' : 'var(--bg-input)',
-                          border: `1px solid ${isSelected ? '#6366f1' : 'var(--border-subtle)'}`,
-                          color: isSelected ? '#ffffff' : 'var(--text-muted)',
-                          padding: '3px 8px',
-                          borderRadius: '6px',
-                          fontSize: '10.5px',
-                          fontWeight: isSelected ? 800 : 600,
-                          cursor: 'pointer',
-                          transition: 'all 0.12s ease'
-                        }}
-                      >
-                        {s.label}
-                      </button>
-                    );
-                  })}
-                </div>
+              {/* Voiceover Speed Selector (Full JSON2Video 0.50x–4.00x) */}
+              <div style={{ marginBottom: '12px' }}>
+                <VoiceSpeedControl
+                  value={voiceSpeed}
+                  onChange={(val) => { speedTouchedRef.current = true; setVoiceSpeed(val); }}
+                  compact={isMobile}
+                  accentColor="#6366f1"
+                />
               </div>
 
               {/* Provider Switcher Tabs */}
@@ -1969,9 +1938,10 @@ function splitPitchTextIntoChunks(text, maxChars = 480) {
                 <SubtitleLivePreview
                   subtitleSettings={selectedSubtitleSettings}
                   text={(effectiveScenes && effectiveScenes[0]?.voiceoverText ? effectiveScenes[0].voiceoverText.substring(0, 120) : '') || story.viralHook || 'Watch how Zvid animated subtitles skyrocket retention!'}
-                  customFrameWidth={isMobile ? 200 : 230}
+                  customFrameWidth={isMobile ? 204 : 238}
                   renderedVideoUrl={subtitlePreviewVideoUrl}
                   onClearRenderedVideo={() => setSubtitlePreviewVideoUrl(null)}
+                  onBackdropChange={setSubtitleBackdropBg}
                   presetName={(allSubtitlePresets?.length ? allSubtitlePresets : SUBTITLE_STYLES).find(p => p.id === selectedSubtitleSettings.presetId)?.name || ''}
                 />
               </div>
@@ -2012,7 +1982,8 @@ function splitPitchTextIntoChunks(text, maxChars = 480) {
                           backgroundRadius: preset.backgroundRadius ?? 10,
                           position: normalizeSubtitlePosition(preset.position),
                           allCaps: preset.allCaps,
-                          maxWordsPerLine: preset.maxWordsPerLine || 3
+                          maxWordsPerLine: preset.maxWordsPerLine || 3,
+                          wordSpacing: normalizeWordSpacing(preset.wordSpacing ?? prev.wordSpacing)
                         }));
                       }}
                       style={{
@@ -2150,6 +2121,19 @@ function splitPitchTextIntoChunks(text, maxChars = 480) {
                     />
                   </div>
                 </div>
+
+                <div>
+                  <label style={{ fontSize: '10.5px', color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>Word Spacing</label>
+                  <select
+                    value={normalizeWordSpacing(selectedSubtitleSettings.wordSpacing)}
+                    onChange={e => { subtitleTouchedRef.current = true; setSelectedSubtitleSettings(prev => ({ ...prev, wordSpacing: e.target.value })); }}
+                    style={{ width: '100%', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', borderRadius: '6px', padding: '6px 8px', color: 'var(--text-primary)', fontSize: '11px', outline: 'none' }}
+                  >
+                    {WORD_SPACING_OPTIONS.map(opt => (
+                      <option key={opt.id} value={opt.id}>{opt.label} ({opt.badge})</option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
               {/* Render Real Zvid Subtitle Preview Action */}
@@ -2195,25 +2179,20 @@ function splitPitchTextIntoChunks(text, maxChars = 480) {
           {/* TAB 3: BACKGROUND MUSIC */}
           {activeMediaTab === 'music' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              {/* Mood Filter + Volume */}
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
-                  {MUSIC_MOODS.map(mood => (
-                    <button
-                      key={mood.id}
-                      type="button"
-                      onClick={() => setMusicMoodFilter(mood.id)}
-                      style={{
-                        padding: '3px 8px', borderRadius: '6px',
-                        border: `1px solid ${musicMoodFilter === mood.id ? '#06b6d4' : 'var(--border-subtle)'}`,
-                        background: musicMoodFilter === mood.id ? 'rgba(6,182,212,0.12)' : 'var(--bg-card)',
-                        color: musicMoodFilter === mood.id ? '#06b6d4' : 'var(--text-muted)',
-                        fontSize: '10.5px', fontWeight: 700, cursor: 'pointer'
-                      }}
-                    >
-                      {mood.icon} {mood.label}
-                    </button>
-                  ))}
+              <style>{`@keyframes approvalEqBar { 0%, 100% { height: 28%; } 50% { height: 95%; } }`}</style>
+
+              {/* Active Track Mix Pill + Volume Controls */}
+              <div style={{
+                display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px',
+                padding: '10px 12px', borderRadius: '11px',
+                background: 'linear-gradient(135deg, rgba(6,182,212,0.12), rgba(15,23,42,0.7))',
+                border: '1px solid rgba(6,182,212,0.28)'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                  <Music size={15} color="#22d3ee" />
+                  <div style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--text-primary)' }}>
+                    Active BGM: <span style={{ color: '#22d3ee' }}>{selectedMusicObj?.name || 'Custom Music'}</span>
+                  </div>
                 </div>
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
@@ -2255,13 +2234,51 @@ function splitPitchTextIntoChunks(text, maxChars = 480) {
                 </div>
               </div>
 
+              {/* Mood Filter Pills with Counts */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
+                {MUSIC_MOODS.map(mood => {
+                  const matchCount = allMusicTracks.filter(t => {
+                    if (mood.id === 'all') return true;
+                    if (mood.id === 'byom') return t.source === 'byom' || t.category === 'byom';
+                    if (mood.id === 'none') return t.id === 'none' || t.mood === 'none';
+                    if (mood.id === 'cc0') return ['admin_vault', 'openverse_cc0', 'freesound_cc0', 'self-hosted'].includes(t.source) || Boolean(t.copyrightCleared);
+                    return t.mood === mood.id || t.category === mood.id;
+                  }).length;
+                  const active = musicMoodFilter === mood.id;
+                  return (
+                    <button
+                      key={mood.id}
+                      type="button"
+                      onClick={() => setMusicMoodFilter(mood.id)}
+                      style={{
+                        padding: '4px 8px', borderRadius: '7px',
+                        border: `1px solid ${active ? '#06b6d4' : 'var(--border-subtle)'}`,
+                        background: active ? 'rgba(6,182,212,0.14)' : 'var(--bg-card)',
+                        color: active ? '#22d3ee' : 'var(--text-muted)',
+                        fontSize: '10.5px', fontWeight: 700, cursor: 'pointer',
+                        display: 'inline-flex', alignItems: 'center', gap: '4px'
+                      }}
+                    >
+                      <span>{mood.icon} {mood.label}</span>
+                      <span style={{ fontSize: '9px', opacity: 0.78 }}>({matchCount})</span>
+                    </button>
+                  );
+                })}
+              </div>
+
               {/* Music Tracks Grid */}
               <div style={{
-                display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(min(${isMobile ? 200 : 240}px, 100%), 1fr))`,
-                gap: '8px', maxHeight: '240px', overflowY: 'auto', paddingRight: '4px'
+                display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(min(${isMobile ? 200 : 250}px, 100%), 1fr))`,
+                gap: '8px', maxHeight: '250px', overflowY: 'auto', paddingRight: '4px'
               }}>
                 {allMusicTracks
-                  .filter(t => musicMoodFilter === 'all' || t.mood === musicMoodFilter || t.category === musicMoodFilter)
+                  .filter(t => {
+                    if (musicMoodFilter === 'all') return true;
+                    if (musicMoodFilter === 'byom') return t.source === 'byom' || t.category === 'byom';
+                    if (musicMoodFilter === 'none') return t.id === 'none' || t.mood === 'none';
+                    if (musicMoodFilter === 'cc0') return ['admin_vault', 'openverse_cc0', 'freesound_cc0', 'self-hosted'].includes(t.source) || Boolean(t.copyrightCleared);
+                    return t.mood === musicMoodFilter || t.category === musicMoodFilter;
+                  })
                   .map(track => {
                     const isSelected = selectedMusicId === track.id;
                     const isPlaying = playingMusicId === track.id;
@@ -2271,39 +2288,49 @@ function splitPitchTextIntoChunks(text, maxChars = 480) {
                         key={track.id}
                         onClick={() => { musicTouchedRef.current = true; setSelectedMusicId(track.id); }}
                         style={{
-                          background: isSelected ? 'var(--bg-card-hover)' : 'var(--bg-card)',
+                          background: isSelected ? `linear-gradient(145deg, ${trackColor}1c, var(--bg-card-hover))` : 'var(--bg-card)',
                           border: `1.5px solid ${isSelected ? trackColor : 'var(--border-subtle)'}`,
-                          borderRadius: '10px', padding: '10px', cursor: 'pointer',
-                          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                          boxShadow: isSelected ? `0 0 12px ${trackColor}30` : 'none',
+                          borderLeft: `4px solid ${trackColor}`,
+                          borderRadius: '11px', padding: '10px 11px', cursor: 'pointer',
+                          display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px',
+                          boxShadow: isSelected ? `0 4px 16px ${trackColor}28` : 'none',
                           transition: 'all 0.15s ease'
                         }}
                       >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '9px', minWidth: 0, flex: 1 }}>
                           <button
                             type="button"
                             onClick={(e) => handlePlayMusic(e, track)}
                             style={{
-                              width: '28px', height: '28px', borderRadius: '7px',
+                              width: '32px', height: '32px', borderRadius: '9px', flexShrink: 0,
                               background: isPlaying ? trackColor : 'var(--bg-input)',
                               color: isPlaying ? '#fff' : 'var(--text-primary)',
-                              border: '1px solid var(--border-subtle)',
+                              border: `1px solid ${isPlaying ? trackColor : 'var(--border-subtle)'}`,
                               display: 'flex', alignItems: 'center', justifyContent: 'center',
                               cursor: 'pointer'
                             }}
                           >
-                            {isPlaying ? <Square size={10} /> : <Play size={10} fill="currentColor" />}
+                            {isPlaying ? (
+                              <div style={{ display: 'flex', alignItems: 'flex-end', gap: '1.5px', height: '12px' }}>
+                                <span style={{ width: '2.5px', background: '#fff', borderRadius: '1px', animation: 'approvalEqBar 0.6s ease-in-out infinite' }} />
+                                <span style={{ width: '2.5px', background: '#fff', borderRadius: '1px', animation: 'approvalEqBar 0.45s ease-in-out infinite 0.15s' }} />
+                                <span style={{ width: '2.5px', background: '#fff', borderRadius: '1px', animation: 'approvalEqBar 0.7s ease-in-out infinite 0.25s' }} />
+                              </div>
+                            ) : <Play size={11} fill="currentColor" />}
                           </button>
-                          <div>
-                            <div style={{ fontSize: '12px', fontWeight: 800, color: 'var(--text-primary)' }}>{track.name}</div>
-                            <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>{track.genre} • {track.duration}</div>
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <div style={{ fontSize: '12px', fontWeight: 800, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{track.name}</div>
+                            <div style={{ fontSize: '10px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                              <span>{track.genre} • {track.duration}</span>
+                              <span style={{ color: '#34d399', fontWeight: 700 }}>• {track.source === 'byom' ? 'BYOM' : 'CC0'}</span>
+                            </div>
                           </div>
                         </div>
 
                         {isSelected && (
                           <div style={{
-                            width: '18px', height: '18px', borderRadius: '50%',
-                            background: track.color, display: 'flex', alignItems: 'center', justifyContent: 'center'
+                            width: '19px', height: '19px', borderRadius: '50%', flexShrink: 0,
+                            background: track.color || '#6366F1', display: 'flex', alignItems: 'center', justifyContent: 'center'
                           }}>
                             <Check size={11} color="#fff" strokeWidth={3} />
                           </div>

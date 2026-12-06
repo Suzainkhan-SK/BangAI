@@ -14,6 +14,29 @@ const totalCatalog = voiceCatalogMeta?.stats?.total || 23858;
 const azureTotal = voiceCatalogMeta?.stats?.azure || 657;
 const elTotal = voiceCatalogMeta?.stats?.elevenlabs || 23201;
 
+// Full JSON2Video `voice` element speed range (0.50x to 4.00x, pitch preserved)
+export const VOICE_SPEED_MIN = 0.50;
+export const VOICE_SPEED_MAX = 4.00;
+export const VOICE_SPEED_DEFAULT = 1.10;
+export const VOICE_SPEED_STEP = 0.05;
+
+export const VOICE_SPEED_PRESETS = [
+  { val: 0.75, label: '0.75x', tag: 'Slow' },
+  { val: 1.00, label: '1.00x', tag: 'Natural' },
+  { val: 1.10, label: '1.10x', tag: 'Calibrated' },
+  { val: 1.20, label: '1.20x', tag: 'Dynamic' },
+  { val: 1.35, label: '1.35x', tag: 'Viral' },
+  { val: 1.50, label: '1.50x', tag: 'Fast' },
+  { val: 2.00, label: '2.00x', tag: 'Rapid' },
+  { val: 3.00, label: '3.00x', tag: 'Turbo' }
+];
+
+export function clampVoiceSpeed(val, fallback = VOICE_SPEED_DEFAULT) {
+  const num = Number(val);
+  if (!Number.isFinite(num) || num <= 0) return fallback;
+  return Math.max(VOICE_SPEED_MIN, Math.min(VOICE_SPEED_MAX, Number(num.toFixed(2))));
+}
+
 export const VOICE_PROVIDERS = [
   { id: 'all',        label: 'All Voices',                 icon: '🌐', count: totalCatalog },
   { id: 'free_tier',  label: 'Free Tier (Azure + Core)',   icon: '⚡', count: voiceCatalogMeta?.stats?.tiers?.free || 679 },

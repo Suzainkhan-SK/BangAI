@@ -41,7 +41,8 @@ export const DEFAULT_VIDEO_SETTINGS = {
     backgroundRadius: 10,
     position: 'bottom-center',
     allCaps: true,
-    maxWordsPerLine: 3
+    maxWordsPerLine: 3,
+    wordSpacing: 'normal'
   }
 };
 

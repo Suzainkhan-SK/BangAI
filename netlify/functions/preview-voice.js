@@ -375,7 +375,8 @@ export const handler = async (event) => {
 
     const trimmedText = String(text).trim();
     const j2vText = trimmedText.length > 520 ? trimmedText.slice(0, 520) : trimmedText;
-    const voiceSpeed = Math.min(Math.max(parseFloat(speed) || 1.0, 0.7), 1.3);
+    const rawSpd = parseFloat(speed);
+    const voiceSpeed = Number.isFinite(rawSpd) && rawSpd > 0 ? Math.min(Math.max(Number(rawSpd.toFixed(2)), 0.5), 4.0) : 1.0;
     const voiceSpec = await resolveVoiceSpecAsync(voiceId, provider);
 
     // Step 2a: Pre-flight authorization (dryRun: tier + chars + daily cap check without deducting yet)

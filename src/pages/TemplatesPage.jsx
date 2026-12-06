@@ -17,6 +17,7 @@ import { getMusicTrackById } from '../data/musicTracks';
 import { useVideoSettings } from '../state/videoSettings';
 import { useVoiceCatalog } from '../hooks/useVoiceCatalog';
 import { useBreakpoint } from '../hooks/useMediaQuery';
+import VoiceSpeedControl from '../components/Studio/VoiceSpeedControl';
 
 const YouTubeIcon = ({ size = 18 }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" style={{ flexShrink: 0 }}>
@@ -25,9 +26,9 @@ const YouTubeIcon = ({ size = 18 }) => (
   </svg>
 );
 
-// Exact speed range from StudioLab
-const SPEED_MIN = 1.10;
-const SPEED_MAX = 1.50;
+// Full JSON2Video `voice` speed range (0.50x to 4.00x)
+const SPEED_MIN = 0.50;
+const SPEED_MAX = 4.00;
 const SPEED_DEF = 1.10;
 const SPEED_STEP = 0.05;
 
@@ -4072,27 +4073,14 @@ export default function TemplatesPage({
                                     </div>
                                   </div>
 
-                                  {/* Speed Slider */}
-                                  <div>
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '3px' }}>
-                                      <span style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Narration Speed</span>
-                                      <span style={{
-                                        background: 'rgba(255, 79, 0, 0.12)', padding: '1px 6px', borderRadius: '4px',
-                                        fontSize: '10px', fontWeight: 700, color: 'var(--accent-primary, #ff4f00)'
-                                      }}>{voiceSpeed.toFixed(2)}x</span>
-                                    </div>
-                                    <input
-                                      type="range"
-                                      min={SPEED_MIN} max={SPEED_MAX} step={SPEED_STEP}
-                                      value={voiceSpeed}
-                                      onChange={e => handleSpeedChange(parseFloat(e.target.value))}
-                                      style={{ width: '100%', accentColor: 'var(--accent-primary, #ff4f00)', cursor: 'pointer' }}
-                                    />
-                                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                                      <span style={{ fontSize: '8.5px', color: 'var(--text-muted)' }}>{SPEED_MIN}x</span>
-                                      <span style={{ fontSize: '8.5px', color: 'var(--text-muted)' }}>{SPEED_MAX}x</span>
-                                    </div>
-                                  </div>
+                                  {/* Full JSON2Video Speed Control */}
+                                  <VoiceSpeedControl
+                                    value={voiceSpeed}
+                                    onChange={handleSpeedChange}
+                                    compact
+                                    accentColor="#ff4f00"
+                                    label="Narration Speed"
+                                  />
                                 </>
                               )}
                             </div>
@@ -6203,51 +6191,13 @@ export default function TemplatesPage({
                 </div>
               </div>
 
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '5px' }}>
-                  <label style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                    Narration Speed
-                  </label>
-                  <span style={{
-                    background: 'rgba(255, 79, 0, 0.12)', padding: '1px 6px', borderRadius: '4px',
-                    fontSize: '10px', fontWeight: 700, color: 'var(--accent-primary, #ff4f00)'
-                  }}>
-                    {(Number(automationConfig.voiceSpeed) || 1.20).toFixed(2)}x
-                  </span>
-                </div>
-                <div style={{ display: 'flex', gap: '5px', marginBottom: '8px' }}>
-                  {[1.10, 1.15, 1.20, 1.25, 1.30].map(s => {
-                    const isSelected = Math.abs(Number(automationConfig.voiceSpeed || 1.20) - s) < 0.01;
-                    return (
-                      <button
-                        key={s}
-                        type="button"
-                        onClick={() => setAutomationConfig(prev => ({ ...prev, voiceSpeed: s }))}
-                        style={{
-                          flex: 1, padding: '6px 0', borderRadius: '7px',
-                          background: isSelected ? 'var(--accent-primary, #ff4f00)' : 'var(--bg-elevated)',
-                          border: isSelected ? '1px solid var(--accent-primary, #ff4f00)' : '1px solid var(--border-subtle)',
-                          color: isSelected ? '#ffffff' : 'var(--text-secondary)',
-                          fontSize: '11px', fontWeight: isSelected ? 700 : 500, cursor: 'pointer'
-                        }}
-                      >
-                        {s.toFixed(2)}x
-                      </button>
-                    );
-                  })}
-                </div>
-                <input
-                  type="range"
-                  min={SPEED_MIN} max={SPEED_MAX} step={SPEED_STEP}
-                  value={automationConfig.voiceSpeed || 1.20}
-                  onChange={e => setAutomationConfig(prev => ({ ...prev, voiceSpeed: parseFloat(e.target.value) }))}
-                  style={{ width: '100%', accentColor: 'var(--accent-primary, #ff4f00)', cursor: 'pointer' }}
-                />
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '2px' }}>
-                  <span style={{ fontSize: '8.5px', color: 'var(--text-muted)' }}>{SPEED_MIN.toFixed(2)}x</span>
-                  <span style={{ fontSize: '8.5px', color: 'var(--text-muted)' }}>{SPEED_MAX.toFixed(2)}x</span>
-                </div>
-              </div>
+              <VoiceSpeedControl
+                value={automationConfig.voiceSpeed || 1.20}
+                onChange={(val) => setAutomationConfig(prev => ({ ...prev, voiceSpeed: val }))}
+                compact
+                accentColor="#ff4f00"
+                label="Narration Speed"
+              />
             </div>
 
             {/* Background Music Info (Synced from Design Studio) */}

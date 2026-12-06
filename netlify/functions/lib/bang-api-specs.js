@@ -187,7 +187,7 @@ export function generateOpenApiSpec(origin = 'https://bangai.netlify.app', { tem
                   properties: {
                     voiceId: { type: 'string' },
                     text: { type: 'string' },
-                    speed: { type: 'number', default: 1.05 },
+                    speed: { type: 'number', default: 1.05, minimum: 0.5, maximum: 4.0, description: 'Speech pacing rate (0.50x to 4.00x, pitch preserved)' },
                     includeBase64: { type: 'boolean', default: false }
                   }
                 }
@@ -236,10 +236,10 @@ export function generateOpenApiSpec(origin = 'https://bangai.netlify.app', { tem
                   type: 'object',
                   properties: {
                     subtitleStyle: { type: 'string', example: 'mrbeast-viral' },
-                    subtitleSettings: { type: 'object' },
+                    subtitleSettings: { type: 'object', description: 'Optional kinetic styling object (supports wordSpacing: compact|normal|wide|extra)' },
                     text: { type: 'string' },
                     voiceId: { type: 'string' },
-                    voiceSpeed: { type: 'number', default: 1.1 },
+                    voiceSpeed: { type: 'number', default: 1.1, minimum: 0.5, maximum: 4.0 },
                     backgroundColor: { type: 'string', default: '#0F172A' }
                   }
                 }
@@ -335,6 +335,7 @@ export function generateOpenApiSpec(origin = 'https://bangai.netlify.app', { tem
                     templateId: { type: 'string', enum: tplEnum },
                     topic: { type: 'string' },
                     voiceId: { type: 'string' },
+                    voiceSpeed: { type: 'number', default: 1.2, minimum: 0.5, maximum: 4.0 },
                     subtitleStyle: { type: 'string' },
                     subtitleSettings: { type: 'object' },
                     musicId: { type: 'string' },
@@ -370,6 +371,7 @@ export function generateOpenApiSpec(origin = 'https://bangai.netlify.app', { tem
                     aspectRatio: { type: 'string', enum: ['9:16', '16:9', '1:1'], default: '9:16' },
                     resolution: { type: 'string', enum: ['1080p', '4K'], default: '1080p' },
                     voiceId: { type: 'string' },
+                    voiceSpeed: { type: 'number', default: 1.1, minimum: 0.5, maximum: 4.0 },
                     visualStyle: { type: 'string' },
                     subtitleStyle: { type: 'string' },
                     subtitleSettings: { type: 'object' },

@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { adminService } from '../adminService';
 import { VOICES } from '../../data/voices';
+import VoiceSpeedControl from '../../components/Studio/VoiceSpeedControl';
 
 // Real BangAI Templates matching TemplatesPage.jsx
 export const OFFICIAL_TEMPLATES = [
@@ -3363,25 +3364,16 @@ export default function TemplatesManagerView() {
                 </div>
 
                 <div>
-                  <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 700, color: 'var(--admin-text-sub)', marginBottom: '4px' }}>
-                    Narration Speed
-                  </label>
-                  <select
+                  <VoiceSpeedControl
                     value={editAutoModal.data.voiceSpeed || 1.20}
-                    onChange={(e) => setEditAutoModal(prev => ({
+                    onChange={(val) => setEditAutoModal(prev => ({
                       ...prev,
-                      data: { ...prev.data, voiceSpeed: parseFloat(e.target.value) || 1.20 }
+                      data: { ...prev.data, voiceSpeed: val }
                     }))}
-                    className="admin-select"
-                  >
-                    <option value="1.00">1.00x (Standard)</option>
-                    <option value="1.10">1.10x (Crisp)</option>
-                    <option value="1.15">1.15x (Fast Viral)</option>
-                    <option value="1.20">1.20x (Recommended Retention)</option>
-                    <option value="1.25">1.25x (Rapid High-Energy)</option>
-                    <option value="1.30">1.30x (Ultra Fast)</option>
-                    <option value="1.50">1.50x (Maximum Speed)</option>
-                  </select>
+                    compact
+                    accentColor="#06b6d4"
+                    label="Narration Speed (0.50x–4.00x)"
+                  />
                 </div>
               </div>
 

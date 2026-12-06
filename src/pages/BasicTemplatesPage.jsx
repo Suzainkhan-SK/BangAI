@@ -6,6 +6,7 @@ import {
   Clock, Layers, Key, Check
 } from 'lucide-react';
 import AppShell from '../components/Layout/AppShell';
+import VoiceSpeedControl from '../components/Studio/VoiceSpeedControl';
 import { useBreakpoint } from '../hooks/useMediaQuery';
 import { updateStoredUserBilling, verifySession } from '../utils/authClient';
 
@@ -1062,7 +1063,20 @@ export default function BasicTemplatesPage({
                     return `${label} (${isPaid ? `${paidVoiceCr} Cr` : `${edgeTtsCr} Cr`})`;
                   })()}</strong></div>
                   <div>Subtitles: <strong style={{ color: 'var(--text-primary)' }}>{automationConfig.settings?.subtitle_preset || 'mrbeast-viral'}</strong></div>
+                  <div>Voice Speed: <strong style={{ color: 'var(--text-primary)' }}>{(Number(automationConfig.settings?.voice_speed || 1.1)).toFixed(2)}x</strong></div>
                   <div>Scenes Cap: <strong style={{ color: 'var(--text-primary)' }}>{automationConfig.settings?.paragraph_number || 2} / {maxParagraphs} max</strong></div>
+                </div>
+                <div style={{ marginTop: '10px' }}>
+                  <VoiceSpeedControl
+                    value={Number(automationConfig.settings?.voice_speed || 1.1)}
+                    onChange={(val) => setAutomationConfig(prev => ({
+                      ...prev,
+                      settings: { ...(prev.settings || {}), voice_speed: val, voice_rate: val }
+                    }))}
+                    compact
+                    accentColor="#06b6d4"
+                    label="Narration Speed (JSON2Video 0.50x–4.00x)"
+                  />
                 </div>
               </div>
             </div>

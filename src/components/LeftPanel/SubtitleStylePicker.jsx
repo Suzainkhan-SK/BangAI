@@ -1,7 +1,13 @@
 import React, { useState, useRef } from 'react';
 import { Type, Loader2, Play, Check, Palette, ChevronDown, ChevronUp } from 'lucide-react';
 import { SUBTITLE_STYLES, SUBTITLE_FONTS, SUBTITLE_POSITIONS, SUBTITLE_ANIMATIONS, SLIDE_DIRECTIONS } from '../../data/subtitleStyles';
-import { normalizeSubtitleStyle, normalizeSubtitlePosition, normalizeHex6 } from '../../lib/json2videoSubtitles';
+import {
+  normalizeSubtitleStyle,
+  normalizeSubtitlePosition,
+  normalizeHex6,
+  WORD_SPACING_OPTIONS,
+  normalizeWordSpacing
+} from '../../lib/json2videoSubtitles';
 import { useDesignStudioCatalog } from '../../hooks/useDesignStudioCatalog';
 import SubtitleLivePreview from '../Studio/SubtitleLivePreview';
 import { getAuthToken, updateStoredUserBilling } from '../../utils/authClient';
@@ -13,7 +19,7 @@ export default function SubtitleStylePicker({ subtitleSettings, onSubtitleChange
   const [isRendering, setIsRendering] = useState(false);
   const [previewVideoUrl, setPreviewVideoUrl] = useState(null);
   const [previewError, setPreviewError] = useState(null);
-  const videoRef = useRef(null);
+  const [backdropBg, setBackdropBg] = useState('#0F172A');
 
   const presets = allSubtitlePresets?.length > 0 ? allSubtitlePresets : SUBTITLE_STYLES;
   const currentPreset = presets.find(s => s.id === selectedPresetId) || presets[0];
@@ -37,7 +43,8 @@ export default function SubtitleStylePicker({ subtitleSettings, onSubtitleChange
     boxColor: subtitleSettings?.boxColor ?? currentPreset.boxColor ?? '',
     backgroundOpacity: subtitleSettings?.backgroundOpacity ?? currentPreset.backgroundOpacity ?? 0,
     position: normalizeSubtitlePosition(subtitleSettings?.position || currentPreset.position),
-    allCaps: subtitleSettings?.allCaps ?? currentPreset.allCaps
+    allCaps: subtitleSettings?.allCaps ?? currentPreset.allCaps,
+    wordSpacing: normalizeWordSpacing(subtitleSettings?.wordSpacing ?? currentPreset.wordSpacing)
   };
 
   const handleSelectPreset = (preset) => {
@@ -63,7 +70,8 @@ export default function SubtitleStylePicker({ subtitleSettings, onSubtitleChange
       boxColor: preset.boxColor || '',
       backgroundOpacity: preset.backgroundOpacity ?? (preset.boxColor ? 0.72 : 0),
       position: normalizeSubtitlePosition(preset.position),
-      allCaps: preset.allCaps
+      allCaps: preset.allCaps,
+      wordSpacing: normalizeWordSpacing(preset.wordSpacing ?? settings.wordSpacing)
     });
   };
 
@@ -96,7 +104,7 @@ export default function SubtitleStylePicker({ subtitleSettings, onSubtitleChange
         },
         body: JSON.stringify({
           subtitleSettings: settings,
-          backgroundColor: '#0F172A',
+          backgroundColor: backdropBg || '#0F172A',
           text: 'This is how your viral Zvid subtitles will look in the final video. High retention and high energy!'
         })
       });
@@ -393,6 +401,35 @@ export default function SubtitleStylePicker({ subtitleSettings, onSubtitleChange
             </div>
           </div>
 
+          {/* Word Spacing */}
+          <div>
+            <label style={{ fontSize: '10px', color: 'var(--text-muted)', marginBottom: '4px', display: 'block' }}>Space Between Words</label>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '4px' }}>
+              {WORD_SPACING_OPTIONS.map(opt => {
+                const isWs = normalizeWordSpacing(settings.wordSpacing) === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => handleSettingChange('wordSpacing', opt.id)}
+                    style={{
+                      padding: '4px 4px',
+                      fontSize: '9px',
+                      fontWeight: 700,
+                      background: isWs ? 'rgba(16, 185, 129, 0.2)' : 'rgba(255, 255, 255, 0.05)',
+                      border: `1px solid ${isWs ? '#10b981' : 'var(--border-subtle)'}`,
+                      borderRadius: '6px',
+                      color: isWs ? '#34d399' : '#fff',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* All Caps */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <input
@@ -441,28 +478,24 @@ export default function SubtitleStylePicker({ subtitleSettings, onSubtitleChange
         )}
       </button>
 
-      {/* Preview Video */}
-      {previewVideoUrl && (
-        <div style={{
-          borderRadius: '10px',
-          overflow: 'hidden',
-          border: '1px solid rgba(245, 158, 11, 0.3)',
-          background: '#000'
-        }}>
-          <video
-            ref={videoRef}
-            src={previewVideoUrl}
-            autoPlay
-            loop
-            controls
-            playsInline
-            style={{ width: '100%', display: 'block', maxHeight: '240px', objectFit: 'contain' }}
-          />
-          <div style={{ padding: '6px 10px', fontSize: '9.5px', color: '#34d399', fontWeight: 700, textAlign: 'center' }}>
-            ✅ Rendered natively with Zvid.io (1080×1920)
-          </div>
-        </div>
-      )}
+      {/* Live 9:16 Simulator & Rendered Zvid MP4 Monitor */}
+      <div style={{
+        padding: '10px 8px',
+        borderRadius: '12px',
+        background: 'rgba(5, 7, 14, 0.72)',
+        border: '1px solid rgba(255,255,255,0.08)'
+      }}>
+        <SubtitleLivePreview
+          compact
+          subtitleSettings={settings}
+          text="This is how your viral Zvid subtitles look!"
+          customFrameWidth={196}
+          renderedVideoUrl={previewVideoUrl}
+          onClearRenderedVideo={() => setPreviewVideoUrl(null)}
+          onBackdropChange={setBackdropBg}
+          presetName={currentPreset?.name || ''}
+        />
+      </div>
 
       {/* Error */}
       {previewError && (

@@ -29,6 +29,7 @@ import {
 } from '../../data/voices';
 import { useDesignStudioCatalog } from '../../hooks/useDesignStudioCatalog';
 import { synthesizeVoicePreview, fetchVoiceSampleAudio, createPrimedAudio, playPrimedAudio } from '../../lib/voicePreview';
+import VoiceSpeedControl from '../Studio/VoiceSpeedControl';
 
 export default function VoiceMatrix({ selectedVoiceId, onSelectVoice, voiceSpeed = 1.10, onVoiceSpeedChange }) {
   // Provider: 'all' | 'elevenlabs' | 'json2video'
@@ -618,26 +619,17 @@ export default function VoiceMatrix({ selectedVoiceId, onSelectVoice, voiceSpeed
       </div>
 
       {/* Speed & Stability Sliders */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', paddingTop: '6px', borderTop: '1px solid var(--border-subtle)' }}>
-        <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10.5px', color: 'var(--text-muted)', marginBottom: '3px' }}>
-            <span>Speech Speed</span>
-            <span style={{ color: '#ffffff', fontWeight: 700 }}>{speed}x</span>
-          </div>
-          <input
-            type="range"
-            min="1.10"
-            max="1.50"
-            step="0.05"
-            value={speed}
-            onChange={(e) => {
-              const val = parseFloat(e.target.value);
-              setSpeed(val);
-              if (typeof onVoiceSpeedChange === 'function') onVoiceSpeedChange(val);
-            }}
-            style={{ width: '100%', accentColor: 'var(--accent-primary)', cursor: 'pointer' }}
-          />
-        </div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', paddingTop: '6px', borderTop: '1px solid var(--border-subtle)' }}>
+        <VoiceSpeedControl
+          value={speed}
+          onChange={(val) => {
+            setSpeed(val);
+            if (typeof onVoiceSpeedChange === 'function') onVoiceSpeedChange(val);
+          }}
+          compact
+          accentColor="#6366f1"
+          label="Speech Speed"
+        />
 
         <div>
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10.5px', color: 'var(--text-muted)', marginBottom: '3px' }}>

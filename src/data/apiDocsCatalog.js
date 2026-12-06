@@ -936,7 +936,7 @@ export const DOC_PAGES = [
     params: [
       { name: 'voiceId', type: 'string', required: true, desc: 'Voice ID or slug from GET /voices.' },
       { name: 'text', type: 'string', required: false, desc: 'Custom spoken test line (up to 520 characters).' },
-      { name: 'speed', type: 'number', required: false, desc: 'Speech rate 0.7 - 1.3 (default 1.05).' }
+      { name: 'speed', type: 'number', required: false, desc: 'Speech rate 0.50x - 4.00x (pitch preserved, default 1.05).' }
     ],
     sampleBody: {
       voiceId: 'hi-IN-MadhurNeural',
@@ -978,9 +978,10 @@ export const DOC_PAGES = [
     tier: 'Starter+',
     params: [
       { name: 'subtitleStyle', type: 'string', required: false, desc: 'Preset ID from GET /subtitles/presets (e.g. mrbeast-viral).' },
-      { name: 'subtitleSettings', type: 'object', required: false, desc: 'Custom kinetic subtitle configuration JSON.' },
+      { name: 'subtitleSettings', type: 'object', required: false, desc: 'Custom kinetic subtitle configuration JSON (supports wordSpacing: compact | normal | wide | extra, animation, fontFamily, fontSize, position, colors).' },
       { name: 'text', type: 'string', required: false, desc: 'Caption script to render (Hindi or English, up to 220 characters).' },
-      { name: 'voiceId', type: 'string', required: false, desc: 'Optional narrator voiceId.' }
+      { name: 'voiceId', type: 'string', required: false, desc: 'Optional narrator voiceId.' },
+      { name: 'voiceSpeed', type: 'number', required: false, desc: 'Narration speed 0.50x - 4.00x (default 1.10).' }
     ],
     sampleBody: {
       subtitleStyle: 'mrbeast-viral',

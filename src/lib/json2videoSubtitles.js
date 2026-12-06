@@ -25,6 +25,13 @@ export const ZVID_POSITIONS = [
   'bottom-left', 'bottom-center', 'bottom-right'
 ];
 
+export const WORD_SPACING_OPTIONS = [
+  { id: 'compact', label: 'Compact', badge: 'Tight', desc: 'Original Zvid word gap (zero extra space)', cssGapEm: 0.18, nbspPerSide: 0 },
+  { id: 'normal', label: 'Balanced', badge: 'Recommended', desc: 'Clean separation so bold pop strokes never touch', cssGapEm: 0.36, nbspPerSide: 1 },
+  { id: 'wide', label: 'Wide', badge: 'Airy', desc: 'Distinct crisp spacing for fast kinetic Shorts', cssGapEm: 0.56, nbspPerSide: 2 },
+  { id: 'extra', label: 'Extra Wide', badge: 'Cinema', desc: 'Generous editorial tracking between every word', cssGapEm: 0.78, nbspPerSide: 3 }
+];
+
 export const STYLE_ALIASES = {
   'classic-progressive': 'progressive',
   'classic-one-word': 'one-word',
@@ -93,12 +100,48 @@ export function normalizeSlideDirection(value) {
   return ZVID_SLIDE_DIRECTIONS.includes(raw) ? raw : 'up';
 }
 
+export function normalizeWordSpacing(value) {
+  if (value === undefined || value === null || value === '') return 'normal';
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    if (value <= 0) return 'compact';
+    if (value <= 1) return 'normal';
+    if (value <= 2) return 'wide';
+    return 'extra';
+  }
+  const raw = String(value).toLowerCase().trim();
+  if (['compact', 'tight', 'none', 'narrow', '0'].includes(raw)) return 'compact';
+  if (['normal', 'balanced', 'default', 'medium', 'standard', '1'].includes(raw)) return 'normal';
+  if (['wide', 'relaxed', 'large', 'loose', '2'].includes(raw)) return 'wide';
+  if (['extra', 'extra-wide', 'extrawide', 'spacious', 'xl', '3'].includes(raw)) return 'extra';
+  return 'normal';
+}
+
+export function getWordSpacingMeta(value) {
+  const id = normalizeWordSpacing(value);
+  return WORD_SPACING_OPTIONS.find(o => o.id === id) || WORD_SPACING_OPTIONS[1];
+}
+
+export function applyZvidWordSpacing(text = '', wordSpacing = 'normal', animation = 'pop') {
+  const clean = String(text || '').replace(/\u00A0/g, ' ').trim();
+  if (!clean) return clean;
+  if (normalizeSubtitleStyle(animation) === 'one-word') {
+    return clean.replace(/\s+/g, ' ');
+  }
+  const meta = getWordSpacingMeta(wordSpacing);
+  const words = clean.split(/\s+/).filter(Boolean);
+  if (words.length <= 1) return words[0] || '';
+  if (meta.nbspPerSide <= 0) return words.join(' ');
+  const pad = '\u00A0'.repeat(meta.nbspPerSide);
+  return words.join(`${pad} ${pad}`);
+}
+
 export function migrateSubtitleSettings(settings) {
   const s = settings && typeof settings === 'object' ? { ...settings } : {};
   const anim = normalizeSubtitleStyle(s.animation || s.style);
   s.animation = anim;
   s.style = anim;
   s.position = normalizeSubtitlePosition(s.position);
+  s.wordSpacing = normalizeWordSpacing(s.wordSpacing ?? s.word_spacing);
   if (anim === 'slide') s.direction = normalizeSlideDirection(s.direction);
   return s;
 }
@@ -137,7 +180,8 @@ export function ensureCamelCaseSubtitles(settings) {
     backgroundRadius: Number(s.backgroundRadius ?? s.background?.radius ?? 10),
     position: normalizeSubtitlePosition(s.position || s.Position),
     allCaps,
-    maxWordsPerLine: Math.max(1, Math.min(8, Number(s.maxWordsPerLine || s.MaxWordsPerLine || s['max-words-per-line'] || 3)))
+    maxWordsPerLine: Math.max(1, Math.min(8, Number(s.maxWordsPerLine || s.MaxWordsPerLine || s['max-words-per-line'] || 3))),
+    wordSpacing: normalizeWordSpacing(s.wordSpacing || s.WordSpacing || s['word-spacing'])
   };
   if (fontUrlVal && String(fontUrlVal).trim()) {
     out.fontUrl = String(fontUrlVal).trim();
@@ -194,11 +238,18 @@ export function toZvidSubtitleSettings(settings, captionsOrText = '', totalDurat
   if (fontSize > 200) fontSize = Math.round(fontSize / 3.5);
   fontSize = Math.max(28, Math.min(140, Math.round(fontSize)));
 
-  const captions = Array.isArray(captionsOrText) && captionsOrText.length > 0
-    ? captionsOrText
-    : buildTimedCaptions(sampleStr, totalDurationSec, normalized.maxWordsPerLine || 3);
-
   const animation = normalizeSubtitleStyle(normalized.animation || normalized.style);
+  const wordSpacing = normalizeWordSpacing(normalized.wordSpacing);
+  const effectiveMaxWords = animation === 'one-word' ? 1 : (normalized.maxWordsPerLine || 3);
+
+  const rawCaptions = Array.isArray(captionsOrText) && captionsOrText.length > 0
+    ? captionsOrText
+    : buildTimedCaptions(sampleStr, totalDurationSec, effectiveMaxWords);
+
+  const captions = rawCaptions.map((cap) => ({
+    ...cap,
+    text: applyZvidWordSpacing(cap?.text || '', wordSpacing, animation)
+  }));
   const activeWord = {
     color: normalizeHex6(normalized.wordColor, '#FFE600')
   };
@@ -312,5 +363,6 @@ export const SUBTITLE_PREVIEW_SAFE_DEFAULT = {
   backgroundRadius: 10,
   position: 'bottom-center',
   allCaps: true,
-  maxWordsPerLine: 3
+  maxWordsPerLine: 3,
+  wordSpacing: 'normal'
 };

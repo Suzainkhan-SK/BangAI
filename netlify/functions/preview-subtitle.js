@@ -27,7 +27,8 @@ function makeVoiceCacheKey(resolvedId, model, speed, text) {
 
 async function resolveNarrationAudioUrl({ db, voiceId, elevenLabsVoiceId, text, voiceSpeed }) {
   const voiceSpec = await resolveVoiceSpecAsync(elevenLabsVoiceId || voiceId);
-  const speed = Math.min(Math.max(parseFloat(voiceSpeed) || 1.15, 0.7), 1.3);
+  const rawSpd = parseFloat(voiceSpeed);
+  const speed = Number.isFinite(rawSpd) && rawSpd > 0 ? Math.min(Math.max(Number(rawSpd.toFixed(2)), 0.5), 4.0) : 1.15;
   const cacheKey = makeVoiceCacheKey(voiceSpec.resolvedId, voiceSpec.model, speed, text);
 
   if (db) {

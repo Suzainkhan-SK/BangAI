@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Music, Play, Square, Volume2, Sliders, Check, Search, ShieldCheck, VolumeX, Volume1 } from 'lucide-react';
-import { mergeMusicCatalog } from '../../data/musicTracks';
+import { Music, Play, Square, Volume2, Sliders, Check, Search, ShieldCheck, VolumeX, Volume1, Mic2, X } from 'lucide-react';
+import { mergeMusicCatalog, getMusicTrackById } from '../../data/musicTracks';
 import { useDesignStudioCatalog } from '../../hooks/useDesignStudioCatalog';
 
 export default function MusicLibrary({ selectedMusicId, onSelectMusic, volume: propVolume, onVolumeChange }) {
@@ -42,10 +42,15 @@ export default function MusicLibrary({ selectedMusicId, onSelectMusic, volume: p
     }
   }, [currentVolume]);
 
-  // Combined track list (Dynamic Admin Vault + BYOM + Studio + optional CC0 search)
-  const allTracks = showSearch && searchResults.length > 0
+  // Combined track list (Dynamic Admin Vault + BYOM + Studio + local filter)
+  const rawTracks = showSearch && searchResults.length > 0
     ? mergeMusicCatalog({ adminMusic: searchResults, byomMusic: allMusicTracks.filter(t => t.source === 'byom') })
     : allMusicTracks;
+  const qLower = searchQuery.trim().toLowerCase();
+  const allTracks = qLower
+    ? rawTracks.filter(t => `${t.name || ''} ${t.artist || ''} ${t.genre || ''} ${t.moodLabel || t.mood || ''}`.toLowerCase().includes(qLower))
+    : rawTracks;
+  const activeTrack = getMusicTrackById(selectedMusicId, allMusicTracks);
 
   const handleTogglePlay = (e, track) => {
     e.stopPropagation();
@@ -102,35 +107,61 @@ export default function MusicLibrary({ selectedMusicId, onSelectMusic, volume: p
 
   return (
     <div className="glass-card" style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+      <style>{`@keyframes leftEqBounce { 0%, 100% { height: 28%; } 50% { height: 95%; } }`}</style>
+
       {/* Title */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <div style={{
-            width: '28px',
-            height: '28px',
-            borderRadius: '8px',
-            background: 'rgba(6, 182, 212, 0.15)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center'
+            width: '28px', height: '28px', borderRadius: '8px',
+            background: 'rgba(6, 182, 212, 0.16)', border: '1px solid rgba(6, 182, 212, 0.3)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center'
           }}>
-            <Music size={16} color="#67e8f9" />
+            <Music size={15} color="#67e8f9" />
           </div>
-          <span style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: '14.5px' }}>
-            Adaptive BGM Sound Score
-          </span>
+          <div>
+            <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: '14px', lineHeight: 1.2 }}>
+              Adaptive BGM Sound Score
+            </div>
+            <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
+              Active: <strong style={{ color: '#22d3ee' }}>{activeTrack?.name || 'None'}</strong>
+            </div>
+          </div>
         </div>
-        <span className="badge-pill badge-emerald" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '10px' }}>
-          <ShieldCheck size={11} /> 100% Content ID Free
+        <span className="badge-pill badge-emerald" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '9.5px' }}>
+          <ShieldCheck size={11} /> Content ID Free
         </span>
       </div>
 
+      {/* Quick Filter Input */}
+      <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+        <Search size={12} color="var(--text-muted)" style={{ position: 'absolute', left: '10px' }} />
+        <input
+          type="text"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder="Filter soundtracks (mystery, synth, calm)..."
+          style={{
+            width: '100%', background: 'rgba(255,255,255,0.04)',
+            border: '1px solid var(--border-subtle)', borderRadius: '8px',
+            padding: '6px 26px 6px 28px', color: 'var(--text-primary)', fontSize: '11px', outline: 'none'
+          }}
+        />
+        {searchQuery && (
+          <button type="button" onClick={() => setSearchQuery('')}
+            style={{ position: 'absolute', right: '8px', background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: 0 }}>
+            <X size={12} />
+          </button>
+        )}
+      </div>
+
       {/* Track List */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '220px', overflowY: 'auto', paddingRight: '4px' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '235px', overflowY: 'auto', paddingRight: '4px' }}>
         {allTracks.map((track) => {
           const isSelected = selectedMusicId === track.id;
           const isPlaying = playingTrackId === track.id;
           const isPureVoiceover = track.id === 'none';
+          const trackColor = track.color || '#06b6d4';
 
           return (
             <div
@@ -142,21 +173,24 @@ export default function MusicLibrary({ selectedMusicId, onSelectMusic, volume: p
                 justifyContent: 'space-between',
                 padding: '8px 10px',
                 borderRadius: '10px',
-                background: isSelected ? 'rgba(6, 182, 212, 0.12)' : 'rgba(255, 255, 255, 0.03)',
-                border: `1.5px solid ${isSelected ? (track.color || 'var(--accent-cyan)') : 'var(--border-subtle)'}`,
+                background: isSelected ? `linear-gradient(135deg, ${trackColor}1e, rgba(6,182,212,0.08))` : 'rgba(255, 255, 255, 0.03)',
+                border: `1.5px solid ${isSelected ? trackColor : 'var(--border-subtle)'}`,
+                borderLeft: `3.5px solid ${trackColor}`,
                 cursor: 'pointer',
-                transition: 'all 0.15s ease'
+                transition: 'all 0.15s ease',
+                boxShadow: isSelected ? `0 4px 14px ${trackColor}20` : 'none'
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 1, minWidth: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '9px', flex: 1, minWidth: 0 }}>
                 {!isPureVoiceover && (
                   <button
+                    type="button"
                     onClick={(e) => handleTogglePlay(e, track)}
                     style={{
-                      width: '26px',
-                      height: '26px',
-                      borderRadius: '6px',
-                      background: isPlaying ? track.color : 'rgba(255, 255, 255, 0.08)',
+                      width: '28px',
+                      height: '28px',
+                      borderRadius: '7px',
+                      background: isPlaying ? trackColor : 'rgba(255, 255, 255, 0.08)',
                       border: 'none',
                       color: isPlaying ? '#000' : 'var(--text-primary)',
                       cursor: 'pointer',
@@ -166,22 +200,28 @@ export default function MusicLibrary({ selectedMusicId, onSelectMusic, volume: p
                       flexShrink: 0
                     }}
                   >
-                    {isPlaying ? <Square size={10} fill="#000" /> : <Play size={10} fill="currentColor" />}
+                    {isPlaying ? (
+                      <div style={{ display: 'flex', alignItems: 'flex-end', gap: '1.5px', height: '11px' }}>
+                        <span style={{ width: '2px', background: '#000', borderRadius: '1px', animation: 'leftEqBounce 0.6s ease-in-out infinite' }} />
+                        <span style={{ width: '2px', background: '#000', borderRadius: '1px', animation: 'leftEqBounce 0.45s ease-in-out infinite 0.15s' }} />
+                        <span style={{ width: '2px', background: '#000', borderRadius: '1px', animation: 'leftEqBounce 0.7s ease-in-out infinite 0.25s' }} />
+                      </div>
+                    ) : <Play size={10} fill="currentColor" />}
                   </button>
                 )}
 
                 {isPureVoiceover && (
                   <div style={{
-                    width: '26px',
-                    height: '26px',
-                    borderRadius: '6px',
-                    background: 'rgba(99, 102, 241, 0.18)',
+                    width: '28px',
+                    height: '28px',
+                    borderRadius: '7px',
+                    background: 'rgba(99, 102, 241, 0.2)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
                     flexShrink: 0
                   }}>
-                    <span style={{ fontSize: '12px' }}>🎙️</span>
+                    <Mic2 size={13} color="#a5b4fc" />
                   </div>
                 )}
 
@@ -196,21 +236,25 @@ export default function MusicLibrary({ selectedMusicId, onSelectMusic, volume: p
                   }}>
                     {track.name}
                   </div>
-                  <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
-                    {track.artist} • {track.genre}
+                  <div style={{ fontSize: '9.5px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    <span>{track.genre || track.moodLabel}</span>
+                    <span>•</span>
+                    <span style={{ color: track.source === 'byom' ? '#a5b4fc' : '#34d399', fontWeight: 700 }}>
+                      {track.source === 'byom' ? 'BYOM' : isPureVoiceover ? 'Remix Safe' : 'CC0'}
+                    </span>
                   </div>
                 </div>
               </div>
 
-              {/* Selection Checkmark */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>{track.duration}</span>
+              {/* Selection Checkmark & Duration */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                <span style={{ fontSize: '9.5px', color: 'var(--text-muted)', background: 'rgba(255,255,255,0.05)', padding: '1px 5px', borderRadius: '4px' }}>{track.duration}</span>
                 {isSelected && (
                   <div style={{
                     width: '18px',
                     height: '18px',
                     borderRadius: '50%',
-                    background: track.color || 'var(--accent-cyan)',
+                    background: trackColor,
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center'

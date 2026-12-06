@@ -15,9 +15,16 @@ import {
   SUBTITLE_ANIMATIONS,
   SLIDE_DIRECTIONS
 } from '../../data/subtitleStyles';
-import { normalizeSubtitleStyle, normalizeSubtitlePosition, normalizeHex6 } from '../../lib/json2videoSubtitles';
+import {
+  normalizeSubtitleStyle,
+  normalizeSubtitlePosition,
+  normalizeHex6,
+  WORD_SPACING_OPTIONS,
+  normalizeWordSpacing
+} from '../../lib/json2videoSubtitles';
 import { base64ToBlobUrl } from '../../lib/voicePreview';
 import SubtitleLivePreview from '../../components/Studio/SubtitleLivePreview';
+import VoiceSpeedControl from '../../components/Studio/VoiceSpeedControl';
 import { invalidateDesignStudioCatalog } from '../../hooks/useDesignStudioCatalog';
 
 export default function DesignStudioView() {
@@ -55,6 +62,7 @@ export default function DesignStudioView() {
   const [catalogLoaded, setCatalogLoaded] = useState(false);
   const [auditioningVoiceId, setAuditioningVoiceId] = useState(null);
   const [playingVoiceId, setPlayingVoiceId] = useState(null);
+  const [adminAuditionSpeed, setAdminAuditionSpeed] = useState(1.05);
   const [voiceForm, setVoiceForm] = useState({
     id: '', name: '', provider: 'elevenlabs', tier: 'starter', category: 'storytelling',
     language: 'Hindi', badge: 'Creator Featured', flag: '🇮🇳 Hindi'
@@ -62,7 +70,7 @@ export default function DesignStudioView() {
   const [savingVoice, setSavingVoice] = useState(false);
 
   // Subtitles & Global Settings state
-  const [subForm, setSubForm] = useState({ ...SUBTITLE_STYLES[0] });
+  const [subForm, setSubForm] = useState({ ...SUBTITLE_STYLES[0], wordSpacing: 'normal' });
   const [adminSampleText, setAdminSampleText] = useState('Watch how Zvid kinetic captions skyrocket Shorts retention!');
   const [adminBackdropBg, setAdminBackdropBg] = useState('#0F172A');
   const [validatingZvid, setValidatingZvid] = useState(false);
@@ -72,8 +80,10 @@ export default function DesignStudioView() {
   const [savingSubPreset, setSavingSubPreset] = useState(false);
   const [studioSettings, setStudioSettings] = useState({
     defaultVoiceId: 'pNInz6obpgDQGcFmaJgB',
+    defaultVoiceSpeed: 1.10,
     defaultMusicId: 'mystery2',
     defaultSubtitlePresetId: 'mrbeast-viral',
+    defaultWordSpacing: 'normal',
     defaultMusicVolume: 0.25,
     byomEnabled: true,
     shortsRemixEnabled: true,
@@ -323,7 +333,7 @@ export default function DesignStudioView() {
     setPlayingVoiceId(null);
     try {
       const urlStr = String(v.previewUrl || '');
-      if (urlStr.startsWith('https://cdn.json2video.com/')) {
+      if (Math.abs(adminAuditionSpeed - 1.05) < 0.02 && urlStr.startsWith('https://cdn.json2video.com/')) {
         const a = new Audio(urlStr);
         a.volume = 0.85;
         audioRef.current = a;
@@ -336,7 +346,8 @@ export default function DesignStudioView() {
       const res = await adminService.auditionDesignVoice({
         voiceId: v.provider === 'azure' ? v.id : (v.elevenLabsId || v.id),
         provider: v.provider,
-        previewUrl: urlStr
+        previewUrl: urlStr,
+        speed: adminAuditionSpeed
       });
       if (!res?.success || (!res.audio && !res.audioUrl)) {
         throw new Error(res?.error || 'Could not audition voice');
@@ -1205,6 +1216,14 @@ export default function DesignStudioView() {
                 <span className="admin-badge admin-badge-cyan">{catalogLoaded ? '23,858 Loaded' : 'Loading...'}</span>
               </div>
 
+              <VoiceSpeedControl
+                value={adminAuditionSpeed}
+                onChange={setAdminAuditionSpeed}
+                compact
+                accentColor="#06b6d4"
+                label="Audition Pacing Speed (0.50x–4.00x)"
+              />
+
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <div style={{ position: 'relative', flex: 1, minWidth: 160 }}>
                   <Search size={14} style={{ position: 'absolute', left: 10, top: 12, color: 'var(--admin-text-sub)' }} />
@@ -1458,6 +1477,24 @@ export default function DesignStudioView() {
                     ))}
                   </div>
                   <input type="range" min={0} max={20} step={1} value={subForm.outlineWidth ?? 8} onChange={e => setSubForm({ ...subForm, outlineWidth: Number(e.target.value) })} style={{ width: '100%', accentColor: 'var(--admin-accent-amber)' }} />
+
+                  <label style={{ ...labelStyle, marginTop: 6 }}>Space Between Words ({normalizeWordSpacing(subForm.wordSpacing)})</label>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 5 }}>
+                    {WORD_SPACING_OPTIONS.map(opt => {
+                      const active = normalizeWordSpacing(subForm.wordSpacing) === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setSubForm({ ...subForm, wordSpacing: opt.id })}
+                          className={`admin-btn ${active ? 'admin-btn-primary' : 'admin-btn-secondary'}`}
+                          style={{ padding: '5px 6px', fontSize: 10.5 }}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
 
@@ -1571,6 +1608,39 @@ export default function DesignStudioView() {
                 <select className="admin-select" value={studioSettings.defaultSubtitlePresetId} onChange={e => setStudioSettings({ ...studioSettings, defaultSubtitlePresetId: e.target.value })}>
                   {mergedPresets.map(p => <option key={p.id} value={p.id}>{p.name} ({p.id})</option>)}
                 </select>
+              </div>
+            </div>
+
+            <div className="admin-grid-2" style={{ gap: 14 }}>
+              <VoiceSpeedControl
+                value={studioSettings.defaultVoiceSpeed ?? 1.10}
+                onChange={(val) => setStudioSettings({ ...studioSettings, defaultVoiceSpeed: val })}
+                compact
+                accentColor="#06b6d4"
+                label="Default Voiceover Speed (0.50x–4.00x)"
+              />
+              <div>
+                <label style={labelStyle}>Default Zvid Subtitle Word Spacing</label>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 }}>
+                  {WORD_SPACING_OPTIONS.map(opt => {
+                    const active = normalizeWordSpacing(studioSettings.defaultWordSpacing) === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setStudioSettings({ ...studioSettings, defaultWordSpacing: opt.id })}
+                        style={{
+                          padding: '8px 6px', borderRadius: 8, cursor: 'pointer', fontSize: 11, fontWeight: 700,
+                          background: active ? 'rgba(6, 182, 212, 0.22)' : 'var(--admin-bg-elevated)',
+                          border: `1px solid ${active ? 'var(--admin-accent-cyan)' : 'var(--admin-border-glass)'}`,
+                          color: active ? 'var(--admin-accent-cyan)' : 'var(--admin-text-sub)'
+                        }}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
 

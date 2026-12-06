@@ -53,7 +53,7 @@ import {
   SUBTITLE_ANIMATIONS,
   SLIDE_DIRECTIONS
 } from '../../src/data/subtitleStyles.js';
-import { normalizeSubtitleStyle, normalizeSubtitlePosition, normalizeHex6 } from '../../src/lib/json2videoSubtitles.js';
+import { normalizeSubtitleStyle, normalizeSubtitlePosition, normalizeHex6, WORD_SPACING_OPTIONS, normalizeWordSpacing } from '../../src/lib/json2videoSubtitles.js';
 
 function resolveOrigin(event) {
   const proto = String(event.headers?.['x-forwarded-proto'] || 'https').split(',')[0].trim();
@@ -872,6 +872,7 @@ async function executeAuthenticatedRoute({
         position: normalizeSubtitlePosition(p.position),
         allCaps: p.allCaps !== false,
         maxWordsPerLine: Number(p.maxWordsPerLine || 3),
+        wordSpacing: normalizeWordSpacing(p.wordSpacing),
         isCustom: Boolean(p.isCustom)
       }));
 
@@ -885,7 +886,8 @@ async function executeAuthenticatedRoute({
         animations: SUBTITLE_ANIMATIONS.map(a => ({ id: a.id, name: a.name, badge: a.badge, desc: sanitizeVendorBrand(a.desc || '') })),
         fonts: SUBTITLE_FONTS.map(f => ({ id: f.id, family: f.family, name: f.name, tag: f.tag, supportsDevanagari: f.supportsDevanagari })),
         positions: SUBTITLE_POSITIONS.map(p => ({ id: p.id, value: p.value, name: p.name })),
-        slideDirections: SLIDE_DIRECTIONS
+        slideDirections: SLIDE_DIRECTIONS,
+        wordSpacingOptions: WORD_SPACING_OPTIONS.map(o => ({ id: o.id, label: o.label, badge: o.badge, desc: o.desc }))
       }
     };
   }
@@ -2396,6 +2398,9 @@ async function executeAuthenticatedRoute({
       }
       if (body.defaultMusicVolume !== undefined && Number.isFinite(Number(body.defaultMusicVolume))) {
         next.defaultMusicVolume = Math.max(0, Math.min(0.6, Number(body.defaultMusicVolume)));
+      }
+      if (body.defaultVoiceSpeed !== undefined && Number.isFinite(Number(body.defaultVoiceSpeed)) && Number(body.defaultVoiceSpeed) > 0) {
+        next.defaultVoiceSpeed = Math.max(0.5, Math.min(4.0, Number(Number(body.defaultVoiceSpeed).toFixed(2))));
       }
       if (body.defaultSubtitleSettings && typeof body.defaultSubtitleSettings === 'object') {
         next.defaultSubtitleSettings = body.defaultSubtitleSettings;

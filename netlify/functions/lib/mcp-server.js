@@ -50,6 +50,7 @@ export const MCP_TOOLS = [
         niche: { type: 'string' },
         defaultTemplateId: { type: 'string' },
         defaultVoiceId: { type: 'string' },
+        defaultVoiceSpeed: { type: 'number', minimum: 0.5, maximum: 4.0, description: 'Speech pacing speed (0.50x to 4.00x, pitch preserved, default 1.10)' },
         defaultVisualStyle: { type: 'string' },
         defaultAspectRatio: { type: 'string', enum: ['9:16', '16:9', '1:1'] },
         defaultThumbnailResolution: { type: 'string', enum: ['1K', '2K', '4K'] },
@@ -155,7 +156,7 @@ export const MCP_TOOLS = [
       properties: {
         voiceId: { type: 'string', description: 'Voice ID or slug from list_voices (e.g. hi-IN-MadhurNeural, adam, 4BoDaQ6aygOP6fpsUmJe)' },
         text: { type: 'string', description: 'Line to synthesize (up to 520 characters)' },
-        speed: { type: 'number', default: 1.05, description: 'Speech speed between 0.7 and 1.3' },
+        speed: { type: 'number', default: 1.05, minimum: 0.5, maximum: 4.0, description: 'Speech speed between 0.50x and 4.00x (pitch preserved)' },
         provider: { type: 'string', enum: ['azure', 'studio'] },
         jobId: { type: 'string', description: 'Pass jobId/project to poll an async voice synthesis job instead of creating a new one' }
       }
@@ -164,8 +165,8 @@ export const MCP_TOOLS = [
   },
   {
     name: 'list_subtitle_presets',
-    title: 'List Kinetic Subtitle Presets, Animations, Fonts & Positions',
-    description: 'Lists all 16+ curated & Admin custom kinetic subtitle presets plus all 12 supported animations (pop, highlight, bounce, karaoke, one-word, fill, progressive, slide, typewriter, fade, normal, none), 12 Studio fonts (incl. Hindi Devanagari), and 9 positions.',
+    title: 'List Kinetic Subtitle Presets, Animations, Fonts, Word Spacing & Positions',
+    description: 'Lists all 16+ curated & Admin custom kinetic subtitle presets plus all 12 supported animations (pop, highlight, bounce, karaoke, one-word, fill, progressive, slide, typewriter, fade, normal, none), 12 Studio fonts (incl. Hindi Devanagari), 4 wordSpacing modes (compact, normal, wide, extra), and 9 positions.',
     requiredScope: 'read',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     route: { method: 'GET', path: '/subtitles/presets' }
@@ -173,16 +174,16 @@ export const MCP_TOOLS = [
   {
     name: 'preview_subtitle',
     title: 'Render or Poll Real 9:16 Kinetic Subtitle MP4 Clip',
-    description: 'Renders a real 1080x1920 MP4 kinetic subtitle preview video using a preset slug or custom subtitleSettings, or polls jobId until the MP4 videoUrl is ready.',
+    description: 'Renders a real 1080x1920 MP4 kinetic subtitle preview video using a preset slug or custom subtitleSettings (supports wordSpacing: compact|normal|wide|extra), or polls jobId until the MP4 videoUrl is ready.',
     requiredScope: 'templates',
     inputSchema: {
       type: 'object',
       properties: {
         subtitleStyle: { type: 'string', description: 'Preset ID from list_subtitle_presets (e.g. mrbeast-viral, ali-abdaal, hindi-story-bold)' },
-        subtitleSettings: { type: 'object', description: 'Optional custom kinetic subtitle configuration object' },
+        subtitleSettings: { type: 'object', description: 'Optional custom kinetic subtitle configuration object (animation, fontFamily, fontSize, wordColor, lineColor, wordSpacing, position, maxWordsPerLine, etc.)' },
         text: { type: 'string', description: 'Caption text to render (Hindi or English supported, up to 220 characters)' },
         voiceId: { type: 'string', description: 'Optional narrator voice ID from list_voices' },
-        voiceSpeed: { type: 'number', default: 1.1 },
+        voiceSpeed: { type: 'number', default: 1.1, minimum: 0.5, maximum: 4.0, description: 'Narration speed between 0.50x and 4.00x' },
         backgroundColor: { type: 'string', default: '#0F172A' },
         jobId: { type: 'string', description: 'Pass jobId to poll a running subtitle preview job' }
       }
@@ -260,6 +261,7 @@ export const MCP_TOOLS = [
         templateId: { type: 'string', enum: Object.keys(PUBLIC_TEMPLATE_DETAILS) },
         topic: { type: 'string', description: 'Story topic, prompt, or episode subject' },
         voiceId: { type: 'string', description: 'Optional override voice ID (e.g. hi-IN-MadhurNeural, adam)' },
+        voiceSpeed: { type: 'number', default: 1.2, minimum: 0.5, maximum: 4.0, description: 'Speech speed between 0.50x and 4.00x (pitch preserved)' },
         subtitleStyle: { type: 'string', description: 'Optional subtitle preset e.g. viral-pop, hormozi, neon-karaoke, progressive-bar' },
         subtitleSettings: { type: 'object', description: 'Optional kinetic subtitle configuration object' },
         musicId: { type: 'string', description: 'Track ID from list_music_tracks or "none" for Shorts Remix Ready' },
@@ -289,7 +291,7 @@ export const MCP_TOOLS = [
         aspectRatio: { type: 'string', enum: ['9:16', '16:9', '1:1'], default: '9:16' },
         resolution: { type: 'string', enum: ['1080p', '4K'], default: '1080p' },
         voiceId: { type: 'string', description: 'Azure Neural or Studio voice ID from list_voices' },
-        voiceSpeed: { type: 'number', default: 1.1 },
+        voiceSpeed: { type: 'number', default: 1.1, minimum: 0.5, maximum: 4.0, description: 'Speech speed between 0.50x and 4.00x (pitch preserved)' },
         visualStyle: { type: 'string' },
         language: { type: 'string', default: 'English' },
         musicId: { type: 'string' },

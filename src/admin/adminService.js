@@ -332,7 +332,7 @@ export const adminService = {
     adminFetch('validate-zvid-subtitle-preset', 'POST', { preset, sampleText }),
   renderZvidSubtitlePreview: async ({ preset, sampleText = '', backgroundColor = '#0F172A', jobId = '' }) =>
     adminFetch('render-zvid-subtitle-preview', 'POST', { preset, sampleText, backgroundColor, jobId }),
-  auditionDesignVoice: async ({ voiceId, provider, previewUrl, text }) =>
-    adminFetch('audition-design-voice', 'POST', { voiceId, provider, previewUrl, text })
+  auditionDesignVoice: async ({ voiceId, provider, previewUrl, text, speed }) =>
+    adminFetch('audition-design-voice', 'POST', { voiceId, provider, previewUrl, text, ...(speed !== undefined ? { speed } : {}) })
 };
 
