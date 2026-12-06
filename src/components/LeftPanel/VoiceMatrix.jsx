@@ -22,10 +22,12 @@ import {
   VOICE_CATEGORIES, 
   VOICE_LANGUAGES, 
   VOICE_ACCENTS,
+  filterVoices,
   getAllVoices,
   getVoiceById,
   loadJson2VideoVoices
 } from '../../data/voices';
+import { useDesignStudioCatalog } from '../../hooks/useDesignStudioCatalog';
 import { synthesizeVoicePreview, createPrimedAudio, playPrimedAudio } from '../../lib/voicePreview';
 
 export default function VoiceMatrix({ selectedVoiceId, onSelectVoice, voiceSpeed = 1.10, onVoiceSpeedChange }) {
@@ -72,45 +74,21 @@ export default function VoiceMatrix({ selectedVoiceId, onSelectVoice, voiceSpeed
     };
   }, []);
 
-  // Filtered voice catalog with fast memoization
+  const { adminVoices, capabilities } = useDesignStudioCatalog();
+
+  // Filtered voice catalog with fast memoization (unified JSON2Video Azure + ElevenLabs tiers)
   const filteredVoices = useMemo(() => {
-    let sourceList = [];
-    if (providerFilter === 'elevenlabs') {
-      sourceList = VOICES;
-    } else if (providerFilter === 'json2video') {
-      sourceList = JSON2VIDEO_VOICES;
-    } else {
-      sourceList = getAllVoices();
-    }
-
-    const q = searchQuery.trim().toLowerCase();
-
-    return sourceList.filter(v => {
-      if (categoryFilter !== 'all' && v.category !== categoryFilter) return false;
-      if (genderFilter !== 'all' && v.gender && v.gender.toLowerCase() !== genderFilter.toLowerCase()) return false;
-      
-      if (languageFilter !== 'all') {
-        const vLang = v.language || 'English';
-        if (vLang.toLowerCase() !== languageFilter.toLowerCase()) return false;
-      }
-
-      if (accentFilter !== 'all') {
-        const vAcc = v.accent || '';
-        if (!vAcc.toLowerCase().includes(accentFilter.toLowerCase())) return false;
-      }
-
-      if (q) {
-        const matchName = v.name && v.name.toLowerCase().includes(q);
-        const matchId = (v.id && v.id.toLowerCase().includes(q)) || (v.elevenLabsId && v.elevenLabsId.toLowerCase().includes(q));
-        const matchDesc = v.description && v.description.toLowerCase().includes(q);
-        const matchTag = v.tag && v.tag.toLowerCase().includes(q);
-        const matchLang = v.language && v.language.toLowerCase().includes(q);
-        if (!matchName && !matchId && !matchDesc && !matchTag && !matchLang) return false;
-      }
-
-      return true;
-    });
-  }, [providerFilter, categoryFilter, languageFilter, accentFilter, genderFilter, searchQuery]);
+    return filterVoices({
+      provider: providerFilter,
+      category: categoryFilter,
+      language: languageFilter,
+      accent: accentFilter,
+      gender: genderFilter,
+      search: searchQuery,
+      includeVip: Boolean(capabilities?.hasPaidVoiceKey),
+      limit: 25000
+    }).voices || [];
+  }, [providerFilter, categoryFilter, languageFilter, accentFilter, genderFilter, searchQuery, loadedJsonVoices, adminVoices, capabilities?.hasPaidVoiceKey]);
 
   // Reset pagination on filter change
   useEffect(() => {
@@ -168,10 +146,10 @@ export default function VoiceMatrix({ selectedVoiceId, onSelectVoice, voiceSpeed
 
     try {
       const audioSrc = await synthesizeVoicePreview({
-        voiceId: voice.elevenLabsId || voice.id,
+        voiceId: voice.provider === 'azure' ? voice.id : (voice.elevenLabsId || voice.id),
         text: textToSpeak,
         speed: speed,
-        provider: voice.source === 'json2video' ? 'json2video' : 'elevenlabs'
+        provider: voice.provider || (voice.elevenLabsId === '' && /^[a-z]{2,3}-[A-Z]{2,}/.test(voice.id) ? 'azure' : 'elevenlabs')
       });
 
       if (audioSrc) {
@@ -227,14 +205,14 @@ export default function VoiceMatrix({ selectedVoiceId, onSelectVoice, voiceSpeed
           </div>
         </div>
         <span className="badge-pill" style={{ background: 'rgba(99, 102, 241, 0.15)', color: '#a5b4fc', border: '1px solid rgba(99, 102, 241, 0.3)', fontSize: '10px', fontWeight: 800 }}>
-          ⚡ 9,670+ Models
+          ⚡ 23,800+ Models
         </span>
       </div>
 
       {/* Provider Switcher Tabs */}
       <div style={{
         display: 'grid',
-        gridTemplateColumns: 'repeat(3, 1fr)',
+        gridTemplateColumns: 'repeat(4, 1fr)',
         gap: '4px',
         background: 'rgba(0, 0, 0, 0.3)',
         padding: '3px',
@@ -264,7 +242,7 @@ export default function VoiceMatrix({ selectedVoiceId, onSelectVoice, voiceSpeed
           >
             <span>{p.icon}</span>
             <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {p.id === 'all' ? 'All' : (p.id === 'elevenlabs' ? 'Native (23)' : 'Pro (9.6k)')}
+              {p.id === 'all' ? 'All' : p.id === 'free_tier' ? 'Free (679)' : p.id === 'azure' ? 'Azure HD' : 'Pro (23K)'}
             </span>
           </button>
         ))}
@@ -278,7 +256,7 @@ export default function VoiceMatrix({ selectedVoiceId, onSelectVoice, voiceSpeed
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search 9,650+ voices by name, vibe, accent, ID..."
+            placeholder="Search 23,800+ voices by name, language, accent, ID..."
             style={{
               width: '100%',
               background: 'rgba(255, 255, 255, 0.04)',
@@ -528,13 +506,21 @@ export default function VoiceMatrix({ selectedVoiceId, onSelectVoice, voiceSpeed
                     }}>
                       {voice.name}
                     </span>
-                    {voice.source === 'json2video' ? (
-                      <span style={{ fontSize: '8.5px', fontWeight: 800, color: '#f59e0b', background: 'rgba(245, 158, 11, 0.15)', padding: '1px 4px', borderRadius: '4px', flexShrink: 0 }}>
-                        💎 Premium
+                    {voice.provider === 'azure' ? (
+                      <span style={{ fontSize: '8.5px', fontWeight: 800, color: '#22d3ee', background: 'rgba(6, 182, 212, 0.15)', padding: '1px 4px', borderRadius: '4px', flexShrink: 0 }}>
+                        ☁️ Azure
+                      </span>
+                    ) : voice.tier === 'free' ? (
+                      <span style={{ fontSize: '8.5px', fontWeight: 800, color: '#34d399', background: 'rgba(52, 211, 153, 0.15)', padding: '1px 4px', borderRadius: '4px', flexShrink: 0 }}>
+                        ⚡ Free
+                      </span>
+                    ) : voice.tier === 'starter' ? (
+                      <span style={{ fontSize: '8.5px', fontWeight: 800, color: '#a5b4fc', background: 'rgba(99, 102, 241, 0.15)', padding: '1px 4px', borderRadius: '4px', flexShrink: 0 }}>
+                        🌟 Starter
                       </span>
                     ) : (
-                      <span style={{ fontSize: '8.5px', fontWeight: 800, color: '#34d399', background: 'rgba(52, 211, 153, 0.15)', padding: '1px 4px', borderRadius: '4px', flexShrink: 0 }}>
-                        ⚡ Native
+                      <span style={{ fontSize: '8.5px', fontWeight: 800, color: '#f59e0b', background: 'rgba(245, 158, 11, 0.15)', padding: '1px 4px', borderRadius: '4px', flexShrink: 0 }}>
+                        💎 Pro
                       </span>
                     )}
                   </div>

@@ -141,20 +141,27 @@ export async function playWithWebAudio(audioSrc, { volume = 1.0, onEnded, onTime
  * Synthesizes voice audio preview and polls until completed if asynchronous.
  * Supports up to 90s timeout to guarantee completion on a single tap.
  */
+const VOICE_CLIENT_CACHE = new Map();
+
 export async function synthesizeVoicePreview({
   voiceId,
   text,
   speed = 1.10,
-  provider = 'elevenlabs',
+  provider,
   maxPollMs = 90000,
-  pollIntervalMs = 1200,
+  pollIntervalMs = 1100,
   signal
 }) {
   if (!voiceId || !text) {
     throw new Error('voiceId and text are required for voice synthesis');
   }
 
-  const trimmedText = String(text).trim().substring(0, 3000);
+  const trimmedText = String(text).trim().substring(0, 520);
+  const cacheKey = `${voiceId}:${Number(speed || 1).toFixed(2)}:${trimmedText}`;
+  if (VOICE_CLIENT_CACHE.has(cacheKey)) {
+    return VOICE_CLIENT_CACHE.get(cacheKey);
+  }
+
   const authToken = getAuthToken();
 
   const res = await fetch('/.netlify/functions/preview-voice', {
@@ -167,7 +174,7 @@ export async function synthesizeVoicePreview({
       voiceId,
       text: trimmedText,
       speed,
-      provider
+      ...(provider ? { provider } : {})
     }),
     signal
   });
@@ -180,21 +187,21 @@ export async function synthesizeVoicePreview({
     throw new Error(data.message || data.error || `Voice preview request failed with HTTP ${res.status}`);
   }
 
-  // Helper to format playable audio src
   const formatAudioSrc = (item) => {
     if (item.audio) {
-      return `data:${item.mimeType || 'audio/mpeg'};base64,${item.audio}`;
+      return `data:${item.mimeType || 'video/mp4'};base64,${item.audio}`;
     }
     return item.audioUrl || null;
   };
 
-  // Case 1: Immediately ready (ElevenLabs Native or fast JSON2Video server short poll)
   if (data.audio || data.audioUrl) {
     const src = formatAudioSrc(data);
-    if (src) return src;
+    if (src) {
+      VOICE_CLIENT_CACHE.set(cacheKey, src);
+      return src;
+    }
   }
 
-  // Case 2: Rendering asynchronously in JSON2Video -> Poll with high resilience
   if (data.project) {
     const projectId = data.project;
     const startTime = Date.now();
@@ -214,9 +221,16 @@ export async function synthesizeVoicePreview({
         });
         if (pollRes.ok) {
           const pollData = await pollRes.json().catch(() => ({}));
+          if (pollData.billing) {
+            updateStoredUserBilling(pollData.billing);
+          }
 
           if (pollData.success && (pollData.audio || pollData.audioUrl)) {
-            return formatAudioSrc(pollData);
+            const src = formatAudioSrc(pollData);
+            if (src) {
+              VOICE_CLIENT_CACHE.set(cacheKey, src);
+              return src;
+            }
           }
 
           if (pollData.status === 'error') {

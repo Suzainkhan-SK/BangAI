@@ -261,8 +261,9 @@ export const DOC_PAGES = [
         table: {
           headers: ['Product Capability', 'Endpoint / Tool', 'What It Delivers'],
           rows: [
-            ['Autonomous 1080p Shorts', 'POST /templates/generate', 'Script, voice narration, scene visuals, burned-in captions, music & optional YouTube upload in 1 call.'],
+            ['Autonomous 1080p Shorts', 'POST /templates/generate', 'Script, 23,800+ Azure & Studio voices, 16 Zvid subtitle styles, BYOM/CC0 music, Shorts Remix Ready & optional YouTube upload in 1 call.'],
             ['Interactive AI Video Director', 'POST /videos/generate + /approve', 'Multi-stage storyboard & scene review with voice/style/music customization and revision loops.'],
+            ['Custom Soundtrack & Media', 'POST /music/upload + GET /music', 'Upload custom MP3/WAV/M4A/OGG BYOM tracks, browse commercial-safe Openverse CC0 audio, or search Admin Vault soundtracks.'],
             ['High-CTR Neural Thumbnails', 'POST /thumbnails/generate + /attach', '590+ Bang AI Vision models (1K/2K/4K, T2I & I2I) + 1-click attach directly to YouTube videos.'],
             ['Cloud Stock Studio', 'POST /stock-studio/generate', 'Fast narrated stock-footage Shorts for high-frequency educational & news channels.'],
             ['YouTube Channel Publishing', 'POST /videos/upload + GET /channels', 'Publish rendered videos straight into user-connected YouTube channels safely.']
@@ -509,7 +510,7 @@ export const DOC_PAGES = [
     guideBlocks: [
       {
         id: 'tools-list',
-        title: 'All Native Bang AI MCP Tools (28 Tools · No Artificial MCP Limits)',
+        title: 'All Native Bang AI MCP Tools (29 Tools · No Artificial MCP Limits)',
         paragraphs: [
           'Every Bang AI MCP connection (Claude.ai, Google Gemini, ChatGPT, Cursor, Windsurf, Claude Code) has full access to all generated Web Studio videos, Director storyboards, 4K thumbnails, YouTube uploads, and Autopilot schedules — governed strictly by your subscription tier entitlements and Bang Credits.'
         ],
@@ -522,7 +523,8 @@ export const DOC_PAGES = [
             ['get_creator_preferences / save_creator_preferences', 'Full Access', 'Reads and persists your niche, voice, style, resolution & channel defaults.'],
             ['build_n8n_workflow', 'Full Access', 'Generates ready-to-import n8n Workflow JSONs tailored to your goal.'],
             ['get_account_status / get_usage_summary', 'Full Access', 'Checks credits, subscription entitlements & recent ledger activity.'],
-            ['list_templates / list_vision_models / list_voices / list_music_tracks / list_youtube_channels', 'Full Access', 'Explores live catalogs, up to 1,000 vision models, voices, music & channels.'],
+            ['list_templates / list_vision_models / list_voices / list_music_tracks / list_youtube_channels', 'Full Access', 'Explores live catalogs, up to 1,000 vision models, 23,800+ Azure & Studio voices, BYOM/Openverse music & channels.'],
+            ['upload_custom_music', 'Plan + Credits', 'Uploads your custom MP3/WAV/M4A/OGG soundtrack track (BYOM) for Director & Template Shorts.'],
             ['list_uploaded_youtube_videos / list_autopilot_schedules', 'Full Access', 'Lists YouTube videos ready for thumbnail attachment & inspects active Autopilot schedules.'],
             ['estimate_credits', 'Full Access', 'Calculates exact credit cost before running a generation.'],
             ['generate_template_short', 'Plan + Credits', 'Creates a full 1080p vertical Short with optional YouTube auto-publish.'],
@@ -596,6 +598,11 @@ export const DOC_PAGES = [
     params: [
       { name: 'templateId', type: 'string', required: true, desc: 'Template slug from GET /templates (e.g. world-mysteries, last-24-hours, 3am-horror, time-travel-influencer, family-micro-drama, islamic-stories-hindi, islamic-stories-60s).' },
       { name: 'topic', type: 'string', required: true, desc: 'Topic or story premise (optional only when storyMode is "random" on Islamic Stories).' },
+      { name: 'voiceId', type: 'string', required: false, desc: 'Optional Azure Neural (e.g. hi-IN-MadhurNeural) or Studio voice ID from GET /voices.' },
+      { name: 'subtitleStyle', type: 'string', required: false, desc: 'Optional Zvid subtitle preset (e.g. viral-pop, hormozi, neon-karaoke, progressive-bar).' },
+      { name: 'musicId', type: 'string', required: false, desc: 'Track ID from GET /music or "none" for YouTube Shorts Remix Ready mode.' },
+      { name: 'musicTrackUrl', type: 'string', required: false, desc: 'Optional custom BYOM or HTTPS MP3 URL from POST /music/upload.' },
+      { name: 'uploadMode', type: 'string', required: false, desc: '"standard" (default) or "remix_ready" (zero background music so you can add viral sound in YouTube Shorts).' },
       { name: 'autoUploadToYouTube', type: 'boolean', required: false, desc: 'Automatically upload final 1080p video to a connected YouTube channel.' },
       { name: 'selectedChannelId', type: 'string', required: false, desc: 'Optional channelId from GET /channels (defaults to your primary connected channel).' },
       { name: 'youtubePrivacy', type: 'string', required: false, desc: 'public, unlisted, or private (default public).' },
@@ -630,9 +637,14 @@ export const DOC_PAGES = [
       { name: 'prompt', type: 'string', required: true, desc: 'Story brief or concept.' },
       { name: 'aspectRatio', type: 'string', required: false, desc: '9:16 (Vertical), 16:9 (Landscape), or 1:1 (Square).' },
       { name: 'resolution', type: 'string', required: false, desc: '1080p or 4K.' },
-      { name: 'voiceId', type: 'string', required: false, desc: 'Voice ID from GET /voices.' },
+      { name: 'voiceId', type: 'string', required: false, desc: 'Azure Neural or Studio voice ID from GET /voices.' },
       { name: 'visualStyle', type: 'string', required: false, desc: 'Visual aesthetic e.g. cinematic, anime, noir.' },
-      { name: 'musicId', type: 'string', required: false, desc: 'Track ID from GET /music.' },
+      { name: 'subtitleStyle', type: 'string', required: false, desc: 'Zvid subtitle preset (viral-pop, hormozi, neon-karaoke, progressive-bar, punchy-bounce, etc.).' },
+      { name: 'subtitleSettings', type: 'object', required: false, desc: 'Custom Zvid subtitle settings object (12 animations, activeWord pill, box opacity, 9-grid position).' },
+      { name: 'musicId', type: 'string', required: false, desc: 'Track ID from GET /music or "none".' },
+      { name: 'musicTrackUrl', type: 'string', required: false, desc: 'Optional BYOM custom track URL from POST /music/upload.' },
+      { name: 'uploadMode', type: 'string', required: false, desc: '"standard" or "remix_ready" (strips BGM for YouTube mobile audio remixing).' },
+      { name: 'privacyStatus', type: 'string', required: false, desc: 'public, unlisted, or private (default public).' },
       { name: 'autoApprove', type: 'boolean', required: false, desc: 'Set true to skip storyboard & scene checkpoints and render straight through.' },
       { name: 'autoUploadToYouTube', type: 'boolean', required: false, desc: 'Publish directly to YouTube when finished.' }
     ],
@@ -897,23 +909,24 @@ export const DOC_PAGES = [
   {
     slug: 'voices-catalog',
     group: 'Studio Catalog & Chat',
-    title: 'Studio Narrator Voices',
-    summary: 'Browse narrators by gender and accent, plus stream preview audio from /api/v1/voices/:voiceId/preview.',
+    title: 'Studio Narrator Voices (23,800+ Unified)',
+    summary: 'Browse 650+ Azure Neural HD voices and 23,200+ Studio voices filtered by language, provider, tier, or gender (?language=Hindi&provider=azure&all=true).',
     method: 'GET',
     endpoint: '/voices',
     scope: 'read',
     tier: 'All Plans',
     responseExample: {
       success: true,
-      total: 10,
-      voices: [{ voiceId: 'pNInz6obpgDQGcFmaJgB', name: 'Adam', gender: 'male', accent: 'american' }]
+      total: 40,
+      totalAvailable: 23858,
+      voices: [{ voiceId: 'hi-IN-MadhurNeural', name: 'Madhur (Azure Neural)', provider: 'azure', tier: 'free', language: 'Hindi', gender: 'Male' }]
     }
   },
   {
     slug: 'music-catalog',
     group: 'Studio Catalog & Chat',
-    title: 'Soundtrack Music Library',
-    summary: 'Browse curated background tracks or search royalty-free music via ?q=epic or ?mood=suspense.',
+    title: 'Soundtrack Music Library & Openverse CC0',
+    summary: 'Browse curated CDN soundtracks, Admin Vault tracks, personal BYOM uploads, and commercial-safe CC0 Openverse audio via ?q=epic&source=all.',
     method: 'GET',
     endpoint: '/music',
     scope: 'read',
@@ -921,7 +934,35 @@ export const DOC_PAGES = [
     responseExample: {
       success: true,
       total: 8,
-      tracks: [{ id: 'dark-mystery', name: 'Dark Mystery & Suspense', genre: 'Horror & Thriller', tempo: '90 BPM' }]
+      tracks: [{ id: 'dark-mystery', name: 'Dark Mystery & Suspense', genre: 'Horror & Thriller', source: 'curated', license: 'Royalty-Free Studio', tempo: '90 BPM' }]
+    }
+  },
+  {
+    slug: 'music-upload',
+    group: 'Studio Catalog & Chat',
+    title: 'Upload Custom Soundtrack (BYOM)',
+    summary: 'Upload your own MP3, WAV, M4A, or OGG soundtrack to receive a persistent HTTPS musicTrackUrl ready for Director & Template renders.',
+    method: 'POST',
+    endpoint: '/music/upload',
+    scope: 'templates',
+    tier: 'Starter+',
+    params: [
+      { name: 'name', type: 'string', required: false, desc: 'Display title for the soundtrack.' },
+      { name: 'fileName', type: 'string', required: false, desc: 'Filename with audio extension (e.g. tension.mp3).' },
+      { name: 'mimeType', type: 'string', required: false, desc: 'audio/mpeg, audio/wav, audio/mp4, or audio/ogg.' },
+      { name: 'base64Data', type: 'string', required: true, desc: 'Base64 audio payload or data:audio/... URI.' },
+      { name: 'rightsAttested', type: 'boolean', required: false, desc: 'Confirms you hold rights to use this track.' }
+    ],
+    sampleBody: {
+      name: 'My Dark Synth Loop',
+      fileName: 'dark-synth.mp3',
+      mimeType: 'audio/mpeg',
+      base64Data: 'data:audio/mpeg;base64,//uQx...',
+      rightsAttested: true
+    },
+    responseExample: {
+      success: true,
+      track: { id: 'byom_a1b2c3d4', name: 'My Dark Synth Loop', audioUrl: 'https://bangai.netlify.app/.netlify/functions/upload-music?id=byom_a1b2c3d4' }
     }
   },
   {

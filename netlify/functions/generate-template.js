@@ -663,6 +663,8 @@ export const handler = async (event) => {
         musicId: resolvedMusicId,
         musicTrackUrl: resolvedMusicUrl,
         musicVolume: resolvedMusicVol,
+        privacyStatus: payload.privacyStatus || 'public',
+        uploadMode: payload.uploadMode || 'standard',
         aspectRatio: '9:16',
         language: 'Hindi',
         timestamp: new Date().toISOString(),
@@ -823,6 +825,8 @@ export const handler = async (event) => {
         musicId: resolvedMusicId,
         musicTrackUrl: resolvedMusicUrl,
         musicVolume: resolvedMusicVol,
+        privacyStatus: payload.privacyStatus || 'public',
+        uploadMode: payload.uploadMode || 'standard',
         timestamp: new Date().toISOString()
       };
 

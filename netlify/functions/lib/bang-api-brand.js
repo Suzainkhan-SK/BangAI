@@ -397,14 +397,18 @@ export function sanitizeTemplatesForApi(cfg, planMeta, userDoc, planOrder = ['fr
 
 export function sanitizeVoicesForApi(voices = []) {
   return (Array.isArray(voices) ? voices : []).map(v => {
-    const voiceId = String(v.voice_id || v.voiceId || '').trim();
+    const voiceId = String(v.voice_id || v.voiceId || v.id || '').trim();
     const rawPreview = String(v.preview_url || v.previewUrl || '').trim();
     const hasThirdPartyDomain = /elevenlabs|eleven-public-prod/i.test(rawPreview);
     return {
       voiceId,
+      slug: v.slug || v.id || voiceId,
       name: sanitizeVendorBrand(v.name || voiceId),
+      provider: v.provider || (v.source === 'azure' ? 'azure' : 'studio'),
+      tier: v.tier || v.labels?.tier || 'free',
       category: v.category || 'premade',
       gender: v.gender || v.labels?.gender || 'unknown',
+      language: v.language || v.labels?.language || 'English',
       accent: v.accent || v.labels?.accent || 'unknown',
       age: v.age || v.labels?.age || 'unknown',
       description: sanitizeVendorBrand(v.description || v.labels?.description || ''),

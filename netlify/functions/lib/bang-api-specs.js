@@ -36,8 +36,9 @@ Connect using **1-Click OAuth 2.1** (Claude.ai, Google Gemini, ChatGPT Connector
 - \`GET ${base}/api/v1/usage\` — Monthly credit consumption, refunds, quotas, and recent ledger entries
 - \`GET ${base}/api/v1/models\` — Sanitized Bang AI Vision (\`bang/...\`) and Bang AI 4.5 Chat models with resolution pricing
 - \`GET ${base}/api/v1/templates\` — All 7 autonomous 1080p video templates & pricing
-- \`GET ${base}/api/v1/voices\` — Narrator voice catalog
-- \`GET ${base}/api/v1/music\` — Royalty-free soundtrack tracks (\`?q=\`)
+- \`GET ${base}/api/v1/voices\` — Unified 23,800+ Azure Neural HD & Studio voices (\`?language=\`, \`?provider=\`, \`?tier=\`, \`?q=\`, \`?all=true\`)
+- \`GET ${base}/api/v1/music\` — Curated tracks, Admin Vault, user BYOM uploads & commercial-safe Openverse CC0 audio (\`?q=\`, \`?source=\`)
+- \`POST ${base}/api/v1/music/upload\` — Upload custom MP3/WAV/M4A/OGG BYOM background music for Shorts & Director videos
 - \`GET ${base}/api/v1/channels\` — Connected YouTube channels (metadata only, zero tokens exposed)
 - \`POST ${base}/api/v1/credits/estimate\` — Zero-cost pre-flight credit estimate before queuing a job
 - \`POST ${base}/api/v1/templates/generate\` — Queue 1-click autonomous 1080p Short (\`world-mysteries\`, \`last-24-hours\`, \`3am-horror\`, \`time-travel-influencer\`, \`family-micro-drama\`, \`islamic-stories-hindi\`, \`islamic-stories-60s\`)
@@ -154,14 +155,56 @@ export function generateOpenApiSpec(origin = 'https://bangai.netlify.app', { tem
         get: { tags: ['Account & Discovery'], summary: 'List Autonomous Video Templates', responses: { 200: { description: '7 templates with credit prices' }, ...standardErrors } }
       },
       '/voices': {
-        get: { tags: ['Account & Discovery'], summary: 'List Studio Narrator Voices', responses: { 200: { description: 'Voice list' }, ...standardErrors } }
+        get: {
+          tags: ['Account & Discovery'],
+          summary: 'List Unified 23,800+ Azure Neural & Studio Voices',
+          parameters: [
+            { name: 'language', in: 'query', schema: { type: 'string' } },
+            { name: 'provider', in: 'query', schema: { type: 'string', enum: ['azure', 'elevenlabs'] } },
+            { name: 'tier', in: 'query', schema: { type: 'string', enum: ['free', 'starter', 'pro', 'vip'] } },
+            { name: 'gender', in: 'query', schema: { type: 'string' } },
+            { name: 'all', in: 'query', schema: { type: 'boolean' } },
+            { name: 'limit', in: 'query', schema: { type: 'integer', default: 80 } },
+            { name: 'q', in: 'query', schema: { type: 'string' } }
+          ],
+          responses: { 200: { description: 'Tiered Azure Neural & Studio voices' }, ...standardErrors }
+        }
       },
       '/music': {
         get: {
           tags: ['Account & Discovery'],
-          summary: 'List & Search Soundtrack Tracks',
-          parameters: [{ name: 'q', in: 'query', schema: { type: 'string' } }],
-          responses: { 200: { description: 'Curated & search tracks' }, ...standardErrors }
+          summary: 'List Curated, Admin Vault, BYOM & Openverse CC0 Tracks',
+          parameters: [
+            { name: 'q', in: 'query', schema: { type: 'string' } },
+            { name: 'mood', in: 'query', schema: { type: 'string' } },
+            { name: 'source', in: 'query', schema: { type: 'string', enum: ['all', 'curated', 'byom', 'openverse', 'freesound'] } }
+          ],
+          responses: { 200: { description: 'Curated, BYOM & Openverse CC0 tracks' }, ...standardErrors }
+        }
+      },
+      '/music/upload': {
+        post: {
+          tags: ['Thumbnail Studio & Media'],
+          summary: 'Upload Custom BYOM Background Track (MP3/WAV/M4A/OGG)',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['base64Data'],
+                  properties: {
+                    name: { type: 'string' },
+                    fileName: { type: 'string' },
+                    mimeType: { type: 'string', default: 'audio/mpeg' },
+                    base64Data: { type: 'string' },
+                    rightsAttested: { type: 'boolean', default: true }
+                  }
+                }
+              }
+            }
+          },
+          responses: { 200: { description: 'Uploaded BYOM track with musicTrackUrl' }, ...standardErrors }
         }
       },
       '/channels': {
@@ -206,6 +249,13 @@ export function generateOpenApiSpec(origin = 'https://bangai.netlify.app', { tem
                   properties: {
                     templateId: { type: 'string', enum: tplEnum },
                     topic: { type: 'string' },
+                    voiceId: { type: 'string' },
+                    subtitleStyle: { type: 'string' },
+                    subtitleSettings: { type: 'object' },
+                    musicId: { type: 'string' },
+                    musicTrackUrl: { type: 'string', format: 'uri' },
+                    musicVolume: { type: 'number' },
+                    uploadMode: { type: 'string', enum: ['standard', 'remix_ready'], default: 'standard' },
                     autoUploadToYouTube: { type: 'boolean', default: false },
                     selectedChannelId: { type: 'string' },
                     youtubePrivacy: { type: 'string', enum: ['public', 'unlisted', 'private'] },
@@ -236,7 +286,12 @@ export function generateOpenApiSpec(origin = 'https://bangai.netlify.app', { tem
                     voiceId: { type: 'string' },
                     visualStyle: { type: 'string' },
                     subtitleStyle: { type: 'string' },
+                    subtitleSettings: { type: 'object' },
                     musicId: { type: 'string' },
+                    musicTrackUrl: { type: 'string', format: 'uri' },
+                    musicVolume: { type: 'number' },
+                    uploadMode: { type: 'string', enum: ['standard', 'remix_ready'], default: 'standard' },
+                    privacyStatus: { type: 'string', enum: ['public', 'unlisted', 'private'], default: 'public' },
                     language: { type: 'string', default: 'English' },
                     selectedChannelId: { type: 'string' },
                     autoUploadToYouTube: { type: 'boolean', default: false },

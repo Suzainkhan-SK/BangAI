@@ -1459,7 +1459,7 @@ export default function ResultThreadCard({
                   : subtitleLabel}
               </div>
               <div style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>
-                Position: <strong>{resolved.subtitleSettings?.position || 'mid-bottom-center'}</strong>
+                Position: <strong>{resolved.subtitleSettings?.position || 'bottom-center'}</strong>
               </div>
               <div style={{
                 background: 'var(--bg-input)', borderRadius: '8px', padding: '8px 10px',

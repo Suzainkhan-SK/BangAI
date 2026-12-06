@@ -1,0 +1,176 @@
+import fs from 'fs';
+import { getDb } from '../db.js';
+
+export const CORE_HERO_VOICES = [
+  { slug: 'adam', id: 'pNInz6obpgDQGcFmaJgB', name: 'Adam', provider: 'elevenlabs', category: 'viral', gender: 'Male', language: 'English', accent: 'American', badge: 'Trending', useCase: 'Viral Hooks & Narration', flag: '🇺🇸 English' },
+  { slug: 'laura', id: 'FGY2WhTYpPnrIDTdsKH5', name: 'Laura', provider: 'elevenlabs', category: 'viral', gender: 'Female', language: 'English', accent: 'American', badge: 'Viral', useCase: 'Social Media & Stories', flag: '🇺🇸 English' },
+  { slug: 'liam', id: 'TX3LPaxmHKxFdv7VOQHJ', name: 'Liam', provider: 'elevenlabs', category: 'viral', gender: 'Male', language: 'English', accent: 'American', badge: 'Creator', useCase: 'Fast Shorts Narration', flag: '🇺🇸 English' },
+  { slug: 'brian', id: 'nPczCjzI2devNBz1zQrb', name: 'Brian', provider: 'elevenlabs', category: 'viral', gender: 'Male', language: 'English', accent: 'American', badge: 'Deep', useCase: 'Authority & Finance', flag: '🇺🇸 English' },
+  { slug: 'george', id: 'JBFqnCBsd6RMkjVDRZzb', name: 'George', provider: 'elevenlabs', category: 'storytelling', gender: 'Male', language: 'English', accent: 'British', badge: 'Classic', useCase: 'Documentary & Lore', flag: '🇬🇧 British' },
+  { slug: 'daniel', id: 'onwK4e9ZLuTAKqWW03F9', name: 'Daniel', provider: 'elevenlabs', category: 'storytelling', gender: 'Male', language: 'English', accent: 'British', badge: 'Broadcaster', useCase: 'News & Tech Facts', flag: '🇬🇧 British' },
+  { slug: 'lily', id: 'pFZP5JQG7iQjIQuC4Bku', name: 'Lily', provider: 'elevenlabs', category: 'storytelling', gender: 'Female', language: 'English', accent: 'British', badge: 'Actress', useCase: 'Dramatic Storytelling', flag: '🇬🇧 British' },
+  { slug: 'sarah', id: 'EXAVITQu4vr4xnSDxMaL', name: 'Sarah', provider: 'elevenlabs', category: 'entertainment', gender: 'Female', language: 'English', accent: 'American', badge: 'Warm', useCase: 'Lifestyle & Explainer', flag: '🇺🇸 English' },
+  { slug: 'jessica', id: 'cgSgspJ2msm6clMCkdW9', name: 'Jessica', provider: 'elevenlabs', category: 'conversational', gender: 'Female', language: 'English', accent: 'American', badge: 'Bright', useCase: 'Casual & UGC', flag: '🇺🇸 English' },
+  { slug: 'roger', id: 'CwhRBWXzGAHq8TQ4Fs17', name: 'Roger', provider: 'elevenlabs', category: 'conversational', gender: 'Male', language: 'English', accent: 'American', badge: 'Casual', useCase: 'Relatable Commentary', flag: '🇺🇸 English' },
+  { slug: 'rachel', id: '21m00Tcm4TlvDq8ikWAM', name: 'Rachel', provider: 'elevenlabs', category: 'conversational', gender: 'Female', language: 'English', accent: 'American', badge: 'Studio Classic', useCase: 'Clear Narration', flag: '🇺🇸 English' },
+  { slug: 'charlie', id: 'IKne3meq5aSn9XLyUdCD', name: 'Charlie', provider: 'elevenlabs', category: 'conversational', gender: 'Male', language: 'English', accent: 'Australian', badge: 'Aussie', useCase: 'Friendly Conversational', flag: '🇦🇺 Aussie' },
+  { slug: 'river', id: 'SAz9YHcvj6GT2YYXdXww', name: 'River', provider: 'elevenlabs', category: 'conversational', gender: 'Female', language: 'English', accent: 'American', badge: 'Neutral', useCase: 'Calm Narration', flag: '🇺🇸 English' },
+  { slug: 'will', id: 'bIHbv24MWmeRgasZH58o', name: 'Will', provider: 'elevenlabs', category: 'conversational', gender: 'Male', language: 'English', accent: 'American', badge: 'Optimist', useCase: 'Motivational & Chill', flag: '🇺🇸 English' },
+  { slug: 'eric', id: 'cjVigY5qzO86Huf0OWal', name: 'Eric', provider: 'elevenlabs', category: 'conversational', gender: 'Male', language: 'English', accent: 'American', badge: 'Smooth', useCase: 'Tutorial & Trustworthy', flag: '🇺🇸 English' },
+  { slug: 'chris', id: 'iP95p4xoKVk53GoZ742B', name: 'Chris', provider: 'elevenlabs', category: 'conversational', gender: 'Male', language: 'English', accent: 'American', badge: 'Charming', useCase: 'Casual Stories', flag: '🇺🇸 English' },
+  { slug: 'alice', id: 'Xb7hH8MSUJpSbSDYk0k2', name: 'Alice', provider: 'elevenlabs', category: 'educational', gender: 'Female', language: 'English', accent: 'British', badge: 'Educator', useCase: 'Science & Explainers', flag: '🇬🇧 British' },
+  { slug: 'matilda', id: 'XrExE9yKIg1WjnnlVkGX', name: 'Matilda', provider: 'elevenlabs', category: 'educational', gender: 'Female', language: 'English', accent: 'American', badge: 'Professional', useCase: 'Course & How-To', flag: '🇺🇸 English' },
+  { slug: 'bella', id: 'hpp4J3VqNfWAUOO0d1Us', name: 'Bella', provider: 'elevenlabs', category: 'educational', gender: 'Female', language: 'English', accent: 'American', badge: 'Bright', useCase: 'Soft & Engaging', flag: '🇺🇸 English' },
+  { slug: 'bill', id: 'pqHfZKP75CvOlQylNhV4', name: 'Bill', provider: 'elevenlabs', category: 'entertainment', gender: 'Male', language: 'English', accent: 'American', badge: 'Wise', useCase: 'Wise Documentary', flag: '🇺🇸 English' },
+  { slug: 'callum', id: 'N2lVS1w4EtoT3dr4eOWO', name: 'Callum', provider: 'elevenlabs', category: 'characters', gender: 'Male', language: 'English', accent: 'Transatlantic', badge: 'Trickster', useCase: 'Mystery & Thriller', flag: '🎭 Character' },
+  { slug: 'harry', id: 'SOYHLrjzK2X1ezoPC6cr', name: 'Harry', provider: 'elevenlabs', category: 'characters', gender: 'Male', language: 'English', accent: 'American', badge: 'Warrior', useCase: 'High-Stakes Action', flag: '🎭 Character' },
+  // Popular Hindi / Multilingual shortcuts kept 100% backward-compatible
+  { slug: 'aarav', id: 'TX3LPaxmHKxFdv7VOQHJ', name: 'Aarav', provider: 'elevenlabs', category: 'storytelling', gender: 'Male', language: 'Hindi / Multilingual', accent: 'Neutral', badge: 'Viral India', useCase: 'Hindi / Hinglish Shorts', flag: '🇮🇳 Multilingual' },
+  { slug: 'priya', id: 'EXAVITQu4vr4xnSDxMaL', name: 'Priya', provider: 'elevenlabs', category: 'storytelling', gender: 'Female', language: 'Hindi / Multilingual', accent: 'Warm', badge: 'Modern India', useCase: 'Hindi / Hinglish Narration', flag: '🇮🇳 Multilingual' }
+];
+
+export const FEATURED_HINDI_VOICES = [
+  { slug: 'aaditya', id: 'MbS9nsh44HIwAcjGIOe2', name: 'Aaditya K', provider: 'elevenlabs', category: 'storytelling', gender: 'Male', language: 'Hindi', tier: 'starter', badge: 'Hindi Deep', useCase: 'Islamic / Historical Stories', flag: '🇮🇳 Hindi' },
+  { slug: 'aarush', id: '4TtQOFdD5CTAMJR5jZen', name: 'Aarush', provider: 'elevenlabs', category: 'storytelling', gender: 'Male', language: 'Hindi', tier: 'starter', badge: 'Hindi Warm', useCase: 'Viral Hindi Reels', flag: '🇮🇳 Hindi' },
+  { slug: 'aahir', id: 'RKshBIkZ7DwU6YNPq5Jd', name: 'Aahir', provider: 'elevenlabs', category: 'conversational', gender: 'Male', language: 'Hindi', tier: 'starter', badge: 'Hindi Clean', useCase: 'Fact Shorts & Explainers', flag: '🇮🇳 Hindi' },
+  { slug: 'aaditya_kapur', id: 'DQuoFsZ3oda1diTerwpq', name: 'Aaditya Kapur', provider: 'elevenlabs', category: 'entertainment', gender: 'Male', language: 'Hindi', tier: 'starter', badge: 'Bold Hindi', useCase: 'Dramatic Hooks', flag: '🇮🇳 Hindi' },
+  { slug: 'gaurav', id: '3LeCGabFP6aWC1JfuN45', name: 'Gaurav P.', provider: 'elevenlabs', category: 'educational', gender: 'Male', language: 'Hindi', tier: 'starter', badge: 'Educator', useCase: 'Finance & AI Hindi', flag: '🇮🇳 Hindi' },
+  { slug: 'amitabh', id: '1tyCkDKmBd1gCvRcimhT', name: 'Amitabh', provider: 'elevenlabs', category: 'storytelling', gender: 'Male', language: 'Hindi', tier: 'starter', badge: 'Narrator', useCase: 'Calm Hindi Stories', flag: '🇮🇳 Hindi' },
+  { slug: 'raghav', id: '4BoDaQ6aygOP6fpsUmJe', name: 'Raghav', provider: 'elevenlabs', category: 'viral', gender: 'Male', language: 'Hindi', tier: 'starter', badge: 'Creator', useCase: 'YouTube Shorts Hindi', flag: '🇮🇳 Hindi' },
+  { slug: 'viraj', id: 'K24eC7JpUgk8zMtQYrpV', name: 'Viraj', provider: 'elevenlabs', category: 'storytelling', gender: 'Male', language: 'Hindi', tier: 'starter', badge: 'Crisp Hindi', useCase: 'Documentary Hindi', flag: '🇮🇳 Hindi' },
+  // Azure Native Hindi Neural (Free tier!)
+  { slug: 'madhur', id: 'hi-IN-MadhurNeural', name: 'Madhur (Azure Neural)', provider: 'azure', category: 'storytelling', gender: 'Male', language: 'Hindi', tier: 'free', badge: 'HD Neural Free', useCase: 'Zero-Cost Hindi Narration', flag: '🇮🇳 Hindi' },
+  { slug: 'swara', id: 'hi-IN-SwaraNeural', name: 'Swara (Azure Neural)', provider: 'azure', category: 'storytelling', gender: 'Female', language: 'Hindi', tier: 'free', badge: 'HD Neural Free', useCase: 'Expressive Hindi Female', flag: '🇮🇳 Hindi' },
+  { slug: 'aria', id: 'en-US-AriaNeural', name: 'Aria (Azure Neural)', provider: 'azure', category: 'viral', gender: 'Female', language: 'English', tier: 'free', badge: 'HD Neural Free', useCase: 'American Crisp Neural', flag: '🇺🇸 English' },
+  { slug: 'guy', id: 'en-US-GuyNeural', name: 'Guy (Azure Neural)', provider: 'azure', category: 'conversational', gender: 'Male', language: 'English', tier: 'free', badge: 'HD Neural Free', useCase: 'Broadcast & Shorts', flag: '🇺🇸 English' },
+  { slug: 'jenny', id: 'en-US-JennyNeural', name: 'Jenny (Azure Neural)', provider: 'azure', category: 'educational', gender: 'Female', language: 'English', tier: 'free', badge: 'HD Neural Free', useCase: 'Studio Explainer', flag: '🇺🇸 English' }
+];
+
+const SLUG_TO_ID = new Map();
+const ID_TO_HERO = new Map();
+for (const v of [...CORE_HERO_VOICES, ...FEATURED_HINDI_VOICES]) {
+  SLUG_TO_ID.set(v.slug.toLowerCase(), v.id);
+  SLUG_TO_ID.set(v.id, v.id);
+  ID_TO_HERO.set(v.id, v);
+  ID_TO_HERO.set(v.slug.toLowerCase(), v);
+}
+
+export const CORE_HERO_ID_SET = new Set(CORE_HERO_VOICES.map(v => v.id));
+export const FEATURED_HINDI_ID_SET = new Set(FEATURED_HINDI_VOICES.filter(v => v.tier === 'starter').map(v => v.id));
+
+let tierSetsCache = null;
+function loadTierIndex() {
+  if (tierSetsCache) return tierSetsCache;
+  let parsed = null;
+  try {
+    const raw = fs.readFileSync(new URL('./voice-tiers-index.json', import.meta.url), 'utf8');
+    parsed = JSON.parse(raw);
+  } catch (_) {
+    parsed = null;
+  }
+  tierSetsCache = {
+    syncedAt: parsed?.syncedAt || null,
+    stats: parsed?.stats || null,
+    coreHeroSet: new Set([...CORE_HERO_ID_SET, ...((parsed?.coreHeroIds) || [])]),
+    starterSet: new Set([...FEATURED_HINDI_ID_SET, ...((parsed?.starterIds) || [])]),
+    vipSet: new Set((parsed?.vipIds) || []),
+    azureSet: new Set((parsed?.azureIds) || [])
+  };
+  return tierSetsCache;
+}
+
+export function reloadVoiceTiersIndex() {
+  tierSetsCache = null;
+  return loadTierIndex();
+}
+
+const AZURE_VOICE_RE = /^[a-z]{2,3}-[A-Z]{2,}(?:-[A-Za-z0-9]+)?Neural$/i;
+
+export function isAzureVoiceId(voiceId, azureSet = null) {
+  const id = String(voiceId || '').trim();
+  if (!id) return false;
+  if (AZURE_VOICE_RE.test(id)) return true;
+  if (azureSet?.has(id)) return true;
+  const hero = ID_TO_HERO.get(id) || ID_TO_HERO.get(id.toLowerCase());
+  return hero?.provider === 'azure';
+}
+
+export function resolveCanonicalVoiceId(voiceId) {
+  const raw = String(voiceId || '').trim();
+  if (!raw) return 'pNInz6obpgDQGcFmaJgB'; // Adam default
+  const bySlug = SLUG_TO_ID.get(raw.toLowerCase());
+  if (bySlug) return bySlug;
+  return raw;
+}
+
+export function resolveVoiceSpecSync(voiceId, explicitProvider = null) {
+  const idx = loadTierIndex();
+  const resolvedId = resolveCanonicalVoiceId(voiceId);
+  const isAzure = explicitProvider === 'azure' || isAzureVoiceId(resolvedId, idx.azureSet);
+  const model = isAzure ? 'azure' : 'elevenlabs';
+
+  let tier = 'pro';
+  if (idx.vipSet.has(resolvedId)) {
+    tier = 'vip';
+  } else if (isAzure || idx.coreHeroSet.has(resolvedId) || idx.coreHeroSet.has(String(voiceId || '').trim().toLowerCase())) {
+    tier = 'free';
+  } else if (idx.starterSet.has(resolvedId)) {
+    tier = 'starter';
+  }
+
+  return {
+    rawId: String(voiceId || '').trim(),
+    resolvedId,
+    model,
+    provider: model,
+    elevenLabsId: model === 'elevenlabs' ? resolvedId : '',
+    tier,
+    freeAllowed: tier !== 'vip'
+  };
+}
+
+let adminVoicesCache = { fetchedAt: 0, list: [] };
+export async function getAdminCustomVoices(force = false) {
+  if (!force && Date.now() - adminVoicesCache.fetchedAt < 60 * 1000) {
+    return adminVoicesCache.list;
+  }
+  try {
+    const db = await getDb();
+    if (!db) return adminVoicesCache.list;
+    const docs = await db.collection('design_studio_voices')
+      .find({ enabled: { $ne: false } })
+      .sort({ featured: -1, createdAt: -1 })
+      .toArray();
+    adminVoicesCache = { fetchedAt: Date.now(), list: docs };
+    return docs;
+  } catch {
+    return adminVoicesCache.list;
+  }
+}
+
+export async function resolveVoiceSpecAsync(voiceId, explicitProvider = null) {
+  const base = resolveVoiceSpecSync(voiceId, explicitProvider);
+  const customVoices = await getAdminCustomVoices();
+  const custom = customVoices.find(
+    v => v.id === base.resolvedId || v.id === base.rawId || v.slug === base.rawId?.toLowerCase()
+  );
+  if (custom) {
+    const model = (explicitProvider || custom.provider) === 'azure' || isAzureVoiceId(custom.id) ? 'azure' : 'elevenlabs';
+    const tier = custom.tier || base.tier;
+    return {
+      ...base,
+      resolvedId: custom.id || base.resolvedId,
+      model,
+      provider: model,
+      elevenLabsId: model === 'elevenlabs' ? (custom.id || base.resolvedId) : '',
+      tier,
+      freeAllowed: tier !== 'vip' && custom.freeAllowed !== false
+    };
+  }
+  return base;
+}
+
+export function clearVoiceTierCaches() {
+  tierSetsCache = null;
+  adminVoicesCache = { fetchedAt: 0, list: [] };
+}

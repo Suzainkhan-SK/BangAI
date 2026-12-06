@@ -4,10 +4,12 @@
 // supports Free Sandbox read/discovery + tiered creation scopes, sliding RPM limits, idempotency,
 // transparent multi-engine vision failover, signed HMAC webhooks, and full Streamable HTTP MCP.
 
+import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { ObjectId } from 'mongodb';
 import { getDb } from './db.js';
 import { verifyToken } from './google-oauth.js';
+import { resolveVoiceSpecAsync } from './lib/voice-tiers.js';
 import {
   PLAN_ORDER,
   verifyApiPrincipal,
@@ -41,6 +43,7 @@ import { handler as stockStudioHandler } from './stock-studio-automation.js';
 import { handler as chatHandler, BANG_AI_MODELS } from './chat.js';
 import { handler as listVoicesHandler } from './list-voices.js';
 import { handler as searchMusicHandler } from './search-music.js';
+import { handler as uploadMusicHandler } from './upload-music.js';
 
 function resolveOrigin(event) {
   const proto = String(event.headers?.['x-forwarded-proto'] || 'https').split(',')[0].trim();
@@ -90,6 +93,7 @@ const STATIC_ROUTES = {
   '/thumbnails/enhance-prompt': { methods: ['POST'], requiredScope: 'thumbnails' },
   '/thumbnails/attach': { methods: ['POST'], requiredScope: 'thumbnails' },
   '/media/upload': { methods: ['POST'], requiredScope: ['templates', 'thumbnails', 'video_director', 'stock_studio'] },
+  '/music/upload': { methods: ['POST'], requiredScope: ['templates', 'video_director', 'stock_studio'] },
   '/chat/completions': { methods: ['POST'], requiredScope: 'chat' },
   '/jobs': { methods: ['GET'], requiredScope: 'read' },
   '/webhooks/logs': { methods: ['GET'], requiredScope: 'read' },
@@ -167,6 +171,35 @@ let cachedVisionBuild = null;
 let lastVisionBuildAt = 0;
 let cachedVoicesBuild = null;
 let lastVoicesBuildAt = 0;
+
+let cachedFullVoicesBuild = null;
+
+function loadFullVoicesCatalog() {
+  if (cachedFullVoicesBuild) return cachedFullVoicesBuild;
+  try {
+    const raw = fs.readFileSync(new URL('../../public/data/json2videoVoices.json', import.meta.url), 'utf8');
+    const parsed = JSON.parse(raw);
+    const list = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.voices) ? parsed.voices : []);
+    cachedFullVoicesBuild = list.map(v => ({
+      voiceId: String(v.voice_id || v.voiceId || v.id || '').trim(),
+      slug: v.slug || v.id || '',
+      name: sanitizeVendorBrand(v.name || v.id || ''),
+      provider: v.provider || 'elevenlabs',
+      tier: v.tier || 'pro',
+      category: v.category || 'general',
+      gender: v.gender || 'unknown',
+      language: v.language || 'English',
+      accent: v.accent || 'Standard',
+      age: v.age || 'adult',
+      description: sanitizeVendorBrand(v.description || `${v.name || v.id} (${v.language || 'Multilingual'})`),
+      useCase: v.useCase || 'Shorts Narration',
+      previewEndpoint: v.id ? `/api/v1/voices/${encodeURIComponent(v.id)}/preview` : null
+    }));
+  } catch {
+    cachedFullVoicesBuild = [];
+  }
+  return cachedFullVoicesBuild;
+}
 
 async function getVoicesListCached() {
   const now = Date.now();
@@ -714,17 +747,59 @@ async function executeAuthenticatedRoute({
 
   // ── 5) GET /api/v1/voices ────────────────────────────────────────────────
   if (method === 'GET' && route === '/voices') {
-    let voices = await getVoicesListCached();
     const g = String(query.gender || '').toLowerCase().trim();
     const a = String(query.accent || '').toLowerCase().trim();
+    const l = String(query.language || '').toLowerCase().trim();
+    const p = String(query.provider || '').toLowerCase().trim();
+    const t = String(query.tier || '').toLowerCase().trim();
     const q = String(query.q || query.query || '').toLowerCase().trim();
+    const searchFull = String(query.all || '').toLowerCase() === 'true' || Boolean(l || p || t || q);
+    const limit = Math.max(1, Math.min(200, Number(query.limit) || (searchFull ? 80 : 100)));
+
+    const curated = await getVoicesListCached();
+    let pool = curated;
+    if (searchFull) {
+      const full = loadFullVoicesCatalog();
+      if (full.length > 0) {
+        const seen = new Set(curated.map(v => v.voiceId));
+        pool = [...curated];
+        for (const fv of full) {
+          if (fv.voiceId && !seen.has(fv.voiceId)) {
+            seen.add(fv.voiceId);
+            pool.push(fv);
+          }
+        }
+      }
+    }
+
+    let voices = pool;
     if (g) voices = voices.filter(v => String(v.gender).toLowerCase() === g);
     if (a) voices = voices.filter(v => String(v.accent).toLowerCase().includes(a));
-    if (q) voices = voices.filter(v => v.name.toLowerCase().includes(q) || v.description.toLowerCase().includes(q) || v.voiceId.toLowerCase().includes(q));
+    if (l) voices = voices.filter(v => String(v.language || '').toLowerCase().includes(l));
+    if (p) voices = voices.filter(v => String(v.provider || '').toLowerCase() === p);
+    if (t) voices = voices.filter(v => String(v.tier || '').toLowerCase() === t);
+    if (q) {
+      voices = voices.filter(v =>
+        String(v.name || '').toLowerCase().includes(q) ||
+        String(v.description || '').toLowerCase().includes(q) ||
+        String(v.language || '').toLowerCase().includes(q) ||
+        String(v.voiceId || '').toLowerCase().includes(q) ||
+        String(v.slug || '').toLowerCase().includes(q)
+      );
+    }
+
+    const totalMatched = voices.length;
+    const sliced = voices.slice(0, limit);
     return {
       statusCode: 200,
       headers: rateHeaders,
-      parsed: { success: true, total: voices.length, voices }
+      parsed: {
+        success: true,
+        total: sliced.length,
+        totalAvailable: pool.length,
+        totalMatched,
+        voices: sliced
+      }
     };
   }
 
@@ -732,6 +807,7 @@ async function executeAuthenticatedRoute({
   if (method === 'GET' && route === '/music') {
     const out = await delegateToHandler(searchMusicHandler, {
       method: 'GET',
+      token: auth.internalToken,
       query: {
         q: String(query.q || query.query || ''),
         mood: String(query.mood || ''),
@@ -748,6 +824,10 @@ async function executeAuthenticatedRoute({
       tempo: t.tempo || '',
       duration: t.duration || 75,
       audioUrl: t.audioUrl || t.previewUrl || '',
+      source: t.source || 'curated',
+      license: t.license || 'Royalty-Free Studio',
+      attribution: t.attribution || '',
+      isByom: Boolean(t.isByom),
       tags: Array.isArray(t.tags) ? t.tags : []
     }));
     return {
@@ -874,6 +954,10 @@ async function executeAuthenticatedRoute({
       return errResp(400, { error: 'MISSING_TOPIC', message: 'Field "topic" is required.' });
     }
 
+    const tplVoiceSpec = body.voiceId || body.elevenLabsVoiceId
+      ? await resolveVoiceSpecAsync(body.elevenLabsVoiceId || body.voiceId).catch(() => null)
+      : null;
+
     const out = await delegateToHandler(generateTemplateHandler, {
       method: 'POST',
       token: auth.internalToken,
@@ -891,8 +975,17 @@ async function executeAuthenticatedRoute({
         influencerGender: body.gender || body.influencerGender || 'auto',
         selectedChannelId: body.selectedChannelId || body.channelId || '',
         autoUploadToYouTube: Boolean(body.autoUploadToYouTube),
-        youtubePrivacy: body.youtubePrivacy || 'public',
+        youtubePrivacy: body.youtubePrivacy || body.privacyStatus || 'public',
         privacyStatus: body.privacyStatus || body.youtubePrivacy || 'public',
+        uploadMode: body.uploadMode === 'remix_ready' ? 'remix_ready' : 'standard',
+        ...(body.voiceId ? { voiceId: body.voiceId } : {}),
+        ...(tplVoiceSpec?.resolvedId ? { elevenLabsVoiceId: tplVoiceSpec.resolvedId, voiceProvider: tplVoiceSpec.provider } : (body.elevenLabsVoiceId ? { elevenLabsVoiceId: body.elevenLabsVoiceId } : {})),
+        ...(body.voiceSpeed !== undefined ? { voiceSpeed: body.voiceSpeed } : {}),
+        ...(body.subtitleStyle ? { subtitleStyle: body.subtitleStyle } : {}),
+        ...(body.subtitleSettings ? { subtitleSettings: body.subtitleSettings } : {}),
+        ...(body.musicId ? { musicId: body.musicId } : {}),
+        ...(body.musicTrackUrl ? { musicTrackUrl: body.musicTrackUrl } : {}),
+        ...(body.musicVolume !== undefined ? { musicVolume: body.musicVolume } : {}),
         seriesMode: body.seriesMode || 'auto',
         storyMode: resolvedStoryMode
       }
@@ -950,6 +1043,7 @@ async function executeAuthenticatedRoute({
         aspectRatio: body.aspectRatio || '9:16',
         resolution: body.resolution || '1080p',
         voiceId: body.voiceId || 'adam',
+        elevenLabsVoiceId: body.elevenLabsVoiceId || body.voiceId || '',
         voiceSpeed: body.voiceSpeed,
         voiceVolume: body.voiceVolume,
         visualStyle: body.visualStyle || 'cinematic',
@@ -958,6 +1052,8 @@ async function executeAuthenticatedRoute({
         musicId: body.musicId,
         musicTrackUrl: body.musicTrackUrl,
         musicVolume: body.musicVolume,
+        uploadMode: body.uploadMode === 'remix_ready' ? 'remix_ready' : 'standard',
+        privacyStatus: body.privacyStatus || body.youtubePrivacy || 'public',
         language: body.language || 'English',
         selectedChannelId: body.selectedChannelId || body.channelId || '',
         autoUploadToYouTube: Boolean(body.autoUploadToYouTube),
@@ -1025,10 +1121,13 @@ async function executeAuthenticatedRoute({
         refineScenes: body.refineScenes || body.editedScenes || [],
         refineRound: body.refineRound || 1,
         voiceId: body.voiceId,
+        elevenLabsVoiceId: body.elevenLabsVoiceId,
         voiceSpeed: body.voiceSpeed,
         musicId: body.musicId,
         musicTrackUrl: body.musicTrackUrl,
+        subtitleStyle: body.subtitleStyle,
         subtitleSettings: body.subtitleSettings,
+        uploadMode: body.uploadMode,
         privacyStatus: body.privacyStatus
       }
     });
@@ -1114,6 +1213,15 @@ async function executeAuthenticatedRoute({
       return errResp(400, { error: 'MISSING_TOPIC', message: 'Field "topic" is required.' });
     }
 
+    const mergedStockSettings = {
+      ...(body.settings && typeof body.settings === 'object' ? body.settings : {}),
+      ...(body.bgm_url || body.musicTrackUrl ? { bgm_url: body.bgm_url || body.musicTrackUrl, bgm_type: 'custom' } : {}),
+      ...(body.musicId === 'none' || body.uploadMode === 'remix_ready' ? { bgm_type: 'none', bgm_url: '' } : {}),
+      ...(body.subtitleSettings ? { subtitle_settings: body.subtitleSettings } : {}),
+      ...(body.privacyStatus || body.youtubePrivacy ? { youtube_privacy: body.privacyStatus || body.youtubePrivacy } : {}),
+      ...(body.uploadMode ? { uploadMode: body.uploadMode } : {})
+    };
+
     const out = await delegateToHandler(stockStudioHandler, {
       method: 'POST',
       token: auth.internalToken,
@@ -1122,7 +1230,7 @@ async function executeAuthenticatedRoute({
         transient: true,
         topic,
         creditMode: body.creditMode || 'bang_credits',
-        settings: body.settings || undefined,
+        settings: Object.keys(mergedStockSettings).length > 0 ? mergedStockSettings : undefined,
         selectedChannelId: body.selectedChannelId || body.channelId || '',
         autoUploadToYouTube: Boolean(body.autoUploadToYouTube)
       }
@@ -1338,6 +1446,39 @@ async function executeAuthenticatedRoute({
         downloadUrl: out.parsed.downloadUrl,
         fileName: body.fileName || 'reference.png'
       }
+    };
+  }
+
+  // ── 17b) POST /api/v1/music/upload ───────────────────────────────────────
+  if (method === 'POST' && route === '/music/upload') {
+    const out = await delegateToHandler(uploadMusicHandler, {
+      method: 'POST',
+      token: auth.internalToken,
+      body: {
+        action: body.action || 'upload',
+        name: body.name || body.fileName || body.filename || 'Custom Background Track',
+        filename: body.fileName || body.filename || body.name || 'track.mp3',
+        fileName: body.fileName || body.filename || body.name || 'track.mp3',
+        mimeType: body.mimeType || body.contentType || 'audio/mpeg',
+        audioBase64: body.audioBase64 || body.base64Data || body.data || '',
+        base64Data: body.base64Data || body.audioBase64 || body.data || '',
+        fileSize: body.fileSize,
+        durationSec: body.durationSec,
+        attestedRights: body.attestedRights !== false && body.rightsAttested !== false,
+        rightsAttested: body.attestedRights !== false && body.rightsAttested !== false,
+        storageKey: body.storageKey,
+        id: body.id
+      }
+    });
+
+    if (out.statusCode >= 400 || !out.parsed?.success) {
+      return errResp(out.statusCode || 400, out.parsed || { error: 'MUSIC_UPLOAD_FAILED' }, out.statusCode >= 500);
+    }
+
+    return {
+      statusCode: 200,
+      headers: rateHeaders,
+      parsed: out.parsed
     };
   }
 

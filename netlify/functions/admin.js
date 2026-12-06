@@ -37,6 +37,23 @@ import {
   extractTaskIdFromResponse,
   extractAsyncPollResult
 } from './thumbnail.js';
+import {
+  refreshKeyPools,
+  clearQuarantine,
+  getFreesoundApiKey
+} from './api-keys.js';
+import { clearVoiceTierCaches, resolveVoiceSpecSync } from './lib/voice-tiers.js';
+import {
+  getR2Config,
+  createR2PresignedPutUrl,
+  validateAudioBinary,
+  storeAudioBlob,
+  deleteAudioBlob,
+  resolveSiteOrigin,
+  MAX_BLOBS_UPLOAD_BYTES,
+  MAX_R2_UPLOAD_BYTES
+} from './lib/r2-storage.js';
+import { toZvidSubtitleSettings } from '../../src/lib/json2videoSubtitles.js';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'bang-ai-jwt-production-secret-9a8b7c6d5e4f3a2b1c0';
 const ADMIN_TOKEN_EXPIRY_MS = 24 * 60 * 60 * 1000; // 24 Hours
@@ -2065,23 +2082,45 @@ export async function handler(event) {
               const resp = await makeHttpRequest({
                 hostname: 'api.json2video.com',
                 port: 443,
-                path: '/v2/movies',
+                path: '/v2/account',
                 method: 'GET',
                 headers: { 'x-api-key': targetKey }
               });
               if (resp.statusCode === 200) {
-                const parsed = JSON.parse(resp.data);
-                const remMins = (parsed.remaining_quota && parsed.remaining_quota.time !== undefined)
-                  ? parsed.remaining_quota.time
-                  : 0;
-                resObj.balance = remMins;
-                resObj.max = Math.max(600, remMins);
-                resObj.unit = 'mins';
-                resObj.status = remMins > 0 ? 'active' : 'exhausted';
-                resObj.details = `${remMins} mins quota remaining (~${Math.round(remMins * 60)}s video runway)`;
+                const parsed = JSON.parse(resp.data || '{}');
+                const remSecs = Number(parsed?.remaining_quota?.time ?? 0);
+                const planId = Number(parsed?.plan_id || 0);
+                const planName = parsed?.plan_name || (planId > 0 ? 'Paid' : 'Free');
+                resObj.balance = remSecs;
+                resObj.max = Math.max(600, remSecs);
+                resObj.unit = 'seconds';
+                resObj.planId = planId;
+                resObj.planName = planName;
+                resObj.status = remSecs >= 30 ? 'active' : (remSecs > 0 ? 'low' : 'exhausted');
+                resObj.details = `${remSecs}s render quota • ${planName} (plan_id=${planId})`;
               } else {
                 resObj.status = resp.statusCode === 429 ? 'rate_limited' : 'invalid';
                 resObj.details = `HTTP ${resp.statusCode}: Invalid / Exhausted key`;
+              }
+            } else if (provider === 'zvid') {
+              const resp = await makeHttpRequest({
+                hostname: 'api.zvid.io',
+                port: 443,
+                path: '/api/credits/balance',
+                method: 'GET',
+                headers: { 'x-api-key': targetKey }
+              });
+              const parsed = JSON.parse(resp.data || '{}');
+              if (resp.statusCode === 200 && typeof parsed?.balance === 'number') {
+                const val = Number(parsed.balance);
+                resObj.balance = val;
+                resObj.max = Math.max(1500, val);
+                resObj.unit = 'credits';
+                resObj.status = val >= 50 ? 'active' : (val > 0 ? 'low' : 'exhausted');
+                resObj.details = `${val} Zvid credits available`;
+              } else {
+                resObj.status = resp.statusCode === 403 ? 'suspended' : 'invalid';
+                resObj.details = `${parsed?.error || parsed?.message || 'HTTP ' + resp.statusCode}`;
               }
             } else if (provider === 'modal') {
               const isPrimary = targetKey.includes('ak-fT6c8m3') || targetKey.toLowerCase().includes('cmpunktg') || !targetKey.toLowerCase().includes('cmpunktg1');
@@ -7401,82 +7440,34 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
               }
             }
 
-            // E. json2video Voiceover (Check project or 1s anchor render for exact credit balance)
+            // E. json2video Voiceover (Zero-cost GET /v2/account check)
             else if (svc === 'j2v') {
-              let verified = false;
-              let targetProjectId = entry.projectId;
-
-              if (targetProjectId) {
-                try {
-                  const pRes = await fetch(`https://api.json2video.com/v2/movies?project=${targetProjectId}`, {
-                    headers: { 'x-api-key': k }
-                  });
-                  if (pRes.status === 200) {
-                    const pJson = await pRes.json().catch(() => ({}));
-                    if (pJson && pJson.remaining_quota && typeof pJson.remaining_quota.time === 'number') {
-                      verified = true;
-                      const remSeconds = pJson.remaining_quota.time;
-                      baseResult.balance = remSeconds;
-                      baseResult.balanceFormatted = `${remSeconds}s (${remSeconds} Credits)`;
-                      baseResult.balanceUnit = 'seconds';
-                      baseResult.status = remSeconds >= 80 ? 'active' : (remSeconds > 0 ? 'low' : 'exhausted');
-                      baseResult.details = `Render quota: ${remSeconds}s • Project: ${targetProjectId} (${pJson.movie?.status || 'verified'})`;
-                    }
-                  } else if (pRes.status === 401 || pRes.status === 403) {
-                    verified = true;
-                    baseResult.status = 'invalid';
-                    baseResult.balance = 0;
-                    baseResult.balanceFormatted = 'Invalid API Key';
-                    baseResult.details = `Authentication failed (HTTP ${pRes.status})`;
-                  }
-                } catch (pErr) {
-                  // Fall through to probe render
-                }
-              }
-
-              if (!verified) {
-                try {
-                  // Preflight probe 1s render to check validity & credits
-                  const renderRes = await fetch('https://api.json2video.com/v2/movies', {
-                    method: 'POST',
-                    headers: {
-                      'x-api-key': k,
-                      'Content-Type': 'application/json'
-                    },
-                    body: JSON.stringify({
-                      comment: 'BangAI Balance Check Anchor',
-                      scenes: [{ duration: 1, elements: [{ type: 'text', text: ' ' }] }]
-                    })
-                  });
-                  const rJson = await renderRes.json().catch(() => ({}));
-                  if (renderRes.status === 200 && rJson.project) {
-                    const qRes = await fetch(`https://api.json2video.com/v2/movies?project=${rJson.project}`, {
-                      headers: { 'x-api-key': k }
-                    });
-                    const qJson = await qRes.json().catch(() => ({}));
-                    const remSeconds = qJson?.remaining_quota?.time ?? 0;
-                    baseResult.balance = remSeconds;
-                    baseResult.balanceFormatted = `${remSeconds}s (${remSeconds} Credits)`;
-                    baseResult.balanceUnit = 'seconds';
-                    baseResult.status = remSeconds >= 80 ? 'active' : (remSeconds > 0 ? 'low' : 'exhausted');
-                    baseResult.details = `Anchor Project: ${rJson.project} • Remaining quota: ${remSeconds}s`;
-                  } else if (renderRes.status === 401 || renderRes.status === 403) {
-                    baseResult.status = 'invalid';
-                    baseResult.balance = 0;
-                    baseResult.balanceFormatted = 'Invalid API Key';
-                    baseResult.details = `Invalid API Key (HTTP ${renderRes.status})`;
-                  } else {
-                    baseResult.status = 'exhausted';
-                    baseResult.balance = 0;
-                    baseResult.balanceFormatted = '0s (Exhausted)';
-                    baseResult.details = rJson.message || `Render check failed (HTTP ${renderRes.status})`;
-                  }
-                } catch (rErr) {
-                  baseResult.status = 'unknown';
-                  baseResult.balance = 0;
-                  baseResult.balanceFormatted = '0s';
-                  baseResult.details = `Probe error: ${rErr.message}`;
-                }
+              const res = await fetch('https://api.json2video.com/v2/account', {
+                headers: { 'x-api-key': k },
+                signal: AbortSignal.timeout(8000)
+              });
+              if (res.status === 200) {
+                const pJson = await res.json().catch(() => ({}));
+                const remSeconds = Number(pJson?.remaining_quota?.time ?? 0);
+                const planId = Number(pJson?.plan_id || 0);
+                const planName = pJson?.plan_name || (planId > 0 ? 'Paid' : 'Free');
+                baseResult.balance = remSeconds;
+                baseResult.balanceFormatted = `${remSeconds}s (${planName})`;
+                baseResult.balanceUnit = 'seconds';
+                baseResult.planId = planId;
+                baseResult.planName = planName;
+                baseResult.status = remSeconds >= 30 ? 'active' : (remSeconds > 0 ? 'low' : 'exhausted');
+                baseResult.details = `Plan: ${planName} • Quota: ${remSeconds}s${pJson?.paused_reason ? ` • Note: ${pJson.paused_reason}` : ''}`;
+              } else if (res.status === 401 || res.status === 403) {
+                baseResult.status = 'invalid';
+                baseResult.balance = 0;
+                baseResult.balanceFormatted = 'Invalid API Key';
+                baseResult.details = `Authentication failed (HTTP ${res.status})`;
+              } else {
+                baseResult.status = 'exhausted';
+                baseResult.balance = 0;
+                baseResult.balanceFormatted = '0s (Unavailable)';
+                baseResult.details = `HTTP ${res.status}`;
               }
             }
 
@@ -7506,22 +7497,26 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
             // G. Zvid Cloud Render Engine (GET /api/credits/balance)
             else if (svc === 'zvid') {
               const res = await fetch('https://api.zvid.io/api/credits/balance', {
-                headers: { 'x-api-key': k }
+                headers: { 'x-api-key': k },
+                signal: AbortSignal.timeout(8000)
               });
-              if (res.status === 200) {
-                const j = await res.json().catch(() => ({}));
+              const j = await res.json().catch(() => ({}));
+              if (res.status === 200 && typeof (j.balance ?? j.subscriptionCredits) === 'number') {
                 const val = j.balance ?? j.subscriptionCredits ?? 0;
                 baseResult.balance = val;
                 baseResult.balanceFormatted = `${val} Credits`;
                 baseResult.balanceUnit = 'credits';
-                baseResult.status = val > 50 ? 'active' : (val > 0 ? 'low' : 'exhausted');
-                baseResult.details = `Zvid Subscription Credits: ${val}`;
+                baseResult.status = val >= 50 ? 'active' : (val > 0 ? 'low' : 'exhausted');
+                baseResult.details = `Zvid Credits: ${val}`;
               } else if (res.status === 401 || res.status === 403) {
-                baseResult.status = 'invalid';
-                baseResult.details = `Authentication error (HTTP ${res.status})`;
+                baseResult.status = j?.error === 'ACCOUNT_SUSPENDED' ? 'suspended' : 'invalid';
+                baseResult.balance = 0;
+                baseResult.balanceFormatted = j?.error || `HTTP ${res.status}`;
+                baseResult.details = `${j?.error || 'Suspended/Invalid'} — ${j?.message || `HTTP ${res.status}`}`;
               } else {
                 baseResult.status = 'exhausted';
-                baseResult.details = `HTTP ${res.status}`;
+                baseResult.balance = 0;
+                baseResult.details = j?.error || `HTTP ${res.status}`;
               }
             }
           } catch (err) {
@@ -11173,6 +11168,474 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
             migratedCount,
             skippedCount,
             details
+          })
+        };
+      }
+
+      // ----------------------------------------------------
+      // [18] DESIGN STUDIO ADMIN CONTROL PLANE (KEYS, MUSIC VAULT, VOICES, ZVID SUBTITLES)
+      // ----------------------------------------------------
+      case 'get-design-studio-admin': {
+        const [j2vDoc, zvidDoc, musicDocs, userByomDocs, userByomCount, voiceDocs, subtitleDocs, settingsDoc] = await Promise.all([
+          db.collection('api_keys').findOne({ _id: 'json2video_keys' }),
+          db.collection('api_keys').findOne({ _id: 'zvid_keys' }),
+          db.collection('design_studio_music').find({}).sort({ featured: -1, createdAt: -1 }).toArray(),
+          db.collection('user_music_tracks').find({ status: { $ne: 'deleted' } }).sort({ createdAt: -1 }).limit(40).toArray(),
+          db.collection('user_music_tracks').countDocuments({ status: { $ne: 'deleted' } }),
+          db.collection('design_studio_voices').find({}).sort({ featured: -1, createdAt: -1 }).toArray(),
+          db.collection('design_studio_subtitles').find({}).sort({ featured: -1, createdAt: -1 }).toArray(),
+          db.collection('platform_settings').findOne({ _id: 'design_studio' })
+        ]);
+
+        const r2Cfg = getR2Config();
+        const rawJ2vPool = [...new Set([...(j2vDoc?.pool || []), ...(j2vDoc?.keys || [])].map(k => typeof k === 'string' ? k : k?.key).filter(Boolean))];
+        const j2vMetaMap = new Map((j2vDoc?.keyMeta || []).map(m => [m.key, m]));
+        const rawZvidPool = [...new Set([...(zvidDoc?.pool || []), ...(zvidDoc?.keys || [])].map(k => typeof k === 'string' ? k : k?.key).filter(Boolean))];
+        const zvidMetaMap = new Map((zvidDoc?.keyMeta || []).map(m => [m.key, m]));
+
+        const maskKey = (k) => k.length > 10 ? `${k.slice(0, 6)}...${k.slice(-4)}` : '****';
+
+        return {
+          statusCode: 200,
+          headers: corsHeaders,
+          body: JSON.stringify({
+            success: true,
+            keys: {
+              json2video: {
+                total: rawJ2vPool.length,
+                hasPaidKey: Boolean(j2vDoc?.hasPaidKey),
+                lastCleanedAt: j2vDoc?.lastCleanedAt || null,
+                purgedCount: (j2vDoc?.purgedLog || []).length,
+                entries: rawJ2vPool.map((k, idx) => {
+                  const meta = j2vMetaMap.get(k) || {};
+                  return {
+                    index: idx,
+                    masked: maskKey(k),
+                    key: k,
+                    seconds: meta.seconds ?? null,
+                    planId: meta.planId ?? 0,
+                    planName: meta.planName || 'Free',
+                    status: meta.seconds === 0 ? 'exhausted' : (meta.seconds != null && meta.seconds < 5 ? 'low' : 'active')
+                  };
+                })
+              },
+              zvid: {
+                total: rawZvidPool.length,
+                lastCleanedAt: zvidDoc?.lastCleanedAt || null,
+                purgedCount: (zvidDoc?.purgedLog || []).length,
+                entries: rawZvidPool.map((k, idx) => {
+                  const meta = zvidMetaMap.get(k) || {};
+                  return {
+                    index: idx,
+                    masked: maskKey(k),
+                    key: k,
+                    balance: meta.balance ?? null,
+                    status: meta.status || 'active',
+                    error: meta.error || null
+                  };
+                })
+              }
+            },
+            music: musicDocs,
+            byomTracks: userByomDocs,
+            byomTotal: userByomCount,
+            voices: voiceDocs,
+            subtitlePresets: subtitleDocs,
+            settings: settingsDoc || {
+              defaultVoiceId: 'pNInz6obpgDQGcFmaJgB',
+              defaultMusicId: 'mystery2',
+              defaultSubtitlePresetId: 'mrbeast-viral',
+              defaultMusicVolume: 0.25,
+              byomEnabled: true,
+              shortsRemixEnabled: true,
+              cc0SearchEnabled: true,
+              disabledMusicIds: [],
+              disabledSubtitleIds: []
+            },
+            capabilities: {
+              r2Configured: r2Cfg.configured,
+              r2PublicBaseUrl: r2Cfg.publicBaseUrl || '',
+              freesoundConfigured: Boolean(getFreesoundApiKey()),
+              maxUploadBytes: r2Cfg.configured ? MAX_R2_UPLOAD_BYTES : MAX_BLOBS_UPLOAD_BYTES
+            }
+          })
+        };
+      }
+
+      case 'repair-design-keys': {
+        const target = String(body.service || 'all').toLowerCase(); // 'all' | 'json2video' | 'zvid'
+        const purgeDead = Boolean(body.purgeDead);
+        const summary = { purgedJ2v: 0, purgedZvid: 0, healthyJ2v: 0, healthyZvid: 0, hasPaidKey: false };
+
+        if (target === 'all' || target === 'zvid') {
+          const zDoc = await db.collection('api_keys').findOne({ _id: 'zvid_keys' });
+          const rawZ = [...new Set([...(zDoc?.pool || []), ...(zDoc?.keys || [])].map(k => typeof k === 'string' ? k : k?.key).filter(Boolean))];
+          const keptZ = [];
+          const purgedZ = [];
+          for (const k of rawZ) {
+            try {
+              const r = await fetch('https://api.zvid.io/api/credits/balance', {
+                headers: { 'x-api-key': k },
+                signal: AbortSignal.timeout(7500)
+              });
+              const d = await r.json().catch(() => ({}));
+              if (r.ok && typeof (d.balance ?? d.subscriptionCredits) === 'number') {
+                keptZ.push({ key: k, balance: d.balance ?? d.subscriptionCredits, status: 'active' });
+              } else {
+                const code = String(d?.error || d?.code || `HTTP_${r.status}`);
+                const isDead = r.status === 401 || r.status === 403 || code.includes('SUSPENDED');
+                if (purgeDead && isDead) {
+                  purgedZ.push({ key: k, error: code, message: d?.message || '' });
+                } else {
+                  keptZ.push({ key: k, balance: 0, status: isDead ? 'suspended' : 'exhausted', error: code });
+                }
+              }
+            } catch (e) {
+              keptZ.push({ key: k, balance: null, status: 'error', error: e.message });
+            }
+          }
+          keptZ.sort((a, b) => (b.balance || 0) - (a.balance || 0));
+          const poolZ = keptZ.map(x => x.key);
+          await db.collection('api_keys').updateOne(
+            { _id: 'zvid_keys' },
+            {
+              $set: { pool: poolZ, keys: poolZ, keyMeta: keptZ, lastCleanedAt: new Date(), updatedAt: new Date() },
+              ...(purgedZ.length ? { $push: { purgedLog: { $each: purgedZ.map(p => ({ ...p, purgedAt: new Date() })), $slice: -20 } } } : {})
+            },
+            { upsert: true }
+          );
+          summary.purgedZvid = purgedZ.length;
+          summary.healthyZvid = keptZ.filter(x => x.status === 'active').length;
+        }
+
+        if (target === 'all' || target === 'json2video') {
+          const jDoc = await db.collection('api_keys').findOne({ _id: 'json2video_keys' });
+          const rawJ = [...new Set([...(jDoc?.pool || []), ...(jDoc?.keys || [])].map(k => typeof k === 'string' ? k : k?.key).filter(Boolean))];
+          const healthyJ = [];
+          const lowJ = [];
+          const deadJ = [];
+          let hasPaidKey = false;
+          for (let i = 0; i < rawJ.length; i += 6) {
+            const chunk = rawJ.slice(i, i + 6);
+            await Promise.all(chunk.map(async (k) => {
+              try {
+                const r = await fetch('https://api.json2video.com/v2/account', {
+                  headers: { 'x-api-key': k },
+                  signal: AbortSignal.timeout(7500)
+                });
+                if (r.status === 401 || r.status === 403) {
+                  deadJ.push({ key: k, seconds: 0, reason: `HTTP_${r.status}` });
+                  return;
+                }
+                const d = await r.json().catch(() => ({}));
+                const sec = Number(d?.remaining_quota?.time ?? 0);
+                const planId = Number(d?.plan_id || 0);
+                if (planId > 0) hasPaidKey = true;
+                const entry = { key: k, seconds: sec, planId, planName: d?.plan_name || (planId > 0 ? 'Paid' : 'Free') };
+                if (sec <= 0) deadJ.push(entry);
+                else if (sec < 5) lowJ.push(entry);
+                else healthyJ.push(entry);
+              } catch (e) {
+                lowJ.push({ key: k, seconds: 5, planId: 0, planName: 'Timeout' });
+              }
+            }));
+          }
+          healthyJ.sort((a, b) => (b.planId - a.planId) || (b.seconds - a.seconds));
+          lowJ.sort((a, b) => b.seconds - a.seconds);
+          const finalList = purgeDead ? [...healthyJ, ...lowJ] : [...healthyJ, ...lowJ, ...deadJ];
+          const finalPool = finalList.map(x => x.key);
+          await db.collection('api_keys').updateOne(
+            { _id: 'json2video_keys' },
+            {
+              $set: { pool: finalPool, keys: finalPool, hasPaidKey, keyMeta: finalList.slice(0, 150), lastCleanedAt: new Date(), updatedAt: new Date() },
+              ...(purgeDead && deadJ.length ? { $push: { purgedLog: { $each: deadJ.map(p => ({ ...p, purgedAt: new Date() })), $slice: -50 } } } : {})
+            },
+            { upsert: true }
+          );
+          summary.purgedJ2v = purgeDead ? deadJ.length : 0;
+          summary.healthyJ2v = healthyJ.length;
+          summary.hasPaidKey = hasPaidKey;
+        }
+
+        clearQuarantine();
+        await refreshKeyPools(true);
+        await logAdminAction(db, 'REPAIR_DESIGN_KEYS', { target, purgeDead, summary }, clientIp);
+        return { statusCode: 200, headers: corsHeaders, body: JSON.stringify({ success: true, summary }) };
+      }
+
+      case 'save-design-studio-settings': {
+        const { settings = {} } = body;
+        const clean = {
+          _id: 'design_studio',
+          defaultVoiceId: String(settings.defaultVoiceId || 'pNInz6obpgDQGcFmaJgB').trim(),
+          defaultMusicId: String(settings.defaultMusicId || 'mystery2').trim(),
+          defaultSubtitlePresetId: String(settings.defaultSubtitlePresetId || 'mrbeast-viral').trim(),
+          defaultMusicVolume: Math.max(0, Math.min(0.5, Number(settings.defaultMusicVolume ?? 0.25))),
+          byomEnabled: settings.byomEnabled !== false,
+          shortsRemixEnabled: settings.shortsRemixEnabled !== false,
+          cc0SearchEnabled: settings.cc0SearchEnabled !== false,
+          disabledMusicIds: Array.isArray(settings.disabledMusicIds) ? settings.disabledMusicIds : [],
+          disabledSubtitleIds: Array.isArray(settings.disabledSubtitleIds) ? settings.disabledSubtitleIds : [],
+          updatedAt: new Date(),
+          updatedBy: adminUser?.username || MASTER_ADMIN_USERNAME
+        };
+        await db.collection('platform_settings').updateOne({ _id: 'design_studio' }, { $set: clean }, { upsert: true });
+        await logAdminAction(db, 'SAVE_DESIGN_STUDIO_SETTINGS', clean, clientIp);
+        return { statusCode: 200, headers: corsHeaders, body: JSON.stringify({ success: true, settings: clean }) };
+      }
+
+      case 'upload-design-music': {
+        const mode = body.actionMode || (body.audioBase64 ? 'upload' : (getR2Config().configured ? 'presign' : 'upload'));
+        const trackId = body.trackId || `adm_${crypto.randomBytes(6).toString('hex')}`;
+        const r2Cfg = getR2Config();
+        const siteOrigin = resolveSiteOrigin(event);
+        const name = String(body.name || body.filename || 'Studio Vault Track').replace(/\.[a-z0-9]{2,5}$/i, '').trim().slice(0, 80);
+
+        if (mode === 'presign') {
+          if (!r2Cfg.configured) throw new Error('R2 not configured; use direct Blobs upload up to 4.2MB.');
+          const ext = String(body.filename || 'track.mp3').split('.').pop().toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp3';
+          const contentType = String(body.mimeType || 'audio/mpeg').startsWith('audio/') ? body.mimeType : 'audio/mpeg';
+          const signed = createR2PresignedPutUrl({ objectKey: `admin-vault/${trackId}.${ext}`, contentType, expiresInSeconds: 300 });
+          await db.collection('design_studio_music').updateOne(
+            { id: trackId },
+            {
+              $set: {
+                id: trackId,
+                name,
+                mood: String(body.mood || 'Commercial-Safe'),
+                category: String(body.category || 'viral'),
+                durationSec: Number(body.durationSec || 60),
+                duration: body.duration || 'Studio',
+                bpm: String(body.bpm || 'Vault'),
+                license: String(body.license || 'CC0 / BangAI Vault'),
+                copyrightCleared: true,
+                enabled: false, // flipped to true on confirm
+                featured: Boolean(body.featured),
+                storageBackend: 'r2',
+                objectKey: signed.objectKey,
+                audioUrl: signed.publicUrl,
+                previewUrl: signed.publicUrl,
+                createdAt: new Date()
+              }
+            },
+            { upsert: true }
+          );
+          return { statusCode: 200, headers: corsHeaders, body: JSON.stringify({ success: true, mode: 'r2_presign', trackId, putUrl: signed.putUrl, publicUrl: signed.publicUrl, contentType }) };
+        }
+
+        if (mode === 'confirm') {
+          await db.collection('design_studio_music').updateOne(
+            { id: trackId },
+            { $set: { enabled: true, updatedAt: new Date() } }
+          );
+          const doc = await db.collection('design_studio_music').findOne({ id: trackId });
+          await logAdminAction(db, 'UPLOAD_DESIGN_MUSIC_R2', { trackId, name: doc?.name }, clientIp);
+          return { statusCode: 200, headers: corsHeaders, body: JSON.stringify({ success: true, track: doc }) };
+        }
+
+        const rawB64 = String(body.audioBase64 || '').replace(/^data:[^;]+;base64,/, '').trim();
+        if (!rawB64) throw new Error('audioBase64 payload is required');
+        const buffer = Buffer.from(rawB64, 'base64');
+        if (buffer.length > MAX_BLOBS_UPLOAD_BYTES) {
+          throw new Error(`File ${(buffer.length / (1024 * 1024)).toFixed(2)}MB exceeds 4.2MB direct Netlify Blobs limit (configure Cloudflare R2 for 30MB).`);
+        }
+        const sig = validateAudioBinary(buffer, body.filename || 'track.mp3', body.mimeType || '');
+        if (!sig.valid) throw new Error(sig.error);
+
+        const stored = await storeAudioBlob({ event, db, blobKey: `adm_${trackId}.${sig.ext}`, buffer, mimeType: sig.mimeType });
+        const streamUrl = `${siteOrigin}/.netlify/functions/upload-music?id=${encodeURIComponent(trackId)}`;
+        const durSec = Number(body.durationSec || 60);
+        const doc = {
+          id: trackId,
+          name,
+          mood: String(body.mood || 'Commercial-Safe'),
+          category: String(body.category || 'viral'),
+          durationSec: durSec,
+          duration: body.duration || `${Math.floor(durSec / 60)}:${String(durSec % 60).padStart(2, '0')}`,
+          bpm: String(body.bpm || 'Vault'),
+          color: String(body.color || '#6366F1'),
+          license: String(body.license || 'CC0 Commercial-Safe'),
+          copyrightCleared: true,
+          enabled: true,
+          featured: Boolean(body.featured),
+          storageBackend: stored.backend,
+          blobKey: stored.blobKey,
+          mimeType: sig.mimeType,
+          fileSize: buffer.length,
+          audioUrl: streamUrl,
+          previewUrl: streamUrl,
+          createdAt: new Date()
+        };
+        await db.collection('design_studio_music').insertOne(doc);
+        await logAdminAction(db, 'UPLOAD_DESIGN_MUSIC', { trackId, name, backend: stored.backend }, clientIp);
+        return { statusCode: 200, headers: corsHeaders, body: JSON.stringify({ success: true, track: doc }) };
+      }
+
+      case 'save-design-music': {
+        const m = body.track || {};
+        const id = String(m.id || `adm_${crypto.randomBytes(6).toString('hex')}`).trim();
+        const audioUrl = String(m.audioUrl || '').trim();
+        if (!m.name || !audioUrl) throw new Error('Track name and valid HTTPS audioUrl are required');
+        const doc = {
+          id,
+          name: String(m.name).trim(),
+          artist: String(m.artist || 'BangAI Vault').trim(),
+          mood: String(m.mood || 'Commercial-Safe').trim(),
+          category: String(m.category || 'viral').trim(),
+          duration: String(m.duration || 'Custom').trim(),
+          durationSec: Number(m.durationSec || 60),
+          bpm: String(m.bpm || 'Studio').trim(),
+          color: String(m.color || '#6366F1').trim(),
+          license: String(m.license || 'CC0 Commercial-Safe').trim(),
+          audioUrl,
+          previewUrl: String(m.previewUrl || audioUrl).trim(),
+          copyrightCleared: true,
+          enabled: m.enabled !== false,
+          featured: Boolean(m.featured),
+          updatedAt: new Date()
+        };
+        await db.collection('design_studio_music').updateOne(
+          { id },
+          { $set: doc, $setOnInsert: { createdAt: new Date() } },
+          { upsert: true }
+        );
+        await logAdminAction(db, 'SAVE_DESIGN_MUSIC', { id, name: doc.name }, clientIp);
+        return { statusCode: 200, headers: corsHeaders, body: JSON.stringify({ success: true, track: doc }) };
+      }
+
+      case 'delete-design-music': {
+        const id = String(body.id || '').trim();
+        if (!id) throw new Error('Track id is required');
+        const existing = await db.collection('design_studio_music').findOne({ id });
+        if (existing?.blobKey) await deleteAudioBlob({ event, db, blobKey: existing.blobKey });
+        await db.collection('design_studio_music').deleteOne({ id });
+        await logAdminAction(db, 'DELETE_DESIGN_MUSIC', { id }, clientIp);
+        return { statusCode: 200, headers: corsHeaders, body: JSON.stringify({ success: true, id }) };
+      }
+
+      case 'purge-byom-track': {
+        const id = String(body.id || '').trim();
+        if (!id) throw new Error('Track id is required');
+        const existing = await db.collection('user_music_tracks').findOne({ id });
+        if (existing?.blobKey) await deleteAudioBlob({ event, db, blobKey: existing.blobKey });
+        await db.collection('user_music_tracks').deleteOne({ id });
+        await logAdminAction(db, 'ADMIN_PURGE_BYOM_TRACK', { id, userId: existing?.userId }, clientIp);
+        return { statusCode: 200, headers: corsHeaders, body: JSON.stringify({ success: true, id }) };
+      }
+
+      case 'save-design-voice': {
+        const v = body.voice || {};
+        const voiceId = String(v.id || '').trim();
+        if (!voiceId || !v.name) throw new Error('JSON2Video voice id and display name are required');
+        const spec = resolveVoiceSpecSync(voiceId, v.provider);
+        const doc = {
+          id: spec.resolvedId,
+          elevenLabsId: spec.model === 'elevenlabs' ? spec.resolvedId : '',
+          slug: String(v.slug || voiceId.toLowerCase().replace(/[^a-z0-9]/g, '_')),
+          name: String(v.name).trim(),
+          provider: v.provider || spec.model,
+          category: String(v.category || 'storytelling'),
+          tier: ['free', 'starter', 'pro', 'vip'].includes(v.tier) ? v.tier : spec.tier,
+          freeAllowed: v.tier !== 'vip' && v.freeAllowed !== false,
+          gender: String(v.gender || 'Universal'),
+          language: String(v.language || 'English'),
+          accent: String(v.accent || 'Standard'),
+          badge: String(v.badge || 'Admin Curated'),
+          useCase: String(v.useCase || 'YouTube Shorts'),
+          description: String(v.description || ''),
+          flag: String(v.flag || '🎙️ Studio'),
+          color: String(v.color || '#6366F1'),
+          featured: Boolean(v.featured),
+          enabled: v.enabled !== false,
+          updatedAt: new Date()
+        };
+        await db.collection('design_studio_voices').updateOne(
+          { id: doc.id },
+          { $set: doc, $setOnInsert: { createdAt: new Date() } },
+          { upsert: true }
+        );
+        clearVoiceTierCaches();
+        await logAdminAction(db, 'SAVE_DESIGN_VOICE', { id: doc.id, tier: doc.tier, provider: doc.provider }, clientIp);
+        return { statusCode: 200, headers: corsHeaders, body: JSON.stringify({ success: true, voice: doc }) };
+      }
+
+      case 'delete-design-voice': {
+        const id = String(body.id || '').trim();
+        if (!id) throw new Error('Voice id is required');
+        await db.collection('design_studio_voices').deleteOne({ id });
+        clearVoiceTierCaches();
+        await logAdminAction(db, 'DELETE_DESIGN_VOICE', { id }, clientIp);
+        return { statusCode: 200, headers: corsHeaders, body: JSON.stringify({ success: true, id }) };
+      }
+
+      case 'save-design-subtitle-preset': {
+        const p = body.preset || {};
+        const id = String(p.id || `zvid_${crypto.randomBytes(4).toString('hex')}`).trim();
+        if (!p.name) throw new Error('Preset name is required');
+        const doc = {
+          ...p,
+          id,
+          name: String(p.name).trim(),
+          enabled: p.enabled !== false,
+          featured: Boolean(p.featured),
+          updatedAt: new Date()
+        };
+        await db.collection('design_studio_subtitles').updateOne(
+          { id },
+          { $set: doc, $setOnInsert: { createdAt: new Date() } },
+          { upsert: true }
+        );
+        await logAdminAction(db, 'SAVE_DESIGN_SUBTITLE_PRESET', { id, animation: doc.animation }, clientIp);
+        return { statusCode: 200, headers: corsHeaders, body: JSON.stringify({ success: true, preset: doc }) };
+      }
+
+      case 'delete-design-subtitle-preset': {
+        const id = String(body.id || '').trim();
+        if (!id) throw new Error('Preset id is required');
+        await db.collection('design_studio_subtitles').deleteOne({ id });
+        await logAdminAction(db, 'DELETE_DESIGN_SUBTITLE_PRESET', { id }, clientIp);
+        return { statusCode: 200, headers: corsHeaders, body: JSON.stringify({ success: true, id }) };
+      }
+
+      case 'validate-zvid-subtitle-preset': {
+        const preset = body.preset || body.subtitleSettings;
+        if (!preset) throw new Error('preset payload is required');
+        const zDoc = await db.collection('api_keys').findOne({ _id: 'zvid_keys' });
+        const pool = [...(zDoc?.pool || []), ...(zDoc?.keys || [])].map(k => typeof k === 'string' ? k : k?.key).filter(Boolean);
+        if (!pool.length) throw new Error('No Zvid API key configured');
+        const sampleText = String(body.sampleText || 'This Zvid preset validates 100% cleanly on production');
+        const subtitle = toZvidSubtitleSettings(preset, sampleText, 4.0);
+        const testPayload = {
+          payload: {
+            name: 'admin-preset-validate',
+            duration: 4.0,
+            resolution: 'youtube-short',
+            frameRate: 30,
+            backgroundColor: '#0B0B12',
+            outputFormat: 'mp4',
+            visuals: [],
+            audios: [{ src: 'https://bangai.netlify.app/music/mystery2.mp3', volume: 0.3, enter: 0, exit: 4.0 }],
+            subtitle
+          }
+        };
+        const zRes = await fetch('https://api.zvid.io/api/render/validate/api-key', {
+          method: 'POST',
+          headers: { 'x-api-key': pool[0], 'Content-Type': 'application/json' },
+          body: JSON.stringify(testPayload),
+          signal: AbortSignal.timeout(10000)
+        });
+        const zJson = await zRes.json().catch(() => ({}));
+        return {
+          statusCode: 200,
+          headers: corsHeaders,
+          body: JSON.stringify({
+            success: true,
+            httpStatus: zRes.status,
+            valid: Boolean(zJson.valid),
+            message: zJson.message || (zJson.valid ? 'Validated by Zvid!' : 'Validation error'),
+            warnings: zJson.warnings || [],
+            details: zJson.details || [],
+            compiledSubtitle: subtitle
           })
         };
       }

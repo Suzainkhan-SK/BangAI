@@ -1,9 +1,31 @@
-// Complete Voice Catalog — 23 ElevenLabs Native Voices + 9,650 JSON2Video Premium ElevenLabs Voices (Lazy Loaded)
+// Unified Voice Catalog — 100% Powered by JSON2Video (657 Microsoft Azure Neural + 23,200+ ElevenLabs Studio Voices)
+import voiceCatalogMeta from './voiceCatalogMeta.json';
+
+const CAT_COLORS = {
+  viral: '#6366F1',
+  storytelling: '#8B5CF6',
+  conversational: '#10B981',
+  educational: '#06B6D4',
+  entertainment: '#EC4899',
+  characters: '#F97316'
+};
+
+const totalCatalog = voiceCatalogMeta?.stats?.total || 23858;
+const azureTotal = voiceCatalogMeta?.stats?.azure || 657;
+const elTotal = voiceCatalogMeta?.stats?.elevenlabs || 23201;
 
 export const VOICE_PROVIDERS = [
-  { id: 'all',        label: 'All Voices',               icon: '🌐', count: 9673 },
-  { id: 'elevenlabs', label: '⚡ Bang AI Native',         icon: '⚡', count: 23 },
-  { id: 'json2video', label: '💎 Bang AI Pro Library',    icon: '💎', count: 9650 },
+  { id: 'all',        label: 'All Voices',                 icon: '🌐', count: totalCatalog },
+  { id: 'free_tier',  label: 'Free Tier (Azure + Core)',   icon: '⚡', count: voiceCatalogMeta?.stats?.tiers?.free || 679 },
+  { id: 'azure',      label: 'Microsoft Azure Neural',     icon: '☁️', count: azureTotal },
+  { id: 'elevenlabs', label: 'ElevenLabs Studio (J2V)',    icon: '💎', count: elTotal }
+];
+
+export const VOICE_TIERS = [
+  { id: 'all',     label: 'All Plans' },
+  { id: 'free',    label: 'Free (679+)' },
+  { id: 'starter', label: 'Starter (3,000+)' },
+  { id: 'pro',     label: 'Creator Pro (23,800+)' }
 ];
 
 export const VOICE_CATEGORIES = [
@@ -17,38 +39,8 @@ export const VOICE_CATEGORIES = [
 ];
 
 export const VOICE_LANGUAGES = [
-  { id: 'all',        label: 'All Languages', flag: '🌍', count: 9673 },
-  { id: 'English',    label: 'English',       flag: '🇺🇸', count: 5070 },
-  { id: 'Hindi',      label: 'Hindi',         flag: '🇮🇳', count: 587 },
-  { id: 'Spanish',    label: 'Spanish',       flag: '🇪🇸', count: 828 },
-  { id: 'German',     label: 'German',        flag: '🇩🇪', count: 523 },
-  { id: 'Turkish',    label: 'Turkish',       flag: '🇹🇷', count: 529 },
-  { id: 'French',     label: 'French',        flag: '🇫🇷', count: 311 },
-  { id: 'Portuguese', label: 'Portuguese',    flag: '🇧🇷', count: 240 },
-  { id: 'Russian',    label: 'Russian',       flag: '🇷🇺', count: 158 },
-  { id: 'Polish',     label: 'Polish',        flag: '🇵🇱', count: 154 },
-  { id: 'Japanese',   label: 'Japanese',      flag: '🇯🇵', count: 136 },
-  { id: 'Italian',    label: 'Italian',       flag: '🇮🇹', count: 127 },
-  { id: 'Vietnamese', label: 'Vietnamese',    flag: '🇻🇳', count: 122 },
-  { id: 'Filipino',   label: 'Filipino',      flag: '🇵🇭', count: 119 },
-  { id: 'Indonesian', label: 'Indonesian',    flag: '🇮🇩', count: 116 },
-  { id: 'Korean',     label: 'Korean',        flag: '🇰🇷', count: 112 },
-  { id: 'Arabic',     label: 'Arabic',        flag: '🇸🇦', count: 89 },
-  { id: 'Dutch',      label: 'Dutch',         flag: '🇳🇱', count: 79 },
-  { id: 'Chinese',    label: 'Chinese',       flag: '🇨🇳', count: 61 },
-  { id: 'Tamil',      label: 'Tamil',         flag: '🇮🇳', count: 47 },
-  { id: 'Romanian',   label: 'Romanian',      flag: '🇷🇴', count: 44 },
-  { id: 'Ukrainian',  label: 'Ukrainian',     flag: '🇺🇦', count: 41 },
-  { id: 'Czech',      label: 'Czech',         flag: '🇨🇿', count: 38 },
-  { id: 'Swedish',    label: 'Swedish',       flag: '🇸🇪', count: 25 },
-  { id: 'Malay',      label: 'Malay',         flag: '🇲🇾', count: 20 },
-  { id: 'Croatian',   label: 'Croatian',      flag: '🇭🇷', count: 19 },
-  { id: 'Greek',      label: 'Greek',         flag: '🇬🇷', count: 16 },
-  { id: 'Finnish',    label: 'Finnish',       flag: '🇫🇮', count: 16 },
-  { id: 'Hungarian',  label: 'Hungarian',     flag: '🇭🇺', count: 15 },
-  { id: 'Slovak',     label: 'Slovak',        flag: '🇸🇰', count: 14 },
-  { id: 'Danish',     label: 'Danish',        flag: '🇩🇰', count: 13 },
-  { id: 'Bulgarian',  label: 'Bulgarian',     flag: '🇧🇬', count: 6 }
+  { id: 'all', label: 'All Languages', flag: '🌍', count: voiceCatalogMeta?.stats?.freeAllowedTrue || totalCatalog },
+  ...((voiceCatalogMeta?.languages || []).slice(0, 45))
 ];
 
 export const VOICE_ACCENTS = [
@@ -79,7 +71,16 @@ export function decodeVoiceName(str = '') {
 }
 
 export let JSON2VIDEO_VOICES = [];
+export let ADMIN_CUSTOM_VOICES = [];
 let loadPromise = null;
+
+export function setAdminCustomVoices(list = []) {
+  ADMIN_CUSTOM_VOICES = Array.isArray(list) ? list : [];
+  ADMIN_CUSTOM_VOICES.forEach(v => {
+    if (v?.id) VOICE_LOOKUP_MAP.set(String(v.id).toLowerCase(), v);
+    if (v?.elevenLabsId) VOICE_LOOKUP_MAP.set(String(v.elevenLabsId).toLowerCase(), v);
+  });
+}
 
 export async function loadJson2VideoVoices() {
   if (JSON2VIDEO_VOICES.length > 0) return JSON2VIDEO_VOICES;
@@ -92,7 +93,11 @@ export async function loadJson2VideoVoices() {
           if (Array.isArray(data)) {
             JSON2VIDEO_VOICES = data.map(v => ({
               ...v,
-              name: decodeVoiceName(v.name)
+              name: decodeVoiceName(v.name),
+              color: v.color || CAT_COLORS[v.category] || '#6366F1',
+              source: 'json2video',
+              provider: v.provider || 'elevenlabs',
+              elevenLabsId: v.elevenLabsId || (v.provider !== 'azure' ? v.id : '')
             }));
             JSON2VIDEO_VOICES.forEach(v => {
               if (v.id) VOICE_LOOKUP_MAP.set(String(v.id).toLowerCase(), v);
@@ -559,28 +564,158 @@ export const VOICES = [
     clarity: 0.95,
     bestFor: ['Emotional', 'Educational', 'Mythology', 'Culture'],
     color: '#F472B6',
-    source: 'elevenlabs',
+    tier: 'free',
+    provider: 'elevenlabs',
+    source: 'json2video',
+    language: 'Hindi'
+  },
+  // ─── 🇮🇳 FEATURED HINDI STORYTELLERS & AZURE NEURAL HEROES ──────────────────
+  {
+    id: 'hi-IN-MadhurNeural',
+    name: 'Madhur (Azure Neural HD)',
+    elevenLabsId: '',
+    badge: '🇮🇳 Free Neural HD',
+    category: 'storytelling',
+    tier: 'free',
+    freeAllowed: true,
+    provider: 'azure',
+    gender: 'Male',
+    accent: 'indian',
+    flag: '🇮🇳 Hindi',
+    tagline: 'Zero-Cost Crisp Microsoft Azure Hindi Male Narrator',
+    description: 'Clean studio Hindi male narration included free on every BangAI plan.',
+    sampleText: 'ये कहानी आपके रोंगटे खड़े कर देगी, इसे अंत तक ज़रूर सुनें।',
+    color: '#F97316',
+    source: 'json2video',
+    language: 'Hindi'
+  },
+  {
+    id: 'hi-IN-SwaraNeural',
+    name: 'Swara (Azure Neural HD)',
+    elevenLabsId: '',
+    badge: '🇮🇳 Free Neural HD',
+    category: 'storytelling',
+    tier: 'free',
+    freeAllowed: true,
+    provider: 'azure',
+    gender: 'Female',
+    accent: 'indian',
+    flag: '🇮🇳 Hindi',
+    tagline: 'Expressive Zero-Cost Azure Hindi Female Storyteller',
+    description: 'Warm, articulate Hindi female neural voice included on Free tier.',
+    sampleText: 'क्या आप जानते हैं कि इतिहास का सबसे बड़ा रहस्य यहीं छुपा था?',
+    color: '#EC4899',
+    source: 'json2video',
+    language: 'Hindi'
+  },
+  {
+    id: 'en-US-AriaNeural',
+    name: 'Aria (Azure Neural HD)',
+    elevenLabsId: '',
+    badge: '⚡ Free Neural HD',
+    category: 'viral',
+    tier: 'free',
+    freeAllowed: true,
+    provider: 'azure',
+    gender: 'Female',
+    accent: 'american',
+    flag: '🇺🇸 English',
+    tagline: 'Crisp Expressive US Female Studio Neural Voice',
+    description: 'High-clarity Microsoft Azure neural narrator for viral English Shorts.',
+    sampleText: 'Stop scrolling right now because nobody told you about this hidden feature.',
+    color: '#6366F1',
+    source: 'json2video',
+    language: 'English'
+  },
+  {
+    id: 'en-US-GuyNeural',
+    name: 'Guy (Azure Neural HD)',
+    elevenLabsId: '',
+    badge: '⚡ Free Neural HD',
+    category: 'conversational',
+    tier: 'free',
+    freeAllowed: true,
+    provider: 'azure',
+    gender: 'Male',
+    accent: 'american',
+    flag: '🇺🇸 English',
+    tagline: 'Authoritative American News & Shorts Narrator',
+    description: 'Natural US male Azure neural voice included free on all plans.',
+    sampleText: 'Three breakthroughs changed artificial intelligence forever inside forty-eight hours.',
+    color: '#10B981',
+    source: 'json2video',
+    language: 'English'
+  },
+  {
+    id: 'MbS9nsh44HIwAcjGIOe2',
+    elevenLabsId: 'MbS9nsh44HIwAcjGIOe2',
+    name: 'Aaditya K (Hindi Deep)',
+    badge: '🇮🇳 Starter Story',
+    category: 'storytelling',
+    tier: 'starter',
+    freeAllowed: true,
+    provider: 'elevenlabs',
+    gender: 'Male',
+    accent: 'indian',
+    flag: '🇮🇳 Hindi',
+    tagline: 'Deep Resonant Hindi Storyteller for Viral Islamic & Lore Shorts',
+    description: 'Rich cinematic Hindi voice tuned for storytelling & suspense.',
+    sampleText: 'रात के ठीक तीन बजे जब पूरा शहर सो रहा था, तब यह रहस्य सामने आया।',
+    color: '#8B5CF6',
+    source: 'json2video',
+    language: 'Hindi'
+  },
+  {
+    id: '4TtQOFdD5CTAMJR5jZen',
+    elevenLabsId: '4TtQOFdD5CTAMJR5jZen',
+    name: 'Aarush (Hindi Warm)',
+    badge: '🇮🇳 Starter Creator',
+    category: 'viral',
+    tier: 'starter',
+    freeAllowed: true,
+    provider: 'elevenlabs',
+    gender: 'Male',
+    accent: 'indian',
+    flag: '🇮🇳 Hindi',
+    tagline: 'Energetic Modern Hindi & Hinglish Shorts Voice',
+    description: 'Clean expressive delivery for Hindi reels, facts & motivation.',
+    sampleText: 'आज के इस वीडियो में हम जानेंगे वह तीन आदतें जो आपकी ज़िंदगी बदल सकती हैं।',
+    color: '#6366F1',
+    source: 'json2video',
     language: 'Hindi'
   }
 ];
 
-// Helper to get all voices across providers
+// Helper to get all voices cleanly deduplicated (Admin Custom -> Hero Core/Azure/Hindi -> Full 23.8K JSON2Video Library)
 export function getAllVoices() {
-  const nativeWithMeta = VOICES.map(v => ({
-    ...v,
-    source: 'elevenlabs',
-    language: v.language || (v.accent === 'indian' ? 'Hindi' : 'English')
-  }));
-  return [...nativeWithMeta, ...JSON2VIDEO_VOICES];
+  const seen = new Set();
+  const out = [];
+  const pushList = (arr, defaultTier = 'free', isHero = false) => {
+    for (const v of arr || []) {
+      if (!v || !v.id) continue;
+      const canon = String(v.id).toLowerCase();
+      if (seen.has(canon)) continue;
+      seen.add(canon);
+      out.push({
+        ...v,
+        tier: v.tier || defaultTier,
+        isHero,
+        freeAllowed: v.freeAllowed !== false && v.tier !== 'vip',
+        provider: v.provider || (v.elevenLabsId === '' && /^[a-z]{2,3}-[A-Z]{2,}/.test(v.id) ? 'azure' : 'elevenlabs'),
+        source: v.source || 'json2video',
+        language: v.language || (v.accent === 'indian' ? 'Hindi' : 'English')
+      });
+    }
+  };
+  pushList(ADMIN_CUSTOM_VOICES, 'starter', true);
+  pushList(VOICES, 'free', true);
+  pushList(JSON2VIDEO_VOICES, 'pro', false);
+  return out;
 }
 
 // Fast Map for instant ID lookup
 const VOICE_LOOKUP_MAP = new Map();
 VOICES.forEach(v => {
-  VOICE_LOOKUP_MAP.set(v.id.toLowerCase(), v);
-  if (v.elevenLabsId) VOICE_LOOKUP_MAP.set(v.elevenLabsId.toLowerCase(), v);
-});
-JSON2VIDEO_VOICES.forEach(v => {
   VOICE_LOOKUP_MAP.set(v.id.toLowerCase(), v);
   if (v.elevenLabsId) VOICE_LOOKUP_MAP.set(v.elevenLabsId.toLowerCase(), v);
 });
@@ -594,6 +729,7 @@ export function getVoiceById(id) {
   }
   const key = query.toLowerCase();
   const hit = VOICE_LOOKUP_MAP.get(key) ||
+    ADMIN_CUSTOM_VOICES.find(v => v.id?.toLowerCase() === key || v.elevenLabsId?.toLowerCase() === key) ||
     VOICES.find(v => v.id?.toLowerCase() === key || v.elevenLabsId?.toLowerCase() === key) ||
     JSON2VIDEO_VOICES.find(v => v.id?.toLowerCase() === key || v.elevenLabsId?.toLowerCase() === key) ||
     null;
@@ -602,26 +738,26 @@ export function getVoiceById(id) {
 
 export function filterVoices({
   provider = 'all',
+  tier = 'all',
   category = 'all',
   language = 'all',
   accent = 'all',
   gender = 'all',
   search = '',
+  includeVip = false,
   limit = 50,
   offset = 0
 } = {}) {
-  let list = [];
-  if (provider === 'elevenlabs') {
-    list = VOICES;
-  } else if (provider === 'json2video') {
-    list = JSON2VIDEO_VOICES;
-  } else {
-    list = getAllVoices();
-  }
-
+  const list = getAllVoices();
   const query = search.trim().toLowerCase();
 
   const filtered = list.filter(v => {
+    if (!includeVip && (v.freeAllowed === false || v.tier === 'vip')) return false;
+    if (provider === 'free_tier' && v.tier !== 'free') return false;
+    if (provider === 'azure' && v.provider !== 'azure') return false;
+    if (provider === 'elevenlabs' && v.provider !== 'elevenlabs') return false;
+    if (provider === 'json2video' && v.isHero) return false;
+    if (tier !== 'all' && v.tier !== tier) return false;
     if (category !== 'all' && v.category !== category) return false;
     if (gender !== 'all' && v.gender && v.gender.toLowerCase() !== gender.toLowerCase()) return false;
     if (language !== 'all') {
@@ -638,7 +774,8 @@ export function filterVoices({
       const matchDesc = v.description && v.description.toLowerCase().includes(query);
       const matchTag = v.tag && v.tag.toLowerCase().includes(query);
       const matchLang = v.language && v.language.toLowerCase().includes(query);
-      if (!matchName && !matchId && !matchDesc && !matchTag && !matchLang) return false;
+      const matchBadge = v.badge && v.badge.toLowerCase().includes(query);
+      if (!matchName && !matchId && !matchDesc && !matchTag && !matchLang && !matchBadge) return false;
     }
     return true;
   });

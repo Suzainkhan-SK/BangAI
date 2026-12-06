@@ -59,9 +59,10 @@ export default function StudioPage({
           selectedVoiceId={settings.voiceId}
           onSelectVoice={(voiceId, elVoiceId) => {
             const chosen = getVoiceById(voiceId) || getAllVoices().find(v => v.id === voiceId || v.elevenLabsId === voiceId);
+            const isAzure = chosen?.provider === 'azure' || /^[a-z]{2,3}-[A-Z]{2,}-.*Neural$/i.test(chosen?.id || voiceId || '');
             updateSettings({
               voiceId: chosen?.id || voiceId,
-              elevenLabsVoiceId: elVoiceId || chosen?.elevenLabsId || (chosen?.source === 'elevenlabs' ? chosen.id : voiceId)
+              elevenLabsVoiceId: isAzure ? '' : (elVoiceId || chosen?.elevenLabsId || chosen?.id || voiceId)
             });
           }}
           voiceSpeed={settings.voiceSpeed}
@@ -69,9 +70,16 @@ export default function StudioPage({
           subtitleSettings={settings.subtitleSettings}
           onSubtitleChange={(subtitleSettings) => updateSettings({ subtitleSettings })}
           selectedMusicId={settings.musicId}
-          onSelectMusic={(musicId) => updateSettings({ musicId })}
+          onSelectMusic={(musicId, musicTrackUrl) => updateSettings({
+            musicId,
+            ...(musicTrackUrl !== undefined ? { musicTrackUrl } : {})
+          })}
           musicVolume={settings.musicVolume}
           onMusicVolumeChange={(musicVolume) => updateSettings({ musicVolume })}
+          uploadMode={settings.uploadMode}
+          onUploadModeChange={(uploadMode) => updateSettings({ uploadMode })}
+          privacyStatus={settings.privacyStatus}
+          onPrivacyStatusChange={(privacyStatus) => updateSettings({ privacyStatus })}
           onApplySettingsToVideo={handleApplySettings}
           onClose={handleClose}
         />

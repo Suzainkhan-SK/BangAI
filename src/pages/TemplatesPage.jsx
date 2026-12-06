@@ -1640,7 +1640,7 @@ export default function TemplatesPage({
             ? (islamicStoryMode === 'custom' ? islamicCustomTopic.trim() : (islamicStoryMode === 'season' ? ("Season: " + islamicSeasonTag) : (islamicStoryMode === 'series' ? ("Series: " + islamicSeriesId) : 'Random Islamic Story')))
             : (isTargetNativeVoice ? (effectiveStoryMode === 'custom' ? targetTopic : '') : targetTopic),
           voiceId: isTargetNativeVoice ? '' : (activeVoiceObj?.id || voiceId),
-          elevenLabsVoiceId: isTargetNativeVoice ? '' : elevenLabsVoiceId,
+          elevenLabsVoiceId: isTargetNativeVoice ? '' : ((/^[a-z]{2,3}-[A-Z]{2,}-.*Neural$/i.test(activeVoiceObj?.id || voiceId || '')) ? '' : elevenLabsVoiceId),
           voiceName: isTargetNativeVoice ? '' : activeVoiceDisplayName,
           voiceSpeed: clampedSpeed,
           voiceVolume: videoSettings?.voiceVolume ?? 1.0,
@@ -1649,6 +1649,8 @@ export default function TemplatesPage({
           musicId: chosenMusicId,
           musicTrackUrl: chosenMusicUrl,
           musicVolume: chosenMusicVol,
+          uploadMode: videoSettings?.uploadMode || 'standard',
+          privacyStatus: videoSettings?.privacyStatus || 'public',
           influencerGender: templateId === 'time-travel-influencer' ? influencerGender : undefined,
           characterImageUrl: templateId === 'time-travel-influencer' ? resolvedCharUrl : undefined,
           seriesMode: templateId === 'time-travel-influencer' ? effectiveSeriesMode : undefined,
@@ -4063,7 +4065,7 @@ export default function TemplatesPage({
                                           ))}
                                         </optgroup>
                                         <optgroup label="🌐 Full Voice Library">
-                                          <option value="__open_studio__">🌐 Browse 9,650+ Voices in Studio...</option>
+                                          <option value="__open_studio__">🌐 Browse 23,800+ Voices in Studio...</option>
                                         </optgroup>
                                       </select>
                                       <ChevronDown size={13} style={{ position: 'absolute', right: '8px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none', color: 'var(--text-muted)' }} />
@@ -6172,7 +6174,7 @@ export default function TemplatesPage({
                         </option>
                       ))}
                     </optgroup>
-                    <optgroup label="🌐 Full Voice Library (9,650+ Bang AI Voices)">
+                    <optgroup label="🌐 Full Voice Library (23,800+ Unified Voices)">
                       <option value="__open_studio__">
                         🌐 Browse & Apply in Studio...
                       </option>

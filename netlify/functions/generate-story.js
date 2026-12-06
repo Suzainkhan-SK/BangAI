@@ -8,6 +8,7 @@ import { getDb } from './db.js';
 import { verifyToken, getFreshGoogleToken } from './google-oauth.js';
 import { getN8nConfig } from './n8n-config.js';
 import { authorizeDirectorGeneration, reconcileGenerationRefund } from './lib/billing-engine.js';
+import { resolveVoiceSpecAsync } from './lib/voice-tiers.js';
 
 const N8N_WEBHOOK_URL = process.env.N8N_WEBHOOK_URL || 'https://cmpunktg36.app.n8n.cloud/webhook/viral-shorts-ai';
 const CACHE_FILE = path.join('/tmp', 'latest_story.json');
@@ -214,11 +215,23 @@ export const handler = async (event, context) => {
     console.log(`[Netlify] Dynamic YouTube Channel: "${userYouTubeChannelTitle || 'Master Default'}", Auto-Upload: ${autoUploadToYouTube}`);
     console.log(`[Netlify] Dynamic Google Sheet: "${userSpreadsheetId || 'Master Default'}", Auto-Log: ${autoLogToSheet}`);
 
+    const voiceSpec = await resolveVoiceSpecAsync(payload.elevenLabsVoiceId || payload.voiceId || 'adam').catch(() => ({
+      resolvedId: payload.elevenLabsVoiceId || payload.voiceId || 'pNInz6obpgDQGcFmaJgB',
+      provider: 'elevenlabs'
+    }));
+    const safePrivacyStatus = ['public', 'private', 'unlisted'].includes(String(payload.privacyStatus || '').toLowerCase())
+      ? String(payload.privacyStatus).toLowerCase()
+      : 'public';
+    const safeUploadMode = payload.uploadMode === 'remix_ready' ? 'remix_ready' : 'standard';
+    const effectiveMusicId = safeUploadMode === 'remix_ready' ? 'none' : (payload.musicId || 'mystery2');
+    const effectiveMusicTrackUrl = safeUploadMode === 'remix_ready' ? '' : (payload.musicTrackUrl || payload.musicUrl || '');
+
     const webhookSecret = process.env.SHORTSAI_WEBHOOK_SECRET || 's-vshorts-sec-9a8b7c6d5e4f3a2b1c0';
     const postData = JSON.stringify({
       prompt: prompt.trim(),
-      voiceId: payload.voiceId || 'adam',
-      elevenLabsVoiceId: payload.elevenLabsVoiceId || payload.voiceId || '',
+      voiceId: payload.voiceId || voiceSpec.resolvedId || 'adam',
+      elevenLabsVoiceId: voiceSpec.resolvedId || payload.elevenLabsVoiceId || payload.voiceId || '',
+      voiceProvider: voiceSpec.provider || 'elevenlabs',
       voiceSpeed: payload.voiceSpeed !== undefined ? Number(payload.voiceSpeed) : 1.10,
       voiceVolume: payload.voiceVolume !== undefined ? Number(payload.voiceVolume) : 1.0,
       visualStyle: payload.visualStyle || 'Cinematic Realistic',
@@ -227,10 +240,12 @@ export const handler = async (event, context) => {
       // Subtitle settings & styling
       subtitleSettings: payload.subtitleSettings || null,
       subtitleStyle: payload.subtitleStyle || payload.subtitlePreset || 'hormozi',
-      // Music & volume settings
-      musicId: payload.musicId || 'mystery2',
-      musicTrackUrl: payload.musicTrackUrl || payload.musicUrl || '',
-      musicVolume: payload.musicVolume !== undefined ? Number(payload.musicVolume) : 0.08,
+      // Music & volume settings (honors optional Shorts Remix Ready zero-music export)
+      musicId: effectiveMusicId,
+      musicTrackUrl: effectiveMusicTrackUrl,
+      musicVolume: safeUploadMode === 'remix_ready' ? 0 : (payload.musicVolume !== undefined ? Number(payload.musicVolume) : 0.08),
+      uploadMode: safeUploadMode,
+      privacyStatus: safePrivacyStatus,
       callbackUrl: callbackUrl,
       threadId: threadId,
       sessionId: sessionId,

@@ -728,9 +728,9 @@ export default function BillingManagerView() {
                       value={p.designStudio?.level || 'basic'}
                       onChange={(e) => mutateConfig(c => { c.plans[pid].designStudio.level = e.target.value; })}
                     >
-                      <option value="basic">Basic (10 Voices)</option>
-                      <option value="standard">Standard (23 Voices)</option>
-                      <option value="pro">Pro (9,650+ Voices)</option>
+                      <option value="basic">Basic (679 Azure Neural + Core)</option>
+                      <option value="standard">Standard (3,000+ Hindi & Creators)</option>
+                      <option value="pro">Pro (23,800+ Full Studio)</option>
                     </select>
                   </div>
                   <div>
@@ -1272,7 +1272,7 @@ export default function BillingManagerView() {
                       type="number"
                       min="1"
                       className="admin-input"
-                      value={config.features.designStudio?.voiceTierCounts?.[tierKey] ?? (tierKey === 'basic' ? 10 : tierKey === 'standard' ? 23 : 9999)}
+                      value={config.features.designStudio?.voiceTierCounts?.[tierKey] ?? (tierKey === 'basic' ? 679 : tierKey === 'standard' ? 3000 : 23000)}
                       onChange={(e) => mutateConfig(c => {
                         if (!c.features.designStudio) c.features.designStudio = {};
                         if (!c.features.designStudio.voiceTierCounts) c.features.designStudio.voiceTierCounts = {};

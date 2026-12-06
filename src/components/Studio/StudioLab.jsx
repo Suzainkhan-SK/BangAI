@@ -27,7 +27,11 @@ import {
   X,
   Timer,
   AlertTriangle,
-  CheckCircle2
+  CheckCircle2,
+  Upload,
+  ShieldCheck,
+  Trash2,
+  Smartphone
 } from 'lucide-react';
 import { 
   VOICES as STATIC_VOICES, 
@@ -36,13 +40,22 @@ import {
   VOICE_CATEGORIES, 
   VOICE_LANGUAGES, 
   VOICE_ACCENTS, 
+  filterVoices,
   getAllVoices, 
   getVoiceById
 } from '../../data/voices';
 import { useVoiceCatalog } from '../../hooks/useVoiceCatalog';
+import { useDesignStudioCatalog, invalidateDesignStudioCatalog } from '../../hooks/useDesignStudioCatalog';
 import SubtitleLivePreview from './SubtitleLivePreview';
-import { SUBTITLE_STYLES, SUBTITLE_FONTS, SUBTITLE_POSITIONS } from '../../data/subtitleStyles';
-import { MUSIC_TRACKS as STATIC_MUSIC, MUSIC_MOODS, getMusicTrackById, resolveMusicId, PLAYABLE_TRACK_COUNT } from '../../data/musicTracks';
+import {
+  SUBTITLE_STYLES,
+  SUBTITLE_FONTS,
+  SUBTITLE_POSITIONS,
+  SUBTITLE_ANIMATIONS,
+  SLIDE_DIRECTIONS
+} from '../../data/subtitleStyles';
+import { normalizeSubtitleStyle, normalizeSubtitlePosition, normalizeHex6 } from '../../lib/json2videoSubtitles';
+import { MUSIC_TRACKS as STATIC_MUSIC, MUSIC_MOODS, getMusicTrackById, resolveMusicId, mergeMusicCatalog } from '../../data/musicTracks';
 import { audioEngine } from '../../audio/audioEngine';
 import { useBreakpoint } from '../../hooks/useMediaQuery';
 import { synthesizeVoicePreview, createPrimedAudio, playPrimedAudio } from '../../lib/voicePreview';
@@ -74,6 +87,10 @@ export default function StudioLab({
   onSelectMusic,
   musicVolume = 0.08,
   onMusicVolumeChange,
+  uploadMode = 'standard',
+  onUploadModeChange,
+  privacyStatus = 'public',
+  onPrivacyStatusChange,
   onApplySettingsToVideo,
   onClose
 }) {
@@ -88,20 +105,37 @@ export default function StudioLab({
   const subtitleUsedToday = Number(designEnt.subtitleUsedToday ?? activeUser?.designUsage?.subtitlePreviews ?? 0);
   const [voiceTtsError, setVoiceTtsError] = useState(null);
 
+  const {
+    allMusicTracks,
+    adminSubtitles,
+    allSubtitlePresets,
+    adminVoices,
+    capabilities,
+    reload: reloadDesignCatalog
+  } = useDesignStudioCatalog();
+
   const FREE_CORE_VOICE_IDS = useMemo(() => new Set([
     'adam', 'laura', 'liam', 'brian', 'george', 'daniel', 'lily', 'sarah', 'jessica', 'roger', 'aarav', 'priya',
-    'pNInz6obpgDQGcFmaJgB', 'FGY2WhTYpPnrIDTdsKH5', 'TX3LPaxmHKxFdv7VOQHJ', 'nPczCjzI2devNBz1zQrb',
-    'JBFqnCBsd6RMkjVDRZzb', 'onwK4e9ZLuTAKqWW03F9', 'pFZP5JQG7iQjIQuC4Bku', 'EXAVITQu4vr4xnSDxMaL',
-    'cgSgspJ2msm6clMCkdW9', 'CwhRBWXzGAHq8TQ4Fs17'
+    'hi-in-madhurneural', 'hi-in-swaraneural', 'en-us-arianeural', 'en-us-guyneural', 'en-us-jennyneural',
+    'pninz6obpgdqgcfmajgb', 'fgy2whtyppnridtdskh5', 'tx3lpaxmhkxfdv7voqhj', 'npczcjzi2devnbz1zqrb',
+    'jbfqncbsd6rmkjvdrzzb', 'onwk4e9zlutakqww03f9', 'pfzp5jqg7iqjiquc4bku', 'exavitqu4vr4xnsdxmal',
+    'cgsgspj2msm6clmckdw9', 'cwhrbwxzgahq8tq4fs17'
   ]), []);
 
   const getVoiceRequiredTier = (voice) => {
     if (!voice) return null;
-    if (voice.source === 'json2video') return designLevel === 'pro' ? null : 'Creator Pro';
+    if (voice.freeAllowed === false || voice.tier === 'vip') {
+      return capabilities?.hasPaidVoiceKey ? 'Creator Pro (VIP)' : 'Paid J2V Key';
+    }
     const idLower = String(voice.id || '').toLowerCase();
-    const elId = String(voice.elevenLabsId || '');
-    if (FREE_CORE_VOICE_IDS.has(idLower) || FREE_CORE_VOICE_IDS.has(elId)) return null;
-    return designLevel === 'basic' ? 'Starter' : null;
+    const elIdLower = String(voice.elevenLabsId || '').toLowerCase();
+    if (voice.provider === 'azure' || voice.tier === 'free' || FREE_CORE_VOICE_IDS.has(idLower) || FREE_CORE_VOICE_IDS.has(elIdLower)) {
+      return null;
+    }
+    if (voice.tier === 'starter') {
+      return designLevel === 'basic' ? 'Starter' : null;
+    }
+    return designLevel === 'pro' ? null : 'Creator Pro';
   };
 
   const [activeTab, setActiveTab] = useState(initialTab); // 'voices' | 'subtitles' | 'music'
@@ -168,8 +202,8 @@ export default function StudioLab({
   const [currentSubtitleSettings, setCurrentSubtitleSettings] = useState(() => {
     return subtitleSettings || {
       presetId: 'mrbeast-viral',
-      style: 'classic-progressive',
-      fontFamily: 'Montserrat',
+      style: 'pop',
+      fontFamily: 'Poppins',
       fontSize: 78,
       wordColor: '#FFE600',
       lineColor: '#FFFFFF',
@@ -177,7 +211,17 @@ export default function StudioLab({
       outlineWidth: 10,
       shadowColor: '#000000',
       boxColor: '',
-      position: 'mid-bottom-center',
+      animation: 'pop',
+      direction: 'up',
+      bold: true,
+      italic: false,
+      transform: 'uppercase',
+      activeWordBackground: '',
+      activeWordRadius: 8,
+      backgroundOpacity: 0,
+      backgroundPadding: 12,
+      backgroundRadius: 10,
+      position: 'bottom-center',
       allCaps: true,
       maxWordsPerLine: 3
     };
@@ -189,12 +233,27 @@ export default function StudioLab({
   const [subtitleRenderStatus, setSubtitleRenderStatus] = useState(null);
   const [subtitleVoiceId, setSubtitleVoiceId] = useState('adam'); // Voice used for subtitle render
 
-  // ─── 3. MUSIC STUDIO STATE ───────────────────────────────────────
-  const [musicTracks, setMusicTracks] = useState(STATIC_MUSIC);
+  // ─── 3. MUSIC STUDIO & BYOM STATE ─────────────────────────────────
+  const [searchMusicResults, setSearchMusicResults] = useState(null);
   const [musicSearchQuery, setMusicSearchQuery] = useState('');
   const [musicMoodFilter, setMusicMoodFilter] = useState('all');
   const [isSearchingMusic, setIsSearchingMusic] = useState(false);
   const [playingMusicId, setPlayingMusicId] = useState(null);
+  const [byomTitle, setByomTitle] = useState('');
+  const [byomMood, setByomMood] = useState('Custom Commercial');
+  const [byomAttested, setByomAttested] = useState(false);
+  const [byomUploading, setByomUploading] = useState(false);
+  const [byomError, setByomError] = useState(null);
+  const [byomSuccess, setByomSuccess] = useState(null);
+  const [currentUploadMode, setCurrentUploadMode] = useState(uploadMode === 'remix_ready' ? 'remix_ready' : 'standard');
+  const [currentPrivacyStatus, setCurrentPrivacyStatus] = useState(privacyStatus || 'public');
+  const byomFileInputRef = useRef(null);
+  const musicTracks = useMemo(() => {
+    if (Array.isArray(searchMusicResults)) {
+      return mergeMusicCatalog({ adminMusic: searchMusicResults, byomMusic: allMusicTracks.filter(t => t.source === 'byom') });
+    }
+    return allMusicTracks;
+  }, [searchMusicResults, allMusicTracks]);
   const [currentMusicVolume, setCurrentMusicVolume] = useState(() => {
     const v = Number(musicVolume);
     return isFinite(v) ? Math.max(0, Math.min(0.4, v)) : 0.08;
@@ -243,86 +302,26 @@ export default function StudioLab({
     };
   }, []);
 
-  // Fetch real ElevenLabs voices on mount
+  // Sync unified hero & admin voices (Zero direct ElevenLabs calls — 100% JSON2Video Catalog)
   useEffect(() => {
-    async function loadVoices() {
-      setIsLoadingVoices(true);
-      try {
-        const res = await fetch('/.netlify/functions/list-voices');
-        const data = await res.json();
-        if (data.voices && Array.isArray(data.voices) && data.voices.length > 0) {
-          // Merge API voices with our rich metadata
-          const merged = data.voices.map(apiV => {
-            const matchedStatic = STATIC_VOICES.find(sv => 
-              sv.elevenLabsId === apiV.voice_id || 
-              sv.name.toLowerCase() === apiV.name.toLowerCase()
-            );
-            return {
-              id: matchedStatic?.id || apiV.name.toLowerCase().replace(/[^a-z0-9]/g, '_'),
-              name: apiV.name,
-              elevenLabsId: apiV.voice_id,
-              gender: matchedStatic?.gender || apiV.gender || 'Unknown',
-              accent: matchedStatic?.accent || 'american',
-              flag: matchedStatic?.flag || apiV.accent || 'Global',
-              age: matchedStatic?.age || 'Middle-Aged',
-              category: matchedStatic?.category || 'conversational',
-              badge: matchedStatic?.badge || '',
-              tag: matchedStatic?.tag || apiV.category || 'Natural AI Voice',
-              tone: matchedStatic?.tone || apiV.description || 'Clear & Expressive',
-              previewUrl: apiV.preview_url || matchedStatic?.previewUrl || null,
-              sampleText: matchedStatic?.sampleText || 'Experience the future of viral AI short-form content creation.',
-              color: matchedStatic?.color || '#6366f1',
-              bestFor: matchedStatic?.bestFor || ['Shorts', 'Reels', 'TikTok', 'Storytelling']
-            };
-          });
-          // Also add any static voices that weren't in the API (custom Indian voices etc)
-          STATIC_VOICES.forEach(sv => {
-            if (!merged.find(m => m.elevenLabsId === sv.elevenLabsId && m.id === sv.id)) {
-              merged.push(sv);
-            }
-          });
-          setVoices(merged);
-        }
-      } catch (err) {
-        console.warn('Could not load live voices, using static catalog:', err.message);
-      } finally {
-        setIsLoadingVoices(false);
-      }
-    }
-    loadVoices();
-  }, []);
+    setVoices(getAllVoices());
+  }, [ready, adminVoices]);
 
-  // Filter voices with fast memoization
+  // Unified filtered voice list across Free (Azure + Core 22), Starter (3,000+ Hindi/Creators) & Pro (23,800+)
   const filteredVoices = useMemo(() => {
-    let sourceList = [];
-    if (voiceProviderFilter === 'elevenlabs') sourceList = voices && voices.length > 0 ? voices : STATIC_VOICES;
-    else if (voiceProviderFilter === 'json2video') sourceList = JSON2VIDEO_VOICES;
-    else sourceList = getAllVoices();
-
-    const q = voiceSearchQuery.trim().toLowerCase();
-
-    return sourceList.filter(v => {
-      if (voiceCategoryFilter !== 'all' && v.category !== voiceCategoryFilter) return false;
-      if (voiceGenderFilter !== 'all' && v.gender && v.gender.toLowerCase() !== voiceGenderFilter.toLowerCase()) return false;
-      if (voiceLanguageFilter !== 'all') {
-        const vLang = v.language || 'English';
-        if (vLang.toLowerCase() !== voiceLanguageFilter.toLowerCase()) return false;
-      }
-      if (voiceAccentFilter !== 'all') {
-        const vAcc = v.accent || '';
-        if (!vAcc.toLowerCase().includes(voiceAccentFilter.toLowerCase())) return false;
-      }
-      if (q) {
-        const matchName = v.name && v.name.toLowerCase().includes(q);
-        const matchId = (v.id && v.id.toLowerCase().includes(q)) || (v.elevenLabsId && v.elevenLabsId.toLowerCase().includes(q));
-        const matchDesc = v.description && v.description.toLowerCase().includes(q);
-        const matchTag = v.tag && v.tag.toLowerCase().includes(q);
-        const matchLang = v.language && v.language.toLowerCase().includes(q);
-        if (!matchName && !matchId && !matchDesc && !matchTag && !matchLang) return false;
-      }
-      return true;
+    const res = filterVoices({
+      provider: voiceProviderFilter,
+      category: voiceCategoryFilter,
+      language: voiceLanguageFilter,
+      accent: voiceAccentFilter,
+      gender: voiceGenderFilter,
+      search: voiceSearchQuery,
+      includeVip: Boolean(capabilities?.hasPaidVoiceKey),
+      limit: 25000,
+      offset: 0
     });
-  }, [voices, voiceProviderFilter, voiceCategoryFilter, voiceLanguageFilter, voiceAccentFilter, voiceGenderFilter, voiceSearchQuery, ready]);
+    return res.voices || [];
+  }, [voices, voiceProviderFilter, voiceCategoryFilter, voiceLanguageFilter, voiceAccentFilter, voiceGenderFilter, voiceSearchQuery, ready, adminVoices, capabilities?.hasPaidVoiceKey]);
 
   useEffect(() => {
     setVisibleVoiceCount(40);
@@ -359,19 +358,24 @@ export default function StudioLab({
     }
   };
 
-  // Synthesize real ElevenLabs TTS
+  // Synthesize voice sample reliably via JSON2Video Unified Engine (Azure Neural + ElevenLabs Library)
   const handleGenerateTts = async (e, voice) => {
     e.stopPropagation();
     if (generatingVoiceId) return;
 
-    const textToSpeak = customTtsText.trim() || voice.sampleText;
+    const defaultLine = /hindi|marathi|nepali/i.test(voice.language || '')
+      ? 'नमस्ते, यह बैंग एआई स्टूडियो की आवाज़ का एक लाइव सैंपल है।'
+      : 'Experience crystal-clear viral narration powered by Bang AI Studio.';
+    const textToSpeak = customTtsText.trim() || voice.sampleText || defaultLine;
+    const voiceKey = voice.provider === 'azure' ? voice.id : (voice.elevenLabsId || voice.id);
+    const cacheKey = `${voiceKey}_${currentVoiceSpeed}_${textToSpeak}`;
 
-    // Check cache
-    const cacheKey = `${voice.elevenLabsId || voice.id}_${textToSpeak}`;
     if (voiceAudioCache[cacheKey]) {
       if (voiceAudioRef.current) voiceAudioRef.current.pause();
       const cached = voiceAudioCache[cacheKey];
-      const audioSrc = typeof cached === 'string' && (cached.startsWith('http') || cached.startsWith('data:')) ? cached : `data:${cached.mimeType || 'audio/mpeg'};base64,${cached.audio || cached}`;
+      const audioSrc = typeof cached === 'string' && (cached.startsWith('http') || cached.startsWith('data:'))
+        ? cached
+        : `data:${cached.mimeType || 'video/mp4'};base64,${cached.audio || cached}`;
       const audio = voiceAudioRef.current || createPrimedAudio();
       voiceAudioRef.current = audio;
       setPlayingVoiceId(voice.id);
@@ -385,7 +389,6 @@ export default function StudioLab({
       return;
     }
 
-    // Prime audio synchronously during click
     setVoiceTtsError(null);
     const primedAudio = createPrimedAudio();
     voiceAudioRef.current = primedAudio;
@@ -393,10 +396,10 @@ export default function StudioLab({
 
     try {
       const audioSrc = await synthesizeVoicePreview({
-        voiceId: voice.elevenLabsId || voice.id,
+        voiceId: voiceKey,
         text: isEnforcedBilling ? textToSpeak.substring(0, maxPreviewChars) : textToSpeak,
         speed: currentVoiceSpeed,
-        provider: voice.source === 'json2video' ? 'json2video' : 'elevenlabs'
+        provider: voice.provider || (voice.elevenLabsId === '' && /^[a-z]{2,3}-[A-Z]{2,}/.test(voice.id) ? 'azure' : 'elevenlabs')
       });
 
       if (audioSrc) {
@@ -407,8 +410,8 @@ export default function StudioLab({
         };
         playPrimedAudio(primedAudio, audioSrc, {
           onEnded: () => setPlayingVoiceId(null),
-          onError: (e) => {
-            console.warn('Playback error:', e);
+          onError: (errPlay) => {
+            console.warn('Playback error:', errPlay);
             setPlayingVoiceId(null);
           }
         });
@@ -481,15 +484,18 @@ export default function StudioLab({
     audioEngine.setDuckingDb(next);
   };
 
-  // Search Jamendo API
+  // Search Openverse CC0 + Freesound CC0 + Admin Vault + BYOM
   const handleSearchMusic = async () => {
     if (!musicSearchQuery.trim()) return;
     setIsSearchingMusic(true);
     try {
-      const res = await fetch(`/.netlify/functions/search-music?q=${encodeURIComponent(musicSearchQuery)}&source=all`);
+      const token = getAuthToken();
+      const res = await fetch(`/.netlify/functions/search-music?q=${encodeURIComponent(musicSearchQuery)}&source=all`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {}
+      });
       const data = await res.json();
-      if (data.success && data.tracks) {
-        setMusicTracks(data.tracks);
+      if (data.success && Array.isArray(data.tracks)) {
+        setSearchMusicResults(data.tracks);
       }
     } catch (err) {
       console.warn('Music search failed:', err);
@@ -498,11 +504,155 @@ export default function StudioLab({
     }
   };
 
-  // Reset music to curated library
+  // Reset music to merged live Admin + BYOM + Studio catalog
   const handleResetMusicLibrary = () => {
-    setMusicTracks(STATIC_MUSIC);
+    setSearchMusicResults(null);
     setMusicSearchQuery('');
     setMusicMoodFilter('all');
+  };
+
+  // BYOM (Bring Your Own Music) Upload Handler (supports 30MB R2 Presign OR 4.2MB Day-1 Netlify Blobs)
+  const handleByomFileUpload = async (file) => {
+    if (!file) return;
+    setByomError(null);
+    setByomSuccess(null);
+    if (!byomAttested) {
+      setByomError('Please check the commercial rights / CC0 attestation checkbox before uploading.');
+      return;
+    }
+    const maxBytes = capabilities?.maxUploadBytes || Math.floor(4.2 * 1024 * 1024);
+    if (file.size > maxBytes) {
+      setByomError(`File ${(file.size / (1024 * 1024)).toFixed(2)}MB exceeds limit (${(maxBytes / (1024 * 1024)).toFixed(1)}MB).`);
+      return;
+    }
+    const token = getAuthToken();
+    if (!token) {
+      setByomError('Please sign in first to upload your own background music.');
+      return;
+    }
+
+    setByomUploading(true);
+    try {
+      // Measure duration cleanly on client
+      let measuredSec = 30;
+      try {
+        const objUrl = URL.createObjectURL(file);
+        measuredSec = await new Promise((resolve) => {
+          const aud = new Audio(objUrl);
+          aud.onloadedmetadata = () => {
+            URL.revokeObjectURL(objUrl);
+            resolve(Math.round(aud.duration || 30));
+          };
+          aud.onerror = () => { URL.revokeObjectURL(objUrl); resolve(30); };
+        });
+      } catch (_) {}
+
+      const cleanTitle = byomTitle.trim() || file.name.replace(/\.[^/.]+$/, '');
+      if (capabilities?.r2Configured) {
+        const presRes = await fetch('/.netlify/functions/upload-music', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({
+            action: 'presign',
+            name: cleanTitle,
+            filename: file.name,
+            mimeType: file.type || 'audio/mpeg',
+            fileSize: file.size,
+            durationSec: measuredSec,
+            mood: byomMood,
+            attestedRights: true
+          })
+        });
+        const presData = await presRes.json();
+        if (!presRes.ok || !presData.putUrl) throw new Error(presData.error || 'Failed to prepare upload');
+
+        const putRes = await fetch(presData.putUrl, {
+          method: 'PUT',
+          headers: { 'Content-Type': presData.contentType || file.type || 'audio/mpeg' },
+          body: file
+        });
+        if (!putRes.ok) throw new Error(`Direct upload failed (${putRes.status})`);
+
+        const confRes = await fetch('/.netlify/functions/upload-music', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ action: 'confirm', trackId: presData.trackId, durationSec: measuredSec })
+        });
+        const confData = await confRes.json();
+        if (!confRes.ok || !confData.success) throw new Error(confData.error || 'Failed to finalize upload');
+
+        await invalidateDesignStudioCatalog();
+        await reloadDesignCatalog();
+        if (onSelectMusic && confData.track?.id) onSelectMusic(confData.track.id, confData.track.audioUrl);
+        setByomSuccess(`Uploaded "${confData.track?.name}" to Cloud R2 & selected!`);
+      } else {
+        const audioBase64 = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || '').split(',')[1] || '');
+          reader.onerror = () => reject(new Error('Could not read audio file'));
+          reader.readAsDataURL(file);
+        });
+        const upRes = await fetch('/.netlify/functions/upload-music', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({
+            action: 'upload',
+            name: cleanTitle,
+            filename: file.name,
+            mimeType: file.type || 'audio/mpeg',
+            durationSec: measuredSec,
+            mood: byomMood,
+            attestedRights: true,
+            audioBase64
+          })
+        });
+        const upData = await upRes.json();
+        if (!upRes.ok || !upData.success) throw new Error(upData.error || 'Audio upload failed');
+
+        await invalidateDesignStudioCatalog();
+        await reloadDesignCatalog();
+        if (onSelectMusic && upData.track?.id) onSelectMusic(upData.track.id, upData.track.audioUrl);
+        setByomSuccess(`Uploaded "${upData.track?.name}" cleanly & activated!`);
+      }
+      setByomTitle('');
+      if (byomFileInputRef.current) byomFileInputRef.current.value = '';
+      setCurrentUploadMode('standard');
+      if (typeof onUploadModeChange === 'function') onUploadModeChange('standard');
+    } catch (err) {
+      setByomError(err.message || 'Failed to upload custom audio');
+    } finally {
+      setByomUploading(false);
+    }
+  };
+
+  const handleDeleteByomTrack = async (e, trackId) => {
+    e.stopPropagation();
+    const token = getAuthToken();
+    if (!token) return;
+    try {
+      const res = await fetch(`/.netlify/functions/upload-music?id=${encodeURIComponent(trackId)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (res.ok) {
+        if (selectedMusicId === trackId && onSelectMusic) onSelectMusic('mystery2', '');
+        await invalidateDesignStudioCatalog();
+        await reloadDesignCatalog();
+      }
+    } catch (_) {}
+  };
+
+  const handleToggleUploadMode = (mode) => {
+    setCurrentUploadMode(mode);
+    if (typeof onUploadModeChange === 'function') onUploadModeChange(mode);
+    if (mode === 'remix_ready') {
+      if (onSelectMusic) onSelectMusic('none', '');
+      const nextPrivacy = currentPrivacyStatus === 'public' ? 'unlisted' : currentPrivacyStatus;
+      setCurrentPrivacyStatus(nextPrivacy);
+      if (typeof onPrivacyStatusChange === 'function') onPrivacyStatusChange(nextPrivacy);
+    } else if (selectedMusicId === 'none') {
+      if (onSelectMusic) onSelectMusic('mystery2', '');
+    }
   };
 
   // Render Subtitle Preview via json2video
@@ -580,29 +730,53 @@ export default function StudioLab({
     }
   };
 
-  // Handle preset select
+  // Handle preset select (preserves all Zvid properties + defaults safely)
   const handleSelectSubtitlePreset = (preset) => {
+    const anim = normalizeSubtitleStyle(preset.animation || preset.style);
     const updated = {
       presetId: preset.id,
-      style: preset.style,
-      fontFamily: preset.fontFamily,
-      fontSize: preset.fontSize,
-      wordColor: preset.wordColor,
-      lineColor: preset.lineColor,
-      outlineColor: preset.outlineColor,
-      outlineWidth: preset.outlineWidth,
+      animation: anim,
+      style: anim,
+      direction: preset.direction || 'up',
+      fontFamily: preset.fontFamily || 'Poppins',
+      fontSize: preset.fontSize || 76,
+      bold: preset.bold !== false,
+      italic: Boolean(preset.italic),
+      transform: preset.transform || (preset.allCaps ? 'uppercase' : 'none'),
+      wordColor: preset.wordColor || '#FFE600',
+      activeWordBackground: preset.activeWordBackground || '',
+      activeWordRadius: preset.activeWordRadius ?? 8,
+      lineColor: preset.lineColor || '#FFFFFF',
+      outlineColor: preset.outlineColor || '#000000',
+      outlineWidth: preset.outlineWidth ?? 8,
       shadowColor: currentSubtitleSettings.shadowColor || '#000000',
       boxColor: preset.boxColor || '',
-      position: preset.position,
-      allCaps: preset.allCaps,
-      maxWordsPerLine: currentSubtitleSettings.maxWordsPerLine || 3
+      backgroundOpacity: preset.backgroundOpacity ?? (preset.boxColor ? 0.72 : 0),
+      backgroundPadding: preset.backgroundPadding ?? 12,
+      backgroundRadius: preset.backgroundRadius ?? 10,
+      position: normalizeSubtitlePosition(preset.position),
+      allCaps: preset.allCaps !== undefined ? Boolean(preset.allCaps) : (preset.transform === 'uppercase'),
+      maxWordsPerLine: preset.maxWordsPerLine || currentSubtitleSettings.maxWordsPerLine || 3
     };
     setCurrentSubtitleSettings(updated);
     if (typeof onSubtitleChange === 'function') onSubtitleChange(updated);
   };
 
   const handleUpdateSubtitleSetting = (key, value) => {
-    const updated = { ...currentSubtitleSettings, [key]: value };
+    let updated = { ...currentSubtitleSettings, [key]: value };
+    if (key === 'animation' || key === 'style') {
+      const anim = normalizeSubtitleStyle(value);
+      updated.animation = anim;
+      updated.style = anim;
+      if (anim === 'one-word') updated.maxWordsPerLine = 1;
+    } else if (key === 'allCaps') {
+      updated.transform = value ? 'uppercase' : 'none';
+    } else if (key === 'transform') {
+      updated.allCaps = value === 'uppercase';
+    } else if (key === 'boxColor') {
+      if (value && !(updated.backgroundOpacity > 0)) updated.backgroundOpacity = 0.72;
+      if (!value) updated.backgroundOpacity = 0;
+    }
     setCurrentSubtitleSettings(updated);
     if (typeof onSubtitleChange === 'function') onSubtitleChange(updated);
   };
@@ -612,15 +786,18 @@ export default function StudioLab({
     audioEngine.playSfx('success');
     if (typeof onApplySettingsToVideo === 'function') {
       const chosenVoice = voices.find(v => v.id === selectedVoiceId || v.elevenLabsId === selectedVoiceId) || getVoiceById(selectedVoiceId) || STATIC_VOICES[0];
-      const chosenMusic = musicTracks.find(m => m.id === selectedMusicId) || getMusicTrackById(selectedMusicId);
+      const chosenMusic = musicTracks.find(m => m.id === selectedMusicId) || getMusicTrackById(selectedMusicId, musicTracks);
+      const isAzure = chosenVoice?.provider === 'azure' || /^[a-z]{2,3}-[A-Z]{2,}-.*Neural$/i.test(chosenVoice?.id || '');
       onApplySettingsToVideo({
         voiceId: chosenVoice?.id || selectedVoiceId,
-        elevenLabsVoiceId: chosenVoice?.elevenLabsId || chosenVoice?.id || selectedVoiceId,
+        elevenLabsVoiceId: isAzure ? '' : (chosenVoice?.elevenLabsId || chosenVoice?.id || selectedVoiceId),
         voiceSpeed: currentVoiceSpeed,
         subtitleSettings: currentSubtitleSettings,
-        musicId: chosenMusic?.id || resolveMusicId(selectedMusicId),
-        musicTrackUrl: chosenMusic?.audioUrl || chosenMusic?.previewUrl || '',
-        musicVolume: currentMusicVolume
+        musicId: currentUploadMode === 'remix_ready' ? 'none' : (chosenMusic?.id || resolveMusicId(selectedMusicId, musicTracks)),
+        musicTrackUrl: currentUploadMode === 'remix_ready' ? '' : (chosenMusic?.audioUrl || chosenMusic?.previewUrl || ''),
+        musicVolume: currentMusicVolume,
+        uploadMode: currentUploadMode,
+        privacyStatus: currentPrivacyStatus
       });
     }
     if (typeof onClose === 'function') onClose();
@@ -778,7 +955,7 @@ export default function StudioLab({
                 </span>
               </div>
               <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '3px 0 0 0', lineHeight: 1.4 }}>
-                Audition 9,650+ voices, customize animated subtitles, and fine-tune background audio.
+                Audition 23,800+ unified voices, design 16 Zvid subtitle presets, and mix BYOM/CC0 audio.
               </p>
             </div>
           </div>
@@ -1009,7 +1186,7 @@ export default function StudioLab({
             className={isMobile ? 'rail' : undefined}
             style={{
               display: isMobile ? 'flex' : 'grid',
-              gridTemplateColumns: isMobile ? undefined : 'repeat(3, 1fr)',
+              gridTemplateColumns: isMobile ? undefined : 'repeat(4, 1fr)',
               gap: '8px',
               background: 'rgba(0, 0, 0, 0.3)',
               padding: '4px',
@@ -1085,7 +1262,7 @@ export default function StudioLab({
                 <Search size={14} color="var(--text-muted)" style={{ position: 'absolute', left: '12px' }} />
                 <input type="text" value={voiceSearchQuery}
                   onChange={(e) => setVoiceSearchQuery(e.target.value)}
-                  placeholder="Search 9,650+ voices by name, accent, tone, or ID..."
+                  placeholder="Search 23,800+ Azure Neural & Studio voices by name, language, accent, or ID..."
                   style={{
                     width: '100%', background: 'var(--bg-input)',
                     border: '1px solid var(--border-subtle)', borderRadius: '10px',
@@ -1156,7 +1333,7 @@ export default function StudioLab({
           ) : (isCatalogLoading && (voiceProviderFilter === 'json2video' || (voiceProviderFilter === 'all' && filteredVoices.length === 0))) ? (
             <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
               <Loader2 size={24} className="animate-spin" style={{ margin: '0 auto 10px' }} />
-              <div>Loading 9,650 premium voices…</div>
+              <div>Loading 23,800+ unified voices…</div>
             </div>
           ) : (catalogError && voiceProviderFilter === 'json2video' && filteredVoices.length === 0) ? (
             <div style={{ padding: '40px', textAlign: 'center', color: '#ef4444' }}>
@@ -1227,13 +1404,21 @@ export default function StudioLab({
                               }}>
                                 {voice.name}
                               </span>
-                              {voice.source === 'json2video' ? (
-                                <span style={{ fontSize: '8px', fontWeight: 800, padding: '1px 4px', borderRadius: '4px', background: 'rgba(245,158,11,0.15)', color: '#f59e0b', flexShrink: 0 }}>
-                                  💎 VIP
+                              {voice.provider === 'azure' ? (
+                                <span style={{ fontSize: '8px', fontWeight: 800, padding: '1px 4px', borderRadius: '4px', background: 'rgba(6,182,212,0.16)', color: '#22d3ee', flexShrink: 0 }}>
+                                  ☁️ Azure HD Free
+                                </span>
+                              ) : voice.tier === 'free' ? (
+                                <span style={{ fontSize: '8px', fontWeight: 800, padding: '1px 4px', borderRadius: '4px', background: 'rgba(16,185,129,0.16)', color: '#34d399', flexShrink: 0 }}>
+                                  ⚡ Free Core
+                                </span>
+                              ) : voice.tier === 'starter' ? (
+                                <span style={{ fontSize: '8px', fontWeight: 800, padding: '1px 4px', borderRadius: '4px', background: 'rgba(99,102,241,0.16)', color: '#a5b4fc', flexShrink: 0 }}>
+                                  🌟 Starter
                                 </span>
                               ) : (
-                                <span style={{ fontSize: '8px', fontWeight: 800, padding: '1px 4px', borderRadius: '4px', background: `${cardColor}18`, color: cardColor, flexShrink: 0 }}>
-                                  ⚡ Native
+                                <span style={{ fontSize: '8px', fontWeight: 800, padding: '1px 4px', borderRadius: '4px', background: 'rgba(245,158,11,0.15)', color: '#f59e0b', flexShrink: 0 }}>
+                                  💎 Pro
                                 </span>
                               )}
                               {requiredTier && (
@@ -1399,13 +1584,21 @@ export default function StudioLab({
                             }}>
                               {voice.name}
                             </span>
-                            {voice.source === 'json2video' ? (
-                              <span style={{ fontSize: '8.5px', fontWeight: 800, padding: '1px 5px', borderRadius: '4px', background: 'rgba(245,158,11,0.15)', color: '#f59e0b', flexShrink: 0 }}>
-                                💎 Premium
+                            {voice.provider === 'azure' ? (
+                              <span style={{ fontSize: '8.5px', fontWeight: 800, padding: '1px 5px', borderRadius: '4px', background: 'rgba(6,182,212,0.16)', color: '#22d3ee', flexShrink: 0 }}>
+                                ☁️ Azure HD
+                              </span>
+                            ) : voice.tier === 'free' ? (
+                              <span style={{ fontSize: '8.5px', fontWeight: 800, padding: '1px 5px', borderRadius: '4px', background: 'rgba(16,185,129,0.16)', color: '#34d399', flexShrink: 0 }}>
+                                ⚡ Free Core
+                              </span>
+                            ) : voice.tier === 'starter' ? (
+                              <span style={{ fontSize: '8.5px', fontWeight: 800, padding: '1px 5px', borderRadius: '4px', background: 'rgba(99,102,241,0.16)', color: '#a5b4fc', flexShrink: 0 }}>
+                                🌟 Starter
                               </span>
                             ) : (
-                              <span style={{ fontSize: '8.5px', fontWeight: 800, padding: '1px 5px', borderRadius: '4px', background: `${cardColor}18`, color: cardColor, flexShrink: 0 }}>
-                                ⚡ Native
+                              <span style={{ fontSize: '8.5px', fontWeight: 800, padding: '1px 5px', borderRadius: '4px', background: 'rgba(245,158,11,0.15)', color: '#f59e0b', flexShrink: 0 }}>
+                                💎 Pro
                               </span>
                             )}
                             {requiredTier && (
@@ -1648,14 +1841,34 @@ export default function StudioLab({
                   </div>
                 </div>
 
-                {/* Presets Grid */}
+                {/* 1. Zvid Viral Presets Grid */}
                 <div>
-                  <div style={{ fontSize: '11px', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '8px' }}>
-                    1. Select YouTuber Subtitle Preset:
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px', flexWrap: 'wrap', gap: '6px' }}>
+                    <span style={{ fontSize: '11px', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                      1. Choose Zvid Subtitle Preset ({allSubtitlePresets.length} Verified):
+                    </span>
+                    <div style={{ display: 'flex', gap: '6px' }}>
+                      <button
+                        type="button"
+                        onClick={() => setSubtitleCustomText('Watch how these animated Zvid subtitles boost your Shorts retention!')}
+                        style={{ fontSize: '10px', padding: '2px 8px', borderRadius: '6px', background: 'var(--bg-input)', color: 'var(--text-muted)', border: '1px solid var(--border-subtle)', cursor: 'pointer' }}
+                      >
+                        🇺🇸 English Sample
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSubtitleCustomText('ये एक AI ट्रिक आपके शॉर्ट्स को रातों-रात वायरल कर सकती है!')}
+                        style={{ fontSize: '10px', padding: '2px 8px', borderRadius: '6px', background: 'var(--bg-input)', color: 'var(--text-muted)', border: '1px solid var(--border-subtle)', cursor: 'pointer' }}
+                      >
+                        🇮🇳 Hindi Sample
+                      </button>
+                    </div>
                   </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(min(${isMobile ? 150 : 200}px, 100%), 1fr))`, gap: '8px' }}>
-                    {SUBTITLE_STYLES.map((preset) => {
+                  <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(min(${isMobile ? 150 : 185}px, 100%), 1fr))`, gap: '8px' }}>
+                    {allSubtitlePresets.map((preset) => {
                       const isActive = currentSubtitleSettings.presetId === preset.id;
+                      const accent = preset.wordColor || '#6366F1';
+                      const animLabel = normalizeSubtitleStyle(preset.animation || preset.style);
                       return (
                         <div
                           key={preset.id}
@@ -1665,45 +1878,51 @@ export default function StudioLab({
                             handleSelectSubtitlePreset(preset);
                           }}
                           style={{
-                            background: isActive ? `${preset.color}15` : 'var(--bg-input)',
-                            border: `1.5px solid ${isActive ? preset.color : 'var(--border-subtle)'}`,
-                            borderRadius: '12px', padding: '12px', cursor: 'pointer',
+                            background: isActive ? `${accent}15` : 'var(--bg-input)',
+                            border: `1.5px solid ${isActive ? accent : 'var(--border-subtle)'}`,
+                            borderRadius: '12px', padding: '10px', cursor: 'pointer',
                             display: 'flex', flexDirection: 'column', gap: '6px',
-                            boxShadow: isActive ? `0 0 16px ${preset.color}30` : 'none',
+                            boxShadow: isActive ? `0 0 16px ${accent}30` : 'none',
                             transition: 'all 0.15s ease',
                             touchAction: 'manipulation'
                           }}
                         >
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                              <span style={{ fontSize: '16px' }}>{preset.icon}</span>
-                              <span style={{ fontSize: '11.5px', fontWeight: 800, color: 'var(--text-primary)' }}>
-                                {preset.name}
-                              </span>
-                            </div>
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '4px' }}>
+                            <span style={{ fontSize: '11.5px', fontWeight: 800, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              {preset.name}
+                            </span>
                             <span style={{
-                              fontSize: '9px', fontWeight: 800, padding: '2px 5px', borderRadius: '5px',
-                              background: `${preset.color}25`, color: preset.color
+                              fontSize: '8.5px', fontWeight: 800, padding: '2px 5px', borderRadius: '5px',
+                              background: `${accent}25`, color: accent, flexShrink: 0, textTransform: 'uppercase'
                             }}>
-                              {preset.badge}
+                              {animLabel}
                             </span>
                           </div>
 
                           <div style={{
-                            background: '#09090b', borderRadius: '7px', padding: '6px 8px',
+                            background: preset.previewBg || '#09090b', borderRadius: '7px', padding: '7px 8px',
                             textAlign: 'center', border: '1px solid rgba(255,255,255,0.08)'
                           }}>
                             <span style={{
-                              fontFamily: preset.fontFamily,
-                              fontWeight: 900,
-                              fontSize: '10.5px',
-                              color: preset.wordColor,
-                              textTransform: preset.allCaps ? 'uppercase' : 'none',
-                              background: preset.boxColor ? `${preset.boxColor}90` : 'transparent',
-                              padding: preset.boxColor ? '2px 5px' : '0',
-                              borderRadius: '3px'
+                              fontFamily: `'${preset.fontFamily}', sans-serif`,
+                              fontWeight: preset.bold === false ? 600 : 900,
+                              fontStyle: preset.italic ? 'italic' : 'normal',
+                              fontSize: '11px',
+                              color: preset.lineColor || '#FFFFFF',
+                              textTransform: preset.transform || (preset.allCaps ? 'uppercase' : 'none'),
+                              background: preset.boxColor ? `${preset.boxColor}cc` : 'transparent',
+                              padding: preset.boxColor ? '2px 6px' : '0',
+                              borderRadius: '4px'
                             }}>
-                              {preset.samplePreview}
+                              THIS{' '}
+                              <span style={{
+                                color: accent,
+                                background: preset.activeWordBackground || 'transparent',
+                                padding: preset.activeWordBackground ? '1px 5px' : '0',
+                                borderRadius: preset.activeWordBackground ? '4px' : '0'
+                              }}>
+                                VIRAL
+                              </span>
                             </span>
                           </div>
 
@@ -1716,7 +1935,80 @@ export default function StudioLab({
                   </div>
                 </div>
 
-                {/* Typography Controls */}
+                {/* 2. Zvid Animation Engine (12 Supported Modes + Slide Direction) */}
+                <div style={{
+                  background: 'var(--bg-card)', borderRadius: '14px',
+                  padding: '14px', border: '1px solid var(--border-subtle)',
+                  display: 'flex', flexDirection: 'column', gap: '10px'
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+                    <div style={{ fontSize: '11px', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                      2. Zvid Kinetic Animation Engine (All 12 Modes):
+                    </div>
+                    <span style={{
+                      fontSize: '9.5px', fontWeight: 700, padding: '2px 8px', borderRadius: '99px',
+                      background: 'rgba(16,185,129,0.12)', color: '#34d399', border: '1px solid rgba(16,185,129,0.28)'
+                    }}>
+                      100% Supported by Zvid Renderer
+                    </span>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${isMobile ? '115px' : '125px'}, 1fr))`, gap: '6px' }}>
+                    {SUBTITLE_ANIMATIONS.map((anim) => {
+                      const curAnim = normalizeSubtitleStyle(currentSubtitleSettings.animation || currentSubtitleSettings.style);
+                      const isSel = curAnim === anim.id;
+                      return (
+                        <button
+                          key={anim.id}
+                          type="button"
+                          onClick={() => handleUpdateSubtitleSetting('animation', anim.id)}
+                          title={anim.desc}
+                          style={{
+                            padding: '7px 8px',
+                            borderRadius: '8px',
+                            border: `1.5px solid ${isSel ? '#f59e0b' : 'var(--border-subtle)'}`,
+                            background: isSel ? 'rgba(245,158,11,0.15)' : 'var(--bg-input)',
+                            color: isSel ? '#fbbf24' : 'var(--text-secondary)',
+                            cursor: 'pointer',
+                            textAlign: 'left',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '2px'
+                          }}
+                        >
+                          <span style={{ fontSize: '11px', fontWeight: 800 }}>{anim.name}</span>
+                          <span style={{ fontSize: '9px', opacity: 0.75 }}>{anim.badge}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {normalizeSubtitleStyle(currentSubtitleSettings.animation || currentSubtitleSettings.style) === 'slide' && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', paddingTop: '4px', flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)' }}>Slide Direction:</span>
+                      {SLIDE_DIRECTIONS.map((dir) => {
+                        const isDir = (currentSubtitleSettings.direction || 'up') === dir.id;
+                        return (
+                          <button
+                            key={dir.id}
+                            type="button"
+                            onClick={() => handleUpdateSubtitleSetting('direction', dir.id)}
+                            style={{
+                              padding: '4px 10px', borderRadius: '6px', fontSize: '11px', fontWeight: 700, cursor: 'pointer',
+                              background: isDir ? 'rgba(245,158,11,0.22)' : 'var(--bg-input)',
+                              border: `1px solid ${isDir ? '#f59e0b' : 'var(--border-subtle)'}`,
+                              color: isDir ? '#fbbf24' : 'var(--text-muted)'
+                            }}
+                          >
+                            {dir.icon} {dir.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* 3. Typography, Colors, Active Pill & Container Box */}
                 <div style={{
                   background: 'var(--bg-card)', borderRadius: '14px',
                   padding: '14px', border: '1px solid var(--border-subtle)',
@@ -1724,7 +2016,7 @@ export default function StudioLab({
                 }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
                     <div style={{ fontSize: '11px', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                      2. Fine-Tune Typography & Colors:
+                      3. Fine-Tune Typography, Pill Highlight & Stroke:
                     </div>
                     <span style={{
                       fontSize: '9.5px', fontWeight: 700, padding: '2px 7px', borderRadius: '99px',
@@ -1734,20 +2026,20 @@ export default function StudioLab({
                       {designLevel === 'pro'
                         ? 'PRO STUDIO UNLOCKED'
                         : designLevel === 'standard'
-                          ? 'STANDARD • Box/Shadow Pro+'
-                          : 'BASIC • Custom Tuning Starter+'}
+                          ? 'STANDARD • Custom Box Pro+'
+                          : 'BASIC • Zvid Presets Included'}
                     </span>
                   </div>
 
                   {/* Font Family, Size, Max Words */}
-                  <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr 1fr', gap: '10px' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1.4fr 1fr 0.8fr', gap: '10px' }}>
                     <div>
-                      <label style={{ fontSize: '10px', color: 'var(--text-muted)', display: 'block', marginBottom: '3px' }}>Font Family</label>
+                      <label style={{ fontSize: '10px', color: 'var(--text-muted)', display: 'block', marginBottom: '3px' }}>Zvid Verified Font Family</label>
                       <select value={currentSubtitleSettings.fontFamily}
                         onChange={(e) => handleUpdateSubtitleSetting('fontFamily', e.target.value)}
-                        style={{ width: '100%', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', borderRadius: '7px', padding: '5px 8px', color: 'var(--text-primary)', fontSize: '11px', outline: 'none' }}>
+                        style={{ width: '100%', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', borderRadius: '7px', padding: '6px 8px', color: 'var(--text-primary)', fontSize: '11px', outline: 'none' }}>
                         {SUBTITLE_FONTS.map(f => (
-                          <option key={f.id} value={f.family}>{f.name}</option>
+                          <option key={f.id} value={f.family} style={{ background: '#18181b', color: '#fff' }}>{f.name}</option>
                         ))}
                       </select>
                     </div>
@@ -1756,195 +2048,172 @@ export default function StudioLab({
                         <span>Font Size</span>
                         <span style={{ color: 'var(--text-primary)', fontWeight: 800 }}>{currentSubtitleSettings.fontSize}px</span>
                       </div>
-                      {isMobile ? (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                          <button
-                            type="button"
-                            onClick={() => handleUpdateSubtitleSetting('fontSize', Math.max(56, currentSubtitleSettings.fontSize - 2))}
-                            style={{
-                              width: '38px', height: '38px', borderRadius: '8px',
-                              background: 'var(--bg-input)', border: '1px solid var(--border-subtle)',
-                              color: 'var(--text-primary)', fontSize: '16px', fontWeight: 800,
-                              cursor: 'pointer', touchAction: 'manipulation',
-                              display: 'flex', alignItems: 'center', justifyContent: 'center'
-                            }}
-                          >
-                            −
-                          </button>
-                          <input type="range" min="56" max="100" step="2"
-                            value={currentSubtitleSettings.fontSize}
-                            onChange={(e) => handleUpdateSubtitleSetting('fontSize', parseInt(e.target.value))}
-                            style={{ flex: 1, accentColor: '#f59e0b', cursor: 'pointer', touchAction: 'pan-y' }} />
-                          <button
-                            type="button"
-                            onClick={() => handleUpdateSubtitleSetting('fontSize', Math.min(100, currentSubtitleSettings.fontSize + 2))}
-                            style={{
-                              width: '38px', height: '38px', borderRadius: '8px',
-                              background: 'var(--bg-input)', border: '1px solid var(--border-subtle)',
-                              color: 'var(--text-primary)', fontSize: '16px', fontWeight: 800,
-                              cursor: 'pointer', touchAction: 'manipulation',
-                              display: 'flex', alignItems: 'center', justifyContent: 'center'
-                            }}
-                          >
-                            +
-                          </button>
-                        </div>
-                      ) : (
-                        <input type="range" min="56" max="100" step="2"
-                          value={currentSubtitleSettings.fontSize}
-                          onChange={(e) => handleUpdateSubtitleSetting('fontSize', parseInt(e.target.value))}
-                          style={{ width: '100%', accentColor: '#f59e0b', cursor: 'pointer' }} />
-                      )}
+                      <input type="range" min="48" max="110" step="2"
+                        value={currentSubtitleSettings.fontSize}
+                        onChange={(e) => handleUpdateSubtitleSetting('fontSize', parseInt(e.target.value))}
+                        style={{ width: '100%', accentColor: '#f59e0b', cursor: 'pointer' }} />
                     </div>
                     <div>
                       <label style={{ fontSize: '10px', color: 'var(--text-muted)', display: 'block', marginBottom: '3px' }}>Max Words/Line</label>
                       <select value={currentSubtitleSettings.maxWordsPerLine || 3}
                         onChange={(e) => handleUpdateSubtitleSetting('maxWordsPerLine', parseInt(e.target.value))}
-                        style={{ width: '100%', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', borderRadius: '7px', padding: '5px 8px', color: 'var(--text-primary)', fontSize: '11px', outline: 'none' }}>
-                        {[1, 2, 3, 4, 5].map(n => (
-                          <option key={n} value={n}>{n} word{n > 1 ? 's' : ''}</option>
+                        style={{ width: '100%', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', borderRadius: '7px', padding: '6px 8px', color: 'var(--text-primary)', fontSize: '11px', outline: 'none' }}>
+                        {[1, 2, 3, 4, 5, 6].map(n => (
+                          <option key={n} value={n} style={{ background: '#18181b', color: '#fff' }}>{n} word{n > 1 ? 's' : ''}</option>
                         ))}
                       </select>
                     </div>
                   </div>
 
-                  {/* Color Pickers — 5 colors */}
-                  <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'repeat(2, 1fr)' : 'repeat(3, 1fr)', gap: '8px' }}>
-                    <ColorPicker label="Word Highlight" value={currentSubtitleSettings.wordColor} onChange={(v) => handleUpdateSubtitleSetting('wordColor', v)} />
-                    <ColorPicker label="Line Text" value={currentSubtitleSettings.lineColor} onChange={(v) => handleUpdateSubtitleSetting('lineColor', v)} />
-                    <ColorPicker label="Outline" value={currentSubtitleSettings.outlineColor} onChange={(v) => handleUpdateSubtitleSetting('outlineColor', v)} />
-                    <ColorPicker label="Shadow" value={currentSubtitleSettings.shadowColor || '#000000'} onChange={(v) => handleUpdateSubtitleSetting('shadowColor', v)} />
-                    <ColorPicker label="Box Background" value={currentSubtitleSettings.boxColor} onChange={(v) => handleUpdateSubtitleSetting('boxColor', v)} />
+                  {/* Bold / Italic / Case Transform Row */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                    <button type="button"
+                      onClick={() => handleUpdateSubtitleSetting('bold', currentSubtitleSettings.bold === false)}
+                      style={{
+                        padding: '5px 11px', borderRadius: '7px', fontSize: '11px', fontWeight: 900, cursor: 'pointer',
+                        background: currentSubtitleSettings.bold !== false ? 'rgba(245,158,11,0.2)' : 'var(--bg-input)',
+                        border: `1px solid ${currentSubtitleSettings.bold !== false ? '#f59e0b' : 'var(--border-subtle)'}`,
+                        color: currentSubtitleSettings.bold !== false ? '#fbbf24' : 'var(--text-muted)'
+                      }}>
+                      B Bold
+                    </button>
+                    <button type="button"
+                      onClick={() => handleUpdateSubtitleSetting('italic', !currentSubtitleSettings.italic)}
+                      style={{
+                        padding: '5px 11px', borderRadius: '7px', fontSize: '11px', fontWeight: 700, fontStyle: 'italic', cursor: 'pointer',
+                        background: currentSubtitleSettings.italic ? 'rgba(245,158,11,0.2)' : 'var(--bg-input)',
+                        border: `1px solid ${currentSubtitleSettings.italic ? '#f59e0b' : 'var(--border-subtle)'}`,
+                        color: currentSubtitleSettings.italic ? '#fbbf24' : 'var(--text-muted)'
+                      }}>
+                      I Italic
+                    </button>
+                    {[
+                      { id: 'uppercase', label: 'UPPERCASE' },
+                      { id: 'capitalize', label: 'Title Case' },
+                      { id: 'none', label: 'Natural / Hindi' }
+                    ].map(tr => {
+                      const curT = currentSubtitleSettings.transform || (currentSubtitleSettings.allCaps ? 'uppercase' : 'none');
+                      const isT = curT === tr.id;
+                      return (
+                        <button key={tr.id} type="button"
+                          onClick={() => handleUpdateSubtitleSetting('transform', tr.id)}
+                          style={{
+                            padding: '5px 10px', borderRadius: '7px', fontSize: '10.5px', fontWeight: 700, cursor: 'pointer',
+                            background: isT ? 'rgba(99,102,241,0.2)' : 'var(--bg-input)',
+                            border: `1px solid ${isT ? '#6366f1' : 'var(--border-subtle)'}`,
+                            color: isT ? '#a5b4fc' : 'var(--text-muted)'
+                          }}>
+                          {tr.label}
+                        </button>
+                      );
+                    })}
                   </div>
 
-                  {/* Outline Width */}
+                  {/* Color Pickers + Optional Highlight / Box Clear Controls */}
+                  <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'repeat(2, 1fr)' : 'repeat(3, 1fr)', gap: '8px' }}>
+                    <ColorPicker label="Active Word Color" value={currentSubtitleSettings.wordColor} onChange={(v) => handleUpdateSubtitleSetting('wordColor', v)} />
+                    <ColorPicker label="Line Text Color" value={currentSubtitleSettings.lineColor} onChange={(v) => handleUpdateSubtitleSetting('lineColor', v)} />
+                    <ColorPicker label="Stroke Outline" value={currentSubtitleSettings.outlineColor} onChange={(v) => handleUpdateSubtitleSetting('outlineColor', v)} />
+                  </div>
+
+                  {/* Optional Active-Word Highlight Pill & Container Box */}
+                  <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: '10px', background: 'var(--bg-input)', padding: '10px', borderRadius: '10px', border: '1px solid var(--border-subtle)' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-secondary)' }}>Active Word Pill Highlight</span>
+                        {currentSubtitleSettings.activeWordBackground && (
+                          <button type="button" onClick={() => handleUpdateSubtitleSetting('activeWordBackground', '')}
+                            style={{ fontSize: '9.5px', color: '#f87171', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 700 }}>Clear</button>
+                        )}
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <input type="color"
+                          value={normalizeHex6(currentSubtitleSettings.activeWordBackground, '#16A34A')}
+                          onChange={(e) => handleUpdateSubtitleSetting('activeWordBackground', e.target.value)}
+                          style={{ width: 28, height: 24, border: 'none', borderRadius: 5, cursor: 'pointer', background: 'transparent' }} />
+                        <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
+                          {currentSubtitleSettings.activeWordBackground ? `On (${currentSubtitleSettings.activeWordBackground})` : 'Off (pick color to enable)'}
+                        </span>
+                      </div>
+                      {currentSubtitleSettings.activeWordBackground && (
+                        <div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9.5px', color: 'var(--text-muted)' }}>
+                            <span>Pill Radius</span><span>{currentSubtitleSettings.activeWordRadius ?? 8}px</span>
+                          </div>
+                          <input type="range" min="0" max="24" step="1"
+                            value={currentSubtitleSettings.activeWordRadius ?? 8}
+                            onChange={(e) => handleUpdateSubtitleSetting('activeWordRadius', parseInt(e.target.value, 10))}
+                            style={{ width: '100%', accentColor: '#10b981' }} />
+                        </div>
+                      )}
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-secondary)' }}>Caption Box Background</span>
+                        {currentSubtitleSettings.boxColor && (
+                          <button type="button" onClick={() => handleUpdateSubtitleSetting('boxColor', '')}
+                            style={{ fontSize: '9.5px', color: '#f87171', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 700 }}>Clear</button>
+                        )}
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <input type="color"
+                          value={normalizeHex6(currentSubtitleSettings.boxColor, '#000000')}
+                          onChange={(e) => handleUpdateSubtitleSetting('boxColor', e.target.value)}
+                          style={{ width: 28, height: 24, border: 'none', borderRadius: 5, cursor: 'pointer', background: 'transparent' }} />
+                        <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
+                          {currentSubtitleSettings.boxColor ? `Opacity ${Math.round((currentSubtitleSettings.backgroundOpacity ?? 0.72) * 100)}%` : 'Transparent'}
+                        </span>
+                      </div>
+                      {currentSubtitleSettings.boxColor && (
+                        <input type="range" min="0.1" max="1" step="0.05"
+                          value={currentSubtitleSettings.backgroundOpacity ?? 0.72}
+                          onChange={(e) => handleUpdateSubtitleSetting('backgroundOpacity', parseFloat(e.target.value))}
+                          style={{ width: '100%', accentColor: '#f59e0b' }} />
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Stroke Width */}
                   <div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10px', color: 'var(--text-muted)', marginBottom: '3px' }}>
-                      <span>Outline Width</span>
+                      <span>Stroke Thickness</span>
                       <span style={{ color: 'var(--text-primary)', fontWeight: 700 }}>{currentSubtitleSettings.outlineWidth}px</span>
                     </div>
-                    {isMobile ? (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <button
-                          type="button"
-                          onClick={() => handleUpdateSubtitleSetting('outlineWidth', Math.max(0, currentSubtitleSettings.outlineWidth - 2))}
-                          style={{
-                            width: '38px', height: '38px', borderRadius: '8px',
-                            background: 'var(--bg-input)', border: '1px solid var(--border-subtle)',
-                            color: 'var(--text-primary)', fontSize: '16px', fontWeight: 800,
-                            cursor: 'pointer', touchAction: 'manipulation',
-                            display: 'flex', alignItems: 'center', justifyContent: 'center'
-                          }}
-                        >
-                          −
-                        </button>
-                        <input type="range" min="0" max="20" step="2"
-                          value={currentSubtitleSettings.outlineWidth}
-                          onChange={(e) => handleUpdateSubtitleSetting('outlineWidth', parseInt(e.target.value))}
-                          style={{ flex: 1, accentColor: '#f59e0b', cursor: 'pointer', touchAction: 'pan-y' }} />
-                        <button
-                          type="button"
-                          onClick={() => handleUpdateSubtitleSetting('outlineWidth', Math.min(20, currentSubtitleSettings.outlineWidth + 2))}
-                          style={{
-                            width: '38px', height: '38px', borderRadius: '8px',
-                            background: 'var(--bg-input)', border: '1px solid var(--border-subtle)',
-                            color: 'var(--text-primary)', fontSize: '16px', fontWeight: 800,
-                            cursor: 'pointer', touchAction: 'manipulation',
-                            display: 'flex', alignItems: 'center', justifyContent: 'center'
-                          }}
-                        >
-                          +
-                        </button>
-                      </div>
-                    ) : (
-                      <input type="range" min="0" max="20" step="2"
-                        value={currentSubtitleSettings.outlineWidth}
-                        onChange={(e) => handleUpdateSubtitleSetting('outlineWidth', parseInt(e.target.value))}
-                        style={{ width: '100%', accentColor: '#f59e0b', cursor: 'pointer' }} />
-                    )}
+                    <input type="range" min="0" max="20" step="1"
+                      value={currentSubtitleSettings.outlineWidth}
+                      onChange={(e) => handleUpdateSubtitleSetting('outlineWidth', parseInt(e.target.value))}
+                      style={{ width: '100%', accentColor: '#f59e0b', cursor: 'pointer' }} />
                   </div>
 
-                  {/* Shadow Offset (0 = off) */}
+                  {/* 9-Grid Zvid Position Matrix */}
                   <div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10px', color: 'var(--text-muted)', marginBottom: '3px' }}>
-                      <span>Shadow Offset (0 = off)</span>
-                      <span style={{ color: 'var(--text-primary)', fontWeight: 700 }}>{Number(currentSubtitleSettings.shadowOffset) || 0}px</span>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                      <label style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)' }}>4. 9-Grid Screen Position (Zvid Native)</label>
+                      <span style={{ fontSize: '10px', fontWeight: 800, color: '#fbbf24' }}>{normalizeSubtitlePosition(currentSubtitleSettings.position)}</span>
                     </div>
-                    {isMobile ? (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <button
-                          type="button"
-                          onClick={() => handleUpdateSubtitleSetting('shadowOffset', Math.max(0, (Number(currentSubtitleSettings.shadowOffset) || 0) - 1))}
-                          style={{
-                            width: '38px', height: '38px', borderRadius: '8px',
-                            background: 'var(--bg-input)', border: '1px solid var(--border-subtle)',
-                            color: 'var(--text-primary)', fontSize: '16px', fontWeight: 800,
-                            cursor: 'pointer', touchAction: 'manipulation',
-                            display: 'flex', alignItems: 'center', justifyContent: 'center'
-                          }}
-                        >
-                          −
-                        </button>
-                        <input type="range" min="0" max="12" step="1"
-                          value={Number(currentSubtitleSettings.shadowOffset) || 0}
-                          onChange={(e) => handleUpdateSubtitleSetting('shadowOffset', parseInt(e.target.value, 10))}
-                          style={{ flex: 1, accentColor: '#f59e0b', cursor: 'pointer', touchAction: 'pan-y' }} />
-                        <button
-                          type="button"
-                          onClick={() => handleUpdateSubtitleSetting('shadowOffset', Math.min(12, (Number(currentSubtitleSettings.shadowOffset) || 0) + 1))}
-                          style={{
-                            width: '38px', height: '38px', borderRadius: '8px',
-                            background: 'var(--bg-input)', border: '1px solid var(--border-subtle)',
-                            color: 'var(--text-primary)', fontSize: '16px', fontWeight: 800,
-                            cursor: 'pointer', touchAction: 'manipulation',
-                            display: 'flex', alignItems: 'center', justifyContent: 'center'
-                          }}
-                        >
-                          +
-                        </button>
-                      </div>
-                    ) : (
-                      <input type="range" min="0" max="12" step="1"
-                        value={Number(currentSubtitleSettings.shadowOffset) || 0}
-                        onChange={(e) => handleUpdateSubtitleSetting('shadowOffset', parseInt(e.target.value, 10))}
-                        style={{ width: '100%', accentColor: '#f59e0b', cursor: 'pointer' }} />
-                    )}
-                  </div>
-
-                  {/* Position + All-Caps Toggle */}
-                  <div style={{ display: 'flex', gap: '12px', alignItems: 'flex-end', flexWrap: 'wrap' }}>
-                    <div style={{ flex: '1 1 200px', minWidth: 0 }}>
-                      <label style={{ fontSize: '10px', color: 'var(--text-muted)', display: 'block', marginBottom: '3px' }}>Screen Position</label>
-                      <div style={{ display: 'flex', gap: '6px' }}>
-                        {SUBTITLE_POSITIONS.map(pos => (
-                          <button key={pos.id} type="button"
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '5px' }}>
+                      {SUBTITLE_POSITIONS.map(pos => {
+                        const isPos = normalizeSubtitlePosition(currentSubtitleSettings.position) === pos.value;
+                        return (
+                          <button
+                            key={pos.id}
+                            type="button"
                             onClick={() => handleUpdateSubtitleSetting('position', pos.value)}
                             style={{
-                              flex: 1, padding: '5px 10px', fontSize: '10px', fontWeight: 700,
-                              background: currentSubtitleSettings.position === pos.value ? 'rgba(245,158,11,0.2)' : 'var(--bg-input)',
-                              border: `1.5px solid ${currentSubtitleSettings.position === pos.value ? '#f59e0b' : 'var(--border-subtle)'}`,
-                              borderRadius: '7px',
-                              color: currentSubtitleSettings.position === pos.value ? '#f59e0b' : 'var(--text-muted)',
-                              cursor: 'pointer', touchAction: 'manipulation'
-                            }}>
-                            {pos.name}
+                              padding: '7px 6px', fontSize: '10px', fontWeight: 700, borderRadius: '7px', cursor: 'pointer',
+                              background: isPos ? 'rgba(245,158,11,0.22)' : 'var(--bg-input)',
+                              border: `1.5px solid ${isPos ? '#f59e0b' : 'var(--border-subtle)'}`,
+                              color: isPos ? '#fbbf24' : 'var(--text-muted)',
+                              display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px'
+                            }}
+                          >
+                            <span>{pos.id.replace('-', ' ')}</span>
+                            {pos.recommended && <span style={{ fontSize: '8px', color: '#34d399' }}>★</span>}
                           </button>
-                        ))}
-                      </div>
+                        );
+                      })}
                     </div>
-
-                    {/* All-Caps Toggle */}
-                    <button type="button"
-                      onClick={() => handleUpdateSubtitleSetting('allCaps', !currentSubtitleSettings.allCaps)}
-                      style={{
-                        padding: '5px 14px', borderRadius: '7px', fontSize: '11px', fontWeight: 800,
-                        background: currentSubtitleSettings.allCaps ? 'rgba(245,158,11,0.2)' : 'var(--bg-input)',
-                        border: `1.5px solid ${currentSubtitleSettings.allCaps ? '#f59e0b' : 'var(--border-subtle)'}`,
-                        color: currentSubtitleSettings.allCaps ? '#f59e0b' : 'var(--text-muted)',
-                        cursor: 'pointer', whiteSpace: 'nowrap', touchAction: 'manipulation'
-                      }}>
-                      {currentSubtitleSettings.allCaps ? 'ALL CAPS ON' : 'All Caps Off'}
-                    </button>
                   </div>
                 </div>
 
@@ -2106,9 +2375,148 @@ export default function StudioLab({
         </div>
       )}
 
-      {/* ═══ TAB 3: BACKGROUND MUSIC LIBRARY ═════════════════════════ */}
+      {/* ═══ TAB 3: BACKGROUND MUSIC, BYOM & SHORTS REMIX ═════════════ */}
       {activeTab === 'music' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+          {/* Row A: Dual Workflow Cards — Upload Mode + Bring Your Own Music */}
+          <div style={{
+            display: 'grid',
+            gridTemplateColumns: isMobile ? '1fr' : '1fr 1.2fr',
+            gap: '12px'
+          }}>
+            {/* Card 1: Standard Auto-BGM vs YouTube Shorts Remix Ready */}
+            <div style={{
+              background: 'var(--bg-card)', borderRadius: '14px',
+              padding: '14px 16px', border: '1px solid var(--border-subtle)',
+              display: 'flex', flexDirection: 'column', gap: '10px'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                <span style={{ fontSize: '11.5px', fontWeight: 800, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <Smartphone size={14} color="#f43f5e" />
+                  YouTube Upload Audio Mode
+                </span>
+                <span style={{ fontSize: '9.5px', fontWeight: 700, padding: '2px 7px', borderRadius: '99px', background: 'rgba(244,63,94,0.14)', color: '#fb7185' }}>
+                  Optional Mode
+                </span>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+                <button type="button" onClick={() => handleToggleUploadMode('standard')}
+                  style={{
+                    padding: '8px 10px', borderRadius: '9px', cursor: 'pointer', textAlign: 'left',
+                    border: `1.5px solid ${currentUploadMode === 'standard' ? '#06b6d4' : 'var(--border-subtle)'}`,
+                    background: currentUploadMode === 'standard' ? 'rgba(6,182,212,0.12)' : 'var(--bg-input)'
+                  }}>
+                  <div style={{ fontSize: '11px', fontWeight: 800, color: currentUploadMode === 'standard' ? '#22d3ee' : 'var(--text-primary)' }}>
+                    Full Auto BGM + Public
+                  </div>
+                  <div style={{ fontSize: '9.5px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                    Baked BGM & immediate publish
+                  </div>
+                </button>
+                <button type="button" onClick={() => handleToggleUploadMode('remix_ready')}
+                  style={{
+                    padding: '8px 10px', borderRadius: '9px', cursor: 'pointer', textAlign: 'left',
+                    border: `1.5px solid ${currentUploadMode === 'remix_ready' ? '#f43f5e' : 'var(--border-subtle)'}`,
+                    background: currentUploadMode === 'remix_ready' ? 'rgba(244,63,94,0.14)' : 'var(--bg-input)'
+                  }}>
+                  <div style={{ fontSize: '11px', fontWeight: 800, color: currentUploadMode === 'remix_ready' ? '#fb7185' : 'var(--text-primary)' }}>
+                    Shorts Remix Ready
+                  </div>
+                  <div style={{ fontSize: '9.5px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                    Voiceover-only draft for YT Sound
+                  </div>
+                </button>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)' }}>Upload Privacy:</span>
+                {['public', 'unlisted', 'private'].map(priv => (
+                  <button key={priv} type="button"
+                    onClick={() => {
+                      setCurrentPrivacyStatus(priv);
+                      if (typeof onPrivacyStatusChange === 'function') onPrivacyStatusChange(priv);
+                    }}
+                    style={{
+                      padding: '3px 9px', borderRadius: '6px', fontSize: '10px', fontWeight: 700, cursor: 'pointer', textTransform: 'capitalize',
+                      background: currentPrivacyStatus === priv ? 'rgba(99,102,241,0.22)' : 'var(--bg-input)',
+                      border: `1px solid ${currentPrivacyStatus === priv ? '#6366f1' : 'var(--border-subtle)'}`,
+                      color: currentPrivacyStatus === priv ? '#a5b4fc' : 'var(--text-muted)'
+                    }}>
+                    {priv}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Card 2: Bring Your Own Background Music (BYOM) */}
+            <div style={{
+              background: 'var(--bg-card)', borderRadius: '14px',
+              padding: '14px 16px', border: '1px solid var(--border-subtle)',
+              display: 'flex', flexDirection: 'column', gap: '8px'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px' }}>
+                <span style={{ fontSize: '11.5px', fontWeight: 800, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <Upload size={14} color="#10b981" />
+                  Bring Your Own Music (BYOM)
+                </span>
+                <span style={{ fontSize: '9.5px', fontWeight: 700, padding: '2px 7px', borderRadius: '99px', background: 'rgba(16,185,129,0.12)', color: '#34d399' }}>
+                  {capabilities?.r2Configured ? 'Cloudflare R2 (Up to 30MB)' : 'Direct Storage (Up to 4.2MB)'}
+                </span>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1.2fr 0.8fr', gap: '8px' }}>
+                <input type="text" value={byomTitle} onChange={(e) => setByomTitle(e.target.value)}
+                  placeholder="Optional track title (e.g. Dark Lo-Fi Beat)"
+                  style={{
+                    background: 'var(--bg-input)', border: '1px solid var(--border-subtle)',
+                    borderRadius: '8px', padding: '6px 10px', color: 'var(--text-primary)', fontSize: '11.5px', outline: 'none'
+                  }} />
+                <select value={byomMood} onChange={(e) => setByomMood(e.target.value)}
+                  style={{
+                    background: 'var(--bg-input)', border: '1px solid var(--border-subtle)',
+                    borderRadius: '8px', padding: '6px 10px', color: 'var(--text-primary)', fontSize: '11.5px', outline: 'none'
+                  }}>
+                  <option value="Custom Commercial" style={{ background: '#18181b' }}>Custom Commercial</option>
+                  <option value="Epic & Cinematic" style={{ background: '#18181b' }}>Epic & Cinematic</option>
+                  <option value="Dark & Mystery" style={{ background: '#18181b' }}>Dark & Mystery</option>
+                  <option value="Chill & Lo-Fi" style={{ background: '#18181b' }}>Chill & Lo-Fi</option>
+                  <option value="Upbeat Shorts" style={{ background: '#18181b' }}>Upbeat Shorts</option>
+                </select>
+              </div>
+
+              <label style={{ display: 'flex', alignItems: 'center', gap: '7px', fontSize: '10.5px', color: 'var(--text-secondary)', cursor: 'pointer' }}>
+                <input type="checkbox" checked={byomAttested} onChange={(e) => setByomAttested(e.target.checked)} />
+                <span>I confirm I hold commercial usage rights or a CC0 license for this audio.</span>
+              </label>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <input ref={byomFileInputRef} type="file" accept=".mp3,.wav,.m4a,.aac,.ogg,.flac,audio/*"
+                  style={{ display: 'none' }}
+                  onChange={(e) => handleByomFileUpload(e.target.files?.[0])} />
+                <button type="button"
+                  onClick={() => {
+                    if (!byomAttested) {
+                      setByomError('Check the commercial rights confirmation box above first.');
+                      return;
+                    }
+                    byomFileInputRef.current?.click();
+                  }}
+                  disabled={byomUploading}
+                  style={{
+                    padding: '7px 14px', borderRadius: '8px', border: 'none', cursor: byomUploading ? 'not-allowed' : 'pointer',
+                    background: 'linear-gradient(135deg, #10b981, #059669)', color: '#fff',
+                    fontSize: '11.5px', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '6px'
+                  }}>
+                  {byomUploading ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} />}
+                  <span>{byomUploading ? 'Uploading & Validating Audio...' : 'Upload Audio Track'}</span>
+                </button>
+                <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>MP3, WAV, M4A, OGG — auto-loops cleanly in Zvid</span>
+              </div>
+
+              {byomError && <div style={{ fontSize: '10.5px', color: '#f87171', fontWeight: 600 }}>⚠️ {byomError}</div>}
+              {byomSuccess && <div style={{ fontSize: '10.5px', color: '#34d399', fontWeight: 600 }}>✅ {byomSuccess}</div>}
+            </div>
+          </div>
+
           {/* Search, Mood Filter, Volume Controls */}
           <div style={{
             background: 'var(--bg-card)', borderRadius: '14px',
@@ -2122,7 +2530,7 @@ export default function StudioLab({
                 <input type="text" value={musicSearchQuery}
                   onChange={(e) => setMusicSearchQuery(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && handleSearchMusic()}
-                  placeholder="Search Jamendo & archive.org (e.g. epic, dark, lofi)..."
+                  placeholder="Search Openverse CC0, Freesound & Admin Vault (e.g. ambient, epic, dark)..."
                   style={{
                     width: '100%', background: 'var(--bg-input)',
                     border: '1px solid var(--border-subtle)', borderRadius: '10px',
@@ -2368,14 +2776,14 @@ export default function StudioLab({
                     onTouchStartCapture={handleTouchStartCapture}
                     onClick={(e) => {
                       if (isTouchScrollGesture(e)) return;
-                      onSelectMusic(track.id);
+                      onSelectMusic(track.id, track.audioUrl || '');
                     }}
                     style={{
                       background: isSelected ? 'var(--bg-card-hover)' : 'var(--bg-card)',
-                      border: `1.5px solid ${isSelected ? track.color : 'var(--border-subtle)'}`,
+                      border: `1.5px solid ${isSelected ? (track.color || '#6366F1') : 'var(--border-subtle)'}`,
                       borderRadius: '12px', padding: '10px 12px', cursor: 'pointer',
                       display: 'flex', flexDirection: 'column', gap: '6px',
-                      boxShadow: isSelected ? `0 0 14px ${track.color}30` : 'none',
+                      boxShadow: isSelected ? `0 0 14px ${(track.color || '#6366F1')}30` : 'none',
                       transition: 'all 0.15s ease',
                       touchAction: 'manipulation'
                     }}>
@@ -2388,9 +2796,9 @@ export default function StudioLab({
                           }}
                           style={{
                             width: '40px', height: '40px', borderRadius: '10px',
-                            background: isPlayingThis ? track.color : 'var(--bg-input)',
+                            background: isPlayingThis ? (track.color || '#6366F1') : 'var(--bg-input)',
                             color: isPlayingThis ? '#fff' : 'var(--text-primary)',
-                            border: `1px solid ${isPlayingThis ? track.color : 'var(--border-subtle)'}`,
+                            border: `1px solid ${isPlayingThis ? (track.color || '#6366F1') : 'var(--border-subtle)'}`,
                             display: 'flex', alignItems: 'center', justifyContent: 'center',
                             cursor: 'pointer', transition: 'all 0.15s ease', flexShrink: 0,
                             touchAction: 'manipulation'
@@ -2408,17 +2816,25 @@ export default function StudioLab({
                             fontSize: '10.5px', color: 'var(--text-muted)',
                             whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'
                           }}>
-                            {track.artist} • {track.genre}
+                            {track.artist || 'BangAI Vault'} • {track.license || track.genre}
                           </div>
                         </div>
                       </div>
 
+                      {track.source === 'byom' && (
+                        <button type="button" onClick={(e) => handleDeleteByomTrack(e, track.id)}
+                          title="Delete uploaded track"
+                          style={{ background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.28)', color: '#f87171', borderRadius: '6px', padding: '4px 6px', cursor: 'pointer' }}>
+                          <Trash2 size={11} />
+                        </button>
+                      )}
+
                       {/* Explicit Selection Indicator */}
                       <div style={{
                         padding: '3px 8px', borderRadius: '6px',
-                        background: isSelected ? track.color : 'var(--bg-input)',
+                        background: isSelected ? (track.color || '#6366F1') : 'var(--bg-input)',
                         color: isSelected ? '#fff' : 'var(--text-muted)',
-                        border: `1px solid ${isSelected ? track.color : 'var(--border-subtle)'}`,
+                        border: `1px solid ${isSelected ? (track.color || '#6366F1') : 'var(--border-subtle)'}`,
                         fontSize: '10px', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '3px',
                         flexShrink: 0
                       }}>
@@ -2429,9 +2845,9 @@ export default function StudioLab({
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '10px', color: 'var(--text-muted)', paddingTop: '2px' }}>
                       <span>{track.moodLabel || track.mood}</span>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                        <span>{track.tempo}</span>
+                        <span>{track.tempo || track.bpm || 'Studio'}</span>
                         <span>•</span>
-                        <span>{track.duration}</span>
+                        <span>{track.duration || 'Custom'}</span>
                       </div>
                     </div>
                   </div>
@@ -2441,55 +2857,67 @@ export default function StudioLab({
               {/* Desktop View Kept 100% Intact */}
               return (
                 <div key={track.id}
-                  onClick={() => onSelectMusic(track.id)}
+                  onClick={() => onSelectMusic(track.id, track.audioUrl || '')}
                   style={{
                     background: isSelected ? 'var(--bg-card-hover)' : 'var(--bg-card)',
-                    border: `1.5px solid ${isSelected ? track.color : 'var(--border-subtle)'}`,
+                    border: `1.5px solid ${isSelected ? (track.color || '#6366F1') : 'var(--border-subtle)'}`,
                     borderRadius: '14px', padding: '12px', cursor: 'pointer',
                     display: 'flex', flexDirection: 'column', gap: '8px',
-                    boxShadow: isSelected ? `0 0 14px ${track.color}30` : 'none',
+                    boxShadow: isSelected ? `0 0 14px ${(track.color || '#6366F1')}30` : 'none',
                     transition: 'all 0.2s ease'
                   }}>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: 1 }}>
                       <button type="button" onClick={(e) => handleTogglePlayMusic(e, track)}
                         style={{
-                          width: '36px', height: '36px', borderRadius: '10px',
-                          background: isPlayingThis ? track.color : 'var(--bg-input)',
+                          width: '36px', height: '36px', borderRadius: '10px', flexShrink: 0,
+                          background: isPlayingThis ? (track.color || '#6366F1') : 'var(--bg-input)',
                           color: isPlayingThis ? '#fff' : 'var(--text-primary)',
-                          border: `1px solid ${isPlayingThis ? track.color : 'var(--border-subtle)'}`,
+                          border: `1px solid ${isPlayingThis ? (track.color || '#6366F1') : 'var(--border-subtle)'}`,
                           display: 'flex', alignItems: 'center', justifyContent: 'center',
                           cursor: 'pointer', transition: 'all 0.15s ease'
                         }}>
                         {isPlayingThis ? <Square size={12} /> : <Play size={13} fill="currentColor" />}
                       </button>
-                      <div>
-                        <div style={{ fontSize: '13px', fontWeight: 800, color: 'var(--text-primary)' }}>
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ fontSize: '13px', fontWeight: 800, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                           {track.name}
                         </div>
-                        <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                          {track.artist} • {track.genre}
+                        <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
+                          <span>{track.artist || 'BangAI Vault'}</span>
+                          <span style={{ padding: '1px 5px', borderRadius: '4px', fontSize: '9px', fontWeight: 700, background: 'rgba(16,185,129,0.12)', color: '#34d399' }}>
+                            {track.source === 'byom' ? 'BYOM' : track.source === 'openverse_cc0' ? 'Openverse CC0' : track.source === 'admin_vault' ? 'Admin Vault' : 'Commercial-Safe'}
+                          </span>
                         </div>
                       </div>
                     </div>
 
-                    {isSelected && (
-                      <div style={{
-                        width: '20px', height: '20px', borderRadius: '50%',
-                        background: track.color, display: 'flex',
-                        alignItems: 'center', justifyContent: 'center'
-                      }}>
-                        <Check size={12} color="#fff" strokeWidth={3} />
-                      </div>
-                    )}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      {track.source === 'byom' && (
+                        <button type="button" onClick={(e) => handleDeleteByomTrack(e, track.id)}
+                          title="Delete uploaded track"
+                          style={{ background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.28)', color: '#f87171', borderRadius: '6px', padding: '4px 6px', cursor: 'pointer' }}>
+                          <Trash2 size={12} />
+                        </button>
+                      )}
+                      {isSelected && (
+                        <div style={{
+                          width: '20px', height: '20px', borderRadius: '50%',
+                          background: track.color || '#6366F1', display: 'flex',
+                          alignItems: 'center', justifyContent: 'center'
+                        }}>
+                          <Check size={12} color="#fff" strokeWidth={3} />
+                        </div>
+                      )}
+                    </div>
                   </div>
 
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '10.5px', color: 'var(--text-muted)' }}>
                     <span>{track.moodLabel || track.mood}</span>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <span>{track.tempo}</span>
+                      <span>{track.tempo || track.bpm || 'Studio'}</span>
                       <span>•</span>
-                      <span>{track.duration}</span>
+                      <span>{track.duration || 'Custom'}</span>
                     </div>
                   </div>
 

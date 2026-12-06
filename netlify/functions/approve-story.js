@@ -12,6 +12,7 @@ import {
   assertUserActive,
   getBillingConfig
 } from './lib/billing-engine.js';
+import { resolveVoiceSpecAsync } from './lib/voice-tiers.js';
 
 function buildResumeUrl(rawUrl, action, extraParams = {}) {
   if (!rawUrl) return null;
@@ -54,6 +55,9 @@ function buildResumeUrl(rawUrl, action, extraParams = {}) {
     if (extraParams.musicVolume !== undefined) u.searchParams.set('musicVolume', String(extraParams.musicVolume));
     if (extraParams.voiceVolume !== undefined) u.searchParams.set('voiceVolume', String(extraParams.voiceVolume));
     if (extraParams.privacyStatus) u.searchParams.set('privacyStatus', extraParams.privacyStatus);
+    if (extraParams.uploadMode) u.searchParams.set('uploadMode', extraParams.uploadMode);
+    if (extraParams.voiceProvider) u.searchParams.set('voiceProvider', extraParams.voiceProvider);
+    if (extraParams.subtitleStyle) u.searchParams.set('subtitleStyle', extraParams.subtitleStyle);
     if (extraParams.subtitleSettings) {
       u.searchParams.set('subtitleSettings', typeof extraParams.subtitleSettings === 'string' ? extraParams.subtitleSettings : JSON.stringify(extraParams.subtitleSettings));
     }
@@ -165,12 +169,24 @@ export const handler = async (event, context) => {
       voiceSpeed = 1.10,
       visualStyle = 'Cinematic Realistic',
       subtitleSettings = null,
+      subtitleStyle = 'hormozi',
       musicId = 'mystery2',
       musicTrackUrl = '',
       musicVolume = 0.08,
       voiceVolume = 1.0,
-      privacyStatus = 'public'
+      privacyStatus = 'public',
+      uploadMode = 'standard'
     } = payload;
+
+    const voiceSpec = await resolveVoiceSpecAsync(elevenLabsVoiceId || voiceId || 'adam').catch(() => ({
+      resolvedId: elevenLabsVoiceId || voiceId || 'pNInz6obpgDQGcFmaJgB',
+      provider: 'elevenlabs'
+    }));
+    const resolvedElId = voiceSpec.resolvedId || elevenLabsVoiceId || voiceId || '';
+    const resolvedVoiceProvider = voiceSpec.provider || 'elevenlabs';
+    const safeUploadMode = uploadMode === 'remix_ready' ? 'remix_ready' : 'standard';
+    const effectiveMusicId = safeUploadMode === 'remix_ready' ? 'none' : musicId;
+    const effectiveMusicTrackUrl = safeUploadMode === 'remix_ready' ? '' : musicTrackUrl;
 
     const safeVoiceSpeed = (function() {
       const v = Number(voiceSpeed);
@@ -178,6 +194,7 @@ export const handler = async (event, context) => {
     })();
 
     const safeMusicVolume = (function() {
+      if (safeUploadMode === 'remix_ready') return 0;
       const v = Number(musicVolume);
       return isFinite(v) ? Math.max(0, Math.min(0.4, v)) : 0.08;
     })();
@@ -297,13 +314,16 @@ export const handler = async (event, context) => {
       refineScenes,
       refineRound,
       voiceId,
-      elevenLabsVoiceId,
+      elevenLabsVoiceId: resolvedElId,
+      voiceProvider: resolvedVoiceProvider,
       voiceSpeed: safeVoiceSpeed,
+      subtitleStyle,
       subtitleSettings,
-      musicId,
-      musicTrackUrl,
+      musicId: effectiveMusicId,
+      musicTrackUrl: effectiveMusicTrackUrl,
       musicVolume: safeMusicVolume,
       voiceVolume: safeVoiceVolume,
+      uploadMode: safeUploadMode,
       privacyStatus: safePrivacyStatus
     });
     console.log(`[approve-story] Built n8n target URL for action "${action}":`, targetResumeUrl);
@@ -411,14 +431,17 @@ export const handler = async (event, context) => {
         sessionId,
         language,
         voiceId,
-        elevenLabsVoiceId,
+        elevenLabsVoiceId: resolvedElId,
+        voiceProvider: resolvedVoiceProvider,
         voiceSpeed: safeVoiceSpeed,
         visualStyle,
+        subtitleStyle,
         subtitleSettings,
-        musicId,
-        musicTrackUrl,
+        musicId: effectiveMusicId,
+        musicTrackUrl: effectiveMusicTrackUrl,
         musicVolume: safeMusicVolume,
         voiceVolume: safeVoiceVolume,
+        uploadMode: safeUploadMode,
         privacyStatus: safePrivacyStatus,
         webhookSecret
       };
@@ -460,13 +483,16 @@ export const handler = async (event, context) => {
               refineTimestamp: null,
               'story.refineTimestamp': null,
               'finalSettings.voiceId': voiceId,
-              'finalSettings.elevenLabsVoiceId': elevenLabsVoiceId,
+              'finalSettings.elevenLabsVoiceId': resolvedElId,
+              'finalSettings.voiceProvider': resolvedVoiceProvider,
               'finalSettings.voiceSpeed': safeVoiceSpeed,
               'finalSettings.visualStyle': visualStyle,
+              'finalSettings.subtitleStyle': subtitleStyle,
               'finalSettings.subtitleSettings': subtitleSettings,
-              'finalSettings.musicId': musicId,
-              'finalSettings.musicTrackUrl': musicTrackUrl,
+              'finalSettings.musicId': effectiveMusicId,
+              'finalSettings.musicTrackUrl': effectiveMusicTrackUrl,
               'finalSettings.musicVolume': safeMusicVolume,
+              'finalSettings.uploadMode': safeUploadMode,
               'finalSettings.privacyStatus': safePrivacyStatus,
               'finalSettings.language': language,
               generationStage: `AI Agent Story Doctor is refining story brief (Round ${refineRound})...`,
@@ -544,14 +570,17 @@ export const handler = async (event, context) => {
         sessionId,
         language,
         voiceId,
-        elevenLabsVoiceId,
+        elevenLabsVoiceId: resolvedElId,
+        voiceProvider: resolvedVoiceProvider,
         voiceSpeed: safeVoiceSpeed,
         visualStyle,
+        subtitleStyle,
         subtitleSettings,
-        musicId,
-        musicTrackUrl,
+        musicId: effectiveMusicId,
+        musicTrackUrl: effectiveMusicTrackUrl,
         musicVolume: safeMusicVolume,
         voiceVolume: safeVoiceVolume,
+        uploadMode: safeUploadMode,
         privacyStatus: safePrivacyStatus,
         scenes: payload.scenes || scenes || null,
         webhookSecret
@@ -595,13 +624,16 @@ export const handler = async (event, context) => {
               'story.refineTimestamp': null,
               refineScenes: Array.isArray(refineScenes) ? refineScenes : [],
               'finalSettings.voiceId': voiceId,
-              'finalSettings.elevenLabsVoiceId': elevenLabsVoiceId,
+              'finalSettings.elevenLabsVoiceId': resolvedElId,
+              'finalSettings.voiceProvider': resolvedVoiceProvider,
               'finalSettings.voiceSpeed': safeVoiceSpeed,
               'finalSettings.visualStyle': visualStyle,
+              'finalSettings.subtitleStyle': subtitleStyle,
               'finalSettings.subtitleSettings': subtitleSettings,
-              'finalSettings.musicId': musicId,
-              'finalSettings.musicTrackUrl': musicTrackUrl,
+              'finalSettings.musicId': effectiveMusicId,
+              'finalSettings.musicTrackUrl': effectiveMusicTrackUrl,
               'finalSettings.musicVolume': safeMusicVolume,
+              'finalSettings.uploadMode': safeUploadMode,
               'finalSettings.privacyStatus': safePrivacyStatus,
               'finalSettings.language': language,
               'finalSettings.scenes': payload.scenes || scenes || null,
@@ -647,14 +679,17 @@ export const handler = async (event, context) => {
         threadId,
         sessionId,
         voiceId,
-        elevenLabsVoiceId,
+        elevenLabsVoiceId: resolvedElId,
+        voiceProvider: resolvedVoiceProvider,
         voiceSpeed: safeVoiceSpeed,
         visualStyle,
+        subtitleStyle,
         subtitleSettings,
-        musicId,
-        musicTrackUrl,
+        musicId: effectiveMusicId,
+        musicTrackUrl: effectiveMusicTrackUrl,
         musicVolume: safeMusicVolume,
         voiceVolume: safeVoiceVolume,
+        uploadMode: safeUploadMode,
         privacyStatus: safePrivacyStatus,
         language,
         scenes: payload.scenes || scenes || null,
@@ -694,13 +729,16 @@ export const handler = async (event, context) => {
               approveUrl: null,
               resumeUrl: null,
               'finalSettings.voiceId': voiceId,
-              'finalSettings.elevenLabsVoiceId': elevenLabsVoiceId,
+              'finalSettings.elevenLabsVoiceId': resolvedElId,
+              'finalSettings.voiceProvider': resolvedVoiceProvider,
               'finalSettings.voiceSpeed': safeVoiceSpeed,
               'finalSettings.visualStyle': visualStyle,
+              'finalSettings.subtitleStyle': subtitleStyle,
               'finalSettings.subtitleSettings': subtitleSettings,
-              'finalSettings.musicId': musicId,
-              'finalSettings.musicTrackUrl': musicTrackUrl,
+              'finalSettings.musicId': effectiveMusicId,
+              'finalSettings.musicTrackUrl': effectiveMusicTrackUrl,
               'finalSettings.musicVolume': safeMusicVolume,
+              'finalSettings.uploadMode': safeUploadMode,
               'finalSettings.privacyStatus': safePrivacyStatus,
               'finalSettings.language': language,
               'finalSettings.scenes': payload.scenes || scenes || null,
@@ -738,14 +776,17 @@ export const handler = async (event, context) => {
       threadId,
       sessionId,
       voiceId,
-      elevenLabsVoiceId,
+      elevenLabsVoiceId: resolvedElId,
+      voiceProvider: resolvedVoiceProvider,
       voiceSpeed: safeVoiceSpeed,
       visualStyle,
+      subtitleStyle,
       subtitleSettings,
-      musicId,
-      musicTrackUrl,
+      musicId: effectiveMusicId,
+      musicTrackUrl: effectiveMusicTrackUrl,
       musicVolume: safeMusicVolume,
       voiceVolume: safeVoiceVolume,
+      uploadMode: safeUploadMode,
       privacyStatus: safePrivacyStatus,
       language,
       webhookSecret
@@ -788,13 +829,16 @@ export const handler = async (event, context) => {
               approveUrl: null,
               resumeUrl: null,
               'finalSettings.voiceId': voiceId,
-              'finalSettings.elevenLabsVoiceId': elevenLabsVoiceId,
+              'finalSettings.elevenLabsVoiceId': resolvedElId,
+              'finalSettings.voiceProvider': resolvedVoiceProvider,
               'finalSettings.voiceSpeed': safeVoiceSpeed,
               'finalSettings.visualStyle': visualStyle,
+              'finalSettings.subtitleStyle': subtitleStyle,
               'finalSettings.subtitleSettings': subtitleSettings,
-              'finalSettings.musicId': musicId,
-              'finalSettings.musicTrackUrl': musicTrackUrl,
+              'finalSettings.musicId': effectiveMusicId,
+              'finalSettings.musicTrackUrl': effectiveMusicTrackUrl,
               'finalSettings.musicVolume': safeMusicVolume,
+              'finalSettings.uploadMode': safeUploadMode,
               'finalSettings.privacyStatus': safePrivacyStatus,
               'finalSettings.language': language,
               updatedAt: now 

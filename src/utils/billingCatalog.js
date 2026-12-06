@@ -26,7 +26,7 @@ export const DEFAULT_PUBLIC_PLANS = [
     stockStudio: { allowBangCredits: true, maxParagraphs: 2, allowByok: false, byokFeePerRender: null, byokMonthlyCap: 0, maxConcurrentJobs: 1 },
     autopilot: { maxActiveSlots: 0 },
     limits: { maxYoutubeChannels: 1, maxSheets: 1 },
-    api: { enabled: false, allowedScopes: [], rpm: 0, maxKeys: 0, webhooksEnabled: false }
+    api: { enabled: true, allowedScopes: ['read'], rpm: 15, maxKeys: 1, webhooksEnabled: false }
   },
   {
     id: 'starter',
@@ -51,7 +51,7 @@ export const DEFAULT_PUBLIC_PLANS = [
     stockStudio: { allowBangCredits: true, maxParagraphs: 3, allowByok: true, byokFeePerRender: 2, byokMonthlyCap: 30, maxConcurrentJobs: 1 },
     autopilot: { maxActiveSlots: 1 },
     limits: { maxYoutubeChannels: 2, maxSheets: 2 },
-    api: { enabled: true, allowedScopes: ['templates', 'jobs'], rpm: 5, maxKeys: 1, webhooksEnabled: false }
+    api: { enabled: true, allowedScopes: ['templates', 'jobs'], rpm: 15, maxKeys: 1, webhooksEnabled: false }
   },
   {
     id: 'pro',
@@ -76,7 +76,7 @@ export const DEFAULT_PUBLIC_PLANS = [
     stockStudio: { allowBangCredits: true, maxParagraphs: 6, allowByok: true, byokFeePerRender: 1, byokMonthlyCap: 100, maxConcurrentJobs: 2 },
     autopilot: { maxActiveSlots: 3 },
     limits: { maxYoutubeChannels: 5, maxSheets: 5 },
-    api: { enabled: true, allowedScopes: ['templates', 'thumbnails', 'video_director', 'jobs'], rpm: 20, maxKeys: 2, webhooksEnabled: false }
+    api: { enabled: true, allowedScopes: ['templates', 'thumbnails', 'video_director', 'jobs'], rpm: 40, maxKeys: 2, webhooksEnabled: false }
   },
   {
     id: 'agency',
@@ -101,7 +101,7 @@ export const DEFAULT_PUBLIC_PLANS = [
     stockStudio: { allowBangCredits: true, maxParagraphs: 10, allowByok: true, byokFeePerRender: 0, byokMonthlyCap: 200, maxConcurrentJobs: 4 },
     autopilot: { maxActiveSlots: 10 },
     limits: { maxYoutubeChannels: 20, maxSheets: 50 },
-    api: { enabled: true, allowedScopes: ['templates', 'thumbnails', 'video_director', 'stock_studio', 'chat', 'jobs'], rpm: 60, maxKeys: 5, webhooksEnabled: true }
+    api: { enabled: true, allowedScopes: ['templates', 'thumbnails', 'video_director', 'stock_studio', 'chat', 'jobs'], rpm: 100, maxKeys: 5, webhooksEnabled: true }
   }
 ];
 
@@ -148,6 +148,11 @@ export function buildPlanFeatureBullets(plan) {
   } else {
     bullets.push(`${plan.limits?.maxYoutubeChannels || 1} YT Channel · Manual Generation`);
   }
+  const dsLevel = plan.designStudio?.level || 'basic';
+  const voiceSummary = dsLevel === 'pro'
+    ? '17,885+ Studio Voices & 16 Zvid Captions'
+    : (dsLevel === 'standard' ? '3,650+ Pro/Hindi Voices & 16 Zvid Captions' : '679+ HD Azure Voices & 16 Zvid Captions');
+  bullets.push(voiceSummary);
   if (plan.api?.enabled) {
     const scopeStr = (plan.api.allowedScopes || []).includes('stock_studio')
       ? 'Full API + HMAC Webhooks'

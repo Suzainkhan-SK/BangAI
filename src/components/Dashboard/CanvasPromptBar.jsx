@@ -927,7 +927,7 @@ export default function CanvasPromptBar(props) {
                   textOverflow: 'ellipsis'
                 }}
               >
-                {/* If selected voice is from 9,650 JSON2Video library, display it prominently */}
+                {/* If selected voice is from 23,858 JSON2Video unified library, display it prominently */}
                 {isCustomVoice && activeVoiceObj && (
                   <option value={activeVoiceObj.id}>
                     💎 {activeVoiceObj.name} ({activeVoiceObj.flag || activeVoiceObj.language || 'Premium'})
@@ -941,7 +941,7 @@ export default function CanvasPromptBar(props) {
                   ))}
                 </optgroup>
                 <optgroup label="🌐 Full Voice Library">
-                  <option value="__open_studio__">🌐 Browse 9,650+ Voices in Studio...</option>
+                  <option value="__open_studio__">🌐 Browse 23,800+ Voices in Studio...</option>
                 </optgroup>
               </select>
             </div>

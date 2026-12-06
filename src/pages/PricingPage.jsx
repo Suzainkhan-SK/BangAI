@@ -182,6 +182,27 @@ export default function PricingPage({ user, onNavigateToRegister, onNavigateToDa
           starter: `${pStarter.designStudio?.voicePreviewDailyCap ?? 25} / ${pStarter.designStudio?.subtitlePreviewDailyCap ?? 5}`,
           pro: `${pPro.designStudio?.voicePreviewDailyCap ?? 100} / ${pPro.designStudio?.subtitlePreviewDailyCap ?? 25}`,
           agency: `${pAgency.designStudio?.voicePreviewDailyCap ?? 300} / ${pAgency.designStudio?.subtitlePreviewDailyCap ?? 75}`
+        },
+        {
+          name: 'Unified Voice Library Access',
+          free: `${(pFree.designStudio?.voiceTierCounts?.basic ?? 679).toLocaleString()}+ (Azure Neural & Hero)`,
+          starter: `${(pStarter.designStudio?.voiceTierCounts?.standard ?? 3650).toLocaleString()}+ (+Hindi & World)`,
+          pro: `${(pPro.designStudio?.voiceTierCounts?.pro ?? 17885).toLocaleString()}+ (Full Studio)`,
+          agency: `${(pAgency.designStudio?.voiceTierCounts?.pro ?? 17885).toLocaleString()}+ (Full Studio)`
+        },
+        {
+          name: 'Custom Music Uploads (BYOM)',
+          free: '2 Saved Tracks',
+          starter: '10 Saved Tracks',
+          pro: '50 Saved Tracks',
+          agency: '200 Saved Tracks'
+        },
+        {
+          name: 'Zvid Subtitles & Shorts Remix Ready',
+          free: '16 Presets + Remix Ready',
+          starter: '16 Presets + Remix Ready',
+          pro: '16 Presets + Remix Ready',
+          agency: '16 Presets + Remix Ready'
         }
       ]
     },

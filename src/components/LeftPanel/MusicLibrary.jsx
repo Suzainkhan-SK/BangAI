@@ -1,8 +1,10 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Music, Play, Square, Volume2, Sliders, Check, Search, ShieldCheck, VolumeX, Volume1 } from 'lucide-react';
-import { MUSIC_TRACKS } from '../../data/musicTracks';
+import { mergeMusicCatalog } from '../../data/musicTracks';
+import { useDesignStudioCatalog } from '../../hooks/useDesignStudioCatalog';
 
 export default function MusicLibrary({ selectedMusicId, onSelectMusic, volume: propVolume, onVolumeChange }) {
+  const { allMusicTracks } = useDesignStudioCatalog();
   const [playingTrackId, setPlayingTrackId] = useState(null);
   const [ducking, setDucking] = useState(18);
   const [searchQuery, setSearchQuery] = useState('');
@@ -40,10 +42,10 @@ export default function MusicLibrary({ selectedMusicId, onSelectMusic, volume: p
     }
   }, [currentVolume]);
 
-  // Combined track list
+  // Combined track list (Dynamic Admin Vault + BYOM + Studio + optional CC0 search)
   const allTracks = showSearch && searchResults.length > 0
-    ? [...MUSIC_TRACKS, ...searchResults.filter(sr => !MUSIC_TRACKS.some(t => t.id === sr.id))]
-    : MUSIC_TRACKS;
+    ? mergeMusicCatalog({ adminMusic: searchResults, byomMusic: allMusicTracks.filter(t => t.source === 'byom') })
+    : allMusicTracks;
 
   const handleTogglePlay = (e, track) => {
     e.stopPropagation();
@@ -55,7 +57,7 @@ export default function MusicLibrary({ selectedMusicId, onSelectMusic, volume: p
         audioRef.current = null;
       }
       setPlayingTrackId(null);
-      if (onSelectMusic) onSelectMusic(track.id);
+      if (onSelectMusic) onSelectMusic(track.id, '');
       return;
     }
 
@@ -133,7 +135,7 @@ export default function MusicLibrary({ selectedMusicId, onSelectMusic, volume: p
           return (
             <div
               key={track.id}
-              onClick={() => onSelectMusic && onSelectMusic(track.id)}
+              onClick={() => onSelectMusic && onSelectMusic(track.id, track.audioUrl || '')}
               style={{
                 display: 'flex',
                 alignItems: 'center',

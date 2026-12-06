@@ -939,29 +939,35 @@ export default function DashboardApp({
           sessionId: sessionId,
           message: messageText,
           mode: mode,
-          settings: {
-            voiceId,
-            elevenLabsVoiceId: (VOICES.find(v => v.id === voiceId) || {}).elevenLabsId || voiceId,
-            voiceSpeed,
-            voiceVolume: videoSettings?.voiceVolume ?? 1.0,
-            visualStyle: styleId,
-            musicId,
-            musicTrackUrl: getMusicTrackById(musicId).audioUrl || '',
-            musicVolume: (getMusicTrackById(musicId).audioUrl || '') === '' ? 0 : (isFinite(Number(musicVolume)) ? Math.max(0, Math.min(0.4, Number(musicVolume))) : 0.08),
-            subtitleSettings,
-            language,
-            autoUploadToYouTube: effectiveAutoUpload,
-            forceWithoutUpload: !!options.forceWithoutUpload,
-            selectedChannelId,
-            channelId: selectedChannelId,
-            selectedSheetId,
-            sheetId: selectedSheetId,
-            autoLogToSheet,
-            privacyStatus,
-            token: getAuthToken(),
-            email: (getStoredUser() || {}).email || '',
-            userId: (getStoredUser() || {}).id || (getStoredUser() || {}).userId || (getStoredUser() || {})._id || ''
-          }
+          settings: (() => {
+            const isAzure = /^[a-z]{2,3}-[A-Z]{2,}-.*Neural$/i.test(voiceId || '');
+            const matchedV = VOICES.find(v => v.id === voiceId || v.elevenLabsId === voiceId);
+            const effMusicUrl = musicId === 'none' ? '' : (videoSettings?.musicTrackUrl || getMusicTrackById(musicId).audioUrl || '');
+            return {
+              voiceId,
+              elevenLabsVoiceId: isAzure ? '' : (matchedV?.elevenLabsId || voiceId),
+              voiceSpeed,
+              voiceVolume: videoSettings?.voiceVolume ?? 1.0,
+              visualStyle: styleId,
+              musicId,
+              musicTrackUrl: effMusicUrl,
+              musicVolume: effMusicUrl === '' ? 0 : (isFinite(Number(musicVolume)) ? Math.max(0, Math.min(0.4, Number(musicVolume))) : 0.08),
+              subtitleSettings,
+              language,
+              autoUploadToYouTube: effectiveAutoUpload,
+              forceWithoutUpload: !!options.forceWithoutUpload,
+              uploadMode: videoSettings?.uploadMode || 'standard',
+              selectedChannelId,
+              channelId: selectedChannelId,
+              selectedSheetId,
+              sheetId: selectedSheetId,
+              autoLogToSheet,
+              privacyStatus,
+              token: getAuthToken(),
+              email: (getStoredUser() || {}).email || '',
+              userId: (getStoredUser() || {}).id || (getStoredUser() || {}).userId || (getStoredUser() || {})._id || ''
+            };
+          })()
         })
       });
 

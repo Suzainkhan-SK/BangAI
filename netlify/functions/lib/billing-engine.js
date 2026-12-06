@@ -2,6 +2,8 @@
 // Single source of truth shared across Admin Control Plane, User Auth, Studios, Automations & REST API.
 
 import crypto from 'crypto';
+import { resolveVoiceSpecAsync } from './voice-tiers.js';
+import { hasPaidJson2VideoKey } from '../api-keys.js';
 
 const CONFIG_CACHE_TTL_MS = 90 * 1000; // 90s hot reload from MongoDB Atlas
 const FAST_TOKEN_CACHE_TTL_MS = 20 * 1000;
@@ -378,9 +380,9 @@ export const DEFAULT_BILLING_CONFIG = {
     designStudio: {
       freeCacheReplay: true,
       voiceTierCounts: {
-        basic: 10,
-        standard: 23,
-        pro: 9999
+        basic: 679,
+        standard: 3000,
+        pro: 23000
       }
     },
 
@@ -1180,10 +1182,10 @@ export function getPlanEntitlements(userDoc, billingCfg) {
   const planDesign = planMeta.designStudio || {};
   const designGlobal = cfg.features?.designStudio || {};
   const designLevel = unlimited ? 'pro' : (planDesign.level || 'basic');
-  const voiceTierCounts = designGlobal.voiceTierCounts || { basic: 10, standard: 23, pro: 9999 };
+  const voiceTierCounts = designGlobal.voiceTierCounts || { basic: 679, standard: 3000, pro: 23000 };
   const voiceCatalogCap = unlimited
-    ? 9999
-    : Number(voiceTierCounts[designLevel] ?? (designLevel === 'pro' ? 9999 : designLevel === 'standard' ? 23 : 10));
+    ? 23000
+    : Number(voiceTierCounts[designLevel] ?? (designLevel === 'pro' ? 23000 : designLevel === 'standard' ? 3000 : 679));
 
   return {
     enforcementMode: cfg.enforcementMode || 'shadow',
@@ -1528,7 +1530,8 @@ export async function authorizeDesignPreview(db, {
   voiceId = '',
   provider = 'elevenlabs',
   subtitleSettings = null,
-  requestId = null
+  requestId = null,
+  dryRun = false
 }) {
   if (!db) {
     return { ok: true, shadowMode: true };
@@ -1565,34 +1568,45 @@ export async function authorizeDesignPreview(db, {
     };
   }
 
+  let resolvedVoiceSpec = null;
   if (kind === 'voice') {
-    const rawVoice = String(voiceId || '').trim();
-    const isJson2VideoVoice = provider === 'json2video' || (rawVoice && !ALL_NATIVE_VOICE_IDS.has(rawVoice) && !ALL_NATIVE_VOICE_IDS.has(rawVoice.toLowerCase()));
-    const isFreeVoice = FREE_NATIVE_VOICE_IDS.has(rawVoice) || FREE_NATIVE_VOICE_IDS.has(rawVoice.toLowerCase());
-
-    if (isJson2VideoVoice && designLevel !== 'pro' && isEnforced) {
-      return {
-        ok: false,
-        statusCode: 403,
-        error: 'TIER_UPGRADE_REQUIRED',
-        feature: 'design_voice_pro',
-        message: 'JSON2Video 9,600+ International & Hindi Studio Voices unlock on Creator Pro.'
-      };
+    resolvedVoiceSpec = await resolveVoiceSpecAsync(voiceId, provider);
+    if (!resolvedVoiceSpec.freeAllowed) {
+      const paidAvailable = await hasPaidJson2VideoKey();
+      if (!paidAvailable) {
+        return {
+          ok: false,
+          statusCode: 403,
+          error: 'VIP_VOICE_REQUIRES_PAID_KEY',
+          feature: 'design_voice_vip',
+          message: 'This VIP Creator voice requires a paid JSON2Video plan key in Admin Key Vault.'
+        };
+      }
     }
 
-    if (!isJson2VideoVoice && !isFreeVoice && designLevel === 'basic' && isEnforced) {
+    if (resolvedVoiceSpec.tier === 'starter' && designLevel === 'basic' && isEnforced) {
       return {
         ok: false,
         statusCode: 403,
         error: 'TIER_UPGRADE_REQUIRED',
         feature: 'design_voice_standard',
-        message: 'Extended ElevenLabs Studio Voices unlock on Starter & Creator Pro plans.'
+        message: 'Hindi Storytellers & 3,000+ Creator Library Voices unlock on Starter & Creator Pro plans.'
+      };
+    }
+
+    if (resolvedVoiceSpec.tier === 'pro' && designLevel !== 'pro' && isEnforced) {
+      return {
+        ok: false,
+        statusCode: 403,
+        error: 'TIER_UPGRADE_REQUIRED',
+        feature: 'design_voice_pro',
+        message: 'Full 23,000+ JSON2Video Azure & ElevenLabs Studio Voices unlock on Creator Pro.'
       };
     }
   }
 
   if (kind === 'subtitle' && subtitleSettings && !unlimited && isEnforced) {
-    const hasCustomBoxOrShadow = Boolean(subtitleSettings.boxColor) || Number(subtitleSettings.shadowOffset || 0) > 0;
+    const hasCustomBoxOrShadow = Boolean(subtitleSettings.boxColor || subtitleSettings.background?.color) || Number(subtitleSettings.shadowOffset || 0) > 0;
     const isStandardPreset = Boolean(subtitleSettings.presetId);
     if (designLevel === 'basic' && !isStandardPreset) {
       return {
@@ -1600,7 +1614,7 @@ export async function authorizeDesignPreview(db, {
         statusCode: 403,
         error: 'TIER_UPGRADE_REQUIRED',
         feature: 'design_subtitle_custom',
-        message: 'Custom subtitle typography unlocks on Starter & Creator Pro. Presets are included on Free Sandbox.'
+        message: 'Custom subtitle typography unlocks on Starter & Creator Pro. Zvid Presets are included on Free Sandbox.'
       };
     }
     if (designLevel === 'standard' && hasCustomBoxOrShadow && !isStandardPreset) {
@@ -1621,6 +1635,32 @@ export async function authorizeDesignPreview(db, {
     : (unlimited ? 99999 : Math.max(0, Number(planDesign.voicePreviewDailyCap ?? 5)));
   const fieldName = kind === 'subtitle' ? 'subtitlePreviews' : 'voicePreviews';
   const otherField = kind === 'subtitle' ? 'voicePreviews' : 'subtitlePreviews';
+
+  if (dryRun) {
+    const curDate = userDoc?.designUsage?.date;
+    const usedToday = curDate === todayUtc ? Number(userDoc?.designUsage?.[fieldName] || 0) : 0;
+    if (!unlimited && isEnforced && usedToday >= cap) {
+      return {
+        ok: false,
+        statusCode: 429,
+        error: 'DESIGN_DAILY_CAP',
+        feature: kind,
+        limit: cap,
+        message: `Daily ${kind === 'subtitle' ? 'Subtitle Video Render' : 'Custom Voice Preview'} limit (${cap}/day on ${planMeta.name}) reached.`
+      };
+    }
+    return {
+      ok: true,
+      dryRun: true,
+      shadowMode: !isEnforced,
+      maxPreviewChars,
+      designLevel,
+      voiceSpec: resolvedVoiceSpec,
+      usedToday,
+      dailyCap: cap,
+      designUsage: userDoc.designUsage || { date: todayUtc, [fieldName]: usedToday }
+    };
+  }
 
   const usersCol = db.collection('users');
   const idQuery = buildUserQuery(uid, uEmail);
@@ -1700,6 +1740,7 @@ export async function authorizeDesignPreview(db, {
     shadowMode: !isEnforced,
     maxPreviewChars,
     designLevel,
+    voiceSpec: resolvedVoiceSpec,
     designUsage: updatedDoc.designUsage,
     billing: {
       planId,

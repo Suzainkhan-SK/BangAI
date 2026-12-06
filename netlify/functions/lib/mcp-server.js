@@ -121,13 +121,18 @@ export const MCP_TOOLS = [
   {
     name: 'list_voices',
     title: 'List Studio Narrator Voices',
-    description: 'Lists studio voices available for AI Video Director narration.',
+    description: 'Lists unified Bang AI voices (650+ Azure Neural HD + 23,200+ Studio narrators across Free, Starter, Creator Pro, and VIP tiers).',
     requiredScope: 'read',
     inputSchema: {
       type: 'object',
       properties: {
         gender: { type: 'string' },
         accent: { type: 'string' },
+        language: { type: 'string', description: 'e.g. English, Hindi, Spanish, Arabic' },
+        provider: { type: 'string', enum: ['azure', 'elevenlabs'] },
+        tier: { type: 'string', enum: ['free', 'starter', 'pro', 'vip'] },
+        all: { type: 'boolean', description: 'Set true to search the full 23,800+ voice catalog' },
+        limit: { type: 'integer', minimum: 1, maximum: 200, default: 60 },
         query: { type: 'string' }
       }
     },
@@ -136,15 +141,35 @@ export const MCP_TOOLS = [
   {
     name: 'list_music_tracks',
     title: 'List or Search Background Music',
-    description: 'Returns curated soundtrack tracks or searches royalty-free music by mood/keyword.',
+    description: 'Returns curated soundtrack tracks, Admin Vault additions, user BYOM uploads, and royalty-free CC0 Openverse music.',
     requiredScope: 'read',
     inputSchema: {
       type: 'object',
       properties: {
-        query: { type: 'string', description: 'Search mood, genre, or keyword' }
+        query: { type: 'string', description: 'Search mood, genre, or keyword' },
+        mood: { type: 'string' },
+        source: { type: 'string', enum: ['all', 'curated', 'byom', 'openverse', 'freesound'], default: 'all' }
       }
     },
     route: { method: 'GET', path: '/music', queryFromArgs: true }
+  },
+  {
+    name: 'upload_custom_music',
+    title: 'Upload Custom Background Music (BYOM)',
+    description: 'Uploads a custom MP3/WAV/M4A/OGG soundtrack track for use across Template & Director pipelines via musicTrackUrl.',
+    requiredScope: 'templates',
+    inputSchema: {
+      type: 'object',
+      required: ['base64Data'],
+      properties: {
+        name: { type: 'string', description: 'Display title for your track' },
+        fileName: { type: 'string', default: 'custom-track.mp3' },
+        mimeType: { type: 'string', default: 'audio/mpeg' },
+        base64Data: { type: 'string', description: 'Base64 audio data or data:audio/... URI (up to 4.2 MB inline)' },
+        rightsAttested: { type: 'boolean', default: true }
+      }
+    },
+    route: { method: 'POST', path: '/music/upload' }
   },
   {
     name: 'list_youtube_channels',
@@ -183,6 +208,12 @@ export const MCP_TOOLS = [
       properties: {
         templateId: { type: 'string', enum: Object.keys(PUBLIC_TEMPLATE_DETAILS) },
         topic: { type: 'string', description: 'Story topic, prompt, or episode subject' },
+        voiceId: { type: 'string', description: 'Optional override voice ID (e.g. hi-IN-MadhurNeural, adam)' },
+        subtitleStyle: { type: 'string', description: 'Optional subtitle preset e.g. viral-pop, hormozi, neon-karaoke, progressive-bar' },
+        subtitleSettings: { type: 'object', description: 'Optional Zvid subtitle configuration object' },
+        musicId: { type: 'string', description: 'Track ID from list_music_tracks or "none" for Shorts Remix Ready' },
+        musicTrackUrl: { type: 'string', description: 'Custom BYOM or HTTPS MP3 audio URL' },
+        uploadMode: { type: 'string', enum: ['standard', 'remix_ready'], default: 'standard' },
         autoUploadToYouTube: { type: 'boolean', default: false },
         selectedChannelId: { type: 'string' },
         youtubePrivacy: { type: 'string', enum: ['public', 'unlisted', 'private'], default: 'public' },
@@ -204,11 +235,17 @@ export const MCP_TOOLS = [
         prompt: { type: 'string' },
         aspectRatio: { type: 'string', enum: ['9:16', '16:9', '1:1'], default: '9:16' },
         resolution: { type: 'string', enum: ['1080p', '4K'], default: '1080p' },
-        voiceId: { type: 'string' },
+        voiceId: { type: 'string', description: 'Azure Neural or Studio voice ID from list_voices' },
+        voiceSpeed: { type: 'number', default: 1.1 },
         visualStyle: { type: 'string' },
         language: { type: 'string', default: 'English' },
         musicId: { type: 'string' },
+        musicTrackUrl: { type: 'string', description: 'Optional custom BYOM audio URL' },
+        musicVolume: { type: 'number', default: 0.08 },
         subtitleStyle: { type: 'string' },
+        subtitleSettings: { type: 'object' },
+        uploadMode: { type: 'string', enum: ['standard', 'remix_ready'], default: 'standard' },
+        privacyStatus: { type: 'string', enum: ['public', 'unlisted', 'private'], default: 'public' },
         selectedChannelId: { type: 'string' },
         autoUploadToYouTube: { type: 'boolean', default: false },
         autoApprove: { type: 'boolean', default: false },
@@ -245,6 +282,11 @@ export const MCP_TOOLS = [
       properties: {
         topic: { type: 'string' },
         creditMode: { type: 'string', enum: ['bang_credits', 'byok'], default: 'bang_credits' },
+        voiceId: { type: 'string' },
+        musicTrackUrl: { type: 'string', description: 'Optional custom BYOM audio URL' },
+        subtitleSettings: { type: 'object' },
+        uploadMode: { type: 'string', enum: ['standard', 'remix_ready'], default: 'standard' },
+        privacyStatus: { type: 'string', enum: ['public', 'unlisted', 'private'], default: 'public' },
         selectedChannelId: { type: 'string' },
         autoUploadToYouTube: { type: 'boolean', default: false }
       }

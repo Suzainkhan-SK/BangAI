@@ -5,7 +5,7 @@ import { migrateSubtitleSettings } from '../lib/json2videoSubtitles.js';
 const STORAGE_KEY = 'bangai_video_settings_v1';
 
 export const DEFAULT_VIDEO_SETTINGS = {
-  settingsVersion: 3,
+  settingsVersion: 4,
   voiceId: 'adam',
   elevenLabsVoiceId: '',
   voiceSpeed: 1.10,
@@ -15,20 +15,31 @@ export const DEFAULT_VIDEO_SETTINGS = {
   musicId: DEFAULT_MUSIC_ID,
   musicTrackUrl: '',
   musicVolume: 0.08,
+  uploadMode: 'standard', // 'standard' | 'remix_ready'
   privacyStatus: 'public',
   subtitleSettings: {
     presetId: 'mrbeast-viral',
-    style: 'classic-progressive',
-    fontFamily: 'Montserrat',
+    animation: 'pop',
+    style: 'pop',
+    direction: 'up',
+    fontFamily: 'Poppins',
     fontSize: 78,
+    bold: true,
+    italic: false,
+    transform: 'uppercase',
     wordColor: '#FFE600',
+    activeWordBackground: '',
+    activeWordRadius: 8,
     lineColor: '#FFFFFF',
     outlineColor: '#000000',
     outlineWidth: 10,
     shadowColor: '#000000',
     shadowOffset: 0,
     boxColor: '',
-    position: 'mid-bottom-center',
+    backgroundOpacity: 0,
+    backgroundPadding: 12,
+    backgroundRadius: 10,
+    position: 'bottom-center',
     allCaps: true,
     maxWordsPerLine: 3
   }
@@ -45,7 +56,8 @@ export function sanitizeVideoSettings(input) {
   const rawVol = Number(raw.musicVolume);
   const musicVolume = isFinite(rawVol) ? Math.max(0, Math.min(0.4, Number(rawVol.toFixed(2)))) : 0.08;
 
-  // Privacy Status whitelist
+  // Upload Mode & Privacy Status whitelist
+  const uploadMode = raw.uploadMode === 'remix_ready' ? 'remix_ready' : 'standard';
   const rawPrivacy = String(raw.privacyStatus || raw.privacy || '').toLowerCase().trim();
   const privacyStatus = ['public', 'private', 'unlisted'].includes(rawPrivacy) ? rawPrivacy : 'public';
 
@@ -57,7 +69,7 @@ export function sanitizeVideoSettings(input) {
   });
 
   return {
-    settingsVersion: Number(raw.settingsVersion) || 3,
+    settingsVersion: Number(raw.settingsVersion) || 4,
     voiceId: raw.voiceId || DEFAULT_VIDEO_SETTINGS.voiceId,
     elevenLabsVoiceId: raw.elevenLabsVoiceId || '',
     voiceSpeed,
@@ -67,6 +79,7 @@ export function sanitizeVideoSettings(input) {
     musicId: resolveMusicId(raw.musicId || DEFAULT_VIDEO_SETTINGS.musicId),
     musicTrackUrl: raw.musicTrackUrl || '',
     musicVolume,
+    uploadMode,
     privacyStatus,
     subtitleSettings
   };

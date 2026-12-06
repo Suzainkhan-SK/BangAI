@@ -1,420 +1,448 @@
 // Netlify Function: preview-voice
 // POST /.netlify/functions/preview-voice
 // GET  /.netlify/functions/preview-voice?project={id}
-// Dedicated dual-provider voice synthesizer:
-// 1. ElevenLabs Native Voices -> Directly uses ElevenLabs API with ElevenLabs API Keys
-// 2. JSON2Video Premium Voices -> Directly uses JSON2Video Voice Engine with JSON2Video API Keys
+// Unified JSON2Video voice synthesizer (Microsoft Azure Neural + ElevenLabs Library via JSON2Video)
+// Includes server-side MongoDB caching, smart key rotation/quarantine, and zero-waste metering.
 
-import { withElevenLabsRetry, withJson2VideoRetry, getJson2VideoKey, JSON2VIDEO_KEYS } from './api-keys.js';
+import crypto from 'crypto';
 import { getDb } from './db.js';
-import { verifyToken } from './google-oauth.js';
+import { extractUserFromAuthHeader } from './lib/auth.js';
+import { withJson2VideoRetry, getJson2VideoPool, JSON2VIDEO_KEYS } from './api-keys.js';
 import { authorizeDesignPreview, findUserByIdentity, assertUserActive } from './lib/billing-engine.js';
+import { resolveVoiceSpecAsync } from './lib/voice-tiers.js';
 
-// Native ElevenLabs Pre-Made Voice IDs supported directly on ElevenLabs keys
-const NATIVE_ELEVENLABS_VOICE_IDS = new Set([
-  'pNInz6obpgDQGcFmaJgB', // Adam
-  'FGY2WhTYpPnrIDTdsKH5', // Laura
-  'TX3LPaxmHKxFdv7VOQHJ', // Liam
-  'cgSgspJ2msm6clMCkdW9', // Jessica
-  '21m00Tcm4TlvDq8ikWAM', // Rachel
-  'VR6AewLTigWG4xSOukaG', // Drew
-  'EXAVITQu4vr4xnSDxMaL', // Sarah
-  'CwhRBWXzGAHq8TQ4Fs17', // Roger
-  'ErXwobaYiN019PkySvjV', // Antoni
-  'N2lVS1w4EtoT3dr4eOWO', // Callum
-  'XB0fDUnXU5powFXDhCwa', // Charlotte
-  'IKne3meq5aSn9XLyUdCD', // Charlie
-  'ZQe5CZNOzWyzPSCn5a3c', // James
-  'bVMeCyTHy58xNoL34h3p', // Jeremy
-  'iP95p4xoKVk53GoZ742B', // Chris
-  'g5CIjZEefAph4nJUjvjv', // River
-  'nPczCjzI2devNBz1zQrb', // Brian
-  'onwK4e9ZLuTAKqWW03F9', // Daniel
-  'Xb7hH8MSUJpSbSDYk0k2', // Alice
-  'JBFqnCBsd6RMkjVDRZzb', // George
-  'pqHfZKP75CvOlQylNhV4', // Bill
-  'jsCqWAovK2LkecY7zXl4', // Freya
-  'z9fAnlkpzviPz146aGWm'  // Glinda
-]);
+const CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
+const MAX_CACHE_BYTES = 1.4 * 1024 * 1024; // Keep Mongo cache lean (<1.4MB per sample)
 
-export const handler = async (event) => {
-  const headers = {
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Content-Type': 'application/json'
-  };
+const HEADERS = {
+  'Content-Type': 'application/json',
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+  'Access-Control-Allow-Methods': 'POST, GET, OPTIONS'
+};
 
-  if (event.httpMethod === 'OPTIONS') {
-    return { statusCode: 200, headers, body: '' };
+function makeCacheKey({ resolvedId, model, speed, text }) {
+  return crypto
+    .createHash('sha256')
+    .update(`${model}:${resolvedId}:${Number(speed || 1).toFixed(2)}:${text}`)
+    .digest('hex');
+}
+
+async function fetchMediaAsBase64(url) {
+  if (!url) return null;
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+    if (!res.ok) return null;
+    const len = Number(res.headers.get('content-length') || 0);
+    if (len > MAX_CACHE_BYTES) return null;
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length === 0 || buf.length > MAX_CACHE_BYTES) return null;
+    return buf.toString('base64');
+  } catch {
+    return null;
+  }
+}
+
+async function savePreviewCache(db, previewDoc, audioUrl, base64Audio) {
+  if (!db || !previewDoc?.cacheKey) return;
+  try {
+    await db.collection('voice_preview_cache').updateOne(
+      { _id: previewDoc.cacheKey },
+      {
+        $set: {
+          _id: previewDoc.cacheKey,
+          voiceId: previewDoc.voiceId || '',
+          model: previewDoc.model || 'elevenlabs',
+          speed: previewDoc.speed || 1.0,
+          audioUrl: audioUrl || '',
+          audioBase64: base64Audio || null,
+          mimeType: 'video/mp4',
+          updatedAt: new Date()
+        }
+      },
+      { upsert: true }
+    );
+  } catch (_) {}
+}
+
+async function commitBillingOnce(db, projectId, identity) {
+  if (!db) return null;
+  let userId = identity?.userId;
+  let email = identity?.email;
+
+  if (projectId) {
+    const lock = await db.collection('previews').findOneAndUpdate(
+      { project: projectId, billingCommitted: { $ne: true } },
+      { $set: { billingCommitted: true, completedAt: new Date() } },
+      { returnDocument: 'before' }
+    );
+    const prev = lock?.value !== undefined ? lock.value : lock;
+    if (!prev) {
+      return null; // Already billed for this projectId
+    }
+    userId = userId || prev.userId;
+    email = email || prev.email;
   }
 
-  const authHeader = event.headers?.authorization || event.headers?.Authorization || '';
-  const bearerToken = authHeader.replace(/^Bearer\s+/i, '').trim() || event.queryStringParameters?.token || '';
-  const authUser = verifyToken(bearerToken);
-  if (!authUser) {
+  if (!userId && !email) return null;
+  const committed = await authorizeDesignPreview(db, {
+    userId,
+    email,
+    kind: 'voice',
+    voiceId: 'cached-commit',
+    dryRun: false
+  }).catch(() => null);
+
+  return committed?.billing || null;
+}
+
+export const handler = async (event) => {
+  if (event.httpMethod === 'OPTIONS') {
+    return { statusCode: 204, headers: HEADERS, body: '' };
+  }
+
+  const db = await getDb().catch(() => null);
+  const authPayload = await extractUserFromAuthHeader(event, db);
+  if (!authPayload?.userId) {
     return {
       statusCode: 401,
-      headers,
-      body: JSON.stringify({ success: false, error: 'UNAUTHORIZED', message: 'Please sign in to preview voices in Design Studio.' })
+      headers: HEADERS,
+      body: JSON.stringify({ success: false, error: 'Authentication required to generate voice previews.' })
     };
   }
 
-  let db = null;
-  try {
-    db = await getDb();
-    if (db && typeof db.collection === 'function') {
-      const userDoc = await findUserByIdentity(db, {
-        userId: authUser.userId || authUser.id,
-        email: (authUser.email || '').toLowerCase()
-      });
-      if (userDoc) {
-        const activeCheck = assertUserActive(userDoc);
-        if (!activeCheck.ok) {
-          return {
-            statusCode: 403,
-            headers,
-            body: JSON.stringify({ success: false, error: activeCheck.error, message: activeCheck.message })
-          };
-        }
+  if (db) {
+    const userDoc = await findUserByIdentity(db, { userId: authPayload.userId, email: authPayload.email });
+    if (userDoc) {
+      const activeCheck = assertUserActive(userDoc);
+      if (!activeCheck.ok) {
+        return {
+          statusCode: activeCheck.statusCode || 403,
+          headers: HEADERS,
+          body: JSON.stringify({ success: false, error: activeCheck.message })
+        };
       }
     }
-  } catch (dbErr) {
-    console.warn('[preview-voice] Auth DB check warning:', dbErr.message);
   }
 
-  // ─── 1. GET: POLL JSON2VIDEO TTS PROJECT STATUS ──────────────────────
+  // ─── 1. GET: POLL JSON2VIDEO TTS PROJECT STATUS ──────────────────────────────
   if (event.httpMethod === 'GET') {
     try {
-      const projectId = event.queryStringParameters?.project;
-      const clientApiKey = event.queryStringParameters?.apiKey;
+      const projectId = String(event.queryStringParameters?.project || '').trim();
+      const clientApiKey = String(event.queryStringParameters?.apiKey || '').trim();
       if (!projectId) {
         return {
           statusCode: 400,
-          headers,
+          headers: HEADERS,
           body: JSON.stringify({ success: false, error: 'project parameter is required' })
         };
       }
 
-      let apiKey = clientApiKey || null;
-      if (!apiKey) {
+      let previewDoc = null;
+      let storedKey = clientApiKey || '';
+      if (db) {
+        previewDoc = await db.collection('previews').findOne({ project: projectId });
+        if (previewDoc?.apiKey) storedKey = previewDoc.apiKey;
+      }
+
+      // Build ordered key candidates: exact submission key first, then full live MongoDB pool
+      const livePool = await getJson2VideoPool().catch(() => []);
+      const candidates = [...new Set([storedKey, ...livePool, ...JSON2VIDEO_KEYS].filter(Boolean))];
+
+      let statusData = null;
+      let matchedKey = storedKey;
+      for (const candidateKey of candidates.slice(0, 15)) {
         try {
-          const db = await getDb();
-          const doc = await db.collection('previews').findOne({ project: projectId });
-          if (doc && doc.apiKey) apiKey = doc.apiKey;
-        } catch (e) {}
+          const r = await fetch(`https://api.json2video.com/v2/movies?project=${encodeURIComponent(projectId)}`, {
+            headers: { 'x-api-key': candidateKey },
+            signal: AbortSignal.timeout(7000)
+          });
+          const d = await r.json().catch(() => ({}));
+          if (r.ok && d?.movie) {
+            statusData = d;
+            matchedKey = candidateKey;
+            break;
+          }
+        } catch (_) {}
       }
 
-      let statusRes = null;
-      if (apiKey) {
-        statusRes = await fetch(`https://api.json2video.com/v2/movies?project=${encodeURIComponent(projectId)}`, {
-          headers: { 'x-api-key': apiKey }
-        });
-      } else {
-        // Fallback: try each key in JSON2VIDEO_KEYS
-        for (const candidateKey of JSON2VIDEO_KEYS) {
-          try {
-            const candidateRes = await fetch(`https://api.json2video.com/v2/movies?project=${encodeURIComponent(projectId)}`, {
-              headers: { 'x-api-key': candidateKey }
-            });
-            if (candidateRes.status !== 401 && candidateRes.status !== 403 && candidateRes.status !== 404) {
-              const testData = await candidateRes.clone().json().catch(() => null);
-              if (testData && testData.success !== false) {
-                statusRes = candidateRes;
-                apiKey = candidateKey;
-                break;
-              }
-            }
-          } catch (e) {}
-        }
-      }
-
-      if (!statusRes) {
+      if (!statusData?.movie) {
         return {
           statusCode: 404,
-          headers,
-          body: JSON.stringify({ success: false, error: 'Could not resolve matching API key for project' })
+          headers: HEADERS,
+          body: JSON.stringify({ success: false, error: 'Could not locate voice render job yet. Please retry.' })
         };
       }
 
-      const statusData = await statusRes.json();
-
-      if (statusData.movie?.status === 'done' && statusData.movie?.url) {
-        let base64Audio = null;
-        try {
-          const mediaRes = await fetch(statusData.movie.url);
-          if (mediaRes.ok) {
-            const arrayBuffer = await mediaRes.arrayBuffer();
-            base64Audio = Buffer.from(arrayBuffer).toString('base64');
-          }
-        } catch (e) {}
+      const movie = statusData.movie;
+      if (movie.status === 'done' && movie.url) {
+        const base64Audio = await fetchMediaAsBase64(movie.url);
+        if (db && previewDoc) {
+          await savePreviewCache(db, previewDoc, movie.url, base64Audio);
+        }
+        const billing = await commitBillingOnce(db, projectId, authPayload);
 
         return {
           statusCode: 200,
-          headers,
+          headers: HEADERS,
           body: JSON.stringify({
             success: true,
             status: 'done',
-            audioUrl: statusData.movie.url,
+            provider: previewDoc?.model || 'elevenlabs',
+            audioUrl: movie.url,
             audio: base64Audio,
             mimeType: 'video/mp4',
-            duration: statusData.movie.duration,
+            project: projectId,
+            billing
+          })
+        };
+      }
+
+      if (movie.status === 'error') {
+        return {
+          statusCode: 200,
+          headers: HEADERS,
+          body: JSON.stringify({
+            success: false,
+            status: 'error',
+            error: movie.message || 'Voice preview rendering failed on provider.',
             project: projectId
           })
         };
       }
 
-      if (statusData.movie?.status === 'error') {
-        return {
-          statusCode: 200,
-          headers,
-          body: JSON.stringify({
-            success: false,
-            status: 'error',
-            error: statusData.movie?.error || 'Bang AI voice rendering failed'
-          })
-        };
+      if (db && matchedKey && !previewDoc?.apiKey) {
+        await db.collection('previews').updateOne(
+          { project: projectId },
+          { $set: { project: projectId, apiKey: matchedKey, updatedAt: new Date() } },
+          { upsert: true }
+        ).catch(() => {});
       }
 
       return {
         statusCode: 200,
-        headers,
+        headers: HEADERS,
         body: JSON.stringify({
           success: true,
-          status: 'rendering',
+          status: movie.status || 'running',
+          provider: previewDoc?.model || 'elevenlabs',
           project: projectId
         })
       };
     } catch (err) {
+      console.error('[preview-voice GET] error:', err.message);
       return {
         statusCode: 500,
-        headers,
+        headers: HEADERS,
         body: JSON.stringify({ success: false, error: err.message })
       };
     }
   }
 
   if (event.httpMethod !== 'POST') {
-    return { statusCode: 405, headers, body: JSON.stringify({ error: 'Method Not Allowed' }) };
+    return { statusCode: 405, headers: HEADERS, body: JSON.stringify({ error: 'Method Not Allowed' }) };
   }
 
-  // ─── 2. POST: SYNTHESIZE AUDIO ──────────────────────────────────────
+  // ─── 2. POST: SYNTHESIZE VIA JSON2VIDEO (CACHE-FIRST, ZERO DIRECT ELEVENLABS) ─
   try {
     const { voiceId, text, speed, provider } = JSON.parse(event.body || '{}');
-
-    if (!voiceId || !text) {
+    if (!voiceId || !text || !String(text).trim()) {
       return {
         statusCode: 400,
-        headers,
-        body: JSON.stringify({ error: 'voiceId and text are required' })
+        headers: HEADERS,
+        body: JSON.stringify({ success: false, error: 'voiceId and text are required' })
       };
     }
 
-    const rawTrimmedText = String(text).trim().substring(0, 3000);
-    const parsedSpeed = Number(speed);
-    const safeSpeed = isFinite(parsedSpeed) && parsedSpeed > 0 ? parsedSpeed : 1.10;
-    const voiceSpeed = Math.min(Math.max(Number(safeSpeed.toFixed(2)), 1.10), 1.50);
+    const trimmedText = String(text).trim();
+    const j2vText = trimmedText.length > 520 ? trimmedText.slice(0, 520) : trimmedText;
+    const voiceSpeed = Math.min(Math.max(parseFloat(speed) || 1.0, 0.7), 1.3);
+    const voiceSpec = await resolveVoiceSpecAsync(voiceId, provider);
 
-    // Determine target provider
-    const isNativeElevenLabs = provider === 'elevenlabs' || (provider !== 'json2video' && NATIVE_ELEVENLABS_VOICE_IDS.has(voiceId));
-    const resolvedProvider = isNativeElevenLabs ? 'elevenlabs' : 'json2video';
-
-    // Design Studio Entitlements, Char Limit, Voice Catalog Tier & Daily Preview Cap
-    const designAuthz = await authorizeDesignPreview(db, {
-      userId: authUser.userId || authUser.id,
-      email: (authUser.email || '').toLowerCase(),
+    // Step 2a: Pre-flight authorization (dryRun: tier + chars + daily cap check without deducting yet)
+    const preAuth = await authorizeDesignPreview(db, {
+      userId: authPayload.userId,
+      email: authPayload.email,
       kind: 'voice',
-      text: rawTrimmedText,
-      voiceId,
-      provider: resolvedProvider
+      text: j2vText,
+      voiceId: voiceSpec.resolvedId,
+      provider: voiceSpec.model,
+      dryRun: true
     });
-    if (!designAuthz.ok) {
+
+    if (!preAuth.ok) {
       return {
-        statusCode: designAuthz.statusCode || 403,
-        headers,
+        statusCode: preAuth.statusCode || 403,
+        headers: HEADERS,
         body: JSON.stringify({
           success: false,
-          error: designAuthz.error || 'DESIGN_STUDIO_LIMIT',
-          message: designAuthz.message || 'Voice preview limit reached for your plan.'
+          error: preAuth.message,
+          errorCode: preAuth.error,
+          feature: preAuth.feature
         })
       };
     }
 
-    const trimmedText = !designAuthz.shadowMode && designAuthz.maxPreviewChars
-      ? rawTrimmedText.substring(0, designAuthz.maxPreviewChars)
-      : rawTrimmedText;
+    const cacheKey = makeCacheKey({
+      resolvedId: voiceSpec.resolvedId,
+      model: voiceSpec.model,
+      speed: voiceSpeed,
+      text: j2vText
+    });
 
-    // ─── 1. ELEVENLABS NATIVE ENGINE (Uses ElevenLabs API Keys) ───────────
-    if (isNativeElevenLabs) {
-      try {
-        const elevenLabsAudio = await withElevenLabsRetry(async (apiKey) => {
-          const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`, {
-            method: 'POST',
-            headers: {
-              'xi-api-key': apiKey,
-              'Content-Type': 'application/json',
-              'Accept': 'audio/mpeg'
-            },
+    // Step 2b: Instant MongoDB cache replay (<150ms, zero key burn, zero daily quota burn!)
+    if (db) {
+      const cached = await db.collection('voice_preview_cache').findOne({ _id: cacheKey }).catch(() => null);
+      if (cached && cached.updatedAt && (Date.now() - new Date(cached.updatedAt).getTime() < CACHE_TTL_MS)) {
+        if (cached.audioBase64 || cached.audioUrl) {
+          return {
+            statusCode: 200,
+            headers: HEADERS,
             body: JSON.stringify({
-              text: trimmedText,
-              model_id: 'eleven_flash_v2_5',
-              voice_settings: {
-                stability: 0.5,
-                similarity_boost: 0.75,
-                style: 0.0,
-                use_speaker_boost: true
-              }
+              success: true,
+              cached: true,
+              status: 'done',
+              provider: voiceSpec.model,
+              voiceId: voiceSpec.resolvedId,
+              tier: voiceSpec.tier,
+              audio: cached.audioBase64 || null,
+              audioUrl: cached.audioUrl || null,
+              mimeType: cached.mimeType || 'video/mp4',
+              billing: preAuth.billing || null
             })
-          });
-
-          if (!res.ok) {
-            const errText = await res.text().catch(() => '');
-            throw new Error(`Studio voice synthesis failed (HTTP ${res.status}): ${errText}`);
-          }
-
-          const arrayBuffer = await res.arrayBuffer();
-          return Buffer.from(arrayBuffer).toString('base64');
-        }, 2);
-
-        return {
-          statusCode: 200,
-          headers,
-          body: JSON.stringify({
-            success: true,
-            provider: 'elevenlabs',
-            audio: elevenLabsAudio,
-            mimeType: 'audio/mpeg',
-            voiceId,
-            textLength: trimmedText.length,
-            billing: designAuthz.billing || null
-          })
-        };
-      } catch (elevenLabsErr) {
-        console.warn(`[preview-voice] ElevenLabs direct call failed: ${elevenLabsErr.message}. Falling back to JSON2Video keys...`);
+          };
+        }
       }
     }
 
-    // ─── 2. JSON2VIDEO PREMIUM ENGINE (Uses JSON2Video API Keys) ─────────
-    try {
-      const json2VideoResult = await withJson2VideoRetry(async (apiKey) => {
-        // Protect against JSON2Video 60-second plan allowance per movie
-        const j2vText = trimmedText.length > 520 ? trimmedText.substring(0, 520) : trimmedText;
+    // Step 2c: Dispatch TTS render cleanly via smart JSON2Video key rotation (up to 10 healthy keys)
+    const json2VideoResult = await withJson2VideoRetry(async (apiKey) => {
+      const createRes = await fetch('https://api.json2video.com/v2/movies', {
+        method: 'POST',
+        headers: {
+          'x-api-key': apiKey,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          resolution: 'preview',
+          quality: 'low',
+          scenes: [
+            {
+              elements: [
+                {
+                  type: 'voice',
+                  voice: voiceSpec.resolvedId,
+                  model: voiceSpec.model,
+                  text: j2vText,
+                  speed: voiceSpeed
+                }
+              ]
+            }
+          ]
+        }),
+        signal: AbortSignal.timeout(12000)
+      });
 
-        const createRes = await fetch('https://api.json2video.com/v2/movies', {
-          method: 'POST',
-          headers: {
-            'x-api-key': apiKey,
-            'Content-Type': 'application/json'
+      const createData = await createRes.json().catch(() => ({}));
+      if (!createRes.ok || !createData.success || !createData.project) {
+        const msg = createData.message || createData.error || `JSON2Video HTTP ${createRes.status}`;
+        const err = new Error(msg);
+        err.status = createRes.status;
+        throw err;
+      }
+
+      const projectId = createData.project;
+      if (db) {
+        await db.collection('previews').updateOne(
+          { project: projectId },
+          {
+            $set: {
+              project: projectId,
+              apiKey,
+              cacheKey,
+              voiceId: voiceSpec.resolvedId,
+              model: voiceSpec.model,
+              speed: voiceSpeed,
+              userId: authPayload.userId,
+              email: authPayload.email,
+              billingCommitted: false,
+              createdAt: new Date()
+            }
           },
-          body: JSON.stringify({
-            resolution: 'preview',
-            quality: 'low',
-            scenes: [
-              {
-                elements: [
-                  {
-                    type: 'voice',
-                    voice: voiceId,
-                    model: 'elevenlabs',
-                    text: j2vText,
-                    speed: voiceSpeed
-                  }
-                ]
-              }
-            ]
-          })
-        });
+          { upsert: true }
+        ).catch(() => {});
+      }
 
-        const createData = await createRes.json();
-        if (!createData.success || !createData.project) {
-          throw new Error(createData.message || createData.error || 'Failed to submit voice render job');
-        }
-
-        const projectId = createData.project;
-
-        // Store mapping server-side
+      // Fast server-side poll up to 5.5s so short samples resolve in a single HTTP request!
+      const start = Date.now();
+      let movieUrl = null;
+      while (Date.now() - start < 5500) {
+        await new Promise(r => setTimeout(r, 950));
         try {
-          const db = await getDb();
-          await db.collection('previews').updateOne(
-            { project: projectId },
-            { $set: { project: projectId, apiKey, createdAt: new Date() } },
-            { upsert: true }
-          );
-        } catch (e) {}
-
-        const start = Date.now();
-        let movieUrl = null;
-
-        // Server-side short poll: max 2.0 seconds (safely under Netlify 10s execution limit)
-        while (Date.now() - start < 2000) {
-          await new Promise(r => setTimeout(r, 1000));
-          const statusRes = await fetch(`https://api.json2video.com/v2/movies?project=${projectId}`, {
-            headers: { 'x-api-key': apiKey }
+          const statusRes = await fetch(`https://api.json2video.com/v2/movies?project=${encodeURIComponent(projectId)}`, {
+            headers: { 'x-api-key': apiKey },
+            signal: AbortSignal.timeout(6000)
           });
-          const statusData = await statusRes.json();
-
-          if (statusData.movie?.status === 'done' && statusData.movie?.url) {
+          const statusData = await statusRes.json().catch(() => ({}));
+          if (statusData?.movie?.status === 'done' && statusData?.movie?.url) {
             movieUrl = statusData.movie.url;
             break;
           }
-          if (statusData.movie?.status === 'error') {
-            throw new Error(`Voice rendering failed: ${statusData.movie?.error || 'Unknown error'}`);
+          if (statusData?.movie?.status === 'error') {
+            throw new Error(statusData.movie.message || 'Voice synthesis failed during render');
           }
+        } catch (pollErr) {
+          if (String(pollErr.message || '').includes('Voice synthesis failed')) throw pollErr;
         }
+      }
 
-        if (!movieUrl) {
-          // If not finished in 2.0s, return project for client polling
-          return {
-            status: 'rendering',
-            project: projectId
-          };
-        }
-
-        // Fetch rendered media to encode base64
-        let base64Media = null;
-        try {
-          const mediaRes = await fetch(movieUrl);
-          if (mediaRes.ok) {
-            const arrayBuffer = await mediaRes.arrayBuffer();
-            base64Media = Buffer.from(arrayBuffer).toString('base64');
-          }
-        } catch (e) {}
-
+      if (!movieUrl) {
         return {
-          status: 'done',
-          audio: base64Media,
-          audioUrl: movieUrl,
-          mimeType: 'video/mp4'
+          status: 'processing',
+          project: projectId
         };
-      }, 3);
+      }
 
+      const base64Audio = await fetchMediaAsBase64(movieUrl);
+      if (db) {
+        await savePreviewCache(db, { cacheKey, voiceId: voiceSpec.resolvedId, model: voiceSpec.model, speed: voiceSpeed }, movieUrl, base64Audio);
+      }
       return {
-        statusCode: 200,
-        headers,
-        body: JSON.stringify({
-          success: true,
-          provider: 'json2video',
-          status: json2VideoResult.status,
-          project: json2VideoResult.project,
-          audio: json2VideoResult.audio,
-          audioUrl: json2VideoResult.audioUrl,
-          mimeType: json2VideoResult.mimeType || 'video/mp4',
-          voiceId,
-          textLength: trimmedText.length,
-          billing: designAuthz.billing || null
-        })
+        status: 'done',
+        project: projectId,
+        audio: base64Audio,
+        audioUrl: movieUrl,
+        mimeType: 'video/mp4'
       };
+    }, 10);
 
-    } catch (j2vErr) {
-      console.error('[preview-voice] JSON2Video generation failed:', j2vErr.message);
-      throw new Error(`TTS synthesis failed: ${j2vErr.message}`);
+    let finalBilling = preAuth.billing || null;
+    if (json2VideoResult.status === 'done') {
+      const committedBilling = await commitBillingOnce(db, json2VideoResult.project, authPayload);
+      if (committedBilling) finalBilling = committedBilling;
     }
 
+    return {
+      statusCode: 200,
+      headers: HEADERS,
+      body: JSON.stringify({
+        success: true,
+        provider: voiceSpec.model,
+        voiceId: voiceSpec.resolvedId,
+        tier: voiceSpec.tier,
+        status: json2VideoResult.status,
+        project: json2VideoResult.project,
+        audio: json2VideoResult.audio || null,
+        audioUrl: json2VideoResult.audioUrl || null,
+        mimeType: json2VideoResult.mimeType || 'video/mp4',
+        billing: finalBilling
+      })
+    };
   } catch (err) {
-    console.error('[preview-voice] Fatal Error:', err.message);
+    console.error('[preview-voice POST] error:', err.message);
     return {
       statusCode: 500,
-      headers,
+      headers: HEADERS,
       body: JSON.stringify({
         success: false,
         error: err.message || 'Failed to generate voice preview'

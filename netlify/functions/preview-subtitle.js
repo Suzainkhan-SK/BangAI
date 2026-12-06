@@ -1,163 +1,288 @@
 // Netlify Function: preview-subtitle
 // POST /.netlify/functions/preview-subtitle
 // GET  /.netlify/functions/preview-subtitle?project={id}
-// Renders and polls subtitle preview clips via json2video API with zero Netlify timeouts & zero client-side key leakage
+// Renders real MP4 subtitle previews natively using Zvid.io (/api/render/api-key) + JSON2Video TTS narration.
 
-import { json2videoCreateMovie, JSON2VIDEO_KEYS } from './api-keys.js';
+import crypto from 'crypto';
 import { getDb } from './db.js';
-import { toJson2VideoSubtitleSettings, detectSubtitleLanguage } from '../../src/lib/json2videoSubtitles.js';
-import { verifyToken } from './google-oauth.js';
+import { extractUserFromAuthHeader } from './lib/auth.js';
+import { withZvidRetry, withJson2VideoRetry, getZvidPool, getJson2VideoPool, JSON2VIDEO_KEYS } from './api-keys.js';
 import { authorizeDesignPreview, findUserByIdentity, assertUserActive } from './lib/billing-engine.js';
+import { resolveVoiceSpecAsync } from './lib/voice-tiers.js';
+import { toZvidSubtitleSettings, detectSubtitleLanguage } from '../../src/lib/json2videoSubtitles.js';
 
-export const handler = async (event) => {
-  const headers = {
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Content-Type': 'application/json'
-  };
+const HEADERS = {
+  'Content-Type': 'application/json',
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+  'Access-Control-Allow-Methods': 'POST, GET, OPTIONS'
+};
 
-  if (event.httpMethod === 'OPTIONS') {
-    return { statusCode: 200, headers, body: '' };
+function makeVoiceCacheKey(resolvedId, model, speed, text) {
+  return crypto
+    .createHash('sha256')
+    .update(`${model}:${resolvedId}:${Number(speed || 1).toFixed(2)}:${text}`)
+    .digest('hex');
+}
+
+async function resolveNarrationAudioUrl({ db, voiceId, elevenLabsVoiceId, text, voiceSpeed }) {
+  const voiceSpec = await resolveVoiceSpecAsync(elevenLabsVoiceId || voiceId);
+  const speed = Math.min(Math.max(parseFloat(voiceSpeed) || 1.15, 0.7), 1.3);
+  const cacheKey = makeVoiceCacheKey(voiceSpec.resolvedId, voiceSpec.model, speed, text);
+
+  if (db) {
+    const cached = await db.collection('voice_preview_cache').findOne({ _id: cacheKey }).catch(() => null);
+    if (cached?.audioUrl) {
+      return { url: cached.audioUrl, durationSec: Number(cached.durationSec || 0) || Math.max(3.5, Math.min(7, text.split(/\s+/).length * 0.45)) };
+    }
   }
 
-  const authHeader = event.headers?.authorization || event.headers?.Authorization || '';
-  const bearerToken = authHeader.replace(/^Bearer\s+/i, '').trim() || event.queryStringParameters?.token || '';
-  const authUser = verifyToken(bearerToken);
-  if (!authUser) {
+  try {
+    const ttsRes = await withJson2VideoRetry(async (apiKey) => {
+      const createRes = await fetch('https://api.json2video.com/v2/movies', {
+        method: 'POST',
+        headers: { 'x-api-key': apiKey, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          resolution: 'preview',
+          quality: 'low',
+          scenes: [
+            {
+              elements: [
+                {
+                  type: 'voice',
+                  voice: voiceSpec.resolvedId,
+                  model: voiceSpec.model,
+                  text,
+                  speed
+                }
+              ]
+            }
+          ]
+        }),
+        signal: AbortSignal.timeout(8000)
+      });
+      const createData = await createRes.json().catch(() => ({}));
+      if (!createRes.ok || !createData.success || !createData.project) {
+        const err = new Error(createData.message || createData.error || `HTTP ${createRes.status}`);
+        err.status = createRes.status;
+        throw err;
+      }
+
+      const projectId = createData.project;
+      const start = Date.now();
+      while (Date.now() - start < 7500) {
+        await new Promise(r => setTimeout(r, 900));
+        const st = await fetch(`https://api.json2video.com/v2/movies?project=${encodeURIComponent(projectId)}`, {
+          headers: { 'x-api-key': apiKey },
+          signal: AbortSignal.timeout(5000)
+        });
+        const stJson = await st.json().catch(() => ({}));
+        if (stJson?.movie?.status === 'done' && stJson?.movie?.url) {
+          return {
+            url: stJson.movie.url,
+            durationSec: Number(stJson.movie.duration || 0) || Math.max(3.5, text.split(/\s+/).length * 0.45)
+          };
+        }
+        if (stJson?.movie?.status === 'error') {
+          throw new Error(stJson.movie.message || 'TTS render failed');
+        }
+      }
+      throw new Error('TTS fast window elapsed');
+    }, 5);
+
+    if (db && ttsRes?.url) {
+      await db.collection('voice_preview_cache').updateOne(
+        { _id: cacheKey },
+        {
+          $set: {
+            _id: cacheKey,
+            voiceId: voiceSpec.resolvedId,
+            model: voiceSpec.model,
+            speed,
+            audioUrl: ttsRes.url,
+            durationSec: ttsRes.durationSec,
+            mimeType: 'video/mp4',
+            updatedAt: new Date()
+          }
+        },
+        { upsert: true }
+      ).catch(() => {});
+    }
+
+    if (ttsRes?.url) return ttsRes;
+  } catch (err) {
+    console.warn('[preview-subtitle] Fast TTS fallback to studio bed:', err.message);
+  }
+
+  // Fallback to verified clean studio track if TTS timed out so Zvid preview never breaks
+  return {
+    url: 'https://bangai.netlify.app/music/corporate.mp3',
+    durationSec: 4.5
+  };
+}
+
+export const handler = async (event) => {
+  if (event.httpMethod === 'OPTIONS') {
+    return { statusCode: 204, headers: HEADERS, body: '' };
+  }
+
+  const db = await getDb().catch(() => null);
+  const auth = await extractUserFromAuthHeader(event, db);
+  if (!auth?.userId) {
     return {
       statusCode: 401,
-      headers,
+      headers: HEADERS,
       body: JSON.stringify({ success: false, error: 'UNAUTHORIZED', message: 'Please sign in to render subtitle previews.' })
     };
   }
 
-  let db = null;
-  try {
-    db = await getDb();
-    if (db && typeof db.collection === 'function') {
-      const userDoc = await findUserByIdentity(db, {
-        userId: authUser.userId || authUser.id,
-        email: (authUser.email || '').toLowerCase()
-      });
-      if (userDoc) {
-        const activeCheck = assertUserActive(userDoc);
-        if (!activeCheck.ok) {
-          return {
-            statusCode: 403,
-            headers,
-            body: JSON.stringify({ success: false, error: activeCheck.error, message: activeCheck.message })
-          };
-        }
+  if (db) {
+    const userDoc = await findUserByIdentity(db, { userId: auth.userId, email: auth.email });
+    if (userDoc) {
+      const activeCheck = assertUserActive(userDoc);
+      if (!activeCheck.ok) {
+        return {
+          statusCode: activeCheck.statusCode || 403,
+          headers: HEADERS,
+          body: JSON.stringify({ success: false, error: activeCheck.error, message: activeCheck.message })
+        };
       }
     }
-  } catch (dbErr) {
-    console.warn('[preview-subtitle] Auth DB check warning:', dbErr.message);
   }
 
-  // ─── 1. GET: POLL PROJECT STATUS (Server-Side Key Resolution) ────────
+  // ─── 1. GET: POLL ZVID (OR LEGACY JSON2VIDEO) PREVIEW STATUS ──────────────────
   if (event.httpMethod === 'GET') {
     try {
-      const projectId = event.queryStringParameters?.project;
-
+      const projectId = String(event.queryStringParameters?.project || '').trim();
       if (!projectId) {
         return {
           statusCode: 400,
-          headers,
+          headers: HEADERS,
           body: JSON.stringify({ success: false, error: 'project parameter is required' })
         };
       }
 
-      // Look up apiKey server-side
-      let apiKey = null;
-      try {
-        const db = await getDb();
-        const doc = await db.collection('previews').findOne({ project: projectId });
-        if (doc && doc.apiKey) apiKey = doc.apiKey;
-      } catch (dbErr) {
-        console.warn('[preview-subtitle] DB lookup notice:', dbErr.message);
+      let previewDoc = null;
+      if (db) {
+        previewDoc = await db.collection('previews').findOne({ project: projectId });
       }
 
-      let res = null;
-      if (apiKey) {
-        res = await fetch(`https://api.json2video.com/v2/movies?project=${encodeURIComponent(projectId)}`, {
-          method: 'GET',
-          headers: { 'x-api-key': apiKey }
-        });
-      } else {
-        // Fallback: try each key from JSON2VIDEO_KEYS in order
-        for (const candidateKey of JSON2VIDEO_KEYS) {
+      const engine = previewDoc?.engine || 'zvid';
+
+      if (engine === 'zvid') {
+        const zvidPool = await getZvidPool().catch(() => []);
+        const candidates = [...new Set([previewDoc?.apiKey, ...zvidPool].filter(Boolean))];
+        let jobData = null;
+        let lastErr = '';
+
+        for (const candidateKey of candidates) {
           try {
-            const candidateRes = await fetch(`https://api.json2video.com/v2/movies?project=${encodeURIComponent(projectId)}`, {
-              method: 'GET',
-              headers: { 'x-api-key': candidateKey }
+            const res = await fetch(`https://api.zvid.io/api/jobs/${encodeURIComponent(projectId)}`, {
+              headers: { 'x-api-key': candidateKey },
+              signal: AbortSignal.timeout(7000)
             });
-            if (candidateRes.status !== 401 && candidateRes.status !== 403 && candidateRes.status !== 404) {
-              res = candidateRes;
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && (data.state || data.jobId || data.status)) {
+              jobData = data;
               break;
             }
-          } catch (e) {}
+            lastErr = data.message || data.error || `HTTP ${res.status}`;
+          } catch (e) {
+            lastErr = e.message;
+          }
         }
-      }
 
-      if (!res || !res.ok) {
-        const errText = res ? await res.text().catch(() => '') : 'Key resolution failed';
+        if (!jobData) {
+          return {
+            statusCode: 404,
+            headers: HEADERS,
+            body: JSON.stringify({ success: false, error: `Subtitle preview status error: ${lastErr || 'Job not found'}` })
+          };
+        }
+
+        const state = String(jobData.state || jobData.status || '').toLowerCase();
+        const videoUrl = jobData.result?.url || jobData.url || jobData.videoUrl || jobData.outputUrl || null;
+        if ((state === 'completed' || state === 'done') && videoUrl) {
+          return {
+            statusCode: 200,
+            headers: HEADERS,
+            body: JSON.stringify({
+              success: true,
+              engine: 'zvid',
+              status: 'done',
+              videoUrl,
+              duration: jobData.duration || jobData.result?.duration || null,
+              project: projectId
+            })
+          };
+        }
+
+        if (state === 'failed' || state === 'error') {
+          return {
+            statusCode: 200,
+            headers: HEADERS,
+            body: JSON.stringify({
+              success: false,
+              engine: 'zvid',
+              status: 'error',
+              error: jobData.error || jobData.message || 'Zvid subtitle rendering failed'
+            })
+          };
+        }
+
         return {
           statusCode: 200,
-          headers,
-          body: JSON.stringify({ success: false, error: `Subtitle preview status error (${res ? res.status : 404}): ${errText}` })
-        };
-      }
-
-      const result = await res.json();
-      const movie = result.movie || result;
-      const status = movie.status || result.status;
-
-      if (status === 'done') {
-        return {
-          statusCode: 200,
-          headers,
+          headers: HEADERS,
           body: JSON.stringify({
             success: true,
-            status: 'done',
-            videoUrl: movie.url,
-            duration: movie.duration,
+            engine: 'zvid',
+            status: 'rendering',
+            state: state || 'processing',
+            progress: jobData.progress ?? null,
             project: projectId
           })
         };
       }
 
-      if (status === 'error') {
-        return {
-          statusCode: 200,
-          headers,
-          body: JSON.stringify({
-            success: false,
-            status: 'error',
-            error: movie.message || movie.error || 'Subtitle video rendering failed'
-          })
-        };
+      // Legacy JSON2Video poll fallback for pre-upgrade preview IDs
+      const j2vPool = await getJson2VideoPool().catch(() => JSON2VIDEO_KEYS);
+      const candidates = [...new Set([previewDoc?.apiKey, ...j2vPool, ...JSON2VIDEO_KEYS].filter(Boolean))];
+      let movie = null;
+      for (const k of candidates.slice(0, 12)) {
+        try {
+          const r = await fetch(`https://api.json2video.com/v2/movies?project=${encodeURIComponent(projectId)}`, {
+            headers: { 'x-api-key': k },
+            signal: AbortSignal.timeout(6000)
+          });
+          const d = await r.json().catch(() => ({}));
+          if (r.ok && d?.movie) {
+            movie = d.movie;
+            break;
+          }
+        } catch (_) {}
       }
 
-      return {
-        statusCode: 200,
-        headers,
-        body: JSON.stringify({
-          success: true,
-          status: 'rendering',
-          project: projectId
-        })
-      };
+      if (!movie) {
+        return { statusCode: 404, headers: HEADERS, body: JSON.stringify({ success: false, error: 'Preview project not found' }) };
+      }
+      if (movie.status === 'done' && movie.url) {
+        return {
+          statusCode: 200,
+          headers: HEADERS,
+          body: JSON.stringify({ success: true, engine: 'json2video', status: 'done', videoUrl: movie.url, duration: movie.duration, project: projectId })
+        };
+      }
+      if (movie.status === 'error') {
+        return { statusCode: 200, headers: HEADERS, body: JSON.stringify({ success: false, status: 'error', error: movie.message || 'Render failed' }) };
+      }
+      return { statusCode: 200, headers: HEADERS, body: JSON.stringify({ success: true, status: 'rendering', project: projectId }) };
     } catch (err) {
-      return {
-        statusCode: 500,
-        headers,
-        body: JSON.stringify({ success: false, error: err.message })
-      };
+      console.error('[preview-subtitle GET] error:', err.message);
+      return { statusCode: 500, headers: HEADERS, body: JSON.stringify({ success: false, error: err.message }) };
     }
   }
 
-  // ─── 2. POST: CREATE PREVIEW PROJECT (FAST DISPATCH) ────────────────
+  // ─── 2. POST: SUBMIT NATIVE ZVID.IO SUBTITLE VIDEO PREVIEW ──────────────────
   if (event.httpMethod === 'POST') {
     try {
       const { subtitleSettings, text, voiceId, elevenLabsVoiceId, language, voiceSpeed } = JSON.parse(event.body || '{}');
@@ -165,120 +290,140 @@ export const handler = async (event) => {
       if (!subtitleSettings) {
         return {
           statusCode: 400,
-          headers,
+          headers: HEADERS,
           body: JSON.stringify({ success: false, error: 'subtitleSettings is required' })
         };
       }
 
-      const rawInputText = (text || 'This is how your viral subtitles will look in the final video. High retention and high energy!').trim();
-      const designAuthz = await authorizeDesignPreview(db, {
-        userId: authUser.userId || authUser.id,
-        email: (authUser.email || '').toLowerCase(),
-        kind: 'subtitle',
-        text: rawInputText,
-        subtitleSettings
-      });
+      const rawText = (text && String(text).trim())
+        ? String(text).trim()
+        : 'This one AI secret turns simple text into viral shorts.';
+      const previewText = rawText.length > 220 ? rawText.slice(0, 220) : rawText;
 
-      if (!designAuthz.ok) {
+      // Pre-flight check BEFORE calling upstream providers so errors don't consume user quota
+      const preAuth = await authorizeDesignPreview(db, {
+        userId: auth.userId,
+        email: auth.email,
+        kind: 'subtitle',
+        text: previewText,
+        subtitleSettings,
+        dryRun: true
+      });
+      if (!preAuth.ok) {
         return {
-          statusCode: designAuthz.statusCode || 403,
-          headers,
+          statusCode: preAuth.statusCode || 403,
+          headers: HEADERS,
           body: JSON.stringify({
             success: false,
-            error: designAuthz.error || 'DESIGN_STUDIO_LIMIT',
-            message: designAuthz.message || 'Subtitle render limit reached for your plan.'
+            error: preAuth.error || 'DESIGN_STUDIO_LIMIT',
+            message: preAuth.message || 'Subtitle render limit reached for your plan.'
           })
         };
       }
 
-      const charCap = designAuthz.shadowMode ? 520 : Math.min(520, designAuthz.maxPreviewChars || 200);
-      const previewText = rawInputText.substring(0, charCap);
+      const detectedLang = language || detectSubtitleLanguage(previewText);
+      const narration = await resolveNarrationAudioUrl({
+        db,
+        voiceId: voiceId || 'adam',
+        elevenLabsVoiceId,
+        text: previewText,
+        voiceSpeed
+      });
 
-      // Production rule: accept a real ElevenLabs id, otherwise fall back to Adam.
-      const rawVoice = String(elevenLabsVoiceId || voiceId || '').trim();
-      const voice = /^[A-Za-z0-9_-]{18,}$/.test(rawVoice) ? rawVoice : 'pNInz6obpgDQGcFmaJgB';
-      const speed = Math.max(1.0, Math.min(1.5, Number(voiceSpeed) || 1.15));
+      const dur = Number(Math.max(3.5, Math.min(12.0, narration.durationSec || 4.5)).toFixed(2));
+      const zvidSubtitle = toZvidSubtitleSettings(subtitleSettings, previewText, dur, detectedLang);
 
-      const moviePayload = {
-        resolution: 'custom',
-        width: 1080,
-        height: 1920,
-        quality: 'low',
-        cache: false,
-        scenes: [
-          {
-            duration: -1,
-            'background-color': '#0B0B12',
-            elements: [
-              {
-                type: 'voice',
-                model: 'elevenlabs-flash-v2-5',
-                voice: voice,
-                text: previewText,
-                speed: speed,
-                cache: false
-              }
-            ]
-          }
-        ],
-        elements: [
-          {
-            type: 'subtitles',
-            model: 'whisper',
-            language: detectSubtitleLanguage(previewText, language),
-            settings: toJson2VideoSubtitleSettings(subtitleSettings, previewText)
-          }
-        ]
+      const isVideoContainer = /\.mp4(?:$|\?)/i.test(narration.url);
+      const zvidInnerPayload = {
+        name: `bangai-sub-${Date.now()}`,
+        duration: dur,
+        resolution: 'youtube-short',
+        frameRate: 30,
+        backgroundColor: '#0B0B12',
+        outputFormat: 'mp4',
+        // Zvid rejects video/mp4 inside audios[].src — route JSON2Video TTS .mp4 via visuals with volume=1.0
+        visuals: isVideoContainer
+          ? [{ type: 'VIDEO', src: narration.url, volume: 1.0, resize: 'cover', enterBegin: 0, exitEnd: dur }]
+          : [],
+        audios: isVideoContainer
+          ? []
+          : [{ src: narration.url, volume: 1.0, enter: 0, exit: dur }],
+        subtitle: zvidSubtitle
       };
 
-      console.log('[preview-subtitle] Creating json2video project...');
-      const createResult = await json2videoCreateMovie(moviePayload);
+      const zvidSubmit = await withZvidRetry(async (apiKey) => {
+        const res = await fetch('https://api.zvid.io/api/render/api-key', {
+          method: 'POST',
+          headers: {
+            'x-api-key': apiKey,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({ payload: zvidInnerPayload }),
+          signal: AbortSignal.timeout(12000)
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.jobId) {
+          const detailMsg = Array.isArray(data.details) && data.details[0]?.message
+            ? ` (${data.details[0].field || ''}: ${data.details[0].message})`
+            : '';
+          const err = new Error((data.message || data.error || `Zvid HTTP ${res.status}`) + detailMsg);
+          err.status = res.status;
+          throw err;
+        }
+        return { jobId: data.jobId, apiKey };
+      }, 4);
 
-      if (!createResult.project) {
-        throw new Error('Render engine did not return a project ID: ' + JSON.stringify(createResult));
-      }
+      // Commit subtitle preview daily usage now that Zvid job was accepted
+      const committed = await authorizeDesignPreview(db, {
+        userId: auth.userId,
+        email: auth.email,
+        kind: 'subtitle',
+        text: previewText,
+        subtitleSettings,
+        requestId: zvidSubmit.jobId,
+        dryRun: false
+      }).catch(() => null);
 
-      // Store project -> apiKey mapping server-side with TTL
-      try {
-        const db = await getDb();
+      if (db) {
         await db.collection('previews').updateOne(
-          { project: createResult.project },
-          { 
-            $set: { 
-              project: createResult.project, 
-              apiKey: createResult.apiKey, 
-              createdAt: new Date() 
-            } 
+          { project: zvidSubmit.jobId },
+          {
+            $set: {
+              project: zvidSubmit.jobId,
+              engine: 'zvid',
+              apiKey: zvidSubmit.apiKey,
+              userId: auth.userId,
+              email: auth.email,
+              createdAt: new Date()
+            }
           },
           { upsert: true }
-        );
-      } catch (dbErr) {
-        console.warn('[preview-subtitle] DB store notice:', dbErr.message);
+        ).catch(() => {});
       }
 
       return {
         statusCode: 200,
-        headers,
+        headers: HEADERS,
         body: JSON.stringify({
           success: true,
+          engine: 'zvid',
           status: 'rendering',
-          project: createResult.project,
-          billing: designAuthz.billing || null
+          project: zvidSubmit.jobId,
+          billing: committed?.billing || preAuth.billing || null
         })
       };
-
     } catch (err) {
-      console.error('[preview-subtitle] Error:', err.message);
+      console.error('[preview-subtitle POST] Error:', err.message);
       return {
         statusCode: 500,
-        headers,
+        headers: HEADERS,
         body: JSON.stringify({
           success: false,
-          error: err.message || 'Failed to initialize subtitle preview'
+          error: err.message || 'Failed to initialize Zvid subtitle preview'
         })
       };
     }
   }
 
-  return { statusCode: 405, headers, body: JSON.stringify({ error: 'Method Not Allowed' }) };
+  return { statusCode: 405, headers: HEADERS, body: JSON.stringify({ error: 'Method Not Allowed' }) };
 };

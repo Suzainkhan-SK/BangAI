@@ -56,6 +56,7 @@ export default function ApiDocsPage({ user, onNavigateToDashboard, onNavigate })
   const [templatesCatalog, setTemplatesCatalog] = useState([]);
   const [modelsCatalog, setModelsCatalog] = useState([]);
   const [voicesCatalog, setVoicesCatalog] = useState([]);
+  const [voicesTotalAvailable, setVoicesTotalAvailable] = useState(23858);
   const [musicCatalog, setMusicCatalog] = useState([]);
   const [channelsCatalog, setChannelsCatalog] = useState([]);
   const [catalogSearch, setCatalogSearch] = useState('');
@@ -146,7 +147,10 @@ export default function ApiDocsPage({ user, onNavigateToDashboard, onNavigate })
     ]).then(([tRes, mRes, vRes, muRes, chRes]) => {
       if (tRes?.templates) setTemplatesCatalog(tRes.templates);
       if (mRes?.visionModels) setModelsCatalog(mRes.visionModels);
-      if (vRes?.voices) setVoicesCatalog(vRes.voices);
+      if (vRes?.voices) {
+        setVoicesCatalog(vRes.voices);
+        if (vRes.totalAvailable) setVoicesTotalAvailable(vRes.totalAvailable);
+      }
       if (muRes?.tracks) setMusicCatalog(muRes.tracks);
       if (chRes?.channels) setChannelsCatalog(chRes.channels);
     });
@@ -937,7 +941,7 @@ export default function ApiDocsPage({ user, onNavigateToDashboard, onNavigate })
               {[
                 { id: 'templates', label: `Templates (${templatesCatalog.length || 7})` },
                 { id: 'models', label: `Vision Models (${modelsCatalog.length || '650+'})` },
-                { id: 'voices', label: `Voices (${voicesCatalog.length || 10})` },
+                { id: 'voices', label: `Voices (${voicesCatalog.length || 37} featured · ${voicesTotalAvailable.toLocaleString()}+ full)` },
                 { id: 'music', label: `Music (${musicCatalog.length || 8})` },
                 { id: 'channels', label: `YouTube Channels (${channelsCatalog.length})` }
               ].map(st => (

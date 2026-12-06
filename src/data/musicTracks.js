@@ -3,14 +3,16 @@
 // Self-hosted directly under /music/ for high availability and zero CDN 403 errors
 
 export const MUSIC_MOODS = [
-  { id: 'all',          label: 'All Tracks',    icon: '🎵' },
-  { id: 'none',         label: 'Voiceover Only', icon: '🎙️' },
-  { id: 'epic',         label: 'Epic & Heroic', icon: '⚔️' },
-  { id: 'dark',         label: 'Dark & Tense',  icon: '🌑' },
-  { id: 'emotional',    label: 'Emotional',     icon: '💔' },
-  { id: 'upbeat',       label: 'Upbeat & Fun',  icon: '🎉' },
-  { id: 'chill',        label: 'Chill & Ambient', icon: '🧘' },
-  { id: 'professional', label: 'Corporate',     icon: '💼' },
+  { id: 'all',          label: 'All Tracks',          icon: '🎵' },
+  { id: 'byom',         label: 'My Uploads (BYOM)',   icon: '🎧' },
+  { id: 'none',         label: 'Voiceover Only',      icon: '🎙️' },
+  { id: 'cc0',          label: 'Admin / CC0 Vault',   icon: '🛡️' },
+  { id: 'epic',         label: 'Epic & Heroic',       icon: '⚔️' },
+  { id: 'dark',         label: 'Dark & Tense',        icon: '🌑' },
+  { id: 'emotional',    label: 'Emotional',           icon: '💔' },
+  { id: 'upbeat',       label: 'Upbeat & Fun',        icon: '🎉' },
+  { id: 'chill',        label: 'Chill & Ambient',     icon: '🧘' },
+  { id: 'professional', label: 'Corporate',           icon: '💼' },
 ];
 
 export const MUSIC_TRACKS = [
@@ -196,17 +198,59 @@ export const DEFAULT_MUSIC_ID = 'mystery2';
 export const PLAYABLE_TRACK_COUNT = MUSIC_TRACKS.filter(t => t.audioUrl).length;
 export const MUSIC_TRACK_COUNT = MUSIC_TRACKS.length;
 
-export function resolveMusicId(trackId) {
+const DYNAMIC_PREFIXES = ['byom_', 'adm_', 'openverse_', 'freesound_', 'custom_'];
+
+export function isDynamicMusicId(trackId) {
+  const raw = String(trackId || '').trim().toLowerCase();
+  if (!raw) return false;
+  return DYNAMIC_PREFIXES.some(p => raw.startsWith(p)) || raw.startsWith('http://') || raw.startsWith('https://');
+}
+
+export function resolveMusicId(trackId, extraTracks = []) {
   if (!trackId) return DEFAULT_MUSIC_ID;
   const raw = String(trackId).trim();
+  if (raw === 'none') return 'none';
+  if (isDynamicMusicId(raw)) return raw;
+  if (Array.isArray(extraTracks) && extraTracks.some(t => t && t.id === raw)) return raw;
   if (MUSIC_TRACKS.some(t => t.id === raw)) return raw;
   const lower = raw.toLowerCase();
   if (MUSIC_ID_ALIASES[lower]) return MUSIC_ID_ALIASES[lower];
-  const byName = MUSIC_TRACKS.find(t => t.name.toLowerCase().includes(lower));
+  const byName = [...(extraTracks || []), ...MUSIC_TRACKS].find(t => t?.name?.toLowerCase().includes(lower));
   return byName ? byName.id : DEFAULT_MUSIC_ID;
 }
 
-export function getMusicTrackById(trackId) {
-  const resolved = resolveMusicId(trackId);
-  return MUSIC_TRACKS.find(t => t.id === resolved) || MUSIC_TRACKS[0];
+export function getMusicTrackById(trackId, extraTracks = []) {
+  const resolved = resolveMusicId(trackId, extraTracks);
+  return [...(extraTracks || []), ...MUSIC_TRACKS].find(t => t && t.id === resolved) || MUSIC_TRACKS[0];
+}
+
+export function mergeMusicCatalog({ adminMusic = [], byomMusic = [], disabledIds = [] } = {}) {
+  const disabled = new Set(disabledIds || []);
+  const seen = new Set();
+  const noneTrack = MUSIC_TRACKS[0];
+  const list = [noneTrack];
+  seen.add(noneTrack.id);
+
+  const pushUnique = (arr, defaultMood = 'epic') => {
+    for (const item of arr || []) {
+      if (!item || !item.id || seen.has(item.id) || disabled.has(item.id)) continue;
+      seen.add(item.id);
+      list.push({
+        artist: item.artist || 'BangAI Studio',
+        genre: item.mood || item.category || 'Royalty-Free',
+        tempo: item.bpm || 'Studio',
+        mood: item.mood_id || item.category || defaultMood,
+        moodLabel: item.mood || item.useCase || 'Commercial-Safe',
+        duration: item.duration || 'Custom',
+        license: item.license || 'Commercial-Safe',
+        copyrightCleared: item.copyrightCleared !== false,
+        ...item
+      });
+    }
+  };
+
+  pushUnique(byomMusic, 'byom');
+  pushUnique(adminMusic, 'cc0');
+  pushUnique(MUSIC_TRACKS.slice(1));
+  return list;
 }

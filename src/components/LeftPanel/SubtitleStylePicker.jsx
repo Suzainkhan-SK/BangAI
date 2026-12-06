@@ -1,9 +1,12 @@
 import React, { useState, useRef } from 'react';
 import { Type, Loader2, Play, Check, Palette, ChevronDown, ChevronUp } from 'lucide-react';
-import { SUBTITLE_STYLES, SUBTITLE_FONTS, SUBTITLE_POSITIONS } from '../../data/subtitleStyles';
+import { SUBTITLE_STYLES, SUBTITLE_FONTS, SUBTITLE_POSITIONS, SUBTITLE_ANIMATIONS } from '../../data/subtitleStyles';
+import { normalizeSubtitleStyle, normalizeSubtitlePosition } from '../../lib/json2videoSubtitles';
+import { useDesignStudioCatalog } from '../../hooks/useDesignStudioCatalog';
 import { getAuthToken, updateStoredUserBilling } from '../../utils/authClient';
 
 export default function SubtitleStylePicker({ subtitleSettings, onSubtitleChange }) {
+  const { allSubtitlePresets } = useDesignStudioCatalog();
   const [selectedPresetId, setSelectedPresetId] = useState(subtitleSettings?.presetId || 'mrbeast-viral');
   const [isCustomizing, setIsCustomizing] = useState(false);
   const [isRendering, setIsRendering] = useState(false);
@@ -11,42 +14,68 @@ export default function SubtitleStylePicker({ subtitleSettings, onSubtitleChange
   const [previewError, setPreviewError] = useState(null);
   const videoRef = useRef(null);
 
-  // Current settings (either from preset or customized)
-  const currentPreset = SUBTITLE_STYLES.find(s => s.id === selectedPresetId) || SUBTITLE_STYLES[0];
+  const presets = allSubtitlePresets?.length > 0 ? allSubtitlePresets : SUBTITLE_STYLES;
+  const currentPreset = presets.find(s => s.id === selectedPresetId) || presets[0];
+  const animVal = normalizeSubtitleStyle(subtitleSettings?.animation || subtitleSettings?.style || currentPreset.animation || currentPreset.style);
   const settings = {
     presetId: selectedPresetId,
-    style: subtitleSettings?.style || currentPreset.style,
+    animation: animVal,
+    style: animVal,
+    direction: subtitleSettings?.direction || currentPreset.direction || 'up',
     fontFamily: subtitleSettings?.fontFamily || currentPreset.fontFamily,
     fontSize: subtitleSettings?.fontSize || currentPreset.fontSize,
+    bold: subtitleSettings?.bold ?? (currentPreset.bold !== false),
+    italic: subtitleSettings?.italic ?? Boolean(currentPreset.italic),
+    transform: subtitleSettings?.transform || currentPreset.transform || 'uppercase',
     wordColor: subtitleSettings?.wordColor || currentPreset.wordColor,
+    activeWordBackground: subtitleSettings?.activeWordBackground ?? currentPreset.activeWordBackground ?? '',
+    activeWordRadius: subtitleSettings?.activeWordRadius ?? currentPreset.activeWordRadius ?? 8,
     lineColor: subtitleSettings?.lineColor || currentPreset.lineColor,
     outlineColor: subtitleSettings?.outlineColor || currentPreset.outlineColor,
     outlineWidth: subtitleSettings?.outlineWidth ?? currentPreset.outlineWidth,
-    boxColor: subtitleSettings?.boxColor || currentPreset.boxColor || '',
-    position: subtitleSettings?.position || currentPreset.position,
+    boxColor: subtitleSettings?.boxColor ?? currentPreset.boxColor ?? '',
+    backgroundOpacity: subtitleSettings?.backgroundOpacity ?? currentPreset.backgroundOpacity ?? 0,
+    position: normalizeSubtitlePosition(subtitleSettings?.position || currentPreset.position),
     allCaps: subtitleSettings?.allCaps ?? currentPreset.allCaps
   };
 
   const handleSelectPreset = (preset) => {
+    const anim = normalizeSubtitleStyle(preset.animation || preset.style);
     setSelectedPresetId(preset.id);
     setPreviewVideoUrl(null);
     onSubtitleChange({
       presetId: preset.id,
-      style: preset.style,
+      animation: anim,
+      style: anim,
+      direction: preset.direction || 'up',
       fontFamily: preset.fontFamily,
       fontSize: preset.fontSize,
+      bold: preset.bold !== false,
+      italic: Boolean(preset.italic),
+      transform: preset.transform || (preset.allCaps ? 'uppercase' : 'none'),
       wordColor: preset.wordColor,
+      activeWordBackground: preset.activeWordBackground || '',
+      activeWordRadius: preset.activeWordRadius ?? 8,
       lineColor: preset.lineColor,
       outlineColor: preset.outlineColor,
       outlineWidth: preset.outlineWidth,
       boxColor: preset.boxColor || '',
-      position: preset.position,
+      backgroundOpacity: preset.backgroundOpacity ?? (preset.boxColor ? 0.72 : 0),
+      position: normalizeSubtitlePosition(preset.position),
       allCaps: preset.allCaps
     });
   };
 
   const handleSettingChange = (key, value) => {
     const updated = { ...settings, [key]: value };
+    if (key === 'animation' || key === 'style') {
+      updated.animation = value;
+      updated.style = value;
+    } else if (key === 'allCaps') {
+      updated.transform = value ? 'uppercase' : 'none';
+    } else if (key === 'boxColor') {
+      updated.backgroundOpacity = value ? (settings.backgroundOpacity || 0.72) : 0;
+    }
     onSubtitleChange(updated);
   };
 
@@ -136,16 +165,17 @@ export default function SubtitleStylePicker({ subtitleSettings, onSubtitleChange
       </div>
 
       {/* Preset Style Cards */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' }}>
-        {SUBTITLE_STYLES.map((preset) => {
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px', maxHeight: '220px', overflowY: 'auto', paddingRight: '2px' }}>
+        {presets.map((preset) => {
           const isActive = selectedPresetId === preset.id;
+          const pColor = preset.wordColor || '#fbbf24';
           return (
             <button
               key={preset.id}
               onClick={() => handleSelectPreset(preset)}
               style={{
-                background: isActive ? `${preset.color}20` : 'rgba(255, 255, 255, 0.03)',
-                border: `1px solid ${isActive ? preset.color : 'var(--border-subtle)'}`,
+                background: isActive ? `${pColor}20` : 'rgba(255, 255, 255, 0.03)',
+                border: `1px solid ${isActive ? pColor : 'var(--border-subtle)'}`,
                 borderRadius: '8px',
                 padding: '8px 6px',
                 cursor: 'pointer',
@@ -157,8 +187,10 @@ export default function SubtitleStylePicker({ subtitleSettings, onSubtitleChange
                 position: 'relative'
               }}
             >
-              <span style={{ fontSize: '16px' }}>{preset.icon}</span>
-              <span style={{ fontSize: '9px', fontWeight: 600, color: isActive ? preset.color : '#ffffff', textAlign: 'center', lineHeight: 1.2 }}>
+              <span style={{ fontSize: '9px', fontWeight: 800, color: pColor, textTransform: 'uppercase' }}>
+                {normalizeSubtitleStyle(preset.animation || preset.style)}
+              </span>
+              <span style={{ fontSize: '9.5px', fontWeight: 700, color: isActive ? pColor : '#ffffff', textAlign: 'center', lineHeight: 1.2 }}>
                 {preset.name}
               </span>
               {isActive && (
@@ -169,7 +201,7 @@ export default function SubtitleStylePicker({ subtitleSettings, onSubtitleChange
                   width: '14px',
                   height: '14px',
                   borderRadius: '50%',
-                  background: preset.color,
+                  background: pColor,
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center'
@@ -217,6 +249,24 @@ export default function SubtitleStylePicker({ subtitleSettings, onSubtitleChange
           borderRadius: '8px',
           border: '1px solid var(--border-subtle)'
         }}>
+          {/* Zvid Animation Selector */}
+          <div>
+            <label style={{ fontSize: '10px', color: 'var(--text-muted)', marginBottom: '3px', display: 'block' }}>Zvid Animation Mode</label>
+            <select
+              value={settings.animation}
+              onChange={(e) => handleSettingChange('animation', e.target.value)}
+              style={{
+                width: '100%', background: 'rgba(255, 255, 255, 0.05)',
+                border: '1px solid var(--border-subtle)', borderRadius: '6px',
+                padding: '5px 8px', color: '#ffffff', fontSize: '11px', outline: 'none', cursor: 'pointer'
+              }}
+            >
+              {SUBTITLE_ANIMATIONS.map(a => (
+                <option key={a.id} value={a.id} style={{ background: '#1a1a2e' }}>{a.name} ({a.id})</option>
+              ))}
+            </select>
+          </div>
+
           {/* Font Family */}
           <div>
             <label style={{ fontSize: '10px', color: 'var(--text-muted)', marginBottom: '3px', display: 'block' }}>Font Family</label>
@@ -260,9 +310,7 @@ export default function SubtitleStylePicker({ subtitleSettings, onSubtitleChange
             <ColorPicker label="Word Color" value={settings.wordColor} onChange={(v) => handleSettingChange('wordColor', v)} />
             <ColorPicker label="Line Color" value={settings.lineColor} onChange={(v) => handleSettingChange('lineColor', v)} />
             <ColorPicker label="Outline Color" value={settings.outlineColor} onChange={(v) => handleSettingChange('outlineColor', v)} />
-            {(settings.style === 'boxed-word' || settings.style === 'boxed-line') && (
-              <ColorPicker label="Box Color" value={settings.boxColor} onChange={(v) => handleSettingChange('boxColor', v)} />
-            )}
+            <ColorPicker label="Box Color" value={settings.boxColor} onChange={(v) => handleSettingChange('boxColor', v)} />
           </div>
 
           {/* Outline Width */}
@@ -279,18 +327,17 @@ export default function SubtitleStylePicker({ subtitleSettings, onSubtitleChange
             />
           </div>
 
-          {/* Position */}
+          {/* Position (9-grid) */}
           <div>
-            <label style={{ fontSize: '10px', color: 'var(--text-muted)', marginBottom: '3px', display: 'block' }}>Position</label>
-            <div style={{ display: 'flex', gap: '6px' }}>
+            <label style={{ fontSize: '10px', color: 'var(--text-muted)', marginBottom: '3px', display: 'block' }}>Position (9-Grid)</label>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '4px' }}>
               {SUBTITLE_POSITIONS.map(pos => (
                 <button
                   key={pos.id}
                   onClick={() => handleSettingChange('position', pos.value)}
                   style={{
-                    flex: 1,
-                    padding: '4px 8px',
-                    fontSize: '10px',
+                    padding: '4px 4px',
+                    fontSize: '9px',
                     fontWeight: 600,
                     background: settings.position === pos.value ? 'rgba(245, 158, 11, 0.2)' : 'rgba(255, 255, 255, 0.05)',
                     border: `1px solid ${settings.position === pos.value ? '#fbbf24' : 'var(--border-subtle)'}`,
@@ -299,7 +346,7 @@ export default function SubtitleStylePicker({ subtitleSettings, onSubtitleChange
                     cursor: 'pointer'
                   }}
                 >
-                  {pos.name}
+                  {pos.id.replace('-', ' ')}
                 </button>
               ))}
             </div>

@@ -1,0 +1,517 @@
+{
+  "syncedAt": "2026-12-06T09:16:51.224Z",
+  "catalogueBuiltAt": "2026-12-02T07:47:58.591Z",
+  "stats": {
+    "total": 23858,
+    "azure": 657,
+    "elevenlabs": 23201,
+    "freeAllowedTrue": 17885,
+    "freeAllowedFalse": 5973,
+    "tiers": {
+      "free": 679,
+      "starter": 2978,
+      "pro": 14228,
+      "vip": 5973
+    }
+  },
+  "languages": [
+    {
+      "id": "English",
+      "label": "English",
+      "flag": "🇺🇸",
+      "count": 7936
+    },
+    {
+      "id": "Spanish",
+      "label": "Spanish",
+      "flag": "🇪🇸",
+      "count": 1629
+    },
+    {
+      "id": "Hindi",
+      "label": "Hindi",
+      "flag": "🇮🇳",
+      "count": 1328
+    },
+    {
+      "id": "German",
+      "label": "German",
+      "flag": "🇩🇪",
+      "count": 864
+    },
+    {
+      "id": "Turkish",
+      "label": "Turkish",
+      "flag": "🇹🇷",
+      "count": 786
+    },
+    {
+      "id": "Portuguese",
+      "label": "Portuguese",
+      "flag": "🇧🇷",
+      "count": 587
+    },
+    {
+      "id": "French",
+      "label": "French",
+      "flag": "🇫🇷",
+      "count": 540
+    },
+    {
+      "id": "Japanese",
+      "label": "Japanese",
+      "flag": "🇯🇵",
+      "count": 418
+    },
+    {
+      "id": "Korean",
+      "label": "Korean",
+      "flag": "🇰🇷",
+      "count": 383
+    },
+    {
+      "id": "Arabic",
+      "label": "Arabic",
+      "flag": "🇸🇦",
+      "count": 358
+    },
+    {
+      "id": "Vietnamese",
+      "label": "Vietnamese",
+      "flag": "🇻🇳",
+      "count": 319
+    },
+    {
+      "id": "Russian",
+      "label": "Russian",
+      "flag": "🇷🇺",
+      "count": 306
+    },
+    {
+      "id": "Polish",
+      "label": "Polish",
+      "flag": "🇵🇱",
+      "count": 264
+    },
+    {
+      "id": "Italian",
+      "label": "Italian",
+      "flag": "🇮🇹",
+      "count": 231
+    },
+    {
+      "id": "Chinese",
+      "label": "Chinese",
+      "flag": "🇨🇳",
+      "count": 223
+    },
+    {
+      "id": "Indonesian",
+      "label": "Indonesian",
+      "flag": "🇮🇩",
+      "count": 188
+    },
+    {
+      "id": "Dutch",
+      "label": "Dutch",
+      "flag": "🇳🇱",
+      "count": 139
+    },
+    {
+      "id": "Tamil",
+      "label": "Tamil",
+      "flag": "🇮🇳",
+      "count": 120
+    },
+    {
+      "id": "Marathi",
+      "label": "Marathi",
+      "flag": "🇮🇳",
+      "count": 86
+    },
+    {
+      "id": "Ukrainian",
+      "label": "Ukrainian",
+      "flag": "🇺🇦",
+      "count": 83
+    },
+    {
+      "id": "Czech",
+      "label": "Czech",
+      "flag": "🇨🇿",
+      "count": 79
+    },
+    {
+      "id": "Romanian",
+      "label": "Romanian",
+      "flag": "🇷🇴",
+      "count": 77
+    },
+    {
+      "id": "Malay",
+      "label": "Malay",
+      "flag": "🇲🇾",
+      "count": 68
+    },
+    {
+      "id": "Filipino",
+      "label": "Filipino",
+      "flag": "🇵🇭",
+      "count": 61
+    },
+    {
+      "id": "Telugu",
+      "label": "Telugu",
+      "flag": "🇮🇳",
+      "count": 53
+    },
+    {
+      "id": "Kannada",
+      "label": "Kannada",
+      "flag": "🇮🇳",
+      "count": 50
+    },
+    {
+      "id": "Bangla",
+      "label": "Bangla",
+      "flag": "🇮🇳",
+      "count": 49
+    },
+    {
+      "id": "Swedish",
+      "label": "Swedish",
+      "flag": "🇸🇪",
+      "count": 48
+    },
+    {
+      "id": "Thai",
+      "label": "Thai",
+      "flag": "🇹🇭",
+      "count": 43
+    },
+    {
+      "id": "Greek",
+      "label": "Greek",
+      "flag": "🇬🇷",
+      "count": 41
+    },
+    {
+      "id": "Malayalam",
+      "label": "Malayalam",
+      "flag": "🇮🇳",
+      "count": 38
+    },
+    {
+      "id": "Persian",
+      "label": "Persian",
+      "flag": "🇮🇷",
+      "count": 34
+    },
+    {
+      "id": "Gujarati",
+      "label": "Gujarati",
+      "flag": "🇮🇳",
+      "count": 33
+    },
+    {
+      "id": "Danish",
+      "label": "Danish",
+      "flag": "🇩🇰",
+      "count": 31
+    },
+    {
+      "id": "Hungarian",
+      "label": "Hungarian",
+      "flag": "🇭🇺",
+      "count": 31
+    },
+    {
+      "id": "Finnish",
+      "label": "Finnish",
+      "flag": "🇫🇮",
+      "count": 31
+    },
+    {
+      "id": "Croatian",
+      "label": "Croatian",
+      "flag": "🇭🇷",
+      "count": 28
+    },
+    {
+      "id": "Norwegian",
+      "label": "Norwegian",
+      "flag": "🌍",
+      "count": 28
+    },
+    {
+      "id": "Uzbek",
+      "label": "Uzbek",
+      "flag": "🇺🇿",
+      "count": 24
+    },
+    {
+      "id": "Odia",
+      "label": "Odia",
+      "flag": "🇮🇳",
+      "count": 22
+    },
+    {
+      "id": "Slovak",
+      "label": "Slovak",
+      "flag": "🇸🇰",
+      "count": 21
+    },
+    {
+      "id": "Catalan",
+      "label": "Catalan",
+      "flag": "🇪🇸",
+      "count": 17
+    },
+    {
+      "id": "Urdu",
+      "label": "Urdu",
+      "flag": "🇵🇰",
+      "count": 16
+    },
+    {
+      "id": "Bulgarian",
+      "label": "Bulgarian",
+      "flag": "🇧🇬",
+      "count": 15
+    },
+    {
+      "id": "Punjabi",
+      "label": "Punjabi",
+      "flag": "🇮🇳",
+      "count": 14
+    },
+    {
+      "id": "Nepali",
+      "label": "Nepali",
+      "flag": "🇳🇵",
+      "count": 13
+    },
+    {
+      "id": "Hebrew",
+      "label": "Hebrew",
+      "flag": "🇮🇱",
+      "count": 10
+    },
+    {
+      "id": "Serbian",
+      "label": "Serbian",
+      "flag": "🇷🇸",
+      "count": 10
+    },
+    {
+      "id": "Afrikaans",
+      "label": "Afrikaans",
+      "flag": "🇿🇦",
+      "count": 8
+    },
+    {
+      "id": "Kazakh",
+      "label": "Kazakh",
+      "flag": "🌍",
+      "count": 7
+    },
+    {
+      "id": "Georgian",
+      "label": "Georgian",
+      "flag": "🌍",
+      "count": 7
+    },
+    {
+      "id": "Cantonese",
+      "label": "Cantonese",
+      "flag": "🇭🇰",
+      "count": 7
+    },
+    {
+      "id": "Azerbaijani",
+      "label": "Azerbaijani",
+      "flag": "🇦🇿",
+      "count": 6
+    },
+    {
+      "id": "Assamese",
+      "label": "Assamese",
+      "flag": "🌍",
+      "count": 5
+    },
+    {
+      "id": "Burmese",
+      "label": "Burmese",
+      "flag": "🌍",
+      "count": 5
+    },
+    {
+      "id": "Swahili",
+      "label": "Swahili",
+      "flag": "🇰🇪",
+      "count": 5
+    },
+    {
+      "id": "Inuktitut",
+      "label": "Inuktitut",
+      "flag": "🌍",
+      "count": 4
+    },
+    {
+      "id": "Mongolian",
+      "label": "Mongolian",
+      "flag": "🌍",
+      "count": 4
+    },
+    {
+      "id": "Latvian",
+      "label": "Latvian",
+      "flag": "🌍",
+      "count": 3
+    },
+    {
+      "id": "Pashto",
+      "label": "Pashto",
+      "flag": "🌍",
+      "count": 3
+    },
+    {
+      "id": "Macedonian",
+      "label": "Macedonian",
+      "flag": "🌍",
+      "count": 3
+    },
+    {
+      "id": "Somali",
+      "label": "Somali",
+      "flag": "🌍",
+      "count": 3
+    },
+    {
+      "id": "Basque",
+      "label": "Basque",
+      "flag": "🌍",
+      "count": 2
+    },
+    {
+      "id": "Estonian",
+      "label": "Estonian",
+      "flag": "🌍",
+      "count": 2
+    },
+    {
+      "id": "Maltese",
+      "label": "Maltese",
+      "flag": "🌍",
+      "count": 2
+    },
+    {
+      "id": "Icelandic",
+      "label": "Icelandic",
+      "flag": "🌍",
+      "count": 2
+    },
+    {
+      "id": "Armenian",
+      "label": "Armenian",
+      "flag": "🌍",
+      "count": 2
+    },
+    {
+      "id": "Albanian",
+      "label": "Albanian",
+      "flag": "🌍",
+      "count": 2
+    },
+    {
+      "id": "Lao",
+      "label": "Lao",
+      "flag": "🌍",
+      "count": 2
+    },
+    {
+      "id": "Amharic",
+      "label": "Amharic",
+      "flag": "🌍",
+      "count": 2
+    },
+    {
+      "id": "Welsh",
+      "label": "Welsh",
+      "flag": "🌍",
+      "count": 2
+    },
+    {
+      "id": "Lithuanian",
+      "label": "Lithuanian",
+      "flag": "🌍",
+      "count": 2
+    },
+    {
+      "id": "Irish",
+      "label": "Irish",
+      "flag": "🌍",
+      "count": 2
+    },
+    {
+      "id": "Slovenian",
+      "label": "Slovenian",
+      "flag": "🌍",
+      "count": 2
+    },
+    {
+      "id": "Khmer",
+      "label": "Khmer",
+      "flag": "🌍",
+      "count": 2
+    },
+    {
+      "id": "Galician",
+      "label": "Galician",
+      "flag": "🌍",
+      "count": 2
+    },
+    {
+      "id": "Sinhala",
+      "label": "Sinhala",
+      "flag": "🌍",
+      "count": 2
+    },
+    {
+      "id": "Javanese",
+      "label": "Javanese",
+      "flag": "🌍",
+      "count": 2
+    },
+    {
+      "id": "Zulu",
+      "label": "Zulu",
+      "flag": "🌍",
+      "count": 2
+    },
+    {
+      "id": "Sundanese",
+      "label": "Sundanese",
+      "flag": "🌍",
+      "count": 2
+    },
+    {
+      "id": "Bosnian",
+      "label": "Bosnian",
+      "flag": "🌍",
+      "count": 2
+    },
+    {
+      "id": "Wu Chinese",
+      "label": "Wu Chinese",
+      "flag": "🌍",
+      "count": 2
+    },
+    {
+      "id": "ceb",
+      "label": "ceb",
+      "flag": "🌍",
+      "count": 2
+    }
+  ]
+}

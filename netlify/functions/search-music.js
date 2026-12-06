@@ -1,268 +1,263 @@
 // Netlify Function: search-music
-// GET /.netlify/functions/search-music?mood=epic&genre=cinematic
-// Searches Jamendo API for royalty-free music + returns curated archive.org tracks
+// GET /.netlify/functions/search-music?q=cinematic&mood=epic&source=all
+// Searches verified commercial-safe (CC0 / BangAI CDN / Admin Vault / user BYOM) music tracks.
+// Removes dead archive.org URLs and non-commercial Jamendo CC-BY-NC defaults.
 
-import { getJamendoClientId } from './api-keys.js';
+import { getDb } from './db.js';
+import { extractUserFromAuthHeader } from './lib/auth.js';
+import { getFreesoundApiKey } from './api-keys.js';
+import { resolveSiteOrigin } from './lib/r2-storage.js';
 
-// Curated archive.org tracks (always available, no API needed)
-const CURATED_TRACKS = [
-  {
-    id: 'epic-orchestral',
-    name: 'Epic Orchestral Battle',
-    artist: 'Royalty Free Music',
-    genre: 'Cinematic',
-    mood: 'Epic & Heroic',
-    tempo: '110 BPM',
-    duration: 75,
-    source: 'archive',
-    audioUrl: 'https://archive.org/download/epic-cinematic-background-music/epic-orchestral-battle.mp3',
-    previewUrl: 'https://archive.org/download/epic-cinematic-background-music/epic-orchestral-battle.mp3',
-    color: '#8B5CF6',
-    tags: ['mythology', 'warriors', 'battles', 'monuments']
-  },
-  {
-    id: 'dark-mystery',
-    name: 'Dark Mystery & Suspense',
-    artist: 'Cinematic Shadows',
-    genre: 'Horror & Thriller',
-    mood: 'Tense & Paranormal',
-    tempo: '90 BPM',
-    duration: 75,
-    source: 'archive',
-    audioUrl: 'https://archive.org/download/dark-mystery-background-music/dark-mystery-suspense.mp3',
-    previewUrl: 'https://archive.org/download/dark-mystery-background-music/dark-mystery-suspense.mp3',
-    color: '#06B6D4',
-    tags: ['bermuda-triangle', 'aliens', 'ghosts', 'unsolved']
-  },
-  {
-    id: 'emotional-piano',
-    name: 'Emotional Piano & Strings',
-    artist: 'Acoustic Heartstrings',
-    genre: 'Dramatic',
-    mood: 'Nostalgic & Heartfelt',
-    tempo: '75 BPM',
-    duration: 75,
-    source: 'archive',
-    audioUrl: 'https://archive.org/download/emotional-piano-background-music/emotional-piano-strings.mp3',
-    previewUrl: 'https://archive.org/download/emotional-piano-background-music/emotional-piano-strings.mp3',
-    color: '#EC4899',
-    tags: ['biographies', 'legends', 'patriots', 'tear-jerkers']
-  },
-  {
-    id: 'cyberpunk-synth',
-    name: 'Cyberpunk Synthwave',
-    artist: 'Neon Nexus Audio',
-    genre: 'Electronic',
-    mood: 'Futuristic & Tech',
-    tempo: '128 BPM',
-    duration: 75,
-    source: 'archive',
-    audioUrl: 'https://archive.org/download/cyberpunk-synthwave-music/cyberpunk-synthwave.mp3',
-    previewUrl: 'https://archive.org/download/cyberpunk-synthwave-music/cyberpunk-synthwave.mp3',
-    color: '#10B981',
-    tags: ['ai', 'space', 'robotics', 'quantum']
-  },
-  {
-    id: 'upbeat-cartoon',
-    name: 'Upbeat Cartoon Bounce',
-    artist: 'Animation Sound Labs',
-    genre: 'Comedy',
-    mood: 'Joyful & Whimsical',
-    tempo: '135 BPM',
-    duration: 75,
-    source: 'archive',
-    audioUrl: 'https://archive.org/download/upbeat-cartoon-music/upbeat-cartoon-bounce.mp3',
-    previewUrl: 'https://archive.org/download/upbeat-cartoon-music/upbeat-cartoon-bounce.mp3',
-    color: '#F59E0B',
-    tags: ['kids', 'comedy', 'meme', 'cute']
-  },
-  {
-    id: 'ambient-chill',
-    name: 'Ambient Lo-Fi Chill',
-    artist: 'Lo-Fi Dreams',
-    genre: 'Lo-Fi',
-    mood: 'Calm & Relaxing',
-    tempo: '85 BPM',
-    duration: 75,
-    source: 'archive',
-    audioUrl: 'https://archive.org/download/ambient-lofi-background-music/ambient-lofi-chill.mp3',
-    previewUrl: 'https://archive.org/download/ambient-lofi-background-music/ambient-lofi-chill.mp3',
-    color: '#7C3AED',
-    tags: ['study', 'focus', 'chill', 'aesthetic']
-  },
-  {
-    id: 'action-trailer',
-    name: 'Action Movie Trailer',
-    artist: 'Blockbuster Sound',
-    genre: 'Cinematic',
-    mood: 'Intense & Powerful',
-    tempo: '140 BPM',
-    duration: 75,
-    source: 'archive',
-    audioUrl: 'https://archive.org/download/action-trailer-background-music/action-movie-trailer.mp3',
-    previewUrl: 'https://archive.org/download/action-trailer-background-music/action-movie-trailer.mp3',
-    color: '#EF4444',
-    tags: ['action', 'thriller', 'chase', 'explosion']
-  },
-  {
-    id: 'indian-classical',
-    name: 'Indian Classical Fusion',
-    artist: 'Desi Beats Studio',
-    genre: 'World',
-    mood: 'Cultural & Spiritual',
-    tempo: '100 BPM',
-    duration: 75,
-    source: 'archive',
-    audioUrl: 'https://archive.org/download/indian-classical-fusion-music/indian-classical-fusion.mp3',
-    previewUrl: 'https://archive.org/download/indian-classical-fusion-music/indian-classical-fusion.mp3',
-    color: '#F97316',
-    tags: ['mythology', 'culture', 'india', 'spiritual']
-  },
-  {
-    id: 'horror-dark',
-    name: 'Horror Dark Atmosphere',
-    artist: 'Nightmare Audio',
-    genre: 'Horror',
-    mood: 'Terrifying & Dark',
-    tempo: '70 BPM',
-    duration: 75,
-    source: 'archive',
-    audioUrl: 'https://archive.org/download/horror-dark-atmosphere-music/horror-dark-atmosphere.mp3',
-    previewUrl: 'https://archive.org/download/horror-dark-atmosphere-music/horror-dark-atmosphere.mp3',
-    color: '#374151',
-    tags: ['horror', 'dark', 'creepy', 'paranormal']
-  },
-  {
-    id: 'inspiring-corporate',
-    name: 'Inspiring Corporate',
-    artist: 'Business Beats',
-    genre: 'Corporate',
-    mood: 'Motivational & Uplifting',
-    tempo: '120 BPM',
-    duration: 75,
-    source: 'archive',
-    audioUrl: 'https://archive.org/download/inspiring-corporate-music/inspiring-corporate.mp3',
-    previewUrl: 'https://archive.org/download/inspiring-corporate-music/inspiring-corporate.mp3',
-    color: '#2563EB',
-    tags: ['business', 'motivational', 'success', 'startup']
-  }
-];
+const HEADERS = {
+  'Content-Type': 'application/json',
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+  'Access-Control-Allow-Methods': 'GET, OPTIONS'
+};
+
+function buildSelfHostedTracks(origin = 'https://bangai.netlify.app') {
+  const base = `${origin.replace(/\/+$/, '')}/music`;
+  return [
+    { id: 'mystery2', name: 'Midnight Mystery', artist: 'BangAI Studio', mood: 'Dark & Tense', category: 'dark', duration: '2:27', durationSec: 147, bpm: '110 BPM', audioUrl: `${base}/mystery2.mp3`, previewUrl: `${base}/mystery2.mp3`, source: 'bangai_cdn', license: 'Commercial-Safe', copyrightCleared: true },
+    { id: 'synth', name: 'Cyberpunk Synthwave', artist: 'BangAI Studio', mood: 'Upbeat & Sci-Fi', category: 'epic', duration: '1:53', durationSec: 113, bpm: '122 BPM', audioUrl: `${base}/synth.mp3`, previewUrl: `${base}/synth.mp3`, source: 'bangai_cdn', license: 'Commercial-Safe', copyrightCleared: true },
+    { id: 'ambient', name: 'Celestial Ambient', artist: 'BangAI Studio', mood: 'Deep & Calm', category: 'chill', duration: '3:16', durationSec: 196, bpm: '85 BPM', audioUrl: `${base}/ambient.mp3`, previewUrl: `${base}/ambient.mp3`, source: 'bangai_cdn', license: 'Commercial-Safe', copyrightCleared: true },
+    { id: 'action', name: 'Heroic Action Drums', artist: 'BangAI Studio', mood: 'High Energy & Intense', category: 'epic', duration: '2:13', durationSec: 133, bpm: '140 BPM', audioUrl: `${base}/action.mp3`, previewUrl: `${base}/action.mp3`, source: 'bangai_cdn', license: 'Commercial-Safe', copyrightCleared: true },
+    { id: 'piano', name: 'Emotional Piano Strings', artist: 'BangAI Studio', mood: 'Story & Heartfelt', category: 'emotional', duration: '2:13', durationSec: 133, bpm: '72 BPM', audioUrl: `${base}/piano.mp3`, previewUrl: `${base}/piano.mp3`, source: 'bangai_cdn', license: 'Commercial-Safe', copyrightCleared: true },
+    { id: 'playful', name: 'Upbeat Playful Pop', artist: 'BangAI Studio', mood: 'Fun & Cartoon', category: 'upbeat', duration: '2:13', durationSec: 133, bpm: '118 BPM', audioUrl: `${base}/playful.mp3`, previewUrl: `${base}/playful.mp3`, source: 'bangai_cdn', license: 'Commercial-Safe', copyrightCleared: true },
+    { id: 'indian', name: 'Desi Flute Fusion', artist: 'BangAI Studio', mood: 'Cultural & Heritage', category: 'epic', duration: '0:15', durationSec: 15, bpm: '105 BPM', audioUrl: `${base}/indian.mp3`, previewUrl: `${base}/indian.mp3`, source: 'bangai_cdn', license: 'Commercial-Safe', copyrightCleared: true },
+    { id: 'corporate', name: 'Clean Tech Corporate', artist: 'BangAI Studio', mood: 'Finance & AI News', category: 'professional', duration: '1:46', durationSec: 106, bpm: '108 BPM', audioUrl: `${base}/corporate.mp3`, previewUrl: `${base}/corporate.mp3`, source: 'bangai_cdn', license: 'Commercial-Safe', copyrightCleared: true }
+  ];
+}
+
+function formatDuration(sec) {
+  const s = Math.max(0, Math.round(Number(sec || 0)));
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${m}:${String(rem).padStart(2, '0')}`;
+}
+
+function normalizeText(str = '') {
+  return String(str).toLowerCase().trim();
+}
 
 export const handler = async (event) => {
-  const headers = {
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'Content-Type',
-    'Access-Control-Allow-Methods': 'GET, OPTIONS',
-    'Content-Type': 'application/json'
-  };
-
   if (event.httpMethod === 'OPTIONS') {
-    return { statusCode: 200, headers, body: '' };
+    return { statusCode: 204, headers: HEADERS, body: '' };
   }
-
   if (event.httpMethod !== 'GET') {
-    return { statusCode: 405, headers, body: JSON.stringify({ error: 'Method Not Allowed' }) };
+    return { statusCode: 405, headers: HEADERS, body: JSON.stringify({ error: 'Method Not Allowed' }) };
   }
 
   const params = event.queryStringParameters || {};
-  const searchQuery = params.q || params.query || '';
-  const mood = params.mood || '';
-  const source = params.source || 'all'; // 'all', 'curated', 'jamendo'
+  const searchQuery = String(params.q || params.query || '').trim();
+  const mood = String(params.mood || '').trim();
+  const source = String(params.source || 'all').trim().toLowerCase(); // 'all' | 'curated' | 'openverse' | 'freesound' | 'byom'
+  const siteOrigin = resolveSiteOrigin(event);
+  const db = await getDb().catch(() => null);
+  const auth = await extractUserFromAuthHeader(event, db).catch(() => null);
+
+  let tracks = [];
+  const stats = { curated: 0, adminVault: 0, byom: 0, openverseCc0: 0, freesoundCc0: 0 };
 
   try {
-    let tracks = [];
+    // 1. Admin Vault + User BYOM + Self-Hosted CDN tracks
+    const selfHosted = buildSelfHostedTracks(siteOrigin);
+    let adminVault = [];
+    let byomTracks = [];
 
-    // Always include curated archive.org tracks
-    if (source === 'all' || source === 'curated') {
-      let curated = [...CURATED_TRACKS];
-      if (mood) {
-        const moodLower = mood.toLowerCase();
-        curated = curated.filter(t =>
-          t.mood.toLowerCase().includes(moodLower) ||
-          t.genre.toLowerCase().includes(moodLower) ||
-          t.tags.some(tag => tag.includes(moodLower))
-        );
-      }
-      if (searchQuery) {
-        const queryLower = searchQuery.toLowerCase();
-        curated = curated.filter(t =>
-          t.name.toLowerCase().includes(queryLower) ||
-          t.artist.toLowerCase().includes(queryLower) ||
-          t.genre.toLowerCase().includes(queryLower) ||
-          t.tags.some(tag => tag.includes(queryLower))
-        );
-      }
-      tracks = tracks.concat(curated);
+    if (db) {
+      const [admDocs, userDocs] = await Promise.all([
+        db.collection('design_studio_music').find({ enabled: { $ne: false } }).sort({ featured: -1, createdAt: -1 }).toArray(),
+        auth?.userId
+          ? db.collection('user_music_tracks').find({ userId: String(auth.userId), status: 'ready' }).sort({ createdAt: -1 }).toArray()
+          : Promise.resolve([])
+      ]);
+      adminVault = admDocs.map(m => ({
+        id: m.id,
+        name: m.name,
+        artist: m.artist || 'BangAI Vault',
+        mood: m.mood || 'Commercial-Safe',
+        category: m.category || 'viral',
+        duration: m.duration || 'Custom',
+        durationSec: m.durationSec || null,
+        bpm: m.bpm || 'Studio',
+        audioUrl: m.audioUrl,
+        previewUrl: m.previewUrl || m.audioUrl,
+        license: m.license || 'CC0 / Commercial-Safe',
+        copyrightCleared: m.copyrightCleared !== false,
+        source: 'admin_vault'
+      }));
+      byomTracks = userDocs.map(t => ({
+        id: t.id,
+        name: t.name,
+        artist: 'My Library',
+        mood: t.mood || 'BYOM Custom',
+        category: 'byom',
+        duration: t.duration || 'Custom',
+        durationSec: t.durationSec || null,
+        bpm: 'BYOM',
+        audioUrl: t.audioUrl,
+        previewUrl: t.audioUrl,
+        license: 'User Commercial Upload',
+        copyrightCleared: Boolean(t.copyrightCleared),
+        source: 'byom'
+      }));
     }
 
-    // Search Jamendo API if client_id is configured
-    if ((source === 'all' || source === 'jamendo') && getJamendoClientId()) {
+    if (source !== 'openverse' && source !== 'freesound') {
+      const localPool = [...byomTracks, ...adminVault, ...selfHosted];
+      const qLower = normalizeText(searchQuery);
+      const moodLower = normalizeText(mood);
+      const filteredLocal = localPool.filter(t => {
+        if (source === 'byom' && t.source !== 'byom') return false;
+        if (moodLower && moodLower !== 'all') {
+          const blob = `${t.mood} ${t.category}`.toLowerCase();
+          if (!blob.includes(moodLower)) return false;
+        }
+        if (qLower) {
+          const blob = `${t.name} ${t.mood} ${t.category} ${t.artist || ''}`.toLowerCase();
+          if (!blob.includes(qLower)) return false;
+        }
+        return true;
+      });
+      for (const t of filteredLocal) {
+        if (t.source === 'byom') stats.byom++;
+        else if (t.source === 'admin_vault') stats.adminVault++;
+        else stats.curated++;
+      }
+      tracks.push(...filteredLocal);
+    }
+
+    // 2. Openverse Audio API (CC0 / Public Domain Mark — Commercial Safe, Zero API Key Needed)
+    if (source === 'all' || source === 'openverse') {
+      const effectiveQuery = searchQuery || mood || 'ambient';
+      const ovTerms = `${effectiveQuery} music`.trim();
+      const ovUrl = `https://api.openverse.org/v1/audio/?q=${encodeURIComponent(ovTerms)}&license=cc0,pdm&page_size=20`;
+      const ovFallbackUrl = `https://api.openverse.org/v1/audio/?q=${encodeURIComponent(effectiveQuery)}&license=cc0,pdm&page_size=20`;
+
+      const fetchOpenverse = async (url) => {
+        const res = await fetch(url, {
+          headers: { 'User-Agent': 'BangAI-Studio/2.0 (https://bangai.netlify.app)' },
+          signal: AbortSignal.timeout(7000)
+        });
+        if (!res.ok) return [];
+        const json = await res.json().catch(() => ({}));
+        return Array.isArray(json.results) ? json.results : [];
+      };
+
       try {
-        const jamendoTracks = await searchJamendo(searchQuery || mood || 'cinematic', mood);
-        tracks = tracks.concat(jamendoTracks);
-      } catch (jamErr) {
-        console.warn('[search-music] Jamendo API error:', jamErr.message);
-        // Continue with curated tracks only
+        let ovResults = await fetchOpenverse(ovUrl);
+        if (ovResults.length < 4 && effectiveQuery) {
+          const extra = await fetchOpenverse(ovFallbackUrl);
+          const seen = new Set(ovResults.map(r => r.id));
+          for (const item of extra) {
+            if (!seen.has(item.id)) ovResults.push(item);
+          }
+        }
+
+        // Prefer >=10s BGM tracks first; fall back to >=5s if scarce
+        let longEnough = ovResults.filter(r => r.url && Number(r.duration || 0) >= 10000);
+        if (longEnough.length === 0) {
+          longEnough = ovResults.filter(r => r.url && Number(r.duration || 0) >= 5000);
+        }
+
+        const mappedOv = longEnough.slice(0, 15).map(item => {
+          const sec = Math.round(Number(item.duration || 0) / 1000);
+          return {
+            id: `openverse_${item.id}`,
+            name: String(item.title || 'CC0 Instrumental').replace(/\.(mp3|wav|ogg|flac)$/i, '').slice(0, 75),
+            artist: item.creator || 'CC0 Creator',
+            mood: (item.genres?.[0] || item.audio_set?.title || mood || 'CC0 Royalty-Free'),
+            category: 'cc0',
+            duration: formatDuration(sec),
+            durationSec: sec,
+            bpm: 'CC0',
+            audioUrl: item.url,
+            previewUrl: item.url,
+            license: item.license === 'pdm' ? 'Public Domain (PDM)' : 'CC0 (Zero Attribution)',
+            copyrightCleared: true,
+            source: 'openverse_cc0'
+          };
+        });
+        stats.openverseCc0 = mappedOv.length;
+        tracks.push(...mappedOv);
+      } catch (ovErr) {
+        console.warn('[search-music] Openverse lookup notice:', ovErr.message);
+      }
+    }
+
+    // 3. Freesound API v2 (optional env var FREESOUND_API_KEY — strictly CC0 >=15s music!)
+    const fsKey = getFreesoundApiKey();
+    if (fsKey && (source === 'all' || source === 'freesound')) {
+      try {
+        const fsQuery = encodeURIComponent(searchQuery || mood || 'cinematic music');
+        const fsFilter = encodeURIComponent('license:"Creative Commons 0" duration:[15 TO 600]');
+        const fsUrl = `https://freesound.org/apiv2/search/text/?query=${fsQuery}&filter=${fsFilter}&fields=id,name,duration,username,previews,license,tags&page_size=12&token=${encodeURIComponent(fsKey)}`;
+        const fsRes = await fetch(fsUrl, { signal: AbortSignal.timeout(6500) });
+        if (fsRes.ok) {
+          const fsJson = await fsRes.json().catch(() => ({}));
+          const mappedFs = (fsJson.results || [])
+            .filter(r => r.previews?.['preview-hq-mp3'])
+            .map(r => {
+              const sec = Math.round(Number(r.duration || 0));
+              const streamUrl = r.previews['preview-hq-mp3'];
+              return {
+                id: `freesound_${r.id}`,
+                name: String(r.name || 'Freesound CC0 Track').replace(/\.(mp3|wav|ogg|flac)$/i, '').slice(0, 75),
+                artist: r.username || 'Freesound CC0',
+                mood: (r.tags || []).slice(0, 2).join(' · ') || 'CC0 Studio',
+                category: 'cc0',
+                duration: formatDuration(sec),
+                durationSec: sec,
+                bpm: 'CC0 HQ',
+                audioUrl: streamUrl,
+                previewUrl: streamUrl,
+                license: 'CC0 (Zero Attribution)',
+                copyrightCleared: true,
+                source: 'freesound_cc0'
+              };
+            });
+          stats.freesoundCc0 = mappedFs.length;
+          tracks.push(...mappedFs);
+        }
+      } catch (fsErr) {
+        console.warn('[search-music] Freesound lookup notice:', fsErr.message);
+      }
+    }
+
+    // Deduplicate by audioUrl if both sources returned identical Freesound CDN clip
+    const seenUrls = new Set();
+    const deduped = [];
+    for (const t of tracks) {
+      const key = t.audioUrl ? t.audioUrl : t.id;
+      if (!seenUrls.has(key)) {
+        seenUrls.add(key);
+        deduped.push(t);
       }
     }
 
     return {
       statusCode: 200,
-      headers,
+      headers: HEADERS,
       body: JSON.stringify({
         success: true,
-        tracks,
-        total: tracks.length
+        tracks: deduped,
+        total: deduped.length,
+        sources: stats
       })
     };
-
   } catch (err) {
     console.error('[search-music] Error:', err.message);
-    // Always return curated tracks as fallback
+    const fallbackTracks = buildSelfHostedTracks(siteOrigin);
     return {
       statusCode: 200,
-      headers,
+      headers: HEADERS,
       body: JSON.stringify({
         success: true,
-        tracks: CURATED_TRACKS,
-        total: CURATED_TRACKS.length,
+        tracks: fallbackTracks,
+        total: fallbackTracks.length,
         fallback: true
       })
     };
   }
 };
-
-/**
- * Search Jamendo API for royalty-free tracks
- */
-async function searchJamendo(query, mood) {
-  const clientId = getJamendoClientId();
-  if (!clientId) return [];
-
-  const tags = mood || query || 'background';
-  const url = `https://api.jamendo.com/v3.0/tracks/?client_id=${clientId}&format=json&limit=10&tags=${encodeURIComponent(tags)}&include=musicinfo&order=popularity_total`;
-
-  const res = await fetch(url);
-  if (!res.ok) {
-    throw new Error(`Jamendo API returned HTTP ${res.status}`);
-  }
-
-  const data = await res.json();
-  const results = data.results || [];
-
-  return results.map((track, idx) => ({
-    id: `jamendo-${track.id}`,
-    name: track.name || `Track ${idx + 1}`,
-    artist: track.artist_name || 'Unknown Artist',
-    genre: track.musicinfo?.tags?.genres?.[0] || 'Unknown',
-    mood: track.musicinfo?.tags?.vartags?.[0] || 'Unknown',
-    tempo: track.musicinfo?.speed || 'Unknown BPM',
-    duration: track.duration || 0,
-    source: 'jamendo',
-    audioUrl: track.audio || '',
-    previewUrl: track.audiodownload || track.audio || '',
-    color: '#3B82F6',
-    tags: track.musicinfo?.tags?.genres || [],
-    license: track.license_ccurl || ''
-  }));
-}

@@ -304,6 +304,31 @@ export const adminService = {
     adminFetch('get-credit-ledger', 'GET', null, { limit, email, type, feature }),
   adminAdjustUserBilling: async (payload) => adminFetch('admin-adjust-user-billing', 'POST', payload),
   adminBulkMigrateUsersFree: async ({ preserveUnlimited = true, targetCredits = null } = {}) =>
-    adminFetch('admin-bulk-migrate-users-free', 'POST', { preserveUnlimited, targetCredits })
+    adminFetch('admin-bulk-migrate-users-free', 'POST', { preserveUnlimited, targetCredits }),
+
+  // 18. Design Studio Control Plane (Keys, Music Vault/BYOM, Voices Tiers, Zvid Subtitles)
+  getDesignStudioAdmin: async () => adminFetch('get-design-studio-admin', 'GET'),
+  repairDesignKeys: async (service = 'all', purgeDead = false) =>
+    adminFetch('repair-design-keys', 'POST', { service, purgeDead }),
+  saveDesignStudioSettings: async (settings) =>
+    adminFetch('save-design-studio-settings', 'POST', { settings }),
+  uploadDesignMusic: async (payload) =>
+    adminFetch('upload-design-music', 'POST', payload),
+  saveDesignMusic: async (track) =>
+    adminFetch('save-design-music', 'POST', { track }),
+  deleteDesignMusic: async (id) =>
+    adminFetch('delete-design-music', 'POST', { id }),
+  purgeByomTrack: async (id) =>
+    adminFetch('purge-byom-track', 'POST', { id }),
+  saveDesignVoice: async (voice) =>
+    adminFetch('save-design-voice', 'POST', { voice }),
+  deleteDesignVoice: async (id) =>
+    adminFetch('delete-design-voice', 'POST', { id }),
+  saveDesignSubtitlePreset: async (preset) =>
+    adminFetch('save-design-subtitle-preset', 'POST', { preset }),
+  deleteDesignSubtitlePreset: async (id) =>
+    adminFetch('delete-design-subtitle-preset', 'POST', { id }),
+  validateZvidSubtitlePreset: async (preset, sampleText = '') =>
+    adminFetch('validate-zvid-subtitle-preset', 'POST', { preset, sampleText })
 };
 

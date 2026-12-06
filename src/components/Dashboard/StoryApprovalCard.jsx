@@ -45,15 +45,18 @@ import {
   VOICE_CATEGORIES, 
   VOICE_LANGUAGES, 
   VOICE_ACCENTS, 
+  filterVoices,
   getAllVoices, 
   getVoiceById
 } from '../../data/voices';
 import { useVoiceCatalog } from '../../hooks/useVoiceCatalog';
+import { useDesignStudioCatalog } from '../../hooks/useDesignStudioCatalog';
 import { SUBTITLE_STYLES, SUBTITLE_FONTS, SUBTITLE_POSITIONS, resolveSubtitleConfig } from '../../data/subtitleStyles';
 import { MUSIC_TRACKS, MUSIC_MOODS, DEFAULT_MUSIC_ID, resolveMusicId, getMusicTrackById, PLAYABLE_TRACK_COUNT } from '../../data/musicTracks';
 import { useBreakpoint } from '../../hooks/useMediaQuery';
-import { ensureCamelCaseSubtitles } from '../../lib/json2videoSubtitles';
+import { ensureCamelCaseSubtitles, normalizeSubtitleStyle, normalizeSubtitlePosition } from '../../lib/json2videoSubtitles';
 import { synthesizeVoicePreview, createPrimedAudio, playPrimedAudio } from '../../lib/voicePreview';
+import { getAuthToken } from '../../utils/authClient';
 
 // Canonical Preset Definitions for Story Brief (Stage 1)
 const STORY_PRESETS = [
@@ -188,6 +191,7 @@ export default function StoryApprovalCard({
 }) {
   // Inline styles beat CSS classes here, so layout switching happens in JS.
   const { isMobile, isTablet } = useBreakpoint();
+  const { allMusicTracks, allSubtitlePresets } = useDesignStudioCatalog();
   const [approvedState, setApprovedState] = useState(null);
   const [showAllScenes, setShowAllScenes] = useState(true);
   const [isRefineOpen, setIsRefineOpen] = useState(false);
@@ -249,8 +253,9 @@ export default function StoryApprovalCard({
     const raw = story?.finalSettings?.subtitleSettings || story?.subtitleSettings || initialSubtitleSettings;
     return ensureCamelCaseSubtitles(raw) || {
       presetId: 'mrbeast-viral',
-      style: 'classic-progressive',
-      fontFamily: 'Montserrat',
+      animation: 'pop',
+      style: 'pop',
+      fontFamily: 'Poppins',
       fontSize: 78,
       wordColor: '#FFE600',
       lineColor: '#FFFFFF',
@@ -259,7 +264,7 @@ export default function StoryApprovalCard({
       shadowColor: '#000000',
       shadowOffset: 0,
       boxColor: '',
-      position: 'mid-bottom-center',
+      position: 'bottom-center',
       allCaps: true,
       maxWordsPerLine: 3
     };
@@ -411,35 +416,15 @@ export default function StoryApprovalCard({
 
   // Filtered voice catalog for Story Approval Card
   const filteredApprovalVoices = useMemo(() => {
-    let sourceList = [];
-    if (voiceProviderFilter === 'elevenlabs') {
-      sourceList = VOICES;
-    } else if (voiceProviderFilter === 'json2video') {
-      sourceList = JSON2VIDEO_VOICES;
-    } else {
-      sourceList = liveVoices && liveVoices.length > VOICES.length ? liveVoices : getAllVoices();
-    }
-
-    const q = voiceSearchQuery.trim().toLowerCase();
-
-    return sourceList.filter(v => {
-      if (voiceCategoryFilter !== 'all' && v.category !== voiceCategoryFilter) return false;
-      if (voiceGenderFilter !== 'all' && v.gender && v.gender.toLowerCase() !== voiceGenderFilter.toLowerCase()) return false;
-      if (voiceLanguageFilter !== 'all') {
-        const vLang = v.language || 'English';
-        if (vLang.toLowerCase() !== voiceLanguageFilter.toLowerCase()) return false;
-      }
-      if (q) {
-        const matchName = v.name && v.name.toLowerCase().includes(q);
-        const matchId = (v.id && v.id.toLowerCase().includes(q)) || (v.elevenLabsId && v.elevenLabsId.toLowerCase().includes(q));
-        const matchDesc = v.description && v.description.toLowerCase().includes(q);
-        const matchTag = v.tag && v.tag.toLowerCase().includes(q);
-        const matchLang = v.language && v.language.toLowerCase().includes(q);
-        if (!matchName && !matchId && !matchDesc && !matchTag && !matchLang) return false;
-      }
-      return true;
-    });
-  }, [liveVoices, voiceProviderFilter, voiceCategoryFilter, voiceLanguageFilter, voiceGenderFilter, voiceSearchQuery]);
+    return filterVoices({
+      provider: voiceProviderFilter,
+      category: voiceCategoryFilter,
+      language: voiceLanguageFilter,
+      gender: voiceGenderFilter,
+      search: voiceSearchQuery,
+      limit: 25000
+    }).voices || [];
+  }, [liveVoices, voiceProviderFilter, voiceCategoryFilter, voiceLanguageFilter, voiceGenderFilter, voiceSearchQuery, ready]);
 
   useEffect(() => {
     setVisibleVoiceCount(30);
@@ -453,10 +438,10 @@ export default function StoryApprovalCard({
            VOICES[0];
   }, [selectedVoiceId, liveVoices]);
 
-  // Selected Music Track Object
+  // Selected Music Track Object (resolves dynamic BYOM, Admin Vault, and CDN tracks)
   const selectedMusicObj = useMemo(() => {
-    return getMusicTrackById(selectedMusicId);
-  }, [selectedMusicId]);
+    return allMusicTracks.find(t => t.id === selectedMusicId) || getMusicTrackById(selectedMusicId, allMusicTracks);
+  }, [selectedMusicId, allMusicTracks]);
 
   // Handle immediate voice change with audio reset and Dashboard sync
   const handleSelectVoice = (voice) => {
@@ -737,10 +722,10 @@ function splitPitchTextIntoChunks(text, maxChars = 480) {
 
           if (!chunkPromises[idx]) {
             chunkPromises[idx] = synthesizeVoicePreview({
-              voiceId: chosenVoice.elevenLabsId || chosenVoice.id,
+              voiceId: chosenVoice.provider === 'azure' ? chosenVoice.id : (chosenVoice.elevenLabsId || chosenVoice.id),
               text: chunkText,
               speed: voiceSpeedNum,
-              provider: 'json2video'
+              provider: chosenVoice.provider || (chosenVoice.elevenLabsId === '' && /^[a-z]{2,3}-[A-Z]{2,}/.test(chosenVoice.id) ? 'azure' : 'elevenlabs')
             }).then(src => {
               if (src) {
                 setSceneAudioMap(prev => ({ ...prev, [chunkKey]: src }));
@@ -806,10 +791,10 @@ function splitPitchTextIntoChunks(text, maxChars = 480) {
       } else {
         // ElevenLabs Native or single-chunk JSON2Video: synthesize full pitch in one call
         const audioSrc = await synthesizeVoicePreview({
-          voiceId: chosenVoice.elevenLabsId || chosenVoice.id,
+          voiceId: chosenVoice.provider === 'azure' ? chosenVoice.id : (chosenVoice.elevenLabsId || chosenVoice.id),
           text: pitchText,
           speed: voiceSpeedNum,
-          provider: isJ2V ? 'json2video' : 'elevenlabs'
+          provider: chosenVoice.provider || (chosenVoice.elevenLabsId === '' && /^[a-z]{2,3}-[A-Z]{2,}/.test(chosenVoice.id) ? 'azure' : 'elevenlabs')
         });
 
         if (pitchPlaybackRunIdRef.current !== runId) return;
@@ -910,10 +895,10 @@ function splitPitchTextIntoChunks(text, maxChars = 480) {
     try {
       const voiceSpeedNum = (function() { const v = Number(voiceSpeed); return isFinite(v) && v > 0 ? Math.max(0.5, Math.min(4, v)) : 1.10; })();
       const audioSrc = await synthesizeVoicePreview({
-        voiceId: chosenVoice.elevenLabsId || chosenVoice.id,
+        voiceId: chosenVoice.provider === 'azure' ? chosenVoice.id : (chosenVoice.elevenLabsId || chosenVoice.id),
         text: sceneText,
         speed: voiceSpeedNum,
-        provider: chosenVoice.source === 'json2video' ? 'json2video' : 'elevenlabs'
+        provider: chosenVoice.provider || (chosenVoice.elevenLabsId === '' && /^[a-z]{2,3}-[A-Z]{2,}/.test(chosenVoice.id) ? 'azure' : 'elevenlabs')
       });
 
       if (audioSrc) {
@@ -975,10 +960,10 @@ function splitPitchTextIntoChunks(text, maxChars = 480) {
         try {
           const voiceSpeedNum = (function() { const v = Number(voiceSpeed); return isFinite(v) && v > 0 ? Math.max(0.5, Math.min(4, v)) : 1.10; })();
           audioSrc = await synthesizeVoicePreview({
-            voiceId: chosenVoice.elevenLabsId || chosenVoice.id,
+            voiceId: chosenVoice.provider === 'azure' ? chosenVoice.id : (chosenVoice.elevenLabsId || chosenVoice.id),
             text: text,
             speed: voiceSpeedNum,
-            provider: chosenVoice.source === 'json2video' ? 'json2video' : 'elevenlabs'
+            provider: chosenVoice.provider || (chosenVoice.elevenLabsId === '' && /^[a-z]{2,3}-[A-Z]{2,}/.test(chosenVoice.id) ? 'azure' : 'elevenlabs')
           });
           if (audioSrc) {
             setSceneAudioMap(prev => ({ ...prev, [cacheKey]: audioSrc }));
@@ -1085,20 +1070,26 @@ function splitPitchTextIntoChunks(text, maxChars = 480) {
 
     const chosenVoice = selectedVoiceObj;
 
+    const authToken = getAuthToken();
+
     try {
       const res = await fetch('/.netlify/functions/preview-subtitle', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {})
+        },
         body: JSON.stringify({
           subtitleSettings: selectedSubtitleSettings,
           text: sampleText,
-          voiceId: chosenVoice.name || 'Adam'
+          voiceId: chosenVoice?.id || 'adam',
+          elevenLabsVoiceId: chosenVoice?.elevenLabsId || ''
         })
       });
 
       const data = await res.json();
       if (!data.success) {
-        throw new Error(data.error || 'Failed to initiate subtitle render');
+        throw new Error(data.message || data.error || 'Failed to initiate subtitle render');
       }
 
       if (data.videoUrl) {
@@ -1106,15 +1097,15 @@ function splitPitchTextIntoChunks(text, maxChars = 480) {
         return;
       }
 
-      // If async rendering in progress, poll with GET endpoint
-      if (data.project && data.apiKey) {
+      if (data.project) {
         const projectId = data.project;
-        const apiKey = data.apiKey;
         const start = Date.now();
 
-        while (Date.now() - start < 45000) {
+        while (Date.now() - start < 120000) {
           await new Promise(r => setTimeout(r, 2000));
-          const pollRes = await fetch(`/.netlify/functions/preview-subtitle?project=${encodeURIComponent(projectId)}`);
+          const pollRes = await fetch(`/.netlify/functions/preview-subtitle?project=${encodeURIComponent(projectId)}`, {
+            headers: authToken ? { Authorization: `Bearer ${authToken}` } : undefined
+          });
           const pollData = await pollRes.json();
           if (pollData.success && pollData.videoUrl) {
             setSubtitlePreviewVideoUrl(pollData.videoUrl);
@@ -1144,9 +1135,10 @@ function splitPitchTextIntoChunks(text, maxChars = 480) {
       const sampleText = scenesToForward && scenesToForward[0]?.voiceoverText ? scenesToForward[0].voiceoverText : (story.viralHook || '');
       const rawSubs = resolveSubtitleConfig(selectedSubtitleSettings, sampleText, threadLanguage);
       const cleanSubs = ensureCamelCaseSubtitles(rawSubs) || rawSubs;
+      const isAzureV = chosenVoice?.provider === 'azure' || /^[a-z]{2,3}-[A-Z]{2,}-.*Neural$/i.test(chosenVoice?.id || selectedVoiceId || '');
       onApprove(story.approveUrl, {
         voiceId: selectedVoiceId,
-        elevenLabsVoiceId: chosenVoice?.elevenLabsId || chosenVoice?.id || selectedVoiceId,
+        elevenLabsVoiceId: isAzureV ? '' : (chosenVoice?.elevenLabsId || chosenVoice?.id || selectedVoiceId),
         voiceSpeed: (function () { const v = Number(voiceSpeed); return isFinite(v) && v > 0 ? Math.max(0.5, Math.min(4, v)) : 1.10; })(),
         voiceVolume: (isFinite(Number(voiceVolume)) ? Math.max(0, Math.min(2.0, Number(voiceVolume))) : 1.0),
         subtitleSettings: cleanSubs,
@@ -1632,7 +1624,7 @@ function splitPitchTextIntoChunks(text, maxChars = 480) {
                 className={isMobile ? 'rail' : undefined}
                 style={{
                   display: isMobile ? 'flex' : 'grid',
-                  gridTemplateColumns: isMobile ? undefined : 'repeat(3, 1fr)',
+                  gridTemplateColumns: isMobile ? undefined : 'repeat(4, 1fr)',
                   gap: '6px',
                   background: 'rgba(0, 0, 0, 0.3)',
                   padding: '4px',
@@ -1837,13 +1829,21 @@ function splitPitchTextIntoChunks(text, maxChars = 480) {
                               }}>
                                 {voice.name}
                               </span>
-                              {voice.source === 'json2video' ? (
-                                <span style={{ fontSize: '8px', fontWeight: 800, color: '#f59e0b', background: 'rgba(245,158,11,0.15)', padding: '1px 4px', borderRadius: '4px', flexShrink: 0 }}>
-                                  💎 Premium
+                              {voice.provider === 'azure' ? (
+                                <span style={{ fontSize: '8px', fontWeight: 800, color: '#22d3ee', background: 'rgba(6,182,212,0.15)', padding: '1px 4px', borderRadius: '4px', flexShrink: 0 }}>
+                                  ☁️ Azure HD
+                                </span>
+                              ) : voice.tier === 'free' ? (
+                                <span style={{ fontSize: '8px', fontWeight: 800, color: '#34d399', background: 'rgba(52,211,153,0.15)', padding: '1px 4px', borderRadius: '4px', flexShrink: 0 }}>
+                                  ⚡ Free
+                                </span>
+                              ) : voice.tier === 'starter' ? (
+                                <span style={{ fontSize: '8px', fontWeight: 800, color: '#a5b4fc', background: 'rgba(99,102,241,0.15)', padding: '1px 4px', borderRadius: '4px', flexShrink: 0 }}>
+                                  🌟 Starter
                                 </span>
                               ) : (
-                                <span style={{ fontSize: '8px', fontWeight: 800, color: '#34d399', background: 'rgba(52,211,153,0.15)', padding: '1px 4px', borderRadius: '4px', flexShrink: 0 }}>
-                                  ⚡ Native
+                                <span style={{ fontSize: '8px', fontWeight: 800, color: '#f59e0b', background: 'rgba(245,158,11,0.15)', padding: '1px 4px', borderRadius: '4px', flexShrink: 0 }}>
+                                  💎 Pro
                                 </span>
                               )}
                             </div>
@@ -2002,8 +2002,10 @@ function splitPitchTextIntoChunks(text, maxChars = 480) {
 
               {/* Top YouTuber Preset Cards Grid */}
               <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(min(${isMobile ? 145 : 210}px, 100%), 1fr))`, gap: '10px' }}>
-                {SUBTITLE_STYLES.map(preset => {
+                {(allSubtitlePresets?.length ? allSubtitlePresets : SUBTITLE_STYLES).map(preset => {
                   const isActive = selectedSubtitleSettings.presetId === preset.id;
+                  const pColor = preset.wordColor || preset.color || '#6366F1';
+                  const pAnim = normalizeSubtitleStyle(preset.animation || preset.style);
                   return (
                     <div
                       key={preset.id}
@@ -2012,42 +2014,52 @@ function splitPitchTextIntoChunks(text, maxChars = 480) {
                         setSelectedSubtitleSettings(prev => ({
                           ...prev,
                           presetId: preset.id,
-                          style: preset.style,
+                          animation: pAnim,
+                          style: pAnim,
+                          direction: preset.direction || 'up',
                           fontFamily: preset.fontFamily,
                           fontSize: preset.fontSize,
+                          bold: preset.bold !== false,
+                          italic: Boolean(preset.italic),
+                          transform: preset.transform || (preset.allCaps ? 'uppercase' : 'none'),
                           wordColor: preset.wordColor,
+                          activeWordBackground: preset.activeWordBackground || '',
+                          activeWordRadius: preset.activeWordRadius ?? 8,
                           lineColor: preset.lineColor,
                           outlineColor: preset.outlineColor,
                           outlineWidth: preset.outlineWidth,
                           shadowColor: preset.shadowColor || '#000000',
                           shadowOffset: preset.shadowOffset ?? 0,
                           boxColor: preset.boxColor || '',
-                          position: preset.position,
+                          backgroundOpacity: preset.backgroundOpacity ?? (preset.boxColor ? 0.72 : 0),
+                          backgroundPadding: preset.backgroundPadding ?? 12,
+                          backgroundRadius: preset.backgroundRadius ?? 10,
+                          position: normalizeSubtitlePosition(preset.position),
                           allCaps: preset.allCaps,
                           maxWordsPerLine: preset.maxWordsPerLine || 3
                         }));
                       }}
                       style={{
-                        background: isActive ? `${preset.color}14` : 'var(--bg-card)',
-                        border: `1.5px solid ${isActive ? preset.color : 'var(--border-subtle)'}`,
+                        background: isActive ? `${pColor}14` : 'var(--bg-card)',
+                        border: `1.5px solid ${isActive ? pColor : 'var(--border-subtle)'}`,
                         borderRadius: '12px', padding: '12px', cursor: 'pointer',
                         display: 'flex', flexDirection: 'column', gap: '8px',
-                        boxShadow: isActive ? `0 0 16px ${preset.color}30` : 'none',
+                        boxShadow: isActive ? `0 0 16px ${pColor}30` : 'none',
                         transition: 'all 0.2s ease',
                         position: 'relative'
                       }}
                     >
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          <span style={{ fontSize: '16px' }}>{preset.icon}</span>
+                          <span style={{ fontSize: '12px', fontWeight: 900, color: pColor }}>★</span>
                           <div>
                             <div style={{ fontSize: '11.5px', fontWeight: 800, color: 'var(--text-primary)' }}>{preset.name}</div>
-                            <div style={{ fontSize: '9.5px', color: 'var(--text-muted)' }}>Used by {preset.creator}</div>
+                            <div style={{ fontSize: '9.5px', color: 'var(--text-muted)' }}>Zvid • {pAnim.toUpperCase()}</div>
                           </div>
                         </div>
                         <span style={{
                           fontSize: '9px', fontWeight: 800, padding: '2px 6px', borderRadius: '6px',
-                          background: `${preset.color}25`, color: preset.color
+                          background: `${pColor}25`, color: pColor
                         }}>
                           {preset.badge}
                         </span>
@@ -2055,11 +2067,11 @@ function splitPitchTextIntoChunks(text, maxChars = 480) {
 
                       {/* Live Mini Preview */}
                       <div style={{
-                        background: '#09090b', borderRadius: '8px', padding: '8px 10px',
+                        background: preset.previewBg || '#09090b', borderRadius: '8px', padding: '8px 10px',
                         textAlign: 'center', border: '1px solid rgba(255,255,255,0.08)'
                       }}>
                         <span style={{
-                          fontFamily: preset.fontFamily,
+                          fontFamily: `'${preset.fontFamily}', sans-serif`,
                           fontWeight: 900,
                           fontSize: '11px',
                           color: preset.wordColor,
@@ -2070,7 +2082,7 @@ function splitPitchTextIntoChunks(text, maxChars = 480) {
                           padding: preset.boxColor ? '2px 6px' : '0',
                           borderRadius: preset.boxColor ? '4px' : '0'
                         }}>
-                          {preset.samplePreview}
+                          {preset.samplePreview || 'VIRAL CAPTIONS'}
                         </span>
                       </div>
 
@@ -2265,21 +2277,22 @@ function splitPitchTextIntoChunks(text, maxChars = 480) {
                 display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(min(${isMobile ? 200 : 240}px, 100%), 1fr))`,
                 gap: '8px', maxHeight: '240px', overflowY: 'auto', paddingRight: '4px'
               }}>
-                {MUSIC_TRACKS
-                  .filter(t => musicMoodFilter === 'all' || t.mood === musicMoodFilter)
+                {allMusicTracks
+                  .filter(t => musicMoodFilter === 'all' || t.mood === musicMoodFilter || t.category === musicMoodFilter)
                   .map(track => {
                     const isSelected = selectedMusicId === track.id;
                     const isPlaying = playingMusicId === track.id;
+                    const trackColor = track.color || '#6366F1';
                     return (
                       <div
                         key={track.id}
                         onClick={() => { musicTouchedRef.current = true; setSelectedMusicId(track.id); }}
                         style={{
                           background: isSelected ? 'var(--bg-card-hover)' : 'var(--bg-card)',
-                          border: `1.5px solid ${isSelected ? track.color : 'var(--border-subtle)'}`,
+                          border: `1.5px solid ${isSelected ? trackColor : 'var(--border-subtle)'}`,
                           borderRadius: '10px', padding: '10px', cursor: 'pointer',
                           display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                          boxShadow: isSelected ? `0 0 12px ${track.color}30` : 'none',
+                          boxShadow: isSelected ? `0 0 12px ${trackColor}30` : 'none',
                           transition: 'all 0.15s ease'
                         }}
                       >
@@ -2289,7 +2302,7 @@ function splitPitchTextIntoChunks(text, maxChars = 480) {
                             onClick={(e) => handlePlayMusic(e, track)}
                             style={{
                               width: '28px', height: '28px', borderRadius: '7px',
-                              background: isPlaying ? track.color : 'var(--bg-input)',
+                              background: isPlaying ? trackColor : 'var(--bg-input)',
                               color: isPlaying ? '#fff' : 'var(--text-primary)',
                               border: '1px solid var(--border-subtle)',
                               display: 'flex', alignItems: 'center', justifyContent: 'center',
