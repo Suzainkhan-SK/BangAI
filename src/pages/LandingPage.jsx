@@ -1,16 +1,18 @@
-import React from 'react';
+import React, { useRef } from 'react';
+import { MotionConfig } from 'motion/react';
 import Hero from '../components/Landing/Hero';
 import MarqueeTicker from '../components/Landing/MarqueeTicker';
-import PlatformShowcase from '../components/Landing/PlatformShowcase';
-import BentoGrid from '../components/Landing/BentoGrid';
+import PipelineScrollytelling from '../components/Landing/PipelineScrollytelling';
+import InteractiveMiniStudio from '../components/Landing/InteractiveMiniStudio';
 import Showcase from '../components/Landing/Showcase';
+import PlatformShowcase from '../components/Landing/PlatformShowcase';
 import ComparisonSection from '../components/Landing/ComparisonSection';
-import Testimonials from '../components/Landing/Testimonials';
 import Pricing from '../components/Landing/Pricing';
 import FAQ from '../components/Landing/FAQ';
 import CallToAction from '../components/Landing/CallToAction';
 import Footer from '../components/Landing/Footer';
 import { ScrollProgressBar } from '../components/Landing/ScrollReveal';
+import { useLandingLenisSync } from '../components/Landing/useLandingMotion';
 
 export default function LandingPage({
   onStartCreation,
@@ -20,9 +22,13 @@ export default function LandingPage({
   onNavigateToDashboard,
   onNavigateToLogin,
   onNavigateToRegister,
-  onNavigateToPricing,
-  onLoginSuccess
+  onNavigateToPricing
 }) {
+  const velocityRef = useRef(0);
+  useLandingLenisSync((v) => {
+    velocityRef.current = v;
+  });
+
   const handleAuth = (type = 'signup') => {
     if (onOpenAuth) {
       onOpenAuth(type);
@@ -53,43 +59,42 @@ export default function LandingPage({
   };
 
   return (
-    <div style={{ flex: 1, width: '100%', minHeight: '100%' }}>
-      <ScrollProgressBar />
-      {/* 1. Hero Command Center with Live Preset & Adaptive Player */}
-      <Hero
-        onStartCreation={onStartCreation}
-        onOpenDemoPreset={onSelectPreset}
-      />
+    <MotionConfig reducedMotion="user">
+      <div className="landing-shell">
+        <ScrollProgressBar />
 
-      {/* 2. Infinite Span Marquee Ticker (Requested viral effect) */}
-      <MarqueeTicker />
+        {/* Chapter 1: 3D Neural Stage Hero + Live Interactive Storyboard */}
+        <Hero
+          onStartCreation={onStartCreation}
+          onOpenDemoPreset={onSelectPreset}
+        />
 
-      {/* 3. Omnichannel Multi-Platform Studio (YouTube, Reels, TikTok, LinkedIn) */}
-      <PlatformShowcase onSelectPreset={onSelectPreset} />
+        {/* Chapter 2: Velocity-Reactive Dual Capability Marquee */}
+        <MarqueeTicker velocityRef={velocityRef} />
 
-      {/* 4. 2026 Bento Grid: Core Engine Capabilities & Micro-Interactions */}
-      <BentoGrid />
+        {/* Chapter 3 (#features): Pinned 3D Cinema Pipeline Scrubbing 42 Real Frames */}
+        <PipelineScrollytelling />
 
-      {/* 5. Interactive Video & Voice Showcase Gallery */}
-      <Showcase onSelectPreset={onSelectPreset} />
+        {/* Chapter 4: Zero-Login Design Studio Sandbox (Voices 0.5x-4x + Zvid + Music) */}
+        <InteractiveMiniStudio />
 
-      {/* 6. Traditional vs Bang AI Workflow Comparison & Time-Saved Calculator */}
-      <ComparisonSection />
+        {/* Chapter 5 (#showcase): 7 Flagship Templates Deck + 4K Vision Face-Lock Arena */}
+        <Showcase onSelectPreset={onSelectPreset} />
 
-      {/* 7. Creator Community Wall of Love / Social Proof */}
-      <Testimonials />
+        {/* Chapter 6 & 7 (#platforms): Stock Studio/Fiesta + Cobe 3D Globe & API/MCP Hub */}
+        <PlatformShowcase onSelectPreset={onSelectPreset} onNavigate={handleNav} />
 
-      {/* 8. Transparent Creator Pricing */}
-      <Pricing onSelectPlan={() => handleAuth('signup')} />
+        {/* Chapter 8: Trust Economy Pillars & Manual-Stack Comparison */}
+        <ComparisonSection />
 
-      {/* 9. Frequently Asked Questions */}
-      <FAQ />
+        {/* Chapter 9 (#pricing): Live Catalog Pricing (INR/USD/USDT + Permanent Top-Ups) */}
+        <Pricing onSelectPlan={() => handleAuth('signup')} />
 
-      {/* 10. Bottom Launch Pad Call to Action */}
-      <CallToAction onStartCreation={onStartCreation} />
-
-      {/* 11. Production-Grade Enterprise Footer */}
-      <Footer onNavigate={handleNav} />
-    </div>
+        {/* Chapter 10 (#faq): Interactive Accordion + Closing Launchpad + Footer */}
+        <FAQ />
+        <CallToAction onStartCreation={onStartCreation} />
+        <Footer onNavigate={handleNav} />
+      </div>
+    </MotionConfig>
   );
 }

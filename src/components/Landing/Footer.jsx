@@ -45,7 +45,7 @@ export default function Footer({ onNavigate }) {
                 { label: 'Plans & Pricing', view: 'pricing' }
               ].map(l => (
                 <li key={l.view}>
-                  <a href={`#/${l.view}`} onClick={(e) => handleLink(e, l.view)} style={{ color: 'var(--text-secondary)', textDecoration: 'none' }}>{l.label}</a>
+                  <a href={`#/${l.view}`} onClick={(e) => handleLink(e, l.view)} style={{ color: 'var(--text-secondary)', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', minHeight: '28px', padding: '3px 0' }}>{l.label}</a>
                 </li>
               ))}
             </ul>
@@ -62,7 +62,7 @@ export default function Footer({ onNavigate }) {
                 { label: 'Profile & OAuth', view: 'profile' }
               ].map(l => (
                 <li key={l.view}>
-                  <a href={`#/${l.view}`} onClick={(e) => handleLink(e, l.view)} style={{ color: 'var(--text-secondary)', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                  <a href={`#/${l.view}`} onClick={(e) => handleLink(e, l.view)} style={{ color: 'var(--text-secondary)', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '4px', minHeight: '28px', padding: '3px 0' }}>
                     <span>{l.label}</span>
                     <ArrowUpRight size={11} />
                   </a>
@@ -81,7 +81,7 @@ export default function Footer({ onNavigate }) {
                 { label: 'Compliance & Security', view: 'compliance' }
               ].map(l => (
                 <li key={l.view}>
-                  <a href={`#/${l.view}`} onClick={(e) => handleLink(e, l.view)} style={{ color: 'var(--text-secondary)', textDecoration: 'none' }}>{l.label}</a>
+                  <a href={`#/${l.view}`} onClick={(e) => handleLink(e, l.view)} style={{ color: 'var(--text-secondary)', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', minHeight: '28px', padding: '3px 0' }}>{l.label}</a>
                 </li>
               ))}
             </ul>
