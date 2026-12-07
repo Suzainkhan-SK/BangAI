@@ -7,6 +7,8 @@ import {
   Palette, Wallet
 } from 'lucide-react';
 import { audioEngine } from '../audio/audioEngine';
+import { navbarMusicPlayer, DEFAULT_NAVBAR_MUSIC_SETTINGS } from '../audio/navbarMusicPlayer';
+import { useDesignStudioCatalog } from '../hooks/useDesignStudioCatalog';
 import { useBreakpoint, useBodyScrollLock } from '../hooks/useMediaQuery';
 
 export default function Navbar({
@@ -96,6 +98,18 @@ export default function Navbar({
       ];
 
   const isLight = theme === 'light';
+  const { adminMusic, settings: designSettings } = useDesignStudioCatalog();
+  const [navMusicState, setNavMusicState] = useState(() => navbarMusicPlayer.getState());
+
+  useEffect(() => navbarMusicPlayer.subscribe(setNavMusicState), []);
+
+  useEffect(() => {
+    navbarMusicPlayer.configure({ adminMusic, settings: designSettings });
+  }, [adminMusic, designSettings]);
+
+  const navMusicEnabled = designSettings?.navbarMusic
+    ? designSettings.navbarMusic.enabled !== false
+    : DEFAULT_NAVBAR_MUSIC_SETTINGS.enabled;
 
   return (
     <>
@@ -279,6 +293,54 @@ export default function Navbar({
                   {user.unlimitedCredits ? '∞' : (user.credits ?? 90)}
                 </span>
               </div>
+            )}
+
+            {/* Minimal Ambient Library Music Button (Single Clean Synced Toggle) */}
+            {navMusicEnabled && (
+              <button
+                type="button"
+                onClick={() => navbarMusicPlayer.toggle()}
+                style={{
+                  width: '32px',
+                  height: '32px',
+                  borderRadius: '8px',
+                  padding: 0,
+                  background: navMusicState.isPlaying
+                    ? (isLight ? 'rgba(255, 79, 0, 0.11)' : 'rgba(255, 79, 0, 0.18)')
+                    : (isLight ? '#f8f4f0' : '#251c1c'),
+                  border: navMusicState.isPlaying
+                    ? '1px solid rgba(255, 79, 0, 0.58)'
+                    : (isLight ? '1px solid #c5c0b1' : '1px solid rgba(255,255,255,0.12)'),
+                  boxShadow: navMusicState.isPlaying ? '0 0 14px rgba(255, 79, 0, 0.24)' : 'none',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  transition: 'all 0.18s ease',
+                  flexShrink: 0
+                }}
+                onMouseEnter={e => {
+                  if (!navMusicState.isPlaying) e.currentTarget.style.borderColor = 'var(--text-primary)';
+                }}
+                onMouseLeave={e => {
+                  e.currentTarget.style.borderColor = navMusicState.isPlaying
+                    ? 'rgba(255, 79, 0, 0.58)'
+                    : (isLight ? '#c5c0b1' : 'rgba(255,255,255,0.12)');
+                }}
+                title={navMusicState.isPlaying ? 'Stop Ambient Music' : 'Play Random Library Music'}
+                aria-label={navMusicState.isPlaying ? 'Stop ambient music' : 'Play random library music'}
+                aria-pressed={navMusicState.isPlaying}
+              >
+                {navMusicState.isPlaying ? (
+                  <span className="nav-music-bars" aria-hidden="true">
+                    <span className="nav-music-bar" />
+                    <span className="nav-music-bar" />
+                    <span className="nav-music-bar" />
+                  </span>
+                ) : (
+                  <Music size={15} color={isLight ? '#201515' : '#e2e8f0'} />
+                )}
+              </button>
             )}
 
             {/* Theme Toggle (Zapier 8px Button) */}

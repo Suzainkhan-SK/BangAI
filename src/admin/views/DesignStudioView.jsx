@@ -87,7 +87,15 @@ export default function DesignStudioView() {
     defaultMusicVolume: 0.25,
     byomEnabled: true,
     shortsRemixEnabled: true,
-    cc0SearchEnabled: true
+    cc0SearchEnabled: true,
+    navbarMusic: {
+      enabled: true,
+      playOrder: 'shuffle',
+      loopPlaylist: true,
+      volume: 0.32,
+      sourceMode: 'all_library',
+      selectedTrackIds: []
+    }
   });
   const [savingSettings, setSavingSettings] = useState(false);
 
@@ -102,7 +110,16 @@ export default function DesignStudioView() {
       const res = await adminService.getDesignStudioAdmin();
       if (res?.success) {
         setAdminData(res);
-        if (res.settings) setStudioSettings(prev => ({ ...prev, ...res.settings }));
+        if (res.settings) {
+          setStudioSettings(prev => ({
+            ...prev,
+            ...res.settings,
+            navbarMusic: {
+              ...(prev.navbarMusic || {}),
+              ...(res.settings.navbarMusic && typeof res.settings.navbarMusic === 'object' ? res.settings.navbarMusic : {})
+            }
+          }));
+        }
       } else {
         showToast(res?.error || 'Failed to load Design Studio data', 'error');
       }
@@ -878,6 +895,8 @@ export default function DesignStudioView() {
       {/* ══════════════════ TAB 2: MUSIC VAULT & BYOM ══════════════════ */}
       {activeTab === 'music' && (
         <div className="admin-grid-2" style={{ alignItems: 'start' }}>
+          {/* Left Column: Publish Track + Navbar Ambient Music Player Controls */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           {/* Left: Publish New Music Track */}
           <div className="admin-card" style={{ gap: 14 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
@@ -991,6 +1010,146 @@ export default function DesignStudioView() {
                 Freesound: {adminData?.capabilities?.freesoundConfigured ? 'Connected' : 'Optional Env'}
               </span>
             </div>
+          </div>
+
+          {/* Public Navbar Ambient Music Button Settings */}
+          {(() => {
+            const navCfg = {
+              enabled: true,
+              playOrder: 'shuffle',
+              loopPlaylist: true,
+              volume: 0.32,
+              sourceMode: 'all_library',
+              selectedTrackIds: [],
+              ...(studioSettings.navbarMusic || {})
+            };
+            const updateNavCfg = (patch) => {
+              setStudioSettings(prev => ({
+                ...prev,
+                navbarMusic: {
+                  enabled: true,
+                  playOrder: 'shuffle',
+                  loopPlaylist: true,
+                  volume: 0.32,
+                  sourceMode: 'all_library',
+                  selectedTrackIds: [],
+                  ...(prev.navbarMusic || {}),
+                  ...patch
+                }
+              }));
+            };
+            const combinedPool = [...(adminData?.music || []), ...builtInMusicList];
+            const selectedSet = new Set(Array.isArray(navCfg.selectedTrackIds) ? navCfg.selectedTrackIds : []);
+            const toggleTrackPick = (trackId) => {
+              const next = new Set(selectedSet);
+              if (next.has(trackId)) next.delete(trackId);
+              else next.add(trackId);
+              updateNavCfg({ selectedTrackIds: Array.from(next) });
+            };
+            return (
+              <div className="admin-card" style={{ gap: 14 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                  <h3 style={{ margin: 0, fontSize: 15, fontWeight: 800 }}>🎧 Navbar Music Button Controls</h3>
+                  <span className={`admin-badge ${navCfg.enabled !== false ? 'admin-badge-green' : 'admin-badge-red'}`}>
+                    {navCfg.enabled !== false ? 'LIVE IN NAVBAR' : 'HIDDEN'}
+                  </span>
+                </div>
+                <div style={{ fontSize: 12, color: 'var(--admin-text-sub)', lineHeight: 1.5 }}>
+                  Visitors only see a single clean music icon in the navbar to start or stop continuous library playback.
+                </div>
+
+                <label style={{ fontSize: 13, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={navCfg.enabled !== false}
+                    onChange={e => updateNavCfg({ enabled: e.target.checked })}
+                  />
+                  <span>Enable Music Button in Public Navbar</span>
+                </label>
+
+                <div className="admin-grid-2" style={{ gap: 12 }}>
+                  <div>
+                    <label style={labelStyle}>Playback Order</label>
+                    <select
+                      className="admin-select"
+                      value={navCfg.playOrder || 'shuffle'}
+                      onChange={e => updateNavCfg({ playOrder: e.target.value })}
+                    >
+                      <option value="shuffle">Random Shuffle (No Repeat Cycle)</option>
+                      <option value="sequential">Sequential Library Order</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label style={labelStyle}>Playlist Track Source</label>
+                    <select
+                      className="admin-select"
+                      value={navCfg.sourceMode || 'all_library'}
+                      onChange={e => updateNavCfg({ sourceMode: e.target.value })}
+                    >
+                      <option value="all_library">All Active Library ({combinedPool.length} Tracks)</option>
+                      <option value="builtin_only">Built-In Self-Hosted ({builtInMusicList.length})</option>
+                      <option value="admin_vault_only">Admin Vault Only ({(adminData?.music || []).length})</option>
+                      <option value="custom_selection">Custom Picked Allowlist ({selectedSet.size})</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label style={labelStyle}>
+                    Ambient Playback Volume ({Math.round((Number(navCfg.volume ?? 0.32)) * 100)}%)
+                  </label>
+                  <input
+                    type="range"
+                    min={0.05}
+                    max={1}
+                    step={0.05}
+                    value={Number(navCfg.volume ?? 0.32)}
+                    onChange={e => updateNavCfg({ volume: parseFloat(e.target.value) })}
+                    style={{ width: '100%', accentColor: 'var(--admin-accent-cyan)' }}
+                  />
+                </div>
+
+                <label style={{ fontSize: 12.5, display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={navCfg.loopPlaylist !== false}
+                    onChange={e => updateNavCfg({ loopPlaylist: e.target.checked })}
+                  />
+                  <span>Loop Playlist Continuously One Track After Another</span>
+                </label>
+
+                {navCfg.sourceMode === 'custom_selection' && (
+                  <div style={{
+                    padding: 10, borderRadius: 10, background: 'var(--admin-bg-elevated)',
+                    border: '1px solid var(--admin-border-glass)', maxHeight: 165, overflowY: 'auto',
+                    display: 'flex', flexDirection: 'column', gap: 6
+                  }}>
+                    <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--admin-text-sub)', textTransform: 'uppercase' }}>
+                      Pick Allowed Navbar Tracks ({selectedSet.size} selected)
+                    </div>
+                    {combinedPool.map(t => (
+                      <label key={t.id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, cursor: 'pointer' }}>
+                        <input
+                          type="checkbox"
+                          checked={selectedSet.has(t.id)}
+                          onChange={() => toggleTrackPick(t.id)}
+                        />
+                        <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.name}</span>
+                        <span style={{ fontSize: 10.5, color: 'var(--admin-text-sub)' }}>{t.source === 'bangai_cdn' ? 'Built-in' : 'Vault'}</span>
+                      </label>
+                    ))}
+                  </div>
+                )}
+
+                <div style={{ display: 'flex', justifyContent: 'flex-end', paddingTop: 4 }}>
+                  <button type="button" disabled={savingSettings} onClick={handleSaveGlobalSettings} className="admin-btn admin-btn-primary">
+                    {savingSettings ? <Loader2 size={14} className="spin" /> : <Settings size={14} />}
+                    <span>Save Navbar Music Settings</span>
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
           </div>
 
           {/* Right: Unified Music Vault + Built-In CDN + BYOM Moderation */}

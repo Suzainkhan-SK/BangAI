@@ -47,7 +47,15 @@ export const handler = async (event) => {
       cc0SearchEnabled: true,
       disabledMusicIds: [],
       disabledVoiceIds: [],
-      disabledSubtitleIds: []
+      disabledSubtitleIds: [],
+      navbarMusic: {
+        enabled: true,
+        playOrder: 'shuffle',
+        loopPlaylist: true,
+        volume: 0.32,
+        sourceMode: 'all_library',
+        selectedTrackIds: []
+      }
     };
 
     if (db) {
@@ -120,7 +128,14 @@ export const handler = async (event) => {
 
       if (settingsDoc) {
         const { _id, updatedAt, updatedBy, ...rest } = settingsDoc;
-        settings = { ...settings, ...rest };
+        settings = {
+          ...settings,
+          ...rest,
+          navbarMusic: {
+            ...settings.navbarMusic,
+            ...(rest.navbarMusic && typeof rest.navbarMusic === 'object' ? rest.navbarMusic : {})
+          }
+        };
       }
     }
 
@@ -128,7 +143,7 @@ export const handler = async (event) => {
       statusCode: 200,
       headers: {
         ...HEADERS,
-        'Cache-Control': auth?.userId ? 'private, max-age=15' : 'public, max-age=60'
+        'Cache-Control': auth?.userId ? 'private, max-age=15' : 'public, max-age=15, must-revalidate'
       },
       body: JSON.stringify({
         success: true,

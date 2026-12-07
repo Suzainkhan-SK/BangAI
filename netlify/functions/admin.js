@@ -11255,7 +11255,15 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
               shortsRemixEnabled: true,
               cc0SearchEnabled: true,
               disabledMusicIds: [],
-              disabledSubtitleIds: []
+              disabledSubtitleIds: [],
+              navbarMusic: {
+                enabled: true,
+                playOrder: 'shuffle',
+                loopPlaylist: true,
+                volume: 0.32,
+                sourceMode: 'all_library',
+                selectedTrackIds: []
+              }
             },
             capabilities: {
               r2Configured: r2Cfg.configured,
@@ -11371,6 +11379,20 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
       case 'save-design-studio-settings': {
         const { settings = {} } = body;
         const rawDefSpeed = parseFloat(settings.defaultVoiceSpeed);
+        const rawNavMusic = settings.navbarMusic && typeof settings.navbarMusic === 'object' ? settings.navbarMusic : {};
+        const navVol = Number(rawNavMusic.volume);
+        const navbarMusic = {
+          enabled: rawNavMusic.enabled !== false,
+          playOrder: rawNavMusic.playOrder === 'sequential' ? 'sequential' : 'shuffle',
+          loopPlaylist: rawNavMusic.loopPlaylist !== false,
+          volume: Number.isFinite(navVol) ? Math.min(Math.max(Number(navVol.toFixed(2)), 0.05), 1.0) : 0.32,
+          sourceMode: ['all_library', 'builtin_only', 'admin_vault_only', 'custom_selection'].includes(String(rawNavMusic.sourceMode || ''))
+            ? String(rawNavMusic.sourceMode)
+            : 'all_library',
+          selectedTrackIds: Array.isArray(rawNavMusic.selectedTrackIds)
+            ? rawNavMusic.selectedTrackIds.map(id => String(id || '').trim()).filter(Boolean).slice(0, 120)
+            : []
+        };
         const clean = {
           _id: 'design_studio',
           defaultVoiceId: String(settings.defaultVoiceId || 'pNInz6obpgDQGcFmaJgB').trim(),
@@ -11384,6 +11406,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
           cc0SearchEnabled: settings.cc0SearchEnabled !== false,
           disabledMusicIds: Array.isArray(settings.disabledMusicIds) ? settings.disabledMusicIds : [],
           disabledSubtitleIds: Array.isArray(settings.disabledSubtitleIds) ? settings.disabledSubtitleIds : [],
+          navbarMusic,
           updatedAt: new Date(),
           updatedBy: adminUser?.username || MASTER_ADMIN_USERNAME
         };
