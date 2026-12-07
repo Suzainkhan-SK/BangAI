@@ -50,18 +50,29 @@ export function ScrollReveal({
 }
 
 export function ScrollProgressBar() {
-  const [progress, setProgress] = useState(0);
+  const barRef = useRef(null);
 
   useEffect(() => {
-    const handleScroll = () => {
+    let raf = 0;
+    const syncBar = () => {
+      raf = 0;
+      const bar = barRef.current;
+      if (!bar) return;
       const doc = document.documentElement;
       const scrollTop = window.scrollY || doc.scrollTop || 0;
       const scrollHeight = Math.max(1, doc.scrollHeight - window.innerHeight);
-      setProgress(Math.min(100, Math.max(0, (scrollTop / scrollHeight) * 100)));
+      const ratio = Math.min(1, Math.max(0, scrollTop / scrollHeight));
+      bar.style.transform = `scaleX(${ratio.toFixed(4)})`;
     };
-    handleScroll();
-    window.addEventListener('scroll', handleScroll, { passive: true });
-    return () => window.removeEventListener('scroll', handleScroll);
+    const onScroll = () => {
+      if (!raf) raf = requestAnimationFrame(syncBar);
+    };
+    syncBar();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      if (raf) cancelAnimationFrame(raf);
+    };
   }, []);
 
   return (
@@ -79,11 +90,14 @@ export function ScrollProgressBar() {
       }}
     >
       <div
+        ref={barRef}
         style={{
           height: '100%',
-          width: `${progress}%`,
-          background: 'linear-gradient(90deg, #ff4f00, #fb923c)',
-          transition: 'width 60ms linear'
+          width: '100%',
+          transform: 'scaleX(0)',
+          transformOrigin: 'left center',
+          willChange: 'transform',
+          background: 'linear-gradient(90deg, #ff4f00, #fb923c)'
         }}
       />
     </div>

@@ -118,16 +118,19 @@ function GlobalCobeGlobe({ isLight }) {
 
     const size = Math.min(380, Math.max(250, canvas.parentElement?.clientWidth || 340));
 
+    const isLowPower = typeof navigator !== 'undefined' && (navigator.hardwareConcurrency || 8) <= 4;
+    const dpr = isLowPower ? 1 : Math.min(1.25, window.devicePixelRatio || 1);
+
     try {
       globe = createGlobe(canvas, {
-        devicePixelRatio: Math.min(2, window.devicePixelRatio || 1),
-        width: size * 2,
-        height: size * 2,
+        devicePixelRatio: dpr,
+        width: Math.round(size * dpr),
+        height: Math.round(size * dpr),
         phi: phiRef.current,
         theta: 0.26,
         dark: isLight ? 0 : 1,
         diffuse: 1.55,
-        mapSamples: 14000,
+        mapSamples: isLowPower ? 7500 : 11000,
         mapBrightness: isLight ? 5.2 : 9.2,
         mapBaseBrightness: isLight ? 0.14 : 0.12,
         baseColor: isLight ? [0.92, 0.89, 0.85] : [0.24, 0.28, 0.38],
@@ -156,33 +159,52 @@ function GlobalCobeGlobe({ isLight }) {
       return;
     }
 
+    let running = false;
+    const startLoop = () => {
+      if (!running && globe) {
+        running = true;
+        rafId = requestAnimationFrame(animate);
+      }
+    };
+    const stopLoop = () => {
+      running = false;
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
+
     const obs = typeof IntersectionObserver !== 'undefined'
       ? new IntersectionObserver((entries) => {
-          inView = entries[0]?.isIntersecting ?? true;
+          inView = entries[0]?.isIntersecting ?? false;
+          if (inView) startLoop();
+          else stopLoop();
         }, { threshold: 0.05 })
       : null;
     if (obs && canvas.parentElement) obs.observe(canvas.parentElement);
 
     const animate = () => {
-      if (inView && globe) {
-        if (!reduced && pointerInteracting.current === null) {
-          phiRef.current += 0.0042 + velocityOffsetRef.current;
-          velocityOffsetRef.current *= 0.92;
-        }
-        globe.update({
-          phi: phiRef.current,
-          dark: isLight ? 0 : 1,
-          mapBrightness: isLight ? 5.2 : 9.2,
-          baseColor: isLight ? [0.92, 0.89, 0.85] : [0.24, 0.28, 0.38],
-          glowColor: isLight ? [1, 0.82, 0.72] : [0.32, 0.16, 0.1]
-        });
+      if (!inView || !globe) {
+        running = false;
+        rafId = 0;
+        return;
       }
+      if (!reduced && pointerInteracting.current === null) {
+        phiRef.current += 0.0042 + velocityOffsetRef.current;
+        velocityOffsetRef.current *= 0.92;
+      }
+      globe.update({
+        phi: phiRef.current,
+        dark: isLight ? 0 : 1,
+        mapBrightness: isLight ? 5.2 : 9.2,
+        baseColor: isLight ? [0.92, 0.89, 0.85] : [0.24, 0.28, 0.38],
+        glowColor: isLight ? [1, 0.82, 0.72] : [0.32, 0.16, 0.1]
+      });
       rafId = requestAnimationFrame(animate);
     };
-    rafId = requestAnimationFrame(animate);
 
     return () => {
-      cancelAnimationFrame(rafId);
+      stopLoop();
       obs?.disconnect?.();
       globe?.destroy?.();
     };

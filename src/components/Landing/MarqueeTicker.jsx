@@ -61,19 +61,40 @@ export default function MarqueeTicker({ velocityRef }) {
   useEffect(() => {
     if (reduced || typeof window === 'undefined') return;
     let raf = 0;
-    const syncRate = () => {
+    let running = false;
+    let lastRate = 1;
+
+    const applyRate = (rate) => {
+      if (Math.abs(rate - lastRate) < 0.02) return;
+      lastRate = rate;
+      topRef.current?.getAnimations?.().forEach((a) => { a.playbackRate = rate; });
+      bottomRef.current?.getAnimations?.().forEach((a) => { a.playbackRate = rate; });
+    };
+
+    const tick = () => {
       const v = Math.min(2.4, Math.abs(velocityRef?.current || 0) * 0.08);
       const rate = 1 + v;
-      if (topRef.current) {
-        topRef.current.getAnimations?.().forEach((a) => { a.playbackRate = rate; });
+      applyRate(rate);
+      if (v > 0.02) {
+        raf = requestAnimationFrame(tick);
+      } else {
+        applyRate(1);
+        running = false;
       }
-      if (bottomRef.current) {
-        bottomRef.current.getAnimations?.().forEach((a) => { a.playbackRate = rate; });
-      }
-      raf = requestAnimationFrame(syncRate);
     };
-    raf = requestAnimationFrame(syncRate);
-    return () => cancelAnimationFrame(raf);
+
+    const wakeOnScroll = () => {
+      if (!running) {
+        running = true;
+        raf = requestAnimationFrame(tick);
+      }
+    };
+
+    window.addEventListener('scroll', wakeOnScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', wakeOnScroll);
+      cancelAnimationFrame(raf);
+    };
   }, [reduced, velocityRef]);
 
   const topItems = [...STORY_REEL_STRIP, ...STORY_REEL_STRIP];

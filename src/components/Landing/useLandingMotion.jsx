@@ -56,12 +56,16 @@ export function useLandingLenisSync(onVelocity) {
 
   useEffect(() => {
     if (typeof window === 'undefined' || reduced) return;
+    // Preserve native compositor scrolling on touch devices and low-core PCs for maximum responsiveness
+    const isTouchDevice = window.matchMedia?.('(pointer: coarse)')?.matches;
+    const isLowPower = (navigator.hardwareConcurrency || 8) <= 4;
+    if (isTouchDevice || isLowPower) return;
 
     const lenis = new Lenis({
-      lerp: 0.09,
+      lerp: 0.12,
       smoothWheel: true,
       wheelMultiplier: 0.95,
-      touchMultiplier: 1.4
+      touchMultiplier: 1.2
     });
     lenisRef.current = lenis;
 

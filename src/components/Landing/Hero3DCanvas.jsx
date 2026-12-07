@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
-import { RoundedBox, Sparkles } from '@react-three/drei';
+import { RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
 
 class WebGLErrorBoundary extends React.Component {
@@ -89,21 +89,6 @@ function CinemaReelCard({
       () => {}
     );
 
-    if (slide.videoSrc) {
-      vidEl = createLoopVideo(slide.videoSrc);
-      if (vidEl) {
-        const onLoaded = () => {
-          if (!mounted) return;
-          vidTex = new THREE.VideoTexture(vidEl);
-          vidTex.colorSpace = THREE.SRGBColorSpace;
-          vidTex.minFilter = THREE.LinearFilter;
-          vidTex.magFilter = THREE.LinearFilter;
-          setTexture(vidTex);
-        };
-        vidEl.addEventListener('loadeddata', onLoaded, { once: true });
-      }
-    }
-
     return () => {
       mounted = false;
       if (vidEl) {
@@ -114,14 +99,41 @@ function CinemaReelCard({
       vidTex?.dispose?.();
       imgTex?.dispose?.();
     };
-  }, [slide.videoSrc, slide.posterSrc]);
+  }, [slide.posterSrc]);
 
-  // Circular shortest angular offset in range [-2, +2]
+  // Decode & upload live MP4 VideoTexture strictly ONLY for the active front reel (eliminates multi-video decode lag)
   const total = REEL_SLIDES.length;
   let rel = index - activeIndex;
   if (rel > total / 2) rel -= total;
   if (rel < -total / 2) rel += total;
   const isFront = rel === 0;
+
+  useEffect(() => {
+    if (!slide.videoSrc || !isFront) return;
+    let mounted = true;
+    const vidEl = createLoopVideo(slide.videoSrc);
+    let vidTex = null;
+    if (vidEl) {
+      const onLoaded = () => {
+        if (!mounted) return;
+        vidTex = new THREE.VideoTexture(vidEl);
+        vidTex.colorSpace = THREE.SRGBColorSpace;
+        vidTex.minFilter = THREE.LinearFilter;
+        vidTex.magFilter = THREE.LinearFilter;
+        setTexture(vidTex);
+      };
+      vidEl.addEventListener('loadeddata', onLoaded, { once: true });
+    }
+    return () => {
+      mounted = false;
+      if (vidEl) {
+        vidEl.pause();
+        vidEl.removeAttribute('src');
+        vidEl.load();
+      }
+      vidTex?.dispose?.();
+    };
+  }, [slide.videoSrc, isFront]);
 
   useFrame((state, delta) => {
     if (!groupRef.current) return;
@@ -168,22 +180,16 @@ function CinemaReelCard({
       }}
     >
       {/* Precision Chamfered Obsidian Titanium Chassis */}
-      <RoundedBox args={[1.44, 2.52, 0.08]} radius={0.12} smoothness={4} position={[0, 0, -0.045]}>
-        <meshStandardMaterial
-          color={chassisColor}
-          metalness={0.82}
-          roughness={0.24}
-        />
+      <RoundedBox args={[1.44, 2.52, 0.08]} radius={0.12} smoothness={2} position={[0, 0, -0.045]}>
+        <meshLambertMaterial color={chassisColor} />
       </RoundedBox>
 
       {/* Hairline Rim Bezel */}
-      <RoundedBox args={[1.47, 2.55, 0.03]} radius={0.13} smoothness={4} position={[0, 0, -0.055]}>
-        <meshStandardMaterial
+      <RoundedBox args={[1.47, 2.55, 0.03]} radius={0.13} smoothness={2} position={[0, 0, -0.055]}>
+        <meshLambertMaterial
           color={rimAccent}
           emissive={isFront ? '#ff4f00' : '#000000'}
-          emissiveIntensity={isFront ? (isLight ? 0.25 : 0.45) : 0}
-          metalness={0.6}
-          roughness={0.3}
+          emissiveIntensity={isFront ? (isLight ? 0.35 : 0.65) : 0}
         />
       </RoundedBox>
 
@@ -193,7 +199,7 @@ function CinemaReelCard({
         {texture ? (
           <meshBasicMaterial map={texture} toneMapped={false} />
         ) : (
-          <meshStandardMaterial color="#10131c" roughness={0.4} />
+          <meshBasicMaterial color="#10131c" />
         )}
       </mesh>
     </group>
@@ -208,19 +214,6 @@ function StudioAtmosphereRig({
   onSelectSlide
 }) {
   const rigRef = useRef(null);
-
-  // Soft optical radial sheen shader (zero primitive wireframes/hoops)
-  const glowUniforms = useMemo(() => ({
-    uColorA: { value: new THREE.Color(isLight ? '#ff7033' : '#ff4f00') },
-    uColorB: { value: new THREE.Color(isLight ? '#d8e2ef' : '#13243b') },
-    uOpacity: { value: isLight ? 0.28 : 0.42 }
-  }), []);
-
-  useEffect(() => {
-    glowUniforms.uColorA.value.set(isLight ? '#ff7733' : '#ff4f00');
-    glowUniforms.uColorB.value.set(isLight ? '#fffefb' : '#090a0d');
-    glowUniforms.uOpacity.value = isLight ? 0.16 : 0.38;
-  }, [isLight, glowUniforms]);
 
   useFrame((_, delta) => {
     if (!rigRef.current) return;
@@ -237,35 +230,6 @@ function StudioAtmosphereRig({
 
   return (
     <group ref={rigRef} position={[0, 0.02, 0]}>
-      {/* Radial Studio Key-Light Glow (0% opacity well inside bounds — no box seam) */}
-      <mesh position={[0, 0, -2.1]}>
-        <planeGeometry args={[6.4, 5.4]} />
-        <shaderMaterial
-          transparent
-          depthWrite={false}
-          uniforms={glowUniforms}
-          vertexShader={`
-            varying vec2 vUv;
-            void main() {
-              vUv = uv;
-              gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-            }
-          `}
-          fragmentShader={`
-            uniform vec3 uColorA;
-            uniform vec3 uColorB;
-            uniform float uOpacity;
-            varying vec2 vUv;
-            void main() {
-              float d = length(vUv - vec2(0.5, 0.5));
-              float core = smoothstep(0.45, 0.02, d);
-              vec3 col = mix(uColorB, uColorA, core);
-              gl_FragColor = vec4(col, core * uOpacity);
-            }
-          `}
-        />
-      </mesh>
-
       {/* 5 Interactive 9:16 Rendered Shorts Arranged in 3D Stage Arc */}
       {REEL_SLIDES.map((slide, idx) => (
         <CinemaReelCard
@@ -278,16 +242,6 @@ function StudioAtmosphereRig({
           onSelectSlide={onSelectSlide}
         />
       ))}
-
-      {/* Subtle Micro Dust Particles (never distracting blobs) */}
-      <Sparkles
-        count={24}
-        scale={[7, 4.2, 3]}
-        size={1.25}
-        speed={0.22}
-        opacity={isLight ? 0.25 : 0.45}
-        color={isLight ? '#c2410c' : '#ff8c5a'}
-      />
     </group>
   );
 }
@@ -301,6 +255,7 @@ export default function Hero3DCanvas({
   const containerRef = useRef(null);
   const pointerRef = useRef({ x: 0, y: 0 });
   const [inView, setInView] = useState(true);
+  const [tabVisible, setTabVisible] = useState(true);
   const [webGLSupported, setWebGLSupported] = useState(true);
 
   useEffect(() => {
@@ -310,6 +265,13 @@ export default function Hero3DCanvas({
     } catch {
       setWebGLSupported(false);
     }
+  }, []);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const onVis = () => setTabVisible(!document.hidden);
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
   }, []);
 
   useEffect(() => {
@@ -392,15 +354,17 @@ export default function Hero3DCanvas({
     >
       <WebGLErrorBoundary fallback={FallbackPoster}>
         <Canvas
-          dpr={[1, 1.75]}
+          dpr={typeof navigator !== 'undefined' && (navigator.hardwareConcurrency || 8) <= 4 ? 1 : [1, 1.25]}
           camera={{ position: [0, 0, 5.8], fov: 37 }}
-          frameloop={inView ? 'always' : 'demand'}
-          gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }}
+          frameloop={inView && tabVisible ? 'always' : 'demand'}
+          gl={{
+            antialias: !(typeof navigator !== 'undefined' && (navigator.hardwareConcurrency || 8) <= 4),
+            alpha: true,
+            powerPreference: 'high-performance'
+          }}
         >
-          <ambientLight intensity={isLight ? 1.4 : 0.9} />
-          <directionalLight position={[3, 4, 5]} intensity={isLight ? 1.8 : 2.1} color="#ffffff" />
-          <pointLight position={[-3, 1.5, 4]} intensity={1.8} color="#ff5a1f" />
-          <pointLight position={[3, -1.5, 3]} intensity={1.2} color={isLight ? '#93c5fd' : '#38bdf8'} />
+          <ambientLight intensity={isLight ? 1.55 : 1.05} />
+          <directionalLight position={[3, 4, 5]} intensity={isLight ? 1.45 : 1.65} color="#ffffff" />
           <StudioAtmosphereRig
             activeIndex={activeIndex}
             pointerRef={pointerRef}

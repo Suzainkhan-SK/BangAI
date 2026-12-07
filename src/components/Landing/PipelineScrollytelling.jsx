@@ -70,7 +70,11 @@ export default function PipelineScrollytelling() {
   const stagePinRef = useRef(null);
   const canvasRef = useRef(null);
   const phone3DRef = useRef(null);
+  const sliderRef = useRef(null);
+  const scrubLabelRef = useRef(null);
+  const pctLabelRef = useRef(null);
   const imagesRef = useRef(new Array(TOTAL_FRAMES).fill(null));
+  const lastActRef = useRef(0);
 
   const [activeAct, setActiveAct] = useState(0);
   const [frameIdx, setFrameIdx] = useState(0);
@@ -99,9 +103,11 @@ export default function PipelineScrollytelling() {
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
   };
 
-  // Preload 42 extracted Bermuda Triangle video frames lazily on mount/intersection
+  // Lazy-load 42 extracted Bermuda Triangle video frames ONLY as section enters near-viewport
   useEffect(() => {
     let cancelled = false;
+    let started = false;
+
     const loadFrame = (i) => {
       if (cancelled || imagesRef.current[i]) return;
       const im = new Image();
@@ -115,23 +121,43 @@ export default function PipelineScrollytelling() {
       imagesRef.current[i] = im;
     };
 
-    // Load key act anchors immediately, rest shortly after
-    [0, 10, 22, 33, 1, 2, 3, 4].forEach(loadFrame);
-    const t = setTimeout(() => {
-      for (let i = 0; i < TOTAL_FRAMES; i++) loadFrame(i);
-    }, 350);
-
-    return () => {
-      cancelled = true;
-      clearTimeout(t);
+    const kickPreload = () => {
+      if (started || cancelled) return;
+      started = true;
+      [0, 10, 22, 33].forEach(loadFrame);
+      setTimeout(() => {
+        for (let i = 0; i < TOTAL_FRAMES; i++) loadFrame(i);
+      }, 150);
     };
+
+    // Load frame 0 poster right away; rest load seamlessly when approaching section
+    loadFrame(0);
+    const el = sectionRef.current;
+    if (el && typeof IntersectionObserver !== 'undefined') {
+      const obs = new IntersectionObserver(
+        (entries) => {
+          if (entries[0]?.isIntersecting) {
+            kickPreload();
+            obs.disconnect();
+          }
+        },
+        { rootMargin: '600px 0px' }
+      );
+      obs.observe(el);
+      return () => {
+        cancelled = true;
+        obs.disconnect();
+      };
+    }
+    kickPreload();
+    return () => { cancelled = true; };
   }, []);
 
   useEffect(() => {
     drawFrame(frameIdx);
   }, [frameIdx]);
 
-  // Desktop Pinned GSAP ScrollTrigger choreography (auto-unpinned below 960px or reduced motion)
+  // Desktop Pinned GSAP ScrollTrigger choreography (updates canvas + DOM refs directly -> zero per-pixel React re-renders)
   useEffect(() => {
     if (reducedMotion || typeof window === 'undefined' || !sectionRef.current || !stagePinRef.current) return;
 
@@ -151,9 +177,19 @@ export default function PipelineScrollytelling() {
           const p = Math.max(0, Math.min(1, self.progress));
           const nextFrame = Math.min(TOTAL_FRAMES - 1, Math.floor(p * TOTAL_FRAMES));
           const nextAct = Math.min(PIPELINE_ACTS.length - 1, Math.floor(p * PIPELINE_ACTS.length));
-          setScrollPct(Math.round(p * 100));
-          setFrameIdx(nextFrame);
-          setActiveAct(nextAct);
+          const nextPct = Math.round(p * 100);
+
+          drawFrame(nextFrame);
+          if (sliderRef.current) sliderRef.current.value = String(nextFrame);
+          if (scrubLabelRef.current) scrubLabelRef.current.textContent = `SCRUB FRAME ${nextFrame + 1}/${TOTAL_FRAMES}`;
+          if (pctLabelRef.current) pctLabelRef.current.textContent = `${nextPct}%`;
+
+          if (lastActRef.current !== nextAct) {
+            lastActRef.current = nextAct;
+            setFrameIdx(nextFrame);
+            setScrollPct(nextPct);
+            setActiveAct(nextAct);
+          }
 
           if (phone3DRef.current) {
             const ry = -11 + p * 22;
@@ -291,14 +327,15 @@ export default function PipelineScrollytelling() {
               gap: '12px'
             }}>
               <SlidersHorizontal size={14} color="#ff6d2b" style={{ flexShrink: 0 }} />
-              <span style={{ fontSize: '11px', fontWeight: 700, fontFamily: "'JetBrains Mono', monospace", color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
+              <span ref={scrubLabelRef} style={{ fontSize: '11px', fontWeight: 700, fontFamily: "'JetBrains Mono', monospace", color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
                 SCRUB FRAME {frameIdx + 1}/{TOTAL_FRAMES}
               </span>
               <input
+                ref={sliderRef}
                 type="range"
                 min={0}
                 max={TOTAL_FRAMES - 1}
-                value={frameIdx}
+                defaultValue={frameIdx}
                 className="landing-range"
                 aria-label="Scrub cinema pipeline frame"
                 onChange={(e) => {
@@ -310,7 +347,7 @@ export default function PipelineScrollytelling() {
                 }}
                 style={{ flex: 1, accentColor: '#ff4f00', cursor: 'pointer' }}
               />
-              <span style={{ fontSize: '11px', fontWeight: 800, color: '#ff6d2b', minWidth: '34px', textAlign: 'right' }}>
+              <span ref={pctLabelRef} style={{ fontSize: '11px', fontWeight: 800, color: '#ff6d2b', minWidth: '34px', textAlign: 'right' }}>
                 {scrollPct}%
               </span>
             </div>

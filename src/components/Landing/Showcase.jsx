@@ -156,6 +156,7 @@ export default function Showcase({ onSelectPreset }) {
 
   const [filter, setFilter] = useState('all');
   const [playingId, setPlayingId] = useState(null);
+  const [hoveredCardId, setHoveredCardId] = useState(null);
   const [modalTemplate, setModalTemplate] = useState(null);
   const [sliderPos, setSliderPos] = useState(52);
   const [selectedVisionId, setSelectedVisionId] = useState(VISION_GALLERY[0].id);
@@ -270,8 +271,11 @@ export default function Showcase({ onSelectPreset }) {
                 }}
               >
                 <div style={{ position: 'relative', zIndex: 1 }}>
-                  {/* 16:10 Framed Poster / Real MP4 Preview Header */}
-                  <div style={{
+                  {/* 16:10 Framed Poster / Hover MP4 Preview Header (zero offscreen video decode waste) */}
+                  <div
+                    onMouseEnter={() => card.videoLoop && setHoveredCardId(card.id)}
+                    onMouseLeave={() => setHoveredCardId(null)}
+                    style={{
                     position: 'relative',
                     height: '180px',
                     borderRadius: '14px',
@@ -280,7 +284,7 @@ export default function Showcase({ onSelectPreset }) {
                     border: '1px solid var(--border-subtle)',
                     background: '#090a0d'
                   }}>
-                    {card.videoLoop ? (
+                    {card.videoLoop && hoveredCardId === card.id ? (
                       <video
                         src={card.videoLoop}
                         poster={card.poster}
@@ -288,7 +292,6 @@ export default function Showcase({ onSelectPreset }) {
                         muted
                         loop
                         playsInline
-                        preload="none"
                         style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                       />
                     ) : (

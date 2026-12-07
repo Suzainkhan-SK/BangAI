@@ -139,8 +139,8 @@ export default function Navbar({
         top: 0,
         zIndex: 200,
         background: isLight ? 'rgba(255, 254, 251, 0.96)' : 'rgba(26, 19, 19, 0.94)',
-        backdropFilter: 'blur(20px)',
-        WebkitBackdropFilter: 'blur(20px)',
+        backdropFilter: 'blur(10px)',
+        WebkitBackdropFilter: 'blur(10px)',
         borderBottom: isLight ? '1px solid #c5c0b1' : '1px solid rgba(255, 255, 255, 0.12)',
         transition: 'background 0.2s ease, border-color 0.2s ease'
       }}>

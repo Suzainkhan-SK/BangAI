@@ -3,10 +3,9 @@ import gsap from 'gsap';
 import { audioEngine } from '../../audio/audioEngine';
 
 /**
- * Bang AI Awwwards Cursor, Fluid Silk Ribbon & GSAP Magnetic Hover Suite.
- * Isolated cleanly behind (pointer: fine) + prefers-reduced-motion checks so
- * touch devices never show cursors and every visual/audio mode can be adjusted
- * or reverted cleanly in one mount.
+ * Bang AI High-Performance Orange-Wave Particle Cursor & Magnetic Hover Layer.
+ * Zero shadowBlur, zero mix-blend-mode framebuffer readbacks, zero forced layout reflows
+ * on raw pointermove, zero-GC pooled ember particles, and automatic idle RAF sleep.
  */
 const INTERACTIVE_SELECTOR = [
   'a[href]',
@@ -78,25 +77,25 @@ export default function SilkCursorAndHover({ enabled = true }) {
     const dotEl = dotRef.current;
     const lensEl = lensRef.current;
     const canvas = canvasRef.current;
-    const ctx = canvas ? canvas.getContext('2d') : null;
+    // desynchronized avoids compositor lock stalls; 1x canvas DPR eliminates 4x fill overhead
+    const ctx = canvas ? canvas.getContext('2d', { alpha: true, desynchronized: true }) : null;
 
-    let dpr = Math.min(2, window.devicePixelRatio || 1);
+    const isLowPower = typeof navigator !== 'undefined' && (navigator.hardwareConcurrency || 8) <= 4;
+    const TRAIL_LEN = isLowPower ? 12 : 16;
+    const PARTICLE_POOL_SIZE = isLowPower ? 26 : 44;
+
     let width = window.innerWidth;
     let height = window.innerHeight;
 
     const resizeCanvas = () => {
       if (!canvas) return;
-      dpr = Math.min(2, window.devicePixelRatio || 1);
       width = window.innerWidth;
       height = window.innerHeight;
-      canvas.width = Math.floor(width * dpr);
-      canvas.height = Math.floor(height * dpr);
-      canvas.style.width = `${width}px`;
-      canvas.style.height = `${height}px`;
-      if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      canvas.width = width;
+      canvas.height = height;
     };
     resizeCanvas();
-    window.addEventListener('resize', resizeCanvas);
+    window.addEventListener('resize', resizeCanvas, { passive: true });
 
     const state = {
       tx: -200,
@@ -110,20 +109,66 @@ export default function SilkCursorAndHover({ enabled = true }) {
       label: '',
       down: false,
       idleFrames: 0,
-      rafActive: false
+      rafActive: false,
+      spawnAcc: 0,
+      magNeedsTick: false
     };
 
-    const TRAIL_LEN = 18;
     const trail = Array.from({ length: TRAIL_LEN }, () => ({ x: -200, y: -200 }));
-    const sparks = [];
+
+    // Zero-GC Circular Particle Pool
+    const particles = Array.from({ length: PARTICLE_POOL_SIZE }, () => ({
+      active: false,
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      size: 2,
+      life: 0,
+      hue: 0
+    }));
+    let particleCursor = 0;
+
+    const spawnParticle = (x, y, vx, vy, size, hue = 0) => {
+      const p = particles[particleCursor];
+      particleCursor = (particleCursor + 1) % PARTICLE_POOL_SIZE;
+      p.active = true;
+      p.x = x;
+      p.y = y;
+      p.vx = vx;
+      p.vy = vy;
+      p.size = size;
+      p.life = 1;
+      p.hue = hue;
+    };
+
     let rafId = 0;
     let activeMagEl = null;
-    let lastInteractiveEl = null;
+    let cachedMagRect = null;
+    let magX = 0;
+    let magY = 0;
+    let magTx = 0;
+    let magTy = 0;
+    let sheenHost = null;
+    let cachedSheenRect = null;
+    let lastTarget = null;
 
-    const renderFrame = () => {
-      // Smooth elastic lens chase
-      state.lx += (state.tx - state.lx) * 0.19;
-      state.ly += (state.ty - state.ly) * 0.19;
+    const releaseMagnetic = (el) => {
+      if (!el) return;
+      gsap.killTweensOf(el, 'x,y');
+      gsap.to(el, {
+        x: 0,
+        y: 0,
+        duration: 0.65,
+        ease: 'elastic.out(1, 0.42)',
+        overwrite: 'auto',
+        clearProps: 'transform'
+      });
+    };
+
+    const renderFrame = (timeMs) => {
+      state.lx += (state.tx - state.lx) * 0.24;
+      state.ly += (state.ty - state.ly) * 0.24;
 
       const vx = state.lx - state.prevLx;
       const vy = state.ly - state.prevLy;
@@ -131,109 +176,136 @@ export default function SilkCursorAndHover({ enabled = true }) {
       state.prevLy = state.ly;
 
       const speed = Math.hypot(vx, vy);
-      const angle = (Math.atan2(vy, vx) * 180) / Math.PI;
-      const stretch = Math.min(speed * 0.045, 0.42);
 
-      // Update precision dot cleanly (hidden cleanly when displaying CYCLE/VIEW pill or typing text)
+      // Update instant zero-lag core dot
       if (dotEl) {
         dotEl.style.transform = `translate3d(${state.tx.toFixed(1)}px, ${state.ty.toFixed(1)}px, 0)`;
         dotEl.style.opacity = state.visible && state.mode !== 'text' && !state.label ? '1' : '0';
       }
 
-      // Update velocity-skewed difference/pill lens
+      // Smooth outer cursor halo / pill (pure GPU transform only, no blend/blur readbacks)
       if (lensEl) {
-        if (state.label) {
-          lensEl.style.transform = `translate3d(${state.lx.toFixed(1)}px, ${state.ly.toFixed(1)}px, 0)`;
-        } else {
-          const sx = state.down ? 0.72 : (1 + stretch);
-          const sy = state.down ? 0.72 : (1 - stretch * 0.48);
-          lensEl.style.transform = `translate3d(${state.lx.toFixed(1)}px, ${state.ly.toFixed(1)}px, 0) rotate(${speed > 0.6 ? angle.toFixed(1) : 0}deg) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
-        }
+        const stretch = state.label ? 0 : Math.min(speed * 0.032, 0.32);
+        const sx = state.down ? 0.78 : (1 + stretch);
+        const sy = state.down ? 0.78 : (1 - stretch * 0.45);
+        const ang = !state.label && speed > 0.8 ? (Math.atan2(vy, vx) * 180) / Math.PI : 0;
+        lensEl.style.transform = `translate3d(${state.lx.toFixed(1)}px, ${state.ly.toFixed(1)}px, 0) rotate(${ang.toFixed(1)}deg) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
         lensEl.dataset.mode = state.mode;
         lensEl.dataset.hasLabel = state.label ? '1' : '0';
         lensEl.style.opacity = state.visible ? '1' : '0';
       }
 
-      // Advance trail points
+      // Smooth throttled magnetic button pull (zero per-move layout reads!)
+      if (activeMagEl && state.magNeedsTick) {
+        magX += (magTx - magX) * 0.22;
+        magY += (magTy - magY) * 0.22;
+        activeMagEl.style.transform = `translate3d(${magX.toFixed(2)}px, ${magY.toFixed(2)}px, 0)`;
+        if (Math.abs(magTx - magX) < 0.05 && Math.abs(magTy - magY) < 0.05) {
+          state.magNeedsTick = false;
+        }
+      }
+
+      // Advance wave spline points
       let px = state.tx;
       let py = state.ty;
       for (let i = 0; i < TRAIL_LEN; i++) {
-        trail[i].x += (px - trail[i].x) * 0.44;
-        trail[i].y += (py - trail[i].y) * 0.44;
+        trail[i].x += (px - trail[i].x) * 0.48;
+        trail[i].y += (py - trail[i].y) * 0.48;
         px = trail[i].x;
         py = trail[i].y;
       }
 
-      // Render glowing silk spline ribbon + click sparks on transparent Canvas 2D
+      // Drop luminous orange ember particles behind the wave while moving or hovering interactive items
+      if (state.visible && state.mode !== 'text' && speed > 1.1) {
+        const isHover = state.mode === 'hover';
+        state.spawnAcc += isHover ? Math.min(speed * 0.28, 2.2) : Math.min(speed * 0.14, 1.1);
+        while (state.spawnAcc >= 1) {
+          state.spawnAcc -= 1;
+          const tailIdx = isHover ? Math.floor(Math.random() * 5) + 1 : 2 + Math.floor(Math.random() * 4);
+          const origin = trail[Math.min(tailIdx, TRAIL_LEN - 1)];
+          spawnParticle(
+            origin.x + (Math.random() - 0.5) * 6,
+            origin.y + (Math.random() - 0.5) * 6,
+            -vx * 0.08 + (Math.random() - 0.5) * 0.9,
+            -vy * 0.05 + 0.35 + Math.random() * 0.75,
+            isHover ? (2.2 + Math.random() * 2.0) : (1.5 + Math.random() * 1.5),
+            Math.random() > 0.35 ? 0 : 1
+          );
+        }
+      }
+
+      // Fast Single-Clear 2-Pass Glowing Wave + Pooled Particles (ZERO shadowBlur!)
+      let activeParticleCount = 0;
       if (ctx) {
         ctx.clearRect(0, 0, width, height);
 
-        if (state.visible && state.mode !== 'text' && speed > 0.12) {
-          ctx.save();
-          ctx.lineCap = 'round';
-          ctx.lineJoin = 'round';
-          ctx.shadowBlur = 14;
-          ctx.shadowColor = 'rgba(255, 90, 31, 0.55)';
+        if (state.visible && state.mode !== 'text' && speed > 0.18) {
+          const waveAmp = state.mode === 'hover' ? 2.6 : 1.5;
+          const tSec = timeMs * 0.012;
 
-          let prevMx = (trail[0].x + trail[1].x) * 0.5;
-          let prevMy = (trail[0].y + trail[1].y) * 0.5;
           ctx.beginPath();
           ctx.moveTo(trail[0].x, trail[0].y);
-          ctx.lineTo(prevMx, prevMy);
-          ctx.strokeStyle = 'rgba(255, 112, 48, 0.58)';
-          ctx.lineWidth = Math.max(2, 4.5 + Math.min(speed * 0.22, 4));
+          for (let i = 1; i < TRAIL_LEN - 1; i++) {
+            const waveOffset = Math.sin(tSec - i * 0.55) * waveAmp * (i / TRAIL_LEN);
+            const next = trail[i + 1];
+            const mx = (trail[i].x + next.x) * 0.5;
+            const my = (trail[i].y + next.y) * 0.5 + waveOffset;
+            ctx.quadraticCurveTo(trail[i].x, trail[i].y + waveOffset, mx, my);
+          }
+
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+
+          // Soft wide orange halo pass (replaces expensive shadowBlur!)
+          ctx.strokeStyle = state.mode === 'hover' ? 'rgba(255, 79, 0, 0.24)' : 'rgba(255, 90, 31, 0.16)';
+          ctx.lineWidth = state.mode === 'hover' ? 11 : 8;
           ctx.stroke();
 
-          for (let i = 1; i < TRAIL_LEN - 2; i++) {
-            const p0 = trail[i];
-            const p1 = trail[i + 1];
-            const mx = (p0.x + p1.x) * 0.5;
-            const my = (p0.y + p1.y) * 0.5;
-            const progress = i / (TRAIL_LEN - 1);
-            const alpha = (1 - progress) * Math.min(0.64, 0.22 + speed * 0.04);
-            if (alpha <= 0.015) break;
-
-            ctx.beginPath();
-            ctx.moveTo(prevMx, prevMy);
-            ctx.quadraticCurveTo(p0.x, p0.y, mx, my);
-            ctx.strokeStyle = i < 6
-              ? `rgba(255, 108, 45, ${alpha.toFixed(3)})`
-              : `rgba(255, 175, 105, ${(alpha * 0.78).toFixed(3)})`;
-            ctx.lineWidth = Math.max(0.8, (1 - progress) * (4.4 + Math.min(speed * 0.22, 4.2)));
-            ctx.stroke();
-
-            prevMx = mx;
-            prevMy = my;
-          }
-          ctx.restore();
+          // Crisp radiant orange wave core
+          ctx.strokeStyle = state.mode === 'hover' ? 'rgba(255, 110, 40, 0.88)' : 'rgba(255, 128, 56, 0.72)';
+          ctx.lineWidth = state.mode === 'hover' ? 3.2 : 2.2;
+          ctx.stroke();
         }
 
-        // Render active click radial burst particles
-        for (let i = sparks.length - 1; i >= 0; i--) {
-          const sp = sparks[i];
-          sp.x += sp.vx;
-          sp.y += sp.vy;
-          sp.vx *= 0.91;
-          sp.vy *= 0.91;
-          sp.life -= 0.045;
-          if (sp.life <= 0) {
-            sparks.splice(i, 1);
+        // Render pooled ember drop particles
+        for (let i = 0; i < PARTICLE_POOL_SIZE; i++) {
+          const p = particles[i];
+          if (!p.active) continue;
+          p.x += p.vx;
+          p.y += p.vy;
+          p.vx *= 0.95;
+          p.vy = p.vy * 0.96 + 0.035; // soft feather gravity drop behind wave
+          p.life -= 0.036;
+          if (p.life <= 0.02) {
+            p.active = false;
             continue;
           }
+          activeParticleCount++;
+          const r = p.size * p.life;
+          // Soft outer amber halo
           ctx.beginPath();
-          ctx.arc(sp.x, sp.y, sp.size * sp.life, 0, Math.PI * 2);
-          ctx.fillStyle = `rgba(255, 95, 36, ${sp.life.toFixed(3)})`;
+          ctx.arc(p.x, p.y, r * 2.1, 0, Math.PI * 2);
+          ctx.fillStyle = p.hue === 0
+            ? `rgba(255, 79, 0, ${(p.life * 0.22).toFixed(3)})`
+            : `rgba(251, 191, 36, ${(p.life * 0.24).toFixed(3)})`;
+          ctx.fill();
+          // Crisp hot core
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+          ctx.fillStyle = p.hue === 0
+            ? `rgba(255, 118, 48, ${(p.life * 0.92).toFixed(3)})`
+            : `rgba(255, 210, 102, ${(p.life * 0.9).toFixed(3)})`;
           ctx.fill();
         }
       }
 
-      if (speed < 0.05 && Math.hypot(state.tx - state.lx, state.ty - state.ly) < 0.2 && sparks.length === 0) {
+      if (speed < 0.05 && Math.hypot(state.tx - state.lx, state.ty - state.ly) < 0.2 && activeParticleCount === 0 && !state.magNeedsTick) {
         state.idleFrames += 1;
       } else {
         state.idleFrames = 0;
       }
 
-      if (state.idleFrames > 22) {
+      if (state.idleFrames > 16) {
         state.rafActive = false;
         if (ctx) ctx.clearRect(0, 0, width, height);
         return;
@@ -248,19 +320,6 @@ export default function SilkCursorAndHover({ enabled = true }) {
         state.rafActive = true;
         rafId = requestAnimationFrame(renderFrame);
       }
-    };
-
-    const releaseMagnetic = (el) => {
-      if (!el) return;
-      gsap.killTweensOf(el, 'x,y');
-      gsap.to(el, {
-        x: 0,
-        y: 0,
-        duration: 0.72,
-        ease: 'elastic.out(1, 0.35)',
-        overwrite: 'auto',
-        clearProps: 'transform'
-      });
     };
 
     const resolveMode = (target) => {
@@ -285,48 +344,60 @@ export default function SilkCursorAndHover({ enabled = true }) {
         state.visible = true;
       }
 
-      const nextMode = resolveMode(e.target);
-      state.mode = nextMode;
+      // Only run DOM selectors & getBoundingClientRect when hovered element changes (ZERO per-pixel reflow!)
+      if (e.target !== lastTarget) {
+        lastTarget = e.target;
+        state.mode = resolveMode(e.target);
 
-      const nextLabel = resolveContextLabel(e.target);
-      if (nextLabel !== state.label) {
-        state.label = nextLabel;
-        setCursorLabel(nextLabel);
-      }
+        const nextLabel = resolveContextLabel(e.target);
+        if (nextLabel !== state.label) {
+          state.label = nextLabel;
+          setCursorLabel(nextLabel);
+        }
 
-      // Whisper tactile micro-hover feedback when entering interactive buttons
-      const interactiveEl = e.target?.closest?.(INTERACTIVE_SELECTOR) || null;
-      if (interactiveEl && interactiveEl !== lastInteractiveEl && !interactiveEl.closest('[data-no-click-sfx="true"]')) {
-        audioEngine.playSfx('hover');
-      }
-      lastInteractiveEl = interactiveEl;
+        const nextMag = e.target?.closest?.(MAGNETIC_SELECTOR) || null;
+        if (activeMagEl && activeMagEl !== nextMag) {
+          releaseMagnetic(activeMagEl);
+          activeMagEl = null;
+          cachedMagRect = null;
+          magX = 0;
+          magY = 0;
+          magTx = 0;
+          magTy = 0;
+        }
+        if (nextMag) {
+          const pos = window.getComputedStyle(nextMag).position;
+          if (pos !== 'fixed' && pos !== 'sticky') {
+            activeMagEl = nextMag;
+            cachedMagRect = nextMag.getBoundingClientRect();
+          }
+        }
 
-      // GSAP Elastic Magnetic Pull on safe controls
-      const magTarget = e.target?.closest?.(MAGNETIC_SELECTOR) || null;
-      if (activeMagEl && activeMagEl !== magTarget) {
-        releaseMagnetic(activeMagEl);
-        activeMagEl = null;
-      }
-      if (magTarget) {
-        const pos = window.getComputedStyle(magTarget).position;
-        if (pos !== 'fixed' && pos !== 'sticky') {
-          activeMagEl = magTarget;
-          const rect = magTarget.getBoundingClientRect();
-          const dx = Math.max(-6, Math.min(6, (e.clientX - (rect.left + rect.width / 2)) * 0.16));
-          const dy = Math.max(-5, Math.min(5, (e.clientY - (rect.top + rect.height / 2)) * 0.22));
-          gsap.to(magTarget, { x: dx, y: dy, duration: 0.34, ease: 'power3.out', overwrite: 'auto' });
+        const nextSheen = e.target?.closest?.('.landing-btn-primary, .btn-zapier-primary, .btn-glow') || null;
+        if (nextSheen !== sheenHost) {
+          sheenHost = nextSheen;
+          cachedSheenRect = nextSheen ? nextSheen.getBoundingClientRect() : null;
         }
       }
 
-      // Local specular sheen coordinates
-      const sheenHost = e.target?.closest?.('.landing-spotlight-card, .landing-btn-primary, .btn-zapier-primary, .btn-glow, .admin-card');
-      if (sheenHost && typeof sheenHost.getBoundingClientRect === 'function') {
-        const r = sheenHost.getBoundingClientRect();
-        sheenHost.style.setProperty('--silk-mx', `${Math.round(e.clientX - r.left)}px`);
-        sheenHost.style.setProperty('--silk-my', `${Math.round(e.clientY - r.top)}px`);
+      if (activeMagEl && cachedMagRect) {
+        magTx = Math.max(-5, Math.min(5, (e.clientX - (cachedMagRect.left + cachedMagRect.width / 2)) * 0.14));
+        magTy = Math.max(-4, Math.min(4, (e.clientY - (cachedMagRect.top + cachedMagRect.height / 2)) * 0.2));
+        state.magNeedsTick = true;
+      }
+
+      if (sheenHost && cachedSheenRect) {
+        sheenHost.style.setProperty('--silk-mx', `${Math.round(e.clientX - cachedSheenRect.left)}px`);
+        sheenHost.style.setProperty('--silk-my', `${Math.round(e.clientY - cachedSheenRect.top)}px`);
       }
 
       wakeLoop();
+    };
+
+    const onScroll = () => {
+      cachedMagRect = null;
+      cachedSheenRect = null;
+      lastTarget = null;
     };
 
     const onPointerDown = (e) => {
@@ -335,18 +406,10 @@ export default function SilkCursorAndHover({ enabled = true }) {
       state.tx = e.clientX;
       state.ty = e.clientY;
 
-      // Spawn 6 radial click burst particles on the fluid canvas
-      for (let i = 0; i < 6; i++) {
-        const a = (Math.PI * 2 * i) / 6 + (Math.random() - 0.5) * 0.4;
-        const v = 1.9 + Math.random() * 1.8;
-        sparks.push({
-          x: e.clientX,
-          y: e.clientY,
-          vx: Math.cos(a) * v,
-          vy: Math.sin(a) * v,
-          size: 2.6 + Math.random() * 1.4,
-          life: 1
-        });
+      for (let i = 0; i < 8; i++) {
+        const a = (Math.PI * 2 * i) / 8 + (Math.random() - 0.5) * 0.35;
+        const spd = 2.0 + Math.random() * 2.2;
+        spawnParticle(e.clientX, e.clientY, Math.cos(a) * spd, Math.sin(a) * spd, 2.4 + Math.random() * 1.4, i % 2);
       }
       wakeLoop();
 
@@ -370,9 +433,11 @@ export default function SilkCursorAndHover({ enabled = true }) {
     const onMouseOut = (e) => {
       if (!e.relatedTarget && !e.toElement) {
         state.visible = false;
+        lastTarget = null;
         if (activeMagEl) {
           releaseMagnetic(activeMagEl);
           activeMagEl = null;
+          cachedMagRect = null;
         }
         wakeLoop();
       }
@@ -381,6 +446,7 @@ export default function SilkCursorAndHover({ enabled = true }) {
     window.addEventListener('pointermove', onPointerMove, { passive: true });
     window.addEventListener('pointerdown', onPointerDown, { passive: true, capture: true });
     window.addEventListener('pointerup', onPointerUp, { passive: true });
+    window.addEventListener('scroll', onScroll, { passive: true });
     document.addEventListener('mouseout', onMouseOut, { passive: true });
 
     return () => {
@@ -389,6 +455,7 @@ export default function SilkCursorAndHover({ enabled = true }) {
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerdown', onPointerDown, true);
       window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('scroll', onScroll);
       document.removeEventListener('mouseout', onMouseOut);
       if (activeMagEl) releaseMagnetic(activeMagEl);
     };

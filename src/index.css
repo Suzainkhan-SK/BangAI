@@ -275,8 +275,7 @@ body {
   justify-content: center;
   gap: 8px;
   cursor: pointer;
-  backdrop-filter: blur(12px);
-  transition: all 0.18s ease;
+  transition: border-color 0.24s ease, background-color 0.24s ease, color 0.24s ease;
   text-decoration: none;
 }
 
@@ -1363,37 +1362,33 @@ body {
 /* Scroll Reveal Animations (Landing & Showcase) */
 .scroll-reveal {
   opacity: 0;
-  transform: translateY(28px);
-  filter: blur(4px);
-  transition: opacity 0.72s cubic-bezier(0.16, 1, 0.3, 1),
-              transform 0.72s cubic-bezier(0.16, 1, 0.3, 1),
-              filter 0.72s cubic-bezier(0.16, 1, 0.3, 1);
+  transform: translate3d(0, 22px, 0);
+  transition: opacity 0.62s cubic-bezier(0.22, 1, 0.36, 1),
+              transform 0.62s cubic-bezier(0.22, 1, 0.36, 1);
   will-change: opacity, transform;
 }
 
 .scroll-reveal[data-reveal="left"] {
-  transform: translateX(-28px);
+  transform: translate3d(-22px, 0, 0);
 }
 
 .scroll-reveal[data-reveal="right"] {
-  transform: translateX(28px);
+  transform: translate3d(22px, 0, 0);
 }
 
 .scroll-reveal[data-reveal="scale"] {
-  transform: scale(0.95) translateY(16px);
+  transform: scale(0.96) translate3d(0, 14px, 0);
 }
 
 .scroll-reveal.is-visible {
   opacity: 1;
   transform: none;
-  filter: blur(0);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .scroll-reveal {
     opacity: 1 !important;
     transform: none !important;
-    filter: none !important;
     transition: none !important;
   }
 }
@@ -1666,7 +1661,7 @@ input[type='range'].landing-range {
   pointer-events: none;
 }
 
-/* Chameleon Difference + Velocity-Skewed Liquid Lens Cursor */
+/* Ultra-Lightweight GPU Translucent Lens & Pill Cursor (Zero mix-blend-mode / Zero blur lag!) */
 .bang-diff-lens {
   position: fixed;
   top: 0;
@@ -1676,50 +1671,44 @@ input[type='range'].landing-range {
   z-index: 9998;
   pointer-events: none;
   opacity: 0;
-  mix-blend-mode: difference;
   will-change: transform, opacity;
-  transition: opacity 0.25s ease;
+  transition: opacity 0.22s ease;
 }
 
 .bang-diff-lens-body {
   position: absolute;
   top: 0;
   left: 0;
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   transform: translate(-50%, -50%);
   border-radius: 999px;
-  border: 1.5px solid #ffffff;
-  background: rgba(255, 255, 255, 0.14);
+  border: 1.5px solid rgba(255, 90, 31, 0.72);
+  background: rgba(255, 79, 0, 0.08);
   display: flex;
   align-items: center;
   justify-content: center;
   transition:
-    width 0.34s var(--ease-silk),
-    height 0.34s var(--ease-silk),
-    background-color 0.32s var(--ease-silk),
-    border-color 0.32s var(--ease-silk),
-    opacity 0.22s ease;
+    width 0.3s var(--ease-silk),
+    height 0.3s var(--ease-silk),
+    background-color 0.28s var(--ease-silk),
+    border-color 0.28s var(--ease-silk),
+    opacity 0.2s ease;
 }
 
 .bang-diff-lens[data-mode='hover'] .bang-diff-lens-body {
-  width: 44px;
-  height: 44px;
-  background: rgba(255, 255, 255, 0.92);
-  border-color: #ffffff;
-}
-
-.bang-diff-lens[data-has-label='1'] {
-  mix-blend-mode: normal;
+  width: 40px;
+  height: 40px;
+  border-color: rgba(255, 90, 31, 0.92);
+  background: rgba(255, 79, 0, 0.14);
 }
 
 .bang-diff-lens[data-has-label='1'] .bang-diff-lens-body {
   width: 68px;
   height: 28px;
-  background: rgba(11, 14, 23, 0.88);
-  backdrop-filter: blur(8px);
-  border-color: rgba(255, 90, 31, 0.78);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35), 0 0 18px rgba(255, 79, 0, 0.28);
+  background: #0c0e17;
+  border-color: #ff5a1f;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32);
 }
 
 .bang-diff-lens[data-mode='text'] .bang-diff-lens-body {
