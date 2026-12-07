@@ -299,6 +299,7 @@ export default function Navbar({
             {navMusicEnabled && (
               <button
                 type="button"
+                data-no-click-sfx="true"
                 onClick={() => navbarMusicPlayer.toggle()}
                 style={{
                   width: '32px',

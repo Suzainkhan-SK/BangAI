@@ -21,7 +21,34 @@ class StudioAudioEngine {
     // music's own level. 18 dB ≈ 12.6% of the un-ducked amplitude.
     this.duckingDb = 18;
     this.muted = (typeof window !== 'undefined' && window.localStorage.getItem('bangai_sfx_muted') === 'true');
+    this.clickStyle = 'creamy';
+    this._lastClickMs = 0;
+    this._noiseBuffer = null;
     this.listeners = new Set();
+  }
+
+  setClickStyle(style = 'creamy') {
+    if (['creamy', 'crystal', 'marimba'].includes(style)) {
+      this.clickStyle = style;
+      this.notify();
+    }
+  }
+
+  getNoiseBuffer() {
+    if (!this.ctx) return null;
+    if (this._noiseBuffer && this._noiseBuffer.sampleRate === this.ctx.sampleRate) {
+      return this._noiseBuffer;
+    }
+    const len = Math.floor(this.ctx.sampleRate * 0.032);
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      // Exponentially weighted noise burst for smooth tactile key transient
+      const decay = Math.pow(1 - i / len, 2.2);
+      ch[i] = (Math.random() * 2 - 1) * decay;
+    }
+    this._noiseBuffer = buf;
+    return buf;
   }
 
   setMuted(flag) {
@@ -120,50 +147,123 @@ class StudioAudioEngine {
 
   // Play Sound FX
   playSfx(type = 'click') {
-    if (this.muted || this.masterVolume <= 0.01) return;
-    this.init();
-    const now = this.ctx.currentTime;
+    if (this.muted || this.masterVolume <= 0.01 || typeof window === 'undefined') return;
+    try {
+      this.init();
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
 
-    if (type === 'click') {
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(800, now);
-      osc.frequency.exponentialRampToValueAtTime(400, now + 0.05);
-      gain.gain.setValueAtTime(0.15 * this.masterVolume, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
-      osc.connect(gain);
-      gain.connect(this.ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.05);
-    } else if (type === 'boom' || type === 'impact') {
-      // Cinematic Sub Bass Boom
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(150, now);
-      osc.frequency.exponentialRampToValueAtTime(30, now + 1.2);
-      gain.gain.setValueAtTime(0.6 * this.masterVolume, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 1.5);
-      osc.connect(gain);
-      gain.connect(this.ctx.destination);
-      osc.start(now);
-      osc.stop(now + 1.5);
-    } else if (type === 'success') {
-      const notes = [523.25, 659.25, 783.99, 1046.5]; // C5, E5, G5, C6
-      notes.forEach((freq, idx) => {
+      if (type === 'click') {
+        const nowMs = performance.now();
+        if (nowMs - this._lastClickMs < 45) return;
+        this._lastClickMs = nowMs;
+
+        // Organic micro-detune (±3.5%) so consecutive clicks feel physical and natural
+        const jit = 0.965 + Math.random() * 0.07;
+        const vol = this.masterVolume;
+
+        if (this.clickStyle === 'crystal') {
+          const chime = this.ctx.createOscillator();
+          const cGain = this.ctx.createGain();
+          chime.type = 'sine';
+          chime.frequency.setValueAtTime(1680 * jit, now);
+          chime.frequency.exponentialRampToValueAtTime(840 * jit, now + 0.038);
+          cGain.gain.setValueAtTime(0.001, now);
+          cGain.gain.linearRampToValueAtTime(0.11 * vol, now + 0.002);
+          cGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.042);
+          chime.connect(cGain);
+          cGain.connect(this.ctx.destination);
+          chime.start(now);
+          chime.stop(now + 0.046);
+        } else {
+          // Layer 1: Cushioned lubed thock body (warm keycap resonance)
+          const bodyOsc = this.ctx.createOscillator();
+          const bodyGain = this.ctx.createGain();
+          bodyOsc.type = 'sine';
+          bodyOsc.frequency.setValueAtTime((this.clickStyle === 'marimba' ? 290 : 215) * jit, now);
+          bodyOsc.frequency.exponentialRampToValueAtTime(62 * jit, now + 0.042);
+          bodyGain.gain.setValueAtTime(0.001, now);
+          bodyGain.gain.linearRampToValueAtTime(0.15 * vol, now + 0.002);
+          bodyGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.046);
+          bodyOsc.connect(bodyGain);
+          bodyGain.connect(this.ctx.destination);
+          bodyOsc.start(now);
+          bodyOsc.stop(now + 0.05);
+
+          // Layer 2: Filtered silk tactile snap transient (no harsh highs)
+          const noiseBuf = this.getNoiseBuffer();
+          if (noiseBuf) {
+            const src = this.ctx.createBufferSource();
+            src.buffer = noiseBuf;
+            const bp = this.ctx.createBiquadFilter();
+            bp.type = 'bandpass';
+            bp.frequency.setValueAtTime(2650 * jit, now);
+            bp.Q.setValueAtTime(2.3, now);
+            const nGain = this.ctx.createGain();
+            nGain.gain.setValueAtTime(0.068 * vol, now);
+            nGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.015);
+            src.connect(bp);
+            bp.connect(nGain);
+            nGain.connect(this.ctx.destination);
+            src.start(now);
+          }
+
+          // Layer 3: Subtle air-crystal harmonic tick
+          const sheenOsc = this.ctx.createOscillator();
+          const sheenGain = this.ctx.createGain();
+          sheenOsc.type = 'triangle';
+          sheenOsc.frequency.setValueAtTime(1480 * jit, now);
+          sheenOsc.frequency.exponentialRampToValueAtTime(920 * jit, now + 0.022);
+          sheenGain.gain.setValueAtTime(0.001, now);
+          sheenGain.gain.linearRampToValueAtTime(0.042 * vol, now + 0.0015);
+          sheenGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.024);
+          sheenOsc.connect(sheenGain);
+          sheenGain.connect(this.ctx.destination);
+          sheenOsc.start(now);
+          sheenOsc.stop(now + 0.028);
+        }
+      } else if (type === 'toggle') {
         const osc = this.ctx.createOscillator();
         const gain = this.ctx.createGain();
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(freq, now + idx * 0.08);
-        gain.gain.setValueAtTime(0.12 * this.masterVolume, now + idx * 0.08);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.08 + 0.3);
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(520, now);
+        osc.frequency.exponentialRampToValueAtTime(780, now + 0.045);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.09 * this.masterVolume, now + 0.003);
+        gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.055);
         osc.connect(gain);
         gain.connect(this.ctx.destination);
-        osc.start(now + idx * 0.08);
-        osc.stop(now + idx * 0.08 + 0.35);
-      });
-    }
+        osc.start(now);
+        osc.stop(now + 0.06);
+      } else if (type === 'boom' || type === 'impact') {
+        // Cinematic Sub Bass Boom
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(150, now);
+        osc.frequency.exponentialRampToValueAtTime(30, now + 1.2);
+        gain.gain.setValueAtTime(0.6 * this.masterVolume, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 1.5);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 1.5);
+      } else if (type === 'success') {
+        const notes = [523.25, 659.25, 783.99, 1046.5]; // C5, E5, G5, C6
+        notes.forEach((freq, idx) => {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(freq, now + idx * 0.08);
+          gain.gain.setValueAtTime(0.12 * this.masterVolume, now + idx * 0.08);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.08 + 0.3);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now + idx * 0.08);
+          osc.stop(now + idx * 0.08 + 0.35);
+        });
+      }
+    } catch (_) {}
   }
 
   // Play Background Music Preview

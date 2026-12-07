@@ -26,6 +26,7 @@ import { getStoredUser, verifySession, logoutUser } from './utils/authClient';
 import { ROUTES, matchRoute } from './routes';
 import { VideoSettingsProvider } from './state/videoSettings';
 import { useBreakpoint } from './hooks/useMediaQuery';
+import SilkCursorAndHover from './components/Motion/SilkCursorAndHover';
 
 export const APP_ROUTES = ROUTES;
 
@@ -638,6 +639,7 @@ function AppContent() {
 export default function App() {
   return (
     <VideoSettingsProvider>
+      <SilkCursorAndHover />
       <AppContent />
     </VideoSettingsProvider>
   );

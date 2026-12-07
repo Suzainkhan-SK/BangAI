@@ -1556,4 +1556,212 @@ input[type='range'].landing-range {
   animation-duration: 0.86s;
 }
 
+/* === SILK HOVER & CUSTOM CURSOR SUITE (MODULAR / REVERTIBLE) === */
+:root {
+  --ease-silk: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (pointer: fine) and (hover: hover) {
+  html.bang-silk-pointer,
+  html.bang-silk-pointer body {
+    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 22 22'%3E%3Cpath d='M3.2 2.4L17.4 10.6L10.6 12.2L8.4 18.8Z' fill='%230c0e16' stroke='%23ffffff' stroke-width='1.45' stroke-linejoin='round'/%3E%3Ccircle cx='5.8' cy='5.2' r='1.15' fill='%23ff5a1f'/%3E%3C/svg%3E") 3 2, auto;
+  }
+
+  html.bang-silk-pointer a,
+  html.bang-silk-pointer button,
+  html.bang-silk-pointer [role='button'],
+  html.bang-silk-pointer summary,
+  html.bang-silk-pointer label[for],
+  html.bang-silk-pointer select {
+    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M3.5 2.4L18.4 11.2L11.2 12.9L8.9 19.6Z' fill='%23ff4f00' stroke='%23ffffff' stroke-width='1.55' stroke-linejoin='round'/%3E%3Ccircle cx='6.2' cy='5.6' r='1.35' fill='%23ffffff'/%3E%3C/svg%3E") 3 2, pointer;
+  }
+
+  html.bang-silk-pointer input:not([type='checkbox']):not([type='radio']):not([type='range']),
+  html.bang-silk-pointer textarea,
+  html.bang-silk-pointer [contenteditable='true'] {
+    cursor: text;
+  }
+
+  /* Smooth long-tail silk hover curves on buttons & controls (safe: no positioning override) */
+  html.bang-silk-pointer .landing-btn-primary,
+  html.bang-silk-pointer .btn-zapier-primary,
+  html.bang-silk-pointer .btn-pill-primary,
+  html.bang-silk-pointer .btn-glow {
+    position: relative;
+    overflow: hidden;
+    transition:
+      transform 0.42s var(--ease-silk),
+      box-shadow 0.44s var(--ease-silk),
+      filter 0.36s var(--ease-silk),
+      background 0.36s var(--ease-silk);
+  }
+
+  html.bang-silk-pointer .landing-btn-primary::after,
+  html.bang-silk-pointer .btn-zapier-primary::after,
+  html.bang-silk-pointer .btn-glow::after {
+    content: '';
+    position: absolute;
+    inset: -1px;
+    background: radial-gradient(
+      140px circle at var(--silk-mx, 50%) var(--silk-my, 50%),
+      rgba(255, 255, 255, 0.24),
+      transparent 65%
+    );
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.38s var(--ease-silk);
+  }
+
+  html.bang-silk-pointer .landing-btn-primary:hover::after,
+  html.bang-silk-pointer .btn-zapier-primary:hover::after,
+  html.bang-silk-pointer .btn-glow:hover::after {
+    opacity: 1;
+  }
+
+  html.bang-silk-pointer .landing-btn-primary:hover,
+  html.bang-silk-pointer .btn-zapier-primary:hover,
+  html.bang-silk-pointer .btn-pill-primary:hover,
+  html.bang-silk-pointer .btn-glow:hover {
+    transform: translateY(-2px) scale(1.012);
+    box-shadow: 0 12px 30px -6px rgba(255, 79, 0, 0.48), 0 0 0 1px rgba(255, 138, 80, 0.28);
+  }
+
+  html.bang-silk-pointer .landing-btn-primary:active,
+  html.bang-silk-pointer .btn-zapier-primary:active,
+  html.bang-silk-pointer .btn-glow:active {
+    transform: translateY(0) scale(0.985);
+    transition-duration: 0.12s;
+  }
+
+  html.bang-silk-pointer .btn-outline,
+  html.bang-silk-pointer .btn-zapier-outline,
+  html.bang-silk-pointer .btn-pill-outline {
+    transition:
+      transform 0.38s var(--ease-silk),
+      border-color 0.36s var(--ease-silk),
+      background-color 0.36s var(--ease-silk),
+      box-shadow 0.4s var(--ease-silk),
+      color 0.28s var(--ease-silk);
+  }
+
+  html.bang-silk-pointer .btn-outline:hover,
+  html.bang-silk-pointer .btn-zapier-outline:hover,
+  html.bang-silk-pointer .btn-pill-outline:hover {
+    transform: translateY(-1.5px);
+    box-shadow: 0 10px 26px -14px rgba(255, 79, 0, 0.35);
+  }
+
+  html.bang-silk-pointer nav button {
+    transition:
+      transform 0.32s var(--ease-silk),
+      border-color 0.32s var(--ease-silk),
+      background-color 0.32s var(--ease-silk),
+      color 0.25s var(--ease-silk),
+      box-shadow 0.34s var(--ease-silk);
+  }
+
+  html.bang-silk-pointer .landing-spotlight-card,
+  html.bang-silk-pointer .admin-card {
+    transition:
+      transform 0.46s var(--ease-silk),
+      border-color 0.42s var(--ease-silk),
+      box-shadow 0.46s var(--ease-silk);
+  }
+}
+
+/* Trailing GPU Silk Aura Ring */
+.bang-silk-aura {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  z-index: 9998;
+  pointer-events: none;
+  opacity: 0;
+  will-change: transform, opacity;
+  transition: opacity 0.28s ease;
+}
+
+.bang-silk-aura-ring {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 30px;
+  height: 30px;
+  transform: translate(-50%, -50%) scale(1);
+  border-radius: 999px;
+  border: 1.25px solid rgba(255, 90, 31, 0.42);
+  background: radial-gradient(circle, rgba(255, 79, 0, 0.08) 0%, transparent 72%);
+  box-shadow: 0 0 18px rgba(255, 79, 0, 0.14);
+  transition:
+    width 0.36s var(--ease-silk),
+    height 0.36s var(--ease-silk),
+    border-color 0.32s var(--ease-silk),
+    background 0.36s var(--ease-silk),
+    box-shadow 0.36s var(--ease-silk),
+    transform 0.24s var(--ease-silk),
+    opacity 0.28s ease;
+}
+
+.bang-silk-aura[data-mode='hover'] .bang-silk-aura-ring {
+  width: 46px;
+  height: 46px;
+  border-color: rgba(255, 90, 31, 0.72);
+  background: radial-gradient(circle, rgba(255, 79, 0, 0.15) 0%, rgba(255, 79, 0, 0.03) 68%, transparent 100%);
+  box-shadow: 0 0 24px rgba(255, 79, 0, 0.26);
+}
+
+.bang-silk-aura[data-mode='text'] .bang-silk-aura-ring {
+  width: 16px;
+  height: 16px;
+  opacity: 0.32;
+  border-color: rgba(148, 163, 184, 0.5);
+  box-shadow: none;
+}
+
+.bang-silk-aura[data-down='1'] .bang-silk-aura-ring {
+  transform: translate(-50%, -50%) scale(0.76);
+  border-color: rgba(255, 90, 31, 0.95);
+}
+
+/* Concentric Liquid Click Ripple */
+.bang-click-ripple-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 9997;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+@keyframes bangClickRipple {
+  0% {
+    transform: translate(-50%, -50%) scale(0.32);
+    opacity: 0.65;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1.9);
+    opacity: 0;
+  }
+}
+
+.bang-click-ripple {
+  position: fixed;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 90, 31, 0.78);
+  background: radial-gradient(circle, rgba(255, 79, 0, 0.22) 0%, transparent 70%);
+  pointer-events: none;
+  animation: bangClickRipple 0.48s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bang-silk-aura,
+  .bang-click-ripple-layer {
+    display: none !important;
+  }
+}
+
+
 
