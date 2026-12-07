@@ -121,28 +121,28 @@ const FLAGSHIP_TEMPLATES = [
 const VISION_GALLERY = [
   {
     id: 'nano-ultra',
-    model: 'Nano Banana 2 Ultra',
+    model: 'Bang Vision Cinema Ultra',
     mode: 'T2I · 4K Resolution',
     src: '/landing/vision-nano-ultra.webp',
     caption: 'High-contrast viral vault composition generated directly from prompt.'
   },
   {
     id: 'gpt-image-2',
-    model: 'GPT Image 2 T2I',
+    model: 'Bang Vision Bilingual Pro',
     mode: 'T2I · Bilingual Devanagari',
     src: '/landing/vision-gpt2-t2i.webp',
     caption: 'Crisp bilingual Hindi typography integrated seamlessly into moody scenes.'
   },
   {
     id: 'wan-27-pro',
-    model: 'Wan 2.7 Pro',
+    model: 'Bang Vision Documentary 4K',
     mode: 'T2I · Documentary Diagram',
     src: '/landing/vision-wan-pro.webp',
     caption: 'Precision investigative map overlays + studio host lighting.'
   },
   {
     id: 'gpt-flare',
-    model: 'GPT Flare 2.5 Ultra',
+    model: 'Bang Vision Flare Ultra',
     mode: 'T2I · Action & Mystery',
     src: '/landing/vision-gptflare-ultra.webp',
     caption: 'Dramatic flashlight rays & volumetric dungeon atmosphere at 4K.'
@@ -443,7 +443,7 @@ export default function Showcase({ onSelectPreset }) {
                   {/* After Image (Full 16:9 I2I Thumbnail) */}
                   <img
                     src="/landing/vision-seedream-i2i.webp"
-                    alt="4K Seedream I2I Thumbnail Output"
+                    alt="4K Bang Vision Face-Lock Thumbnail Output"
                     loading="lazy"
                     decoding="async"
                     style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }}

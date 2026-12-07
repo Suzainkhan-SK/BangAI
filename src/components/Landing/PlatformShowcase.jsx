@@ -24,7 +24,7 @@ const PLATFORM_TABS = [
   "jobId": "job_98f2a_bermuda",
   "channelSlot": 1,
   "visibility": "public",
-  "attachThumbnailId": "thumb_4k_seedream",
+  "attachThumbnailId": "thumb_4k_vision",
   "sheetsLogSync": true
 }`,
     preset: 'world-mysteries'
@@ -32,7 +32,7 @@ const PLATFORM_TABS = [
   {
     id: 'mcp',
     title: 'OAuth 2.1 MCP Server (/mcp)',
-    badge: 'CLAUDE · GEMINI · CHATGPT',
+    badge: 'AI ASSISTANTS · AGENTS · IDES',
     subtitle: 'Native remote Model Context Protocol endpoint with dynamic client registration & PKCE authorization.',
     points: [
       'Read-only discovery tools unlocked even on Free Sandbox (15 RPM)',
@@ -68,7 +68,7 @@ const PLATFORM_TABS = [
     "template": "world-mysteries",
     "topic": "Dyatlov Pass Anomaly",
     "voiceSpeed": 1.15,
-    "subtitleStyle": "mrbeast-viral"
+    "subtitleStyle": "bang-viral-pop"
   }'`,
     preset: '3am-horror'
   },
@@ -274,7 +274,7 @@ export default function PlatformShowcase({ onSelectPreset, onNavigate }) {
                 or connect your personal API keys starting on Starter for 2 Cr / 1 Cr / 0 Cr GPU compute fees.
               </p>
               <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                {['Pexels / Pixabay HD', '10 Paragraphs / Job', '24h BYOK Autopilot', 'Auto Slot Refunds'].map((tag) => (
+                {['Cloud Stock Vault HD', '10 Paragraphs / Job', '24h BYOK Autopilot', 'Auto Slot Refunds'].map((tag) => (
                   <span key={tag} className="landing-code-badge">{tag}</span>
                 ))}
               </div>

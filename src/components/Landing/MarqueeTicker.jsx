@@ -3,9 +3,9 @@ import { usePrefersReducedMotion } from './useLandingMotion';
 
 const ROW_TOP = [
   '7 Flagship AI Templates',
-  '23,800+ Azure & Studio Voices',
+  '23,858 Neural & Studio Voices',
   '0.50x–4.00x Pitch-Locked Speed',
-  '16+ Zvid Word-Spaced Captions',
+  '16+ Kinetic Word-Spaced Captions',
   '4K Vision T2I & I2I Face Lock',
   'Stock Studio BYOK (2 / 1 / 0 Cr)'
 ];

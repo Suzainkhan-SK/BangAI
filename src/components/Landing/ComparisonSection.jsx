@@ -17,7 +17,7 @@ const COMPARISON_ROWS = [
   {
     feature: 'Kinetic Captions & Music Ducking',
     traditional: 'Manual timeline editing + copyright strikes',
-    bangai: '16+ Zvid presets + Word Spacing + CC0 / BYOM (-18dB ducking)'
+    bangai: '16+ Kinetic presets + Word Spacing + CC0 / BYOM (-18dB ducking)'
   },
   {
     feature: 'Stock Video Generation Flexibility',

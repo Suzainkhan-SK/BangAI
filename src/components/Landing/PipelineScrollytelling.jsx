@@ -28,9 +28,9 @@ const PIPELINE_ACTS = [
   {
     step: '02',
     icon: Film,
-    badge: '4K CINEMA & 23,800+ VOICES',
+    badge: '4K CINEMA & 23,858 VOICES',
     title: 'Parallel Visuals & Pitch-Locked Voiceover',
-    desc: 'Synthesizes 23,800+ Azure & ElevenLabs Studio voices (0.50x–4.00x pitch preserved) or native in-video dialogue alongside photorealistic vertical cinema frames.',
+    desc: 'Synthesizes 23,858 Neural HD & Studio Pro voices (0.50x–4.00x pitch preserved) or native in-video dialogue alongside photorealistic vertical cinema frames.',
     telemetry: 'VOICE: 1.15X PITCH-LOCKED · RES: 1080×1920 @ 30FPS',
     metric: '1080p Full Stack / Native 480p',
     color: '#38bdf8',
@@ -39,10 +39,10 @@ const PIPELINE_ACTS = [
   {
     step: '03',
     icon: Captions,
-    badge: 'ZVID WORD-SPACED CAPTIONS & -18DB DUCKING',
+    badge: 'KINETIC WORD-SPACED CAPTIONS & -18DB DUCKING',
     title: 'Kinetic Subtitles & CC0 Mixdown',
-    desc: 'Burns Zvid word-level pop/highlight/neon captions with selectable word spacing (Compact → Extra Wide), automatically ducking background stems by -18dB.',
-    telemetry: 'ZVID: MRBEAST POP · WORD GAP: WIDE · DUCK: -18DB',
+    desc: 'Burns frame-accurate word-level pop/highlight/neon captions with selectable word spacing (Compact → Extra Wide), automatically ducking background stems by -18dB.',
+    telemetry: 'CAPTION ENGINE: VIRAL POP · WORD GAP: WIDE · DUCK: -18DB',
     metric: '16+ Presets · Remix Clean 0%',
     color: '#f59e0b',
     frameRange: [22, 32]
@@ -207,7 +207,7 @@ export default function PipelineScrollytelling() {
             Scroll to Direct the Entire 75-Second Pipeline.
           </h2>
           <p style={{ fontSize: '15.5px', color: 'var(--text-secondary)', lineHeight: 1.6, margin: 0 }}>
-            Every stage from Google Sheets deduplication to real-time AI cinema assembly, Zvid caption spacing,
+            Every stage from Google Sheets deduplication to real-time AI cinema assembly, kinetic caption spacing,
             and 20-channel YouTube publishing runs automatically under one immutable credit ledger.
           </p>
         </div>

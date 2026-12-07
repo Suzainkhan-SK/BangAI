@@ -13,7 +13,7 @@ const VOICE_SAMPLES = [
   {
     id: 'hindi-bermuda',
     label: 'Hindi Mystery Narrator',
-    engine: 'Azure / Neural HD',
+    engine: 'Bang Neural HD',
     badge: 'BERMUDA SHORT',
     src: '/landing/voice-hindi-bermuda.mp3',
     line: 'पाँच दिसंबर 1945 को अमेरिकी नौसेना के पांच विमान बरमूडा ट्रायंगल के ऊपर गायब हो गए।'
@@ -35,6 +35,14 @@ const FEATURED_SUBTITLE_IDS = [
   'one-word-punch',
   'vox-editorial'
 ];
+
+const SUBTITLE_DISPLAY_NAMES = {
+  'mrbeast-viral': 'Bang Viral Pop',
+  'alex-hormozi': 'Executive Contrast',
+  'beast-neon-bounce': 'Cyber Neon Bounce',
+  'one-word-punch': 'One-Word Punch',
+  'vox-editorial': 'Editorial Bar'
+};
 
 const FEATURED_MUSIC_IDS = ['mystery2', 'synth', 'indian', 'ambient'];
 
@@ -151,11 +159,11 @@ export default function InteractiveMiniStudio() {
               color: 'var(--text-primary)'
             }}
           >
-            Test Voice Speeds, Zvid Subtitles &amp; Music Live.
+            Test Voice Speeds, Kinetic Captions &amp; Music Live.
           </h2>
           <p style={{ fontSize: '15.5px', color: 'var(--text-secondary)', margin: 0, lineHeight: 1.6 }}>
             Before creating an account, audition real Bang AI output quality right in the browser — from pitch-preserved
-            0.50x–4.00x narration to Zvid word spacing and auto-ducked CC0 stems.
+            0.50x–4.00x narration to word-spaced kinetic captions and auto-ducked CC0 stems.
           </p>
         </div>
 
@@ -350,12 +358,12 @@ export default function InteractiveMiniStudio() {
             </SpotlightCard>
           </div>
 
-          {/* Right Column: Live Zvid Kinetic Subtitle Simulator */}
+          {/* Right Column: Live Kinetic Subtitle Simulator */}
           <SpotlightCard style={{ padding: isMobile ? '18px' : '24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div style={{ position: 'relative', zIndex: 1, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
               <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 800, color: 'var(--text-primary)' }}>
                 <Captions size={16} color="#ff4f00" />
-                <span>Live Zvid Kinetic Subtitle Simulator</span>
+                <span>Live Kinetic Subtitle Simulator</span>
               </div>
               <div style={{ display: 'flex', gap: '6px' }}>
                 {['en', 'hi'].map((lng) => (
@@ -403,7 +411,7 @@ export default function InteractiveMiniStudio() {
                         border: `1px solid ${active ? 'var(--text-primary)' : 'var(--border-subtle)'}`
                       }}
                     >
-                      {st.name}
+                      {SUBTITLE_DISPLAY_NAMES[st.id] || st.name}
                     </button>
                   );
                 })}
@@ -446,7 +454,7 @@ export default function InteractiveMiniStudio() {
               <SubtitleLivePreview
                 compact
                 customFrameWidth={isMobile ? 212 : 228}
-                presetName={activeSubStyle.name}
+                presetName={SUBTITLE_DISPLAY_NAMES[activeSubStyle.id] || activeSubStyle.name}
                 subtitleSettings={{ ...activeSubStyle, wordSpacing }}
                 text={
                   subLang === 'hi'

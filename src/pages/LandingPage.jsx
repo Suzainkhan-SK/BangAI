@@ -75,7 +75,7 @@ export default function LandingPage({
         {/* Chapter 3 (#features): Pinned 3D Cinema Pipeline Scrubbing 42 Real Frames */}
         <PipelineScrollytelling />
 
-        {/* Chapter 4: Zero-Login Design Studio Sandbox (Voices 0.5x-4x + Zvid + Music) */}
+        {/* Chapter 4: Zero-Login Design Studio Sandbox (Voices 0.5x-4x + Kinetic Captions + Music) */}
         <InteractiveMiniStudio />
 
         {/* Chapter 5 (#showcase): 7 Flagship Templates Deck + 4K Vision Face-Lock Arena */}

@@ -100,7 +100,7 @@ function formatTime(sec) {
 
 export default function SubtitleLivePreview({
   subtitleSettings = {},
-  text = 'Watch how Zvid animated captions skyrocket your viewer retention!',
+  text = 'Watch how Bang Kinetic captions skyrocket your viewer retention!',
   customFrameWidth,
   compact = false,
   renderedVideoUrl = null,
@@ -133,7 +133,7 @@ export default function SubtitleLivePreview({
     }
   }, [renderedVideoUrl]);
 
-  const cleanText = String(text || 'Watch how Zvid animated captions skyrocket your viewer retention!').trim();
+  const cleanText = String(text || 'Watch how Bang Kinetic captions skyrocket your viewer retention!').trim();
   const words = useMemo(() => cleanText.split(/\s+/).filter(Boolean), [cleanText]);
 
   const animation = normalizeSubtitleStyle(subtitleSettings.animation || subtitleSettings.style);
@@ -370,7 +370,7 @@ export default function SubtitleLivePreview({
             }}
           >
             <Film size={12} />
-            <span>Rendered Zvid MP4</span>
+            <span>Rendered Kinetic MP4</span>
           </button>
         </div>
       )}
@@ -513,7 +513,7 @@ export default function SubtitleLivePreview({
                 <button
                   type="button"
                   onClick={toggleMp4Play}
-                  aria-label="Play rendered Zvid video"
+                  aria-label="Play rendered Kinetic caption video"
                   style={{
                     position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)',
                     width: 48, height: 48, borderRadius: '50%',
@@ -820,7 +820,7 @@ export default function SubtitleLivePreview({
           fontSize: 10,
           color: '#94A3B8'
         }}>
-          <span style={{ color: '#A5B4FC', fontWeight: 800 }}>ZVID · {animation.toUpperCase()}</span>
+          <span style={{ color: '#A5B4FC', fontWeight: 800 }}>BANG KINETIC · {animation.toUpperCase()}</span>
           <span>•</span>
           <span style={{ color: '#E2E8F0', fontWeight: 700 }}>{fontFamily} {rawSize}px</span>
           <span>•</span>

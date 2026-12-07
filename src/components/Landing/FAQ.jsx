@@ -9,8 +9,8 @@ const FAQS = [
     a: 'Every new account receives 90 non-expiring welcome Bang Credits to test starter AI Templates (World Mysteries, 3-AM Horror, Islamic Stories 75s & 60s), AI Director (3 free story revisions), 1K AI Thumbnails, Stock Studio in Bang Credits mode (max 2 scenes), Design Studio samples, read-only MCP, and 10 daily AI Chat messages.'
   },
   {
-    q: 'How do Design Studio voice speeds (0.50x–4.00x) and Zvid word spacing work?',
-    a: 'All 23,800+ Microsoft Azure Neural and ElevenLabs Studio voices support smooth pitch-preserved pacing from 0.50x to 4.00x inside Design Studio, AI Templates, and Automation setup. Zvid kinetic subtitles also let you pick Compact, Balanced, Wide, or Extra Wide word spacing so animated words never crowd or collide.'
+    q: 'How do Design Studio voice speeds (0.50x–4.00x) and kinetic word spacing work?',
+    a: 'All 23,858 Neural HD and Studio Pro voices across 83 languages support smooth pitch-preserved pacing from 0.50x to 4.00x inside Design Studio, AI Templates, and Automation setup. Bang AI kinetic subtitles also let you pick Compact, Balanced, Wide, or Extra Wide word spacing so animated words never crowd or collide.'
   },
   {
     q: 'Do unused credits roll over or expire?',

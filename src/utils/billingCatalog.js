@@ -150,8 +150,8 @@ export function buildPlanFeatureBullets(plan) {
   }
   const dsLevel = plan.designStudio?.level || 'basic';
   const voiceSummary = dsLevel === 'pro'
-    ? '17,885+ Studio Voices & 16 Zvid Captions'
-    : (dsLevel === 'standard' ? '3,650+ Pro/Hindi Voices & 16 Zvid Captions' : '679+ HD Azure Voices & 16 Zvid Captions');
+    ? '17,885+ Studio Voices & 16 Kinetic Captions'
+    : (dsLevel === 'standard' ? '3,650+ Pro/Hindi Voices & 16 Kinetic Captions' : '679+ Neural Voices & 16 Kinetic Captions');
   bullets.push(voiceSummary);
   if (plan.api?.enabled) {
     const scopeStr = (plan.api.allowedScopes || []).includes('stock_studio')
