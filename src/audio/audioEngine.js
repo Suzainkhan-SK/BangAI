@@ -21,14 +21,15 @@ class StudioAudioEngine {
     // music's own level. 18 dB ≈ 12.6% of the un-ducked amplitude.
     this.duckingDb = 18;
     this.muted = (typeof window !== 'undefined' && window.localStorage.getItem('bangai_sfx_muted') === 'true');
-    this.clickStyle = 'creamy';
+    this.clickStyle = 'thock';
     this._lastClickMs = 0;
+    this._lastHoverMs = 0;
     this._noiseBuffer = null;
     this.listeners = new Set();
   }
 
-  setClickStyle(style = 'creamy') {
-    if (['creamy', 'crystal', 'marimba'].includes(style)) {
+  setClickStyle(style = 'thock') {
+    if (['thock', 'bubble', 'crystal'].includes(style)) {
       this.clickStyle = style;
       this.notify();
     }
@@ -158,70 +159,113 @@ class StudioAudioEngine {
         if (nowMs - this._lastClickMs < 45) return;
         this._lastClickMs = nowMs;
 
-        // Organic micro-detune (±3.5%) so consecutive clicks feel physical and natural
-        const jit = 0.965 + Math.random() * 0.07;
+        // Organic micro-detune (±4%) so every tactile press feels physical
+        const jit = 0.96 + Math.random() * 0.08;
         const vol = this.masterVolume;
 
-        if (this.clickStyle === 'crystal') {
-          const chime = this.ctx.createOscillator();
-          const cGain = this.ctx.createGain();
-          chime.type = 'sine';
-          chime.frequency.setValueAtTime(1680 * jit, now);
-          chime.frequency.exponentialRampToValueAtTime(840 * jit, now + 0.038);
-          cGain.gain.setValueAtTime(0.001, now);
-          cGain.gain.linearRampToValueAtTime(0.11 * vol, now + 0.002);
-          cGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.042);
-          chime.connect(cGain);
-          cGain.connect(this.ctx.destination);
-          chime.start(now);
-          chime.stop(now + 0.046);
+        if (this.clickStyle === 'bubble') {
+          // Creamy Studio Water-Pop Switch
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(340 * jit, now);
+          osc.frequency.exponentialRampToValueAtTime(680 * jit, now + 0.032);
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(0.28 * vol, now + 0.004);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.048);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.052);
+        } else if (this.clickStyle === 'crystal') {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(1750 * jit, now);
+          osc.frequency.exponentialRampToValueAtTime(880 * jit, now + 0.036);
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(0.14 * vol, now + 0.002);
+          gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.042);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.046);
         } else {
-          // Layer 1: Cushioned lubed thock body (warm keycap resonance)
-          const bodyOsc = this.ctx.createOscillator();
-          const bodyGain = this.ctx.createGain();
-          bodyOsc.type = 'sine';
-          bodyOsc.frequency.setValueAtTime((this.clickStyle === 'marimba' ? 290 : 215) * jit, now);
-          bodyOsc.frequency.exponentialRampToValueAtTime(62 * jit, now + 0.042);
-          bodyGain.gain.setValueAtTime(0.001, now);
-          bodyGain.gain.linearRampToValueAtTime(0.15 * vol, now + 0.002);
-          bodyGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.046);
-          bodyOsc.connect(bodyGain);
-          bodyGain.connect(this.ctx.destination);
-          bodyOsc.start(now);
-          bodyOsc.stop(now + 0.05);
+          // 'thock': Genuine Custom Lubed Mechanical Thock + Marble Pop
+          // 1. Deep cushioned resonant bottom-out thock body (triangle through warm lowpass)
+          const thockOsc = this.ctx.createOscillator();
+          const thockFilter = this.ctx.createBiquadFilter();
+          const thockGain = this.ctx.createGain();
+          thockOsc.type = 'triangle';
+          thockOsc.frequency.setValueAtTime(188 * jit, now);
+          thockOsc.frequency.exponentialRampToValueAtTime(36 * jit, now + 0.044);
+          thockFilter.type = 'lowpass';
+          thockFilter.frequency.setValueAtTime(430, now);
+          thockFilter.Q.setValueAtTime(3.2, now);
+          thockGain.gain.setValueAtTime(0.001, now);
+          thockGain.gain.linearRampToValueAtTime(0.56 * vol, now + 0.004);
+          thockGain.gain.exponentialRampToValueAtTime(0.001, now + 0.058);
+          thockOsc.connect(thockFilter);
+          thockFilter.connect(thockGain);
+          thockGain.connect(this.ctx.destination);
+          thockOsc.start(now);
+          thockOsc.stop(now + 0.065);
 
-          // Layer 2: Filtered silk tactile snap transient (no harsh highs)
+          // 2. Crisp Marble Pop / Housing Clack (filtered bandpass burst)
           const noiseBuf = this.getNoiseBuffer();
           if (noiseBuf) {
-            const src = this.ctx.createBufferSource();
-            src.buffer = noiseBuf;
+            const noiseSrc = this.ctx.createBufferSource();
+            noiseSrc.buffer = noiseBuf;
             const bp = this.ctx.createBiquadFilter();
             bp.type = 'bandpass';
-            bp.frequency.setValueAtTime(2650 * jit, now);
-            bp.Q.setValueAtTime(2.3, now);
+            bp.frequency.setValueAtTime(2220 * jit, now);
+            bp.Q.setValueAtTime(3.6, now);
             const nGain = this.ctx.createGain();
-            nGain.gain.setValueAtTime(0.068 * vol, now);
-            nGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.015);
-            src.connect(bp);
+            nGain.gain.setValueAtTime(0.001, now);
+            nGain.gain.linearRampToValueAtTime(0.28 * vol, now + 0.002);
+            nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.024);
+            noiseSrc.connect(bp);
             bp.connect(nGain);
             nGain.connect(this.ctx.destination);
-            src.start(now);
+            noiseSrc.start(now);
           }
 
-          // Layer 3: Subtle air-crystal harmonic tick
-          const sheenOsc = this.ctx.createOscillator();
-          const sheenGain = this.ctx.createGain();
-          sheenOsc.type = 'triangle';
-          sheenOsc.frequency.setValueAtTime(1480 * jit, now);
-          sheenOsc.frequency.exponentialRampToValueAtTime(920 * jit, now + 0.022);
-          sheenGain.gain.setValueAtTime(0.001, now);
-          sheenGain.gain.linearRampToValueAtTime(0.042 * vol, now + 0.0015);
-          sheenGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.024);
-          sheenOsc.connect(sheenGain);
-          sheenGain.connect(this.ctx.destination);
-          sheenOsc.start(now);
-          sheenOsc.stop(now + 0.028);
+          // 3. Tight micro acrylic transient ping for crystal articulation
+          const snapOsc = this.ctx.createOscillator();
+          const snapGain = this.ctx.createGain();
+          snapOsc.type = 'sine';
+          snapOsc.frequency.setValueAtTime(1280 * jit, now);
+          snapOsc.frequency.exponentialRampToValueAtTime(520 * jit, now + 0.015);
+          snapGain.gain.setValueAtTime(0.001, now);
+          snapGain.gain.linearRampToValueAtTime(0.065 * vol, now + 0.0015);
+          snapGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.017);
+          snapOsc.connect(snapGain);
+          snapGain.connect(this.ctx.destination);
+          snapOsc.start(now);
+          snapOsc.stop(now + 0.02);
         }
+      } else if (type === 'hover') {
+        const nowMs = performance.now();
+        if (nowMs - this._lastHoverMs < 85 || nowMs - this._lastClickMs < 90) return;
+        this._lastHoverMs = nowMs;
+        if (this.ctx.state !== 'running') return;
+        const jit = 0.95 + Math.random() * 0.1;
+        const osc = this.ctx.createOscillator();
+        const lpf = this.ctx.createBiquadFilter();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(320 * jit, now);
+        osc.frequency.exponentialRampToValueAtTime(145 * jit, now + 0.018);
+        lpf.type = 'lowpass';
+        lpf.frequency.setValueAtTime(520, now);
+        gain.gain.setValueAtTime(0.0005, now);
+        gain.gain.linearRampToValueAtTime(0.036 * this.masterVolume, now + 0.002);
+        gain.gain.exponentialRampToValueAtTime(0.0005, now + 0.02);
+        osc.connect(lpf);
+        lpf.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.022);
       } else if (type === 'toggle') {
         const osc = this.ctx.createOscillator();
         const gain = this.ctx.createGain();

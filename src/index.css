@@ -1563,26 +1563,27 @@ input[type='range'].landing-range {
 
 @media (pointer: fine) and (hover: hover) {
   html.bang-silk-pointer,
-  html.bang-silk-pointer body {
-    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 22 22'%3E%3Cpath d='M3.2 2.4L17.4 10.6L10.6 12.2L8.4 18.8Z' fill='%230c0e16' stroke='%23ffffff' stroke-width='1.45' stroke-linejoin='round'/%3E%3Ccircle cx='5.8' cy='5.2' r='1.15' fill='%23ff5a1f'/%3E%3C/svg%3E") 3 2, auto;
-  }
-
+  html.bang-silk-pointer body,
   html.bang-silk-pointer a,
   html.bang-silk-pointer button,
   html.bang-silk-pointer [role='button'],
   html.bang-silk-pointer summary,
-  html.bang-silk-pointer label[for],
-  html.bang-silk-pointer select {
-    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M3.5 2.4L18.4 11.2L11.2 12.9L8.9 19.6Z' fill='%23ff4f00' stroke='%23ffffff' stroke-width='1.55' stroke-linejoin='round'/%3E%3Ccircle cx='6.2' cy='5.6' r='1.35' fill='%23ffffff'/%3E%3C/svg%3E") 3 2, pointer;
+  html.bang-silk-pointer label,
+  html.bang-silk-pointer canvas {
+    cursor: none !important;
   }
 
   html.bang-silk-pointer input:not([type='checkbox']):not([type='radio']):not([type='range']),
   html.bang-silk-pointer textarea,
   html.bang-silk-pointer [contenteditable='true'] {
-    cursor: text;
+    cursor: text !important;
   }
 
-  /* Smooth long-tail silk hover curves on buttons & controls (safe: no positioning override) */
+  html.bang-silk-pointer input[type='range'] {
+    cursor: ew-resize !important;
+  }
+
+  /* Smooth silk hover curves & mouse-light sheen without breaking positioning */
   html.bang-silk-pointer .landing-btn-primary,
   html.bang-silk-pointer .btn-zapier-primary,
   html.bang-silk-pointer .btn-pill-primary,
@@ -1590,10 +1591,9 @@ input[type='range'].landing-range {
     position: relative;
     overflow: hidden;
     transition:
-      transform 0.42s var(--ease-silk),
-      box-shadow 0.44s var(--ease-silk),
-      filter 0.36s var(--ease-silk),
-      background 0.36s var(--ease-silk);
+      box-shadow 0.42s var(--ease-silk),
+      filter 0.34s var(--ease-silk),
+      background 0.34s var(--ease-silk);
   }
 
   html.bang-silk-pointer .landing-btn-primary::after,
@@ -1604,12 +1604,12 @@ input[type='range'].landing-range {
     inset: -1px;
     background: radial-gradient(
       140px circle at var(--silk-mx, 50%) var(--silk-my, 50%),
-      rgba(255, 255, 255, 0.24),
+      rgba(255, 255, 255, 0.28),
       transparent 65%
     );
     opacity: 0;
     pointer-events: none;
-    transition: opacity 0.38s var(--ease-silk);
+    transition: opacity 0.36s var(--ease-silk);
   }
 
   html.bang-silk-pointer .landing-btn-primary:hover::after,
@@ -1622,22 +1622,13 @@ input[type='range'].landing-range {
   html.bang-silk-pointer .btn-zapier-primary:hover,
   html.bang-silk-pointer .btn-pill-primary:hover,
   html.bang-silk-pointer .btn-glow:hover {
-    transform: translateY(-2px) scale(1.012);
-    box-shadow: 0 12px 30px -6px rgba(255, 79, 0, 0.48), 0 0 0 1px rgba(255, 138, 80, 0.28);
-  }
-
-  html.bang-silk-pointer .landing-btn-primary:active,
-  html.bang-silk-pointer .btn-zapier-primary:active,
-  html.bang-silk-pointer .btn-glow:active {
-    transform: translateY(0) scale(0.985);
-    transition-duration: 0.12s;
+    box-shadow: 0 12px 32px -6px rgba(255, 79, 0, 0.52), 0 0 0 1px rgba(255, 138, 80, 0.32);
   }
 
   html.bang-silk-pointer .btn-outline,
   html.bang-silk-pointer .btn-zapier-outline,
   html.bang-silk-pointer .btn-pill-outline {
     transition:
-      transform 0.38s var(--ease-silk),
       border-color 0.36s var(--ease-silk),
       background-color 0.36s var(--ease-silk),
       box-shadow 0.4s var(--ease-silk),
@@ -1647,13 +1638,11 @@ input[type='range'].landing-range {
   html.bang-silk-pointer .btn-outline:hover,
   html.bang-silk-pointer .btn-zapier-outline:hover,
   html.bang-silk-pointer .btn-pill-outline:hover {
-    transform: translateY(-1.5px);
     box-shadow: 0 10px 26px -14px rgba(255, 79, 0, 0.35);
   }
 
   html.bang-silk-pointer nav button {
     transition:
-      transform 0.32s var(--ease-silk),
       border-color 0.32s var(--ease-silk),
       background-color 0.32s var(--ease-silk),
       color 0.25s var(--ease-silk),
@@ -1663,14 +1652,22 @@ input[type='range'].landing-range {
   html.bang-silk-pointer .landing-spotlight-card,
   html.bang-silk-pointer .admin-card {
     transition:
-      transform 0.46s var(--ease-silk),
+      transform 0.48s var(--ease-silk),
       border-color 0.42s var(--ease-silk),
-      box-shadow 0.46s var(--ease-silk);
+      box-shadow 0.48s var(--ease-silk);
   }
 }
 
-/* Trailing GPU Silk Aura Ring */
-.bang-silk-aura {
+/* Flowing Transparent Silk Spline Canvas */
+.bang-fluid-canvas {
+  position: fixed;
+  inset: 0;
+  z-index: 9996;
+  pointer-events: none;
+}
+
+/* Chameleon Difference + Velocity-Skewed Liquid Lens Cursor */
+.bang-diff-lens {
   position: fixed;
   top: 0;
   left: 0;
@@ -1679,86 +1676,90 @@ input[type='range'].landing-range {
   z-index: 9998;
   pointer-events: none;
   opacity: 0;
+  mix-blend-mode: difference;
   will-change: transform, opacity;
-  transition: opacity 0.28s ease;
+  transition: opacity 0.25s ease;
 }
 
-.bang-silk-aura-ring {
+.bang-diff-lens-body {
   position: absolute;
-  left: 0;
   top: 0;
-  width: 30px;
-  height: 30px;
-  transform: translate(-50%, -50%) scale(1);
+  left: 0;
+  width: 28px;
+  height: 28px;
+  transform: translate(-50%, -50%);
   border-radius: 999px;
-  border: 1.25px solid rgba(255, 90, 31, 0.42);
-  background: radial-gradient(circle, rgba(255, 79, 0, 0.08) 0%, transparent 72%);
-  box-shadow: 0 0 18px rgba(255, 79, 0, 0.14);
+  border: 1.5px solid #ffffff;
+  background: rgba(255, 255, 255, 0.14);
+  display: flex;
+  align-items: center;
+  justify-content: center;
   transition:
-    width 0.36s var(--ease-silk),
-    height 0.36s var(--ease-silk),
+    width 0.34s var(--ease-silk),
+    height 0.34s var(--ease-silk),
+    background-color 0.32s var(--ease-silk),
     border-color 0.32s var(--ease-silk),
-    background 0.36s var(--ease-silk),
-    box-shadow 0.36s var(--ease-silk),
-    transform 0.24s var(--ease-silk),
-    opacity 0.28s ease;
+    opacity 0.22s ease;
 }
 
-.bang-silk-aura[data-mode='hover'] .bang-silk-aura-ring {
-  width: 46px;
-  height: 46px;
-  border-color: rgba(255, 90, 31, 0.72);
-  background: radial-gradient(circle, rgba(255, 79, 0, 0.15) 0%, rgba(255, 79, 0, 0.03) 68%, transparent 100%);
-  box-shadow: 0 0 24px rgba(255, 79, 0, 0.26);
+.bang-diff-lens[data-mode='hover'] .bang-diff-lens-body {
+  width: 44px;
+  height: 44px;
+  background: rgba(255, 255, 255, 0.92);
+  border-color: #ffffff;
 }
 
-.bang-silk-aura[data-mode='text'] .bang-silk-aura-ring {
-  width: 16px;
-  height: 16px;
-  opacity: 0.32;
-  border-color: rgba(148, 163, 184, 0.5);
-  box-shadow: none;
+.bang-diff-lens[data-has-label='1'] {
+  mix-blend-mode: normal;
 }
 
-.bang-silk-aura[data-down='1'] .bang-silk-aura-ring {
-  transform: translate(-50%, -50%) scale(0.76);
-  border-color: rgba(255, 90, 31, 0.95);
+.bang-diff-lens[data-has-label='1'] .bang-diff-lens-body {
+  width: 68px;
+  height: 28px;
+  background: rgba(11, 14, 23, 0.88);
+  backdrop-filter: blur(8px);
+  border-color: rgba(255, 90, 31, 0.78);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35), 0 0 18px rgba(255, 79, 0, 0.28);
 }
 
-/* Concentric Liquid Click Ripple */
-.bang-click-ripple-layer {
-  position: fixed;
-  inset: 0;
-  z-index: 9997;
+.bang-diff-lens[data-mode='text'] .bang-diff-lens-body {
+  width: 6px;
+  height: 20px;
+  opacity: 0.4;
+}
+
+.bang-diff-lens-label {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: #ffffff;
   pointer-events: none;
-  overflow: hidden;
 }
 
-@keyframes bangClickRipple {
-  0% {
-    transform: translate(-50%, -50%) scale(0.32);
-    opacity: 0.65;
-  }
-  100% {
-    transform: translate(-50%, -50%) scale(1.9);
-    opacity: 0;
-  }
-}
-
-.bang-click-ripple {
+/* Zero-Lag Precision Dot Center (Instant Aim) */
+.bang-precision-dot {
   position: fixed;
-  width: 34px;
-  height: 34px;
+  top: 0;
+  left: 0;
+  width: 7px;
+  height: 7px;
+  margin-left: -3.5px;
+  margin-top: -3.5px;
   border-radius: 999px;
-  border: 1.5px solid rgba(255, 90, 31, 0.78);
-  background: radial-gradient(circle, rgba(255, 79, 0, 0.22) 0%, transparent 70%);
+  background: #ff5a1f;
+  box-shadow: 0 0 10px rgba(255, 90, 31, 0.85), 0 0 0 1.5px rgba(255, 255, 255, 0.8);
+  z-index: 9999;
   pointer-events: none;
-  animation: bangClickRipple 0.48s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  opacity: 0;
+  will-change: transform, opacity;
+  transition: opacity 0.18s ease;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .bang-silk-aura,
-  .bang-click-ripple-layer {
+  .bang-fluid-canvas,
+  .bang-diff-lens,
+  .bang-precision-dot {
     display: none !important;
   }
 }
