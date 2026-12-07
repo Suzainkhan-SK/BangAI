@@ -90,7 +90,8 @@ function sanitizeUser(userDoc, billingCfg) {
     authProvider: userDoc.authProvider || (userDoc.hash ? 'email' : 'google'),
     hasPassword: Boolean(userDoc.hash && userDoc.salt),
     createdAt: userDoc.createdAt || new Date().toISOString(),
-    settings: userDoc.settings || null
+    settings: userDoc.settings || null,
+    mcpPreferences: userDoc.mcpPreferences || null
   };
 }
 
@@ -662,6 +663,11 @@ export const handler = async (event, context) => {
         updateFields.settings = body.replaceSettings
           ? body.settings
           : { ...(existingUser.settings || {}), ...body.settings };
+      }
+      if (body.mcpPreferences && typeof body.mcpPreferences === 'object') {
+        updateFields.mcpPreferences = body.replaceMcpPreferences
+          ? { ...body.mcpPreferences, updatedAt: new Date().toISOString() }
+          : { ...(existingUser.mcpPreferences || {}), ...body.mcpPreferences, updatedAt: new Date().toISOString() };
       }
       updateFields.updatedAt = new Date().toISOString();
 

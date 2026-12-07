@@ -20,7 +20,20 @@ class StudioAudioEngine {
     // Music ducking applied while a voiceover is playing, in dB below the
     // music's own level. 18 dB ≈ 12.6% of the un-ducked amplitude.
     this.duckingDb = 18;
+    this.muted = (typeof window !== 'undefined' && window.localStorage.getItem('bangai_sfx_muted') === 'true');
     this.listeners = new Set();
+  }
+
+  setMuted(flag) {
+    this.muted = Boolean(flag);
+    if (typeof window !== 'undefined') {
+      try { window.localStorage.setItem('bangai_sfx_muted', this.muted ? 'true' : 'false'); } catch (_) {}
+    }
+    this.notify();
+  }
+
+  isMuted() {
+    return Boolean(this.muted);
   }
 
   /** Linear gain multiplier for the current ducking amount. */
@@ -99,14 +112,15 @@ class StudioAudioEngine {
       masterVolume: this.masterVolume,
       voiceVolume: this.voiceVolume,
       bgmVolume: this.bgmVolume,
-      duckingDb: this.duckingDb
+      duckingDb: this.duckingDb,
+      muted: this.muted
     };
     this.listeners.forEach((cb) => cb(state));
   }
 
   // Play Sound FX
   playSfx(type = 'click') {
-    if (this.masterVolume <= 0.01) return;
+    if (this.muted || this.masterVolume <= 0.01) return;
     this.init();
     const now = this.ctx.currentTime;
 

@@ -146,7 +146,7 @@ export function logoutUser() {
   clearUserSessionData();
 }
 
-export async function updateUserSettings(settings) {
+export async function updateUserSettings(settings, extra = {}) {
   const token = getAuthToken();
   if (!token) throw new Error('Please sign in to save settings.');
 
@@ -156,7 +156,10 @@ export async function updateUserSettings(settings) {
       'Content-Type': 'application/json',
       'Authorization': `Bearer ${token}`
     },
-    body: JSON.stringify({ settings })
+    body: JSON.stringify({
+      settings,
+      ...(extra && typeof extra === 'object' ? extra : {})
+    })
   });
 
   const data = await res.json().catch(() => ({}));

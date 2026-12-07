@@ -530,7 +530,10 @@ function AppContent() {
           user ? (
             <SettingsPage
               user={user}
+              theme={theme}
+              onToggleTheme={handleToggleTheme}
               onNavigateToDashboard={() => handleNavigate('dashboard')}
+              onNavigate={handleNavigate}
             />
           ) : (
             <LoginPage
