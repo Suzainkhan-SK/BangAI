@@ -77,8 +77,9 @@ export default function SilkCursorAndHover({ enabled = true }) {
     const dotEl = dotRef.current;
     const lensEl = lensRef.current;
     const canvas = canvasRef.current;
-    // desynchronized avoids compositor lock stalls; 1x canvas DPR eliminates 4x fill overhead
-    const ctx = canvas ? canvas.getContext('2d', { alpha: true, desynchronized: true }) : null;
+    // Standard alpha-composited 1x DPR 2D canvas (avoids Chromium/Brave Windows DWM desynchronized black-overlay bug)
+    const ctx = canvas ? canvas.getContext('2d', { alpha: true }) : null;
+    if (canvas) canvas.style.opacity = '0';
 
     const isLowPower = typeof navigator !== 'undefined' && (navigator.hardwareConcurrency || 8) <= 4;
     const TRAIL_LEN = isLowPower ? 12 : 16;
@@ -308,6 +309,7 @@ export default function SilkCursorAndHover({ enabled = true }) {
       if (state.idleFrames > 16) {
         state.rafActive = false;
         if (ctx) ctx.clearRect(0, 0, width, height);
+        if (canvas) canvas.style.opacity = '0';
         return;
       }
 
@@ -317,6 +319,7 @@ export default function SilkCursorAndHover({ enabled = true }) {
     const wakeLoop = () => {
       state.idleFrames = 0;
       if (!state.rafActive) {
+        if (canvas) canvas.style.opacity = '1';
         state.rafActive = true;
         rafId = requestAnimationFrame(renderFrame);
       }
