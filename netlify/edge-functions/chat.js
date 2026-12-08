@@ -9,34 +9,10 @@ const DEFAULT_FALLBACK_CANDIDATES = [
     providerId: 'freemodel',
     providerName: 'FreeModel AI Hub',
     baseUrl: 'https://freemodel.in/v1',
-    timeoutMs: 14000,
-    streamSupported: true,
-    modelId: 'claude-haiku-5.5',
-    isPrimary: true,
-    keys: [
-      { id: 'fm_1', key: 'fm_ef2f3d195366cf4c4ab52a95e209480953aa8916a57d121d' }
-    ]
-  },
-  {
-    providerId: 'freemodel',
-    providerName: 'FreeModel AI Hub',
-    baseUrl: 'https://freemodel.in/v1',
-    timeoutMs: 14000,
-    streamSupported: true,
-    modelId: 'deepseek-v4.1-flash-1017',
-    isPrimary: false,
-    keys: [
-      { id: 'fm_1', key: 'fm_ef2f3d195366cf4c4ab52a95e209480953aa8916a57d121d' }
-    ]
-  },
-  {
-    providerId: 'freemodel',
-    providerName: 'FreeModel AI Hub',
-    baseUrl: 'https://freemodel.in/v1',
     timeoutMs: 16000,
     streamSupported: true,
     modelId: 'gpt-6.2-astra',
-    isPrimary: false,
+    isPrimary: true,
     keys: [
       { id: 'fm_1', key: 'fm_ef2f3d195366cf4c4ab52a95e209480953aa8916a57d121d' }
     ]
@@ -45,7 +21,7 @@ const DEFAULT_FALLBACK_CANDIDATES = [
     providerId: 'xkiro',
     providerName: 'xKiro Gateway',
     baseUrl: 'https://api.xkiro.com/v1',
-    timeoutMs: 11000,
+    timeoutMs: 14000,
     streamSupported: true,
     modelId: 'qwen/qwen3.8-max:free',
     isPrimary: false,
@@ -55,10 +31,34 @@ const DEFAULT_FALLBACK_CANDIDATES = [
     ]
   },
   {
+    providerId: 'freemodel',
+    providerName: 'FreeModel AI Hub',
+    baseUrl: 'https://freemodel.in/v1',
+    timeoutMs: 15000,
+    streamSupported: true,
+    modelId: 'claude-haiku-5.5',
+    isPrimary: false,
+    keys: [
+      { id: 'fm_1', key: 'fm_ef2f3d195366cf4c4ab52a95e209480953aa8916a57d121d' }
+    ]
+  },
+  {
+    providerId: 'freemodel',
+    providerName: 'FreeModel AI Hub',
+    baseUrl: 'https://freemodel.in/v1',
+    timeoutMs: 15000,
+    streamSupported: true,
+    modelId: 'deepseek-v4.1-flash-1017',
+    isPrimary: false,
+    keys: [
+      { id: 'fm_1', key: 'fm_ef2f3d195366cf4c4ab52a95e209480953aa8916a57d121d' }
+    ]
+  },
+  {
     providerId: 'xkiro',
     providerName: 'xKiro Gateway',
     baseUrl: 'https://api.xkiro.com/v1',
-    timeoutMs: 9000,
+    timeoutMs: 10000,
     streamSupported: true,
     modelId: 'cohere/command-a',
     isPrimary: false,
@@ -323,7 +323,7 @@ export default async function handler(request, context) {
       }, 1800);
 
       try {
-        const preTokenBudgetMs = 42000;
+        const preTokenBudgetMs = 58000;
         outerLoop:
         for (const cand of candidates) {
           if (!fullText && (Date.now() - startedAt) > preTokenBudgetMs) break;
@@ -350,14 +350,23 @@ export default async function handler(request, context) {
               payload.web_search = { enable: true, count: 5 };
             }
 
-            // Try primary mode (SSE streaming) first with balanced first-byte & full-generation timeouts
+            // Try primary mode (SSE streaming) with hard pre-token deadline (immune to : ping keepalives)
+            // Once the first content/reasoning token arrives, allow full-power unlimited stream completion!
             const tryCall = async (useStream) => {
               const reqTimeout = Number(cand.timeoutMs || 18000);
               const firstByteLimitMs = useStream
-                ? (cand.providerId === 'bansos' ? 14000 : Math.min(11000, reqTimeout))
-                : Math.min(24000, Math.max(reqTimeout, 20000));
+                ? (cand.providerId === 'bansos' ? 18000 : Math.min(18000, Math.max(13000, reqTimeout)))
+                : Math.min(24000, Math.max(reqTimeout, 18000));
+              const attemptStarted = Date.now();
+              const preTokenDeadline = attemptStarted + firstByteLimitMs;
               const ac = new AbortController();
-              const timer = setTimeout(() => ac.abort(), firstByteLimitMs);
+              let preTokenAbortTimer = setTimeout(() => ac.abort(), firstByteLimitMs);
+              const disarmPreTokenTimer = () => {
+                if (preTokenAbortTimer) {
+                  clearTimeout(preTokenAbortTimer);
+                  preTokenAbortTimer = null;
+                }
+              };
               try {
                 const res = await fetch(`${cand.baseUrl}/chat/completions`, {
                   method: 'POST',
@@ -369,14 +378,15 @@ export default async function handler(request, context) {
                   body: JSON.stringify({ ...payload, stream: useStream }),
                   signal: ac.signal
                 });
-                clearTimeout(timer);
 
                 if (!res.ok) {
+                  disarmPreTokenTimer();
                   const errTxt = await res.text().catch(() => '');
                   return { ok: false, status: res.status, error: `HTTP ${res.status}: ${errTxt.slice(0, 100)}` };
                 }
 
                 if (!useStream) {
+                  disarmPreTokenTimer();
                   const rawTxt = await res.text().catch(() => '');
                   const cleanJsonStr = rawTxt.replace(/^\s*:[^\r\n]*(\r?\n|$)/gm, '').trim();
                   let j = {};
@@ -412,12 +422,32 @@ export default async function handler(request, context) {
                 let insideThink = false;
 
                 let streamFatalError = null;
-                // Idle first-byte timeout inside stream read
+                // Strictly bound time waiting for the FIRST real token (so empty : ping comments can never stall 280s!)
+                // Once tokens begin flowing, grant generous 45s per-chunk patience for massive full-power outputs.
                 while (true) {
-                  const readTimeoutMs = gotAnyToken ? 24000 : firstByteLimitMs;
+                  if (!gotAnyToken) {
+                    const leftForFirstToken = preTokenDeadline - Date.now();
+                    if (leftForFirstToken <= 0) {
+                      ac.abort();
+                      await reader.cancel().catch(() => {});
+                      throw new Error(`No content received within ${firstByteLimitMs}ms`);
+                    }
+                  }
+                  const readTimeoutMs = gotAnyToken
+                    ? 45000
+                    : Math.max(500, Math.min(firstByteLimitMs, preTokenDeadline - Date.now()));
+                  let chunkTimer = null;
                   const readPromise = reader.read();
-                  const timeoutPromise = new Promise((_, rej) => setTimeout(() => rej(new Error('Stream read timeout')), readTimeoutMs));
-                  const { done, value } = await Promise.race([readPromise, timeoutPromise]);
+                  const timeoutPromise = new Promise((_, rej) => {
+                    chunkTimer = setTimeout(() => rej(new Error(gotAnyToken ? 'Mid-stream idle timeout' : `Pre-token timeout (${firstByteLimitMs}ms)`)), readTimeoutMs);
+                  });
+                  let chunkRes;
+                  try {
+                    chunkRes = await Promise.race([readPromise, timeoutPromise]);
+                  } finally {
+                    if (chunkTimer) clearTimeout(chunkTimer);
+                  }
+                  const { done, value } = chunkRes;
                   if (done) break;
 
                   buf += decoder.decode(value, { stream: true });
@@ -447,6 +477,7 @@ export default async function handler(request, context) {
                           const parts = c.split('<think>');
                           if (parts[0]) {
                             gotAnyToken = true;
+                            disarmPreTokenTimer();
                             fullText += parts[0];
                             sendDeltaChunk(parts[0], '');
                           }
@@ -458,6 +489,7 @@ export default async function handler(request, context) {
                             const endParts = c.split('</think>');
                             if (endParts[0]) {
                               gotAnyToken = true;
+                              disarmPreTokenTimer();
                               reasoningText += endParts[0];
                               sendDeltaChunk('', endParts[0]);
                             }
@@ -466,6 +498,7 @@ export default async function handler(request, context) {
                           } else {
                             if (c) {
                               gotAnyToken = true;
+                              disarmPreTokenTimer();
                               reasoningText += c;
                               sendDeltaChunk('', c);
                             }
@@ -476,6 +509,7 @@ export default async function handler(request, context) {
 
                       if (r || c) {
                         gotAnyToken = true;
+                        disarmPreTokenTimer();
                         if (r) reasoningText += r;
                         if (c) fullText += c;
                         sendDeltaChunk(c, r);
@@ -484,6 +518,7 @@ export default async function handler(request, context) {
                   }
                 }
 
+                disarmPreTokenTimer();
                 if (streamFatalError && !gotAnyToken) {
                   return { ok: false, status: 502, error: String(streamFatalError).slice(0, 100) };
                 }
@@ -493,16 +528,17 @@ export default async function handler(request, context) {
                 }
                 return { ok: true };
               } catch (err) {
-                clearTimeout(timer);
-                const msg = err?.name === 'AbortError' ? `Timeout(${reqTimeout}ms)` : (err?.message || 'Upstream failed');
+                disarmPreTokenTimer();
+                const msg = err?.name === 'AbortError' ? `Timeout(${firstByteLimitMs}ms)` : (err?.message || 'Upstream failed');
                 return { ok: false, status: 0, error: msg };
               }
             };
 
             let resAttempt = await tryCall(cand.streamSupported !== false);
 
-            // Non-stream rescue for endpoints/models whose SSE buffers or stalls
-            if (!resAttempt.ok && !fullText && cand.streamSupported !== false && (cand.providerId === 'bansos' || cand.providerId === 'freemodel')) {
+            // Non-stream rescue only for quick prompts or Bansos SSE-stall endpoints (avoid blocking heavy code turns!)
+            const isShortPrompt = maxTokens <= 4096 && cleanMessage.length < 450;
+            if (!resAttempt.ok && !fullText && cand.streamSupported !== false && (cand.providerId === 'bansos' || isShortPrompt) && (Date.now() - startedAt) < 35000) {
               resAttempt = await tryCall(false);
             }
 

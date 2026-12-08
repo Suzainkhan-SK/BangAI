@@ -175,8 +175,8 @@ export const DEFAULT_FOLLOWUP_INSTRUCTION = `At the very end of helpful conversa
 export function createDefaultChatConfig() {
   return {
     _id: CHAT_CONFIG_DOC_ID,
-    version: 5,
-    seedMigrationVersion: 5,
+    version: 6,
+    seedMigrationVersion: 6,
     routingSettings: {
       providerRotationMode: 'priority_failover', // 'priority_failover' | 'primary_secondary' | 'round_robin_providers' | 'fastest_latency'
       primaryProviderId: 'xkiro',
@@ -491,13 +491,13 @@ export function createDefaultChatConfig() {
         supportsSearch: false,
         supportsThinkingLevels: true,
         defaultThinkingLevel: 'high',
-        primary: { providerId: 'freemodel', modelId: 'claude-haiku-5.5' },
+        primary: { providerId: 'freemodel', modelId: 'gpt-6.2-astra' },
         fallbackChain: [
-          { providerId: 'freemodel', modelId: 'gpt-6.2-astra' },
+          { providerId: 'xkiro', modelId: 'qwen/qwen3.8-max:free' },
+          { providerId: 'freemodel', modelId: 'claude-haiku-5.5' },
           { providerId: 'bansos', modelId: 'claude-fable-5.2' },
           { providerId: 'freemodel', modelId: 'deepseek-v4.1-flash-1017' },
-          { providerId: 'freemodel', modelId: 'glm-5.3-flash' },
-          { providerId: 'xkiro', modelId: 'qwen/qwen3.8-max:free' }
+          { providerId: 'freemodel', modelId: 'glm-5.3-flash' }
         ]
       },
       {
@@ -678,8 +678,8 @@ export async function loadChatConfiguration(db = null, { forceFresh = false } = 
       .filter(Boolean);
 
     let needsMigrationPersist = false;
-    if (Number(existing.seedMigrationVersion || 0) < 5) {
-      // Auto-merge newly introduced seed providers & thinking defaults
+    if (Number(existing.seedMigrationVersion || 0) < 6) {
+      // Auto-merge newly introduced seed providers & thinking/coder routing fixes
       const existingIds = new Set(providers.map(p => p.id));
       for (const sp of seed.providers) {
         if (!existingIds.has(sp.id)) {
@@ -699,6 +699,11 @@ export async function loadChatConfiguration(db = null, { forceFresh = false } = 
             em.fallbackChain = sm.fallbackChain;
             em.supportsVision = sm.supportsVision;
             em.supportsReasoning = sm.supportsReasoning;
+          }
+          // Migration v6: prioritize gpt-6.2-astra -> qwen3.8-max on bang-ai-coder (fast TTFT on long full-power prompts)
+          if (Number(existing.seedMigrationVersion || 0) < 6 && sm.key === 'bang-ai-coder') {
+            em.primary = sm.primary;
+            em.fallbackChain = sm.fallbackChain;
           }
           if (em.supportsThinkingLevels === undefined) em.supportsThinkingLevels = sm.supportsThinkingLevels !== false;
           if (!em.defaultThinkingLevel || em.defaultThinkingLevel === 'inherit') {
@@ -722,8 +727,8 @@ export async function loadChatConfiguration(db = null, { forceFresh = false } = 
     finalDoc = {
       ...seed,
       ...existing,
-      version: Math.max(5, Number(existing.version || 5)),
-      seedMigrationVersion: Math.max(5, Number(existing.seedMigrationVersion || 0)),
+      version: Math.max(6, Number(existing.version || 6)),
+      seedMigrationVersion: Math.max(6, Number(existing.seedMigrationVersion || 0)),
       routingSettings: mergedRoutingSettings,
       providers,
       models
@@ -736,7 +741,7 @@ export async function loadChatConfiguration(db = null, { forceFresh = false } = 
           {
             $set: {
               version: finalDoc.version,
-              seedMigrationVersion: 5,
+              seedMigrationVersion: 6,
               routingSettings: finalDoc.routingSettings,
               providers: finalDoc.providers,
               models: finalDoc.models
@@ -1601,7 +1606,9 @@ export async function executeChatTurnSync(db, {
     for (const keyObj of (cand.keys || [])) {
       const remainingMs = overallDeadline - Date.now();
       if (remainingMs < 1200) break;
-      const attemptTimeout = Math.min(cand.timeoutMs || 16000, remainingMs - 200);
+      const attemptTimeout = fastModeOnly && orderedCandidates.length > 1
+        ? Math.min(cand.timeoutMs || 12000, 4800, remainingMs - 200)
+        : Math.min(cand.timeoutMs || 16000, remainingMs - 200);
 
       const isFreeModelCand = cand.providerId === 'freemodel' || String(cand.baseUrl || '').includes('freemodel.in');
       const payload = {

@@ -283,6 +283,7 @@ export async function executeBangAIChatStream({
     emittedReasonLen = targetReasoning.length;
   };
 
+  let edgeErrMsg = null;
   // 1. Primary path: Global Edge Function SSE Stream (/api/chat)
   try {
     const streamRes = await fetch('/api/chat', {
@@ -387,7 +388,13 @@ export async function executeBangAIChatStream({
       }
 
       if (streamErrMessage) {
-        console.warn('[chatCatalog] Edge SSE upstream reported error, trying Node fallback:', streamErrMessage);
+        edgeErrMsg = streamErrMessage;
+        console.warn('[chatCatalog] Edge SSE upstream reported error:', streamErrMessage);
+        if ((payload?.message || '').length > 500 || payload?.thinkingLevel === 'high') {
+          const heavyErr = new Error(streamErrMessage);
+          heavyErr.isAuthOrBillingBlock = true; // Avoid masking full-power Edge timeout with 9s Lambda limit
+          throw heavyErr;
+        }
       }
     }
   } catch (edgeErr) {
@@ -438,7 +445,7 @@ export async function executeBangAIChatStream({
   }
 
   if (!res.ok || data.success === false || data.error) {
-    throw new Error(data.message || data.error || `Server responded with HTTP ${res.status}`);
+    throw new Error(data.message || data.error || edgeErrMsg || `Server responded with HTTP ${res.status}`);
   }
 
   const parsedFallback = stripFollowupFooter(data.message || '');
