@@ -448,7 +448,7 @@ export const handler = async (event, context) => {
                 pinnedAt: s.pinnedAt || null
               }
             }
-          ).catch(() => {});
+          ).catch(() => { });
         }
 
         return {
@@ -925,9 +925,9 @@ export const handler = async (event, context) => {
 
     const threadIdentity = {};
     const resolvedUserId = user.userId || user.id || settings.userId || '';
-    const resolvedEmail  = (user.email || settings.email || '').toLowerCase();
+    const resolvedEmail = (user.email || settings.email || '').toLowerCase();
     if (resolvedUserId) threadIdentity.userId = resolvedUserId;
-    if (resolvedEmail)  { threadIdentity.email = resolvedEmail; threadIdentity.userEmail = resolvedEmail; }
+    if (resolvedEmail) { threadIdentity.email = resolvedEmail; threadIdentity.userEmail = resolvedEmail; }
 
     let safePrivacyStatus = 'public';
 
@@ -962,7 +962,7 @@ export const handler = async (event, context) => {
             };
           }
         }
-      } catch (banErr) {}
+      } catch (banErr) { }
     }
 
     if (db && mode !== 'CHAT') {
@@ -1003,7 +1003,7 @@ export const handler = async (event, context) => {
           },
           { upsert: true }
         );
-      } catch (e) {}
+      } catch (e) { }
     }
 
     // ─── MODE A: SCRIPT DOCTOR / REFINEMENT (Claude Refines Story) ─────
@@ -1014,7 +1014,7 @@ export const handler = async (event, context) => {
         try {
           existingThread = await db.collection('threads').findOne({ threadId: currentThreadId });
           if (existingThread && existingThread.story) existingStory = existingThread.story;
-        } catch(e) {}
+        } catch (e) { }
       }
 
       const revAuthz = await authorizeDirectorRevision(db, {
@@ -1118,7 +1118,7 @@ CRITICAL RULES:
             },
             { upsert: true }
           );
-        } catch (e) {}
+        } catch (e) { }
       }
 
       return {
@@ -1172,7 +1172,7 @@ CRITICAL RULES:
               role: d.role === 'user' ? 'user' : 'assistant',
               content: typeof d.content === 'string' ? d.content
                 : typeof d.text === 'string' ? d.text
-                : String(d.content || d.text || '')
+                  : String(d.content || d.text || '')
             }))
             .filter(d => d.content.trim().length > 0);
         } catch (e) {
@@ -1252,7 +1252,10 @@ CRITICAL RULES:
         reasoning: requestReasoning,
         userMemoryDoc,
         totalBudgetMs: 9200,
-        fastModeOnly: true
+        fastModeOnly: true,
+        userId: resolvedUserId,
+        userEmail: resolvedEmail,
+        source: payload?.source || (threadId ? 'dashboard' : 'chat_node')
       });
 
       // Extract optional [[FOLLOWUPS: ... | ... | ...]] footer cleanly
@@ -1378,7 +1381,7 @@ CRITICAL RULES:
         await db.collection('threads').updateOne(
           { threadId: currentThreadId },
           { $set: { status: 'WORKFLOW_INACTIVE', errorMessage: `YouTube token expired for ${targetChannel.channelTitle || 'YouTube'}.`, updatedAt: now } }
-        ).catch(() => {});
+        ).catch(() => { });
       }
       return {
         statusCode: 400,
@@ -1407,7 +1410,7 @@ CRITICAL RULES:
         await db.collection('threads').updateOne(
           { threadId: currentThreadId },
           { $set: { status: 'FAILED', errorMessage: dirAuthz.message || 'Insufficient credits.', updatedAt: now } }
-        ).catch(() => {});
+        ).catch(() => { });
       }
       return {
         statusCode: dirAuthz.statusCode || 402,
@@ -1429,8 +1432,8 @@ CRITICAL RULES:
     safePrivacyStatus = ['public', 'private', 'unlisted'].includes(requestedPrivacy)
       ? requestedPrivacy
       : (['public', 'private', 'unlisted'].includes(String(targetChannel?.defaultPrivacy || '').toLowerCase())
-          ? String(targetChannel.defaultPrivacy).toLowerCase()
-          : 'public');
+        ? String(targetChannel.defaultPrivacy).toLowerCase()
+        : 'public');
 
     const webhookSecret = process.env.SHORTSAI_WEBHOOK_SECRET || 's-vshorts-sec-9a8b7c6d5e4f3a2b1c0';
     const n8nPayload = {
@@ -1481,7 +1484,7 @@ CRITICAL RULES:
       const targetWebhookUrl = n8nCfg.webhooks?.viral_shorts || N8N_WEBHOOK_URL;
       const n8nRes = await fetch(targetWebhookUrl, {
         method: 'POST',
-        headers: { 
+        headers: {
           'Content-Type': 'application/json',
           'x-webhook-secret': webhookSecret
         },
@@ -1496,12 +1499,12 @@ CRITICAL RULES:
       await reconcileGenerationRefund(db, {
         referenceId: directorRefId,
         reason: `n8n webhook network failure: ${dispatchErr.message}`
-      }).catch(() => {});
+      }).catch(() => { });
       if (db) {
         await db.collection('threads').updateOne(
           { threadId: currentThreadId },
           { $set: { status: 'WORKFLOW_INACTIVE', errorMessage: dispatchErr.message, updatedAt: now } }
-        ).catch(() => {});
+        ).catch(() => { });
       }
       return {
         statusCode: 502,
@@ -1518,12 +1521,12 @@ CRITICAL RULES:
       await reconcileGenerationRefund(db, {
         referenceId: directorRefId,
         reason: `Pipeline webhook returned HTTP ${n8nResponseStatus}`
-      }).catch(() => {});
+      }).catch(() => { });
       if (db) {
         await db.collection('threads').updateOne(
           { threadId: currentThreadId },
           { $set: { status: 'WORKFLOW_INACTIVE', errorMessage: `Pipeline HTTP ${n8nResponseStatus}`, updatedAt: now } }
-        ).catch(() => {});
+        ).catch(() => { });
       }
       return {
         statusCode: 502,

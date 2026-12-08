@@ -47,6 +47,7 @@ const DIALECT_OPTIONS = [
 
 const BALANCE_TYPE_OPTIONS = [
   { value: 'xkiro_usage', label: 'xKiro Usage API (/usage)' },
+  { value: 'freemodel_quota', label: 'FreeModel Quota Headers (/models + X-RateLimit)' },
   { value: 'openai_billing', label: 'OpenAI / OneAPI Billing (/dashboard/billing/subscription)' },
   { value: 'custom_get', label: 'Custom Balance GET Endpoint' },
   { value: 'probe_chat', label: 'Models Endpoint Auth Probe (/models)' }
@@ -271,13 +272,13 @@ export default function ChatManagerView() {
   };
 
   const handleResetDefaults = async () => {
-    if (!window.confirm('Reset Chat Manager to verified xKiro + Bansos configuration defaults?')) return;
+    if (!window.confirm('Reset Chat Manager to verified xKiro + FreeModel + Bansos configuration defaults?')) return;
     setSaving(true);
     try {
       const res = await adminService.resetChatManagerDefaults();
       if (res.success && res.data) {
         setConfig(res.data);
-        showToast('Reset cleanly to verified xKiro + Bansos defaults.');
+        showToast('Reset cleanly to verified xKiro + FreeModel + Bansos defaults.');
       }
     } finally {
       setSaving(false);

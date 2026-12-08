@@ -8,35 +8,39 @@ export default function ThinkingAccordion({ thoughtText, duration = '2s', isThin
   if (isThinking) {
     return (
       <div style={{
-        margin: '6px 0 12px 0',
-        borderRadius: '10px',
-        border: '1px solid rgba(168, 85, 247, 0.35)',
-        background: 'rgba(168, 85, 247, 0.06)',
-        padding: '8px 12px',
+        margin: '2px 0 10px 0',
+        padding: '6px 0',
         display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        animation: 'pulse 1.8s infinite'
+        flexDirection: 'column',
+        gap: '6px',
+        animation: 'fadeSlideUp 0.2s ease'
       }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <div style={{
-            width: '20px',
-            height: '20px',
-            borderRadius: '50%',
-            background: 'rgba(168, 85, 247, 0.2)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center'
-          }}>
-            <Brain size={12} color="#a855f7" className="animate-spin" style={{ animationDuration: '3s' }} />
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '9px' }}>
+            <span className="bangai-gen-orb" aria-hidden="true" />
+            <span className="bangai-shimmer-text">
+              Reasoning deeply...
+            </span>
+            <span className="bangai-gen-timer">{thinkingTime}s</span>
           </div>
-          <span style={{ fontSize: '12px', fontWeight: 600, color: '#a855f7' }}>
-            Thinking... ({thinkingTime}s)
-          </span>
         </div>
-        <span style={{ fontSize: '11px', color: 'var(--text-muted)', opacity: 0.8 }}>
-          Deep reasoning effort: High
-        </span>
+        {thoughtText && (
+          <div style={{
+            paddingLeft: '12px',
+            marginLeft: '4px',
+            borderLeft: '2px solid rgba(168, 85, 247, 0.35)',
+            fontSize: '12.5px',
+            lineHeight: 1.5,
+            color: 'var(--text-muted)',
+            maxHeight: '84px',
+            overflow: 'hidden',
+            maskImage: 'linear-gradient(180deg, rgba(0,0,0,1) 60%, rgba(0,0,0,0) 100%)',
+            WebkitMaskImage: 'linear-gradient(180deg, rgba(0,0,0,1) 60%, rgba(0,0,0,0) 100%)',
+            whiteSpace: 'pre-wrap'
+          }}>
+            {thoughtText.slice(-340)}
+          </div>
+        )}
       </div>
     );
   }

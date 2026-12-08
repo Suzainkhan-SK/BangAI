@@ -537,9 +537,9 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
                                 ...m.responses[modelKey],
                                 content,
                                 isStreaming: true,
-                                isThinking: false,
+                                isThinking: Boolean(!content && (reasoningContent || m.responses[modelKey].reasoningContent)),
                                 routing,
-                                reasoningContent
+                                reasoningContent: reasoningContent || m.responses[modelKey].reasoningContent
                               }
                             }
                           }
@@ -780,6 +780,8 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
       content: '',
       isStreaming: true,
       isThinking: !!reasoning,
+      reasoning: !!reasoning,
+      webSearchRequested: !!webSearch,
       thinkingTime: 1,
       thoughtDuration: '2s',
       reasoningContent: '',
@@ -868,7 +870,7 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
           );
         },
         onToken: ({ content, reasoningContent, routing }) => {
-          if (thinkingInterval) {
+          if (content && thinkingInterval) {
             clearInterval(thinkingInterval);
             thinkingInterval = null;
           }
@@ -883,7 +885,7 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
                             ...m,
                             content,
                             isStreaming: true,
-                            isThinking: false,
+                            isThinking: Boolean(!content && (reasoningContent || m.reasoningContent)),
                             routing,
                             reasoningContent: reasoningContent || m.reasoningContent
                           }
@@ -2324,8 +2326,8 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
                                   </button>
                                 </div>
 
-                                {/* Thinking Accordion if reasoning */}
-                                {(resp.isThinking || resp.reasoningContent) && (
+                                {/* Thinking Accordion when real reasoning trace arrives */}
+                                {resp.reasoningContent && (
                                   <ThinkingAccordion
                                     duration={resp.thoughtDuration || '2s'}
                                     isThinking={resp.isThinking}
@@ -2348,6 +2350,9 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
                                     content={resp.content}
                                     userPrompt={pairedPrompt}
                                     isStreaming={resp.isStreaming}
+                                    webSearch={Boolean(resp.webSearch || webSearchEnabled)}
+                                    reasoning={Boolean(resp.isThinking || reasoningEnabled)}
+                                    compactSkeletonOnly={Boolean(resp.isThinking && resp.reasoningContent)}
                                     onCitationClick={(num) => setHighlightedCitation(num)}
                                     onOpenPreview={(art) => setActiveArtifact(art)}
                                   />
@@ -2445,8 +2450,8 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
                             border: isUser ? '1px solid var(--border-subtle)' : 'none',
                             width: '100%'
                           }}>
-                            {/* Thinking Accordion if reasoning requested or thinking in progress or reasoningContent available */}
-                            {isAssistant && (msg.reasoning || msg.isThinking || msg.reasoningContent) && (
+                            {/* Thinking Accordion when reasoning trace exists */}
+                            {isAssistant && msg.reasoningContent && (
                               <ThinkingAccordion
                                 duration={msg.thoughtDuration || "3s"}
                                 isThinking={msg.isThinking}
@@ -2500,6 +2505,9 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
                                 content={msg.content}
                                 userPrompt={pairedPrompt}
                                 isStreaming={msg.isStreaming}
+                                webSearch={Boolean(msg.webSearch || msg.webSearchRequested || (msg.isStreaming && webSearchEnabled))}
+                                reasoning={Boolean(msg.reasoning || msg.isThinking)}
+                                compactSkeletonOnly={Boolean(msg.isThinking && msg.reasoningContent)}
                                 onCitationClick={(num) => setHighlightedCitation(num)}
                                 onOpenPreview={(art) => setActiveArtifact(art)}
                               />

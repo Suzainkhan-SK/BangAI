@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Copy, Check, ExternalLink, Play, WrapText, Presentation, FileText, Download, FileSpreadsheet } from 'lucide-react';
 import { audioEngine } from '../../audio/audioEngine';
 import { stripFollowupFooter } from '../../utils/chatCatalog';
@@ -573,7 +573,46 @@ function renderInlineFormatting(rawText, onCitationClick) {
   });
 }
 
-export default function ChatMessageContent({ content, userPrompt = '', onCitationClick, onOpenPreview = null, isStreaming = false }) {
+function ResponseGeneratingIndicator({ webSearch = false, reasoning = false, compactSkeletonOnly = false }) {
+  const [elapsedMs, setElapsedMs] = useState(0);
+
+  useEffect(() => {
+    const start = Date.now();
+    const timer = setInterval(() => {
+      setElapsedMs(Date.now() - start);
+    }, 100);
+    return () => clearInterval(timer);
+  }, []);
+
+  const sec = elapsedMs / 1000;
+  let phaseLabel = 'Thinking';
+  if (webSearch) {
+    phaseLabel = sec < 1.8 ? 'Searching live web sources' : 'Synthesizing citations & insights';
+  } else if (reasoning) {
+    phaseLabel = sec < 1.6 ? 'Analyzing your prompt' : sec < 4.5 ? 'Reasoning step by step' : 'Structuring deep answer';
+  } else {
+    phaseLabel = sec < 1.2 ? 'Thinking' : sec < 3.6 ? 'Generating response' : 'Drafting detailed reply';
+  }
+
+  return (
+    <div className="bangai-gen-loader" aria-live="polite" aria-label={phaseLabel}>
+      {!compactSkeletonOnly && (
+        <div className="bangai-gen-header">
+          <span className="bangai-gen-orb" aria-hidden="true" />
+          <span className="bangai-shimmer-text">{phaseLabel}...</span>
+          <span className="bangai-gen-timer">{sec.toFixed(1)}s</span>
+        </div>
+      )}
+      <div className="bangai-skeleton-wrap" aria-hidden="true">
+        <div className="bangai-skeleton-line" style={{ width: '84%' }} />
+        <div className="bangai-skeleton-line" style={{ width: '96%', animationDelay: '0.16s' }} />
+        <div className="bangai-skeleton-line" style={{ width: '58%', animationDelay: '0.32s' }} />
+      </div>
+    </div>
+  );
+}
+
+export default function ChatMessageContent({ content, userPrompt = '', onCitationClick, onOpenPreview = null, isStreaming = false, webSearch = false, reasoning = false, compactSkeletonOnly = false }) {
   const { cleanText } = stripFollowupFooter(content || '');
   const [exportBusy, setExportBusy] = useState('');
   if (!cleanText && !isStreaming) return null;
@@ -618,7 +657,9 @@ export default function ChatMessageContent({ content, userPrompt = '', onCitatio
           </div>
         );
       })}
-      {isStreaming && blocks.length === 0 && <span className="streaming-cursor" />}
+      {isStreaming && blocks.length === 0 && (
+        <ResponseGeneratingIndicator webSearch={webSearch} reasoning={reasoning} compactSkeletonOnly={compactSkeletonOnly} />
+      )}
 
       {/* Auto-detected Document & Deliverable Download Strip (.PDF / .PPTX / .DOC / .CSV) */}
       {!isStreaming && docArtifacts.length > 0 && (

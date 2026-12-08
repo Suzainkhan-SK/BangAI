@@ -152,12 +152,77 @@ export async function executeBangAIChatStream({
 }) {
   const startTime = Date.now();
   let streamSucceeded = false;
-  let fullText = '';
-  let actualReasoning = '';
+  let targetText = '';
+  let targetReasoning = '';
+  let emittedLen = 0;
+  let emittedReasonLen = 0;
   let routingMeta = null;
   let webSearchMeta = null;
   let followups = [];
   let sessionIdOut = payload?.sessionId || payload?.threadId || '';
+
+  const emitProgressNow = () => {
+    if (typeof onToken !== 'function') return;
+    const shownRaw = targetText.slice(0, emittedLen);
+    const { cleanText } = stripFollowupFooter(shownRaw);
+    onToken({
+      content: cleanText,
+      reasoningContent: targetReasoning.slice(0, emittedReasonLen),
+      routing: routingMeta
+    });
+  };
+
+  let pumperTimer = null;
+  const ensurePumper = () => {
+    if (pumperTimer) return;
+    pumperTimer = setInterval(() => {
+      if (stopRef?.current) {
+        clearInterval(pumperTimer);
+        pumperTimer = null;
+        return;
+      }
+      let changed = false;
+      if (emittedReasonLen < targetReasoning.length) {
+        const rBacklog = targetReasoning.length - emittedReasonLen;
+        const rStep = Math.max(4, Math.ceil(rBacklog / 6));
+        emittedReasonLen = Math.min(targetReasoning.length, emittedReasonLen + rStep);
+        changed = true;
+      }
+      if (emittedLen < targetText.length) {
+        const backlog = targetText.length - emittedLen;
+        let step = backlog <= 24 ? Math.min(backlog, 4) : backlog <= 140 ? Math.ceil(backlog / 7) : Math.min(72, Math.ceil(backlog / 10));
+        // Snap lightly to space boundary for crisp word rhythm
+        if (emittedLen + step < targetText.length && step >= 4) {
+          const nextSpace = targetText.indexOf(' ', emittedLen + step);
+          if (nextSpace > 0 && nextSpace - (emittedLen + step) <= 6) {
+            step = nextSpace - emittedLen + 1;
+          }
+        }
+        emittedLen = Math.min(targetText.length, emittedLen + step);
+        changed = true;
+      }
+      if (changed) {
+        emitProgressNow();
+      } else if (emittedLen >= targetText.length && emittedReasonLen >= targetReasoning.length) {
+        clearInterval(pumperTimer);
+        pumperTimer = null;
+      }
+    }, 18);
+  };
+
+  const drainSmoothlyBeforeDone = async (maxWaitMs = 450) => {
+    const drainUntil = Date.now() + maxWaitMs;
+    while (!stopRef?.current && emittedLen < targetText.length && Date.now() < drainUntil) {
+      ensurePumper();
+      await new Promise((r) => setTimeout(r, 24));
+    }
+    if (pumperTimer) {
+      clearInterval(pumperTimer);
+      pumperTimer = null;
+    }
+    emittedLen = targetText.length;
+    emittedReasonLen = targetReasoning.length;
+  };
 
   // 1. Primary path: Global Edge Function SSE Stream (/api/chat)
   try {
@@ -224,7 +289,7 @@ export async function executeBangAIChatStream({
             }
             if (json.bangai_done) {
               const bd = json.bangai_done;
-              if (bd.cleanContent) fullText = bd.cleanContent;
+              if (bd.cleanContent) targetText = bd.cleanContent;
               if (Array.isArray(bd.followups)) followups = bd.followups;
               if (bd.routing) routingMeta = bd.routing;
               if (bd.webSearch) webSearchMeta = bd.webSearch;
@@ -234,30 +299,24 @@ export async function executeBangAIChatStream({
 
             const delta = json.choices?.[0]?.delta?.content || '';
             const reasoningDelta = json.choices?.[0]?.delta?.reasoning_content || '';
-            if (reasoningDelta) actualReasoning += reasoningDelta;
-            if (delta) fullText += delta;
+            if (reasoningDelta) targetReasoning += reasoningDelta;
+            if (delta) targetText += delta;
 
             if (delta || reasoningDelta) {
               streamSucceeded = true;
-              const { cleanText } = stripFollowupFooter(fullText);
-              if (typeof onToken === 'function') {
-                onToken({
-                  content: cleanText,
-                  reasoningContent: actualReasoning,
-                  routing: routingMeta
-                });
-              }
+              ensurePumper();
             }
           } catch (e) {}
         }
       }
 
       if (streamSucceeded) {
-        const parsedFinal = stripFollowupFooter(fullText);
+        await drainSmoothlyBeforeDone(420);
+        const parsedFinal = stripFollowupFooter(targetText);
         const finalFollowups = followups.length > 0 ? followups : parsedFinal.followups;
         const result = {
           content: parsedFinal.cleanText,
-          reasoningContent: actualReasoning,
+          reasoningContent: targetReasoning,
           followups: finalFollowups,
           routing: routingMeta,
           webSearch: webSearchMeta,
@@ -273,15 +332,23 @@ export async function executeBangAIChatStream({
       }
     }
   } catch (edgeErr) {
+    if (pumperTimer) {
+      clearInterval(pumperTimer);
+      pumperTimer = null;
+    }
     if (edgeErr?.isAuthOrBillingBlock) throw edgeErr;
     console.warn('[chatCatalog] Edge stream unavailable, falling back to serverless function:', edgeErr.message);
   }
 
   // 2. Resilient Node Serverless Fallback (/.netlify/functions/chat)
   if (stopRef?.current) {
+    if (pumperTimer) {
+      clearInterval(pumperTimer);
+      pumperTimer = null;
+    }
     return {
-      content: stripFollowupFooter(fullText).cleanText || 'Generation stopped.',
-      reasoningContent: actualReasoning,
+      content: stripFollowupFooter(targetText).cleanText || 'Generation stopped.',
+      reasoningContent: targetReasoning,
       followups: [],
       routing: routingMeta,
       webSearch: webSearchMeta,
@@ -316,11 +383,19 @@ export async function executeBangAIChatStream({
   }
 
   const parsedFallback = stripFollowupFooter(data.message || '');
+  const cleanReply = parsedFallback.cleanText || 'No response returned.';
+  routingMeta = data.routing || routingMeta;
+  if (data.reasoningContent) targetReasoning = data.reasoningContent;
+  targetText = cleanReply;
+
+  // Fluid smooth reveal for Node fallback so answers glide onto screen like ChatGPT
+  await drainSmoothlyBeforeDone(Math.min(550, Math.max(180, Math.round(cleanReply.length * 0.45))));
+
   const result = {
-    content: parsedFallback.cleanText || 'No response returned.',
+    content: cleanReply,
     reasoningContent: data.reasoningContent || '',
     followups: Array.isArray(data.followups) && data.followups.length > 0 ? data.followups : parsedFallback.followups,
-    routing: data.routing || routingMeta,
+    routing: routingMeta,
     webSearch: data.webSearch || null,
     sessionId: data.sessionId || sessionIdOut,
     thoughtDuration: `${Math.max(1, Math.round((Date.now() - startTime) / 1000))}s`

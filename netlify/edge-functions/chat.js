@@ -6,13 +6,49 @@ const FALLBACK_SECRET = 'bang-ai-jwt-production-secret-9a8b7c6d5e4f3a2b1c0';
 
 const DEFAULT_FALLBACK_CANDIDATES = [
   {
+    providerId: 'freemodel',
+    providerName: 'FreeModel AI Hub',
+    baseUrl: 'https://freemodel.in/v1',
+    timeoutMs: 14000,
+    streamSupported: true,
+    modelId: 'claude-haiku-5.5',
+    isPrimary: true,
+    keys: [
+      { id: 'fm_1', key: 'fm_ef2f3d195366cf4c4ab52a95e209480953aa8916a57d121d' }
+    ]
+  },
+  {
+    providerId: 'freemodel',
+    providerName: 'FreeModel AI Hub',
+    baseUrl: 'https://freemodel.in/v1',
+    timeoutMs: 14000,
+    streamSupported: true,
+    modelId: 'deepseek-v4.1-flash-1017',
+    isPrimary: false,
+    keys: [
+      { id: 'fm_1', key: 'fm_ef2f3d195366cf4c4ab52a95e209480953aa8916a57d121d' }
+    ]
+  },
+  {
+    providerId: 'freemodel',
+    providerName: 'FreeModel AI Hub',
+    baseUrl: 'https://freemodel.in/v1',
+    timeoutMs: 16000,
+    streamSupported: true,
+    modelId: 'gpt-6.2-astra',
+    isPrimary: false,
+    keys: [
+      { id: 'fm_1', key: 'fm_ef2f3d195366cf4c4ab52a95e209480953aa8916a57d121d' }
+    ]
+  },
+  {
     providerId: 'xkiro',
     providerName: 'xKiro Gateway',
     baseUrl: 'https://api.xkiro.com/v1',
     timeoutMs: 11000,
     streamSupported: true,
     modelId: 'qwen/qwen3.8-max:free',
-    isPrimary: true,
+    isPrimary: false,
     keys: [
       { id: 'xk_1', key: 'sk-xt-e2786f0d32f17f1a0211ec5f1333c45379691ec0d6f9c954' },
       { id: 'xk_2', key: 'sk-xt-450bf12af511af1eceb44dd398886c93a08b8bc52341e623' }
@@ -289,10 +325,11 @@ export default async function handler(request, context) {
           for (const keyObj of keys) {
             if (!fullText && (Date.now() - startedAt) > preTokenBudgetMs) break outerLoop;
             attemptCount++;
+            const isFreeModelCand = cand.providerId === 'freemodel' || String(cand.baseUrl || '').includes('freemodel.in');
             const payload = {
               model: cand.modelId,
               messages: [{ role: 'system', content: systemPrompt }, ...conversationHistory],
-              max_tokens: maxTokens,
+              max_tokens: (isFreeModelCand || reasoning) ? Math.max(2048, maxTokens) : maxTokens,
               temperature,
               stream: cand.streamSupported !== false
             };
@@ -332,7 +369,13 @@ export default async function handler(request, context) {
                 }
 
                 if (!useStream) {
-                  const j = await res.json().catch(() => ({}));
+                  const rawTxt = await res.text().catch(() => '');
+                  const cleanJsonStr = rawTxt.replace(/^\s*:[^\r\n]*(\r?\n|$)/gm, '').trim();
+                  let j = {};
+                  try { j = JSON.parse(cleanJsonStr || '{}'); } catch {}
+                  if (j?.error?.message) {
+                    return { ok: false, status: 502, error: String(j.error.message).slice(0, 100) };
+                  }
                   const msg = j.choices?.[0]?.message || {};
                   const txt = String(msg.content || '').trim();
                   const rsn = String(msg.reasoning_content || msg.reasoning || '').trim();
@@ -360,6 +403,7 @@ export default async function handler(request, context) {
                 let gotAnyToken = false;
                 let insideThink = false;
 
+                let streamFatalError = null;
                 // Idle first-byte timeout inside stream read
                 while (true) {
                   const readTimeoutMs = gotAnyToken ? 24000 : firstByteLimitMs;
@@ -379,6 +423,10 @@ export default async function handler(request, context) {
                     if (!trimmed.startsWith('data: ')) continue;
                     try {
                       const json = JSON.parse(trimmed.slice(6));
+                      if (json.error?.message) {
+                        streamFatalError = json.error.message;
+                        continue;
+                      }
                       if (json.web_search) webSearchResult = json.web_search;
                       const choice = json.choices?.[0] || {};
                       const delta = choice.delta || {};
@@ -428,6 +476,10 @@ export default async function handler(request, context) {
                   }
                 }
 
+                if (streamFatalError && !gotAnyToken) {
+                  return { ok: false, status: 502, error: String(streamFatalError).slice(0, 100) };
+                }
+
                 if (!gotAnyToken || (!fullText.trim() && !reasoningText.trim())) {
                   return { ok: false, status: 502, error: 'Stream closed before emitting content' };
                 }
@@ -441,8 +493,8 @@ export default async function handler(request, context) {
 
             let resAttempt = await tryCall(cand.streamSupported !== false);
 
-            // Non-stream rescue for endpoints/models whose SSE buffers or stalls (e.g. claude-fable-5.2)
-            if (!resAttempt.ok && !fullText && cand.streamSupported !== false && cand.providerId === 'bansos') {
+            // Non-stream rescue for endpoints/models whose SSE buffers or stalls
+            if (!resAttempt.ok && !fullText && cand.streamSupported !== false && (cand.providerId === 'bansos' || cand.providerId === 'freemodel')) {
               resAttempt = await tryCall(false);
             }
 

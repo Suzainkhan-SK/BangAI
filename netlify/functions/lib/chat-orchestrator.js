@@ -44,6 +44,14 @@ export const VERIFIED_BANSOS_MODELS = [
   'gpt-6.2-astra'
 ];
 
+export const VERIFIED_FREEMODEL_MODELS = [
+  'claude-haiku-5.5',
+  'gpt-6.2-astra',
+  'grok-4.7',
+  'glm-5.3-flash',
+  'deepseek-v4.1-flash-1017'
+];
+
 export const DEFAULT_CHAT_SYSTEM_PROMPT = `You are Bang AI — an elite frontier AI assistant and creative co-producer built natively into Bang AI Studio.
 
 ## IDENTITY & WHITE-LABEL RULE
@@ -74,7 +82,8 @@ export const DEFAULT_FOLLOWUP_INSTRUCTION = `At the very end of helpful conversa
 export function createDefaultChatConfig() {
   return {
     _id: CHAT_CONFIG_DOC_ID,
-    version: 3,
+    version: 4,
+    seedMigrationVersion: 4,
     routingSettings: {
       providerRotationMode: 'priority_failover', // 'priority_failover' | 'primary_secondary' | 'round_robin_providers' | 'fastest_latency'
       primaryProviderId: 'xkiro',
@@ -177,6 +186,39 @@ export function createDefaultChatConfig() {
         ],
         availableModels: [...VERIFIED_BANSOS_MODELS],
         deadModelsRemoved: ['claude-opus-5.5', 'gpt-6.2-sol']
+      },
+      {
+        id: 'freemodel',
+        name: 'FreeModel AI Hub',
+        baseUrl: (process.env.FREEMODEL_BASE_URL || 'https://freemodel.in/v1').replace(/\/+$/, ''),
+        dialect: 'openai',
+        enabled: true,
+        priority: 2,
+        weight: 50,
+        timeoutMs: 14000,
+        streamSupported: true,
+        customHeaders: {},
+        balanceCheck: {
+          type: 'freemodel_quota',
+          endpoint: '/models',
+          method: 'GET'
+        },
+        keyCursor: 0,
+        apiKeys: [
+          {
+            id: 'fm_1',
+            label: 'FreeModel Free Key #1',
+            key: process.env.FREEMODEL_API_KEY_1 || 'fm_ef2f3d195366cf4c4ab52a95e209480953aa8916a57d121d',
+            enabled: true,
+            status: 'active',
+            balance: 1000000,
+            maxBalance: 1000000,
+            unit: 'tokens',
+            details: '1M Free Tokens / 30d • 30 RPM • 5 Models'
+          }
+        ],
+        availableModels: [...VERIFIED_FREEMODEL_MODELS],
+        deadModelsRemoved: []
       }
     ],
     models: [
@@ -195,12 +237,13 @@ export function createDefaultChatConfig() {
         supportsVision: true,
         supportsReasoning: true,
         supportsSearch: true,
-        primary: { providerId: 'xkiro', modelId: 'qwen/qwen3.8-max:free' },
+        primary: { providerId: 'freemodel', modelId: 'claude-haiku-5.5' },
         fallbackChain: [
-          { providerId: 'xkiro', modelId: 'qwen/qwen3.5-397b-a17b:free' },
-          { providerId: 'bansos', modelId: 'kimi-k3.1-pro' },
-          { providerId: 'bansos', modelId: 'deepseek-v4.1-flash-1017' },
+          { providerId: 'freemodel', modelId: 'deepseek-v4.1-flash-1017' },
+          { providerId: 'freemodel', modelId: 'gpt-6.2-astra' },
+          { providerId: 'xkiro', modelId: 'qwen/qwen3.8-max:free' },
           { providerId: 'xkiro', modelId: 'cohere/command-a' },
+          { providerId: 'bansos', modelId: 'kimi-k3.1-pro' },
           { providerId: 'bansos', modelId: 'gpt-6.2-astra' }
         ]
       },
@@ -216,16 +259,17 @@ export function createDefaultChatConfig() {
         enabled: true,
         maxTokens: 6000,
         temperature: 0.65,
-        supportsVision: false,
+        supportsVision: true,
         supportsReasoning: true,
         supportsSearch: false,
-        primary: { providerId: 'bansos', modelId: 'gpt-6.2-astra' },
+        primary: { providerId: 'freemodel', modelId: 'gpt-6.2-astra' },
         fallbackChain: [
+          { providerId: 'bansos', modelId: 'gpt-6.2-astra' },
+          { providerId: 'freemodel', modelId: 'grok-4.7' },
+          { providerId: 'freemodel', modelId: 'claude-haiku-5.5' },
           { providerId: 'bansos', modelId: 'kimi-k3.1-pro' },
           { providerId: 'bansos', modelId: 'claude-fable-5.2' },
-          { providerId: 'bansos', modelId: 'qwen4-max' },
-          { providerId: 'xkiro', modelId: 'qwen/qwen3.5-397b-a17b:free' },
-          { providerId: 'xkiro', modelId: 'cohere/command-a' }
+          { providerId: 'xkiro', modelId: 'qwen/qwen3.5-397b-a17b:free' }
         ]
       },
       {
@@ -241,14 +285,15 @@ export function createDefaultChatConfig() {
         maxTokens: 4096,
         temperature: 0.7,
         supportsVision: true,
-        supportsReasoning: false,
+        supportsReasoning: true,
         supportsSearch: false,
-        primary: { providerId: 'xkiro', modelId: 'qwen/qwen3.5-397b-a17b:free' },
+        primary: { providerId: 'freemodel', modelId: 'deepseek-v4.1-flash-1017' },
         fallbackChain: [
+          { providerId: 'freemodel', modelId: 'claude-haiku-5.5' },
+          { providerId: 'xkiro', modelId: 'qwen/qwen3.5-397b-a17b:free' },
           { providerId: 'xkiro', modelId: 'qwen/qwen3.8-max:free' },
           { providerId: 'bansos', modelId: 'qwen4-max' },
-          { providerId: 'bansos', modelId: 'kimi-k3.1-pro' },
-          { providerId: 'xkiro', modelId: 'cohere/command-a' }
+          { providerId: 'bansos', modelId: 'kimi-k3.1-pro' }
         ]
       },
       {
@@ -263,15 +308,16 @@ export function createDefaultChatConfig() {
         enabled: true,
         maxTokens: 4096,
         temperature: 0.35,
-        supportsVision: false,
+        supportsVision: true,
         supportsReasoning: true,
         supportsSearch: false,
-        primary: { providerId: 'xkiro', modelId: 'cohere/command-a-reasoning' },
+        primary: { providerId: 'freemodel', modelId: 'gpt-6.2-astra' },
         fallbackChain: [
+          { providerId: 'freemodel', modelId: 'grok-4.7' },
+          { providerId: 'xkiro', modelId: 'cohere/command-a-reasoning' },
+          { providerId: 'freemodel', modelId: 'glm-5.3-flash' },
           { providerId: 'xkiro', modelId: 'cohere/command-a-plus' },
-          { providerId: 'bansos', modelId: 'kimi-k3.1-pro' },
-          { providerId: 'xkiro', modelId: 'stealth/iceman:free' },
-          { providerId: 'xkiro', modelId: 'qwen/qwen3.8-max:free' }
+          { providerId: 'bansos', modelId: 'kimi-k3.1-pro' }
         ]
       },
       {
@@ -292,8 +338,9 @@ export function createDefaultChatConfig() {
         primary: { providerId: 'xkiro', modelId: 'qwen/qwen3.8-max:free' },
         fallbackChain: [
           { providerId: 'xkiro', modelId: 'qwen/qwen3.8-max-preview:free' },
-          { providerId: 'bansos', modelId: 'gemini-4-carbon' },
-          { providerId: 'xkiro', modelId: 'cohere/command-a' }
+          { providerId: 'freemodel', modelId: 'gpt-6.2-astra' },
+          { providerId: 'freemodel', modelId: 'claude-haiku-5.5' },
+          { providerId: 'bansos', modelId: 'gemini-4-carbon' }
         ]
       },
       {
@@ -308,14 +355,15 @@ export function createDefaultChatConfig() {
         enabled: true,
         maxTokens: 2048,
         temperature: 0.7,
-        supportsVision: false,
+        supportsVision: true,
         supportsReasoning: false,
         supportsSearch: false,
-        primary: { providerId: 'xkiro', modelId: 'cohere/command-a' },
+        primary: { providerId: 'freemodel', modelId: 'claude-haiku-5.5' },
         fallbackChain: [
-          { providerId: 'xkiro', modelId: 'qwen/qwen3.5-omni-flash:free' },
-          { providerId: 'xkiro', modelId: 'qwen/qwen3.7-flash:free' },
-          { providerId: 'bansos', modelId: 'deepseek-v4.1-flash-1017' }
+          { providerId: 'freemodel', modelId: 'deepseek-v4.1-flash-1017' },
+          { providerId: 'xkiro', modelId: 'cohere/command-a' },
+          { providerId: 'freemodel', modelId: 'glm-5.3-flash' },
+          { providerId: 'xkiro', modelId: 'qwen/qwen3.7-flash:free' }
         ]
       },
       {
@@ -330,16 +378,16 @@ export function createDefaultChatConfig() {
         enabled: true,
         maxTokens: 6000,
         temperature: 0.35,
-        supportsVision: false,
+        supportsVision: true,
         supportsReasoning: true,
         supportsSearch: false,
-        primary: { providerId: 'bansos', modelId: 'claude-fable-5.2' },
+        primary: { providerId: 'freemodel', modelId: 'claude-haiku-5.5' },
         fallbackChain: [
-          { providerId: 'xkiro', modelId: 'qwen/qwen3.8-max:free' },
-          { providerId: 'bansos', modelId: 'deepseek-v4.1-flash-1017' },
-          { providerId: 'bansos', modelId: 'glm-5.4' },
-          { providerId: 'bansos', modelId: 'qwen4-max' },
-          { providerId: 'xkiro', modelId: 'cohere/command-a-plus' }
+          { providerId: 'freemodel', modelId: 'gpt-6.2-astra' },
+          { providerId: 'bansos', modelId: 'claude-fable-5.2' },
+          { providerId: 'freemodel', modelId: 'deepseek-v4.1-flash-1017' },
+          { providerId: 'freemodel', modelId: 'glm-5.3-flash' },
+          { providerId: 'xkiro', modelId: 'qwen/qwen3.8-max:free' }
         ]
       },
       {
@@ -357,11 +405,13 @@ export function createDefaultChatConfig() {
         supportsVision: true,
         supportsReasoning: false,
         supportsSearch: false,
-        primary: { providerId: 'xkiro', modelId: 'qwen/qwen3-vl-plus:free' },
+        primary: { providerId: 'freemodel', modelId: 'gpt-6.2-astra' },
         fallbackChain: [
-          { providerId: 'xkiro', modelId: 'cohere/command-a-vision' },
-          { providerId: 'bansos', modelId: 'gemini-4-carbon' },
-          { providerId: 'xkiro', modelId: 'qwen/qwen3.5-omni-plus:free' }
+          { providerId: 'freemodel', modelId: 'claude-haiku-5.5' },
+          { providerId: 'freemodel', modelId: 'deepseek-v4.1-flash-1017' },
+          { providerId: 'freemodel', modelId: 'grok-4.7' },
+          { providerId: 'xkiro', modelId: 'qwen/qwen3-vl-plus:free' },
+          { providerId: 'bansos', modelId: 'gemini-4-carbon' }
         ]
       }
     ],
@@ -509,13 +559,42 @@ export async function loadChatConfiguration(db = null, { forceFresh = false } = 
       .map(p => normalizeProviderRecord(p, seedProvMap.get(String(p?.id || '').toLowerCase())))
       .filter(Boolean);
 
-    const models = (Array.isArray(existing.models) && existing.models.length > 0 ? existing.models : seed.models)
+    let models = (Array.isArray(existing.models) && existing.models.length > 0 ? existing.models : seed.models)
       .map(m => normalizeModelRecord(m, seedModelMap.get(m?.key)))
       .filter(Boolean);
+
+    let needsMigrationPersist = false;
+    if (Number(existing.seedMigrationVersion || 0) < 4) {
+      // Auto-merge newly introduced seed providers (e.g. freemodel) without overwriting admin keys
+      const existingIds = new Set(providers.map(p => p.id));
+      for (const sp of seed.providers) {
+        if (!existingIds.has(sp.id)) {
+          providers.push(normalizeProviderRecord(sp, sp));
+          needsMigrationPersist = true;
+        }
+      }
+      // Upgrade seed model routing chains on migration v4 to activate FreeModel fast/free models
+      const existingModelMap = new Map(models.map(m => [m.key, m]));
+      for (const sm of seed.models) {
+        const em = existingModelMap.get(sm.key);
+        if (!em) {
+          models.push(sm);
+          needsMigrationPersist = true;
+        } else {
+          em.primary = sm.primary;
+          em.fallbackChain = sm.fallbackChain;
+          em.supportsVision = sm.supportsVision;
+          em.supportsReasoning = sm.supportsReasoning;
+          needsMigrationPersist = true;
+        }
+      }
+    }
 
     finalDoc = {
       ...seed,
       ...existing,
+      version: Math.max(4, Number(existing.version || 4)),
+      seedMigrationVersion: Math.max(4, Number(existing.seedMigrationVersion || 0)),
       routingSettings: {
         ...seed.routingSettings,
         ...(existing.routingSettings || {})
@@ -523,6 +602,15 @@ export async function loadChatConfiguration(db = null, { forceFresh = false } = 
       providers,
       models
     };
+
+    if (needsMigrationPersist) {
+      try {
+        await resolvedDb.collection('system_config').updateOne(
+          { _id: CHAT_CONFIG_DOC_ID },
+          { $set: { version: finalDoc.version, seedMigrationVersion: 4, providers: finalDoc.providers, models: finalDoc.models } }
+        );
+      } catch (e) {}
+    }
   } else {
     // First-run auto-seed: merge any extra xkiro/primary_llm_keys already saved in Key Vault
     const xkProv = finalDoc.providers.find(p => p.id === 'xkiro');
@@ -698,7 +786,7 @@ export async function probeProviderKeyBalance(provider, apiKey, timeoutMs = 9000
   const baseUrl = String(provider?.baseUrl || '').trim().replace(/\/+$/, '');
   const cleanedKey = String(apiKey || '').trim();
   const check = provider?.balanceCheck || {};
-  const checkType = check.type || (baseUrl.includes('xkiro.com') ? 'xkiro_usage' : 'openai_billing');
+  const checkType = check.type || (baseUrl.includes('xkiro.com') ? 'xkiro_usage' : (baseUrl.includes('freemodel.in') ? 'freemodel_quota' : 'openai_billing'));
   const startedAt = Date.now();
 
   if (!baseUrl || !cleanedKey) {
@@ -760,6 +848,45 @@ export async function probeProviderKeyBalance(provider, apiKey, timeoutMs = 9000
         unit: 'tokens',
         latencyMs,
         details: `${userName} • ${freeTokens.toLocaleString()} / ${dailyLimit.toLocaleString()} tokens left today`
+      };
+    }
+
+    // 1.5 FreeModel Quota & Rate-Limit Header Check via /v1/models (zero token cost)
+    if (checkType === 'freemodel_quota' || (checkType === 'probe_chat' && baseUrl.includes('freemodel.in'))) {
+      const endpoint = check.endpoint || '/models';
+      const targetUrl = endpoint.startsWith('http') ? endpoint : `${baseUrl}${endpoint.startsWith('/') ? '' : '/'}${endpoint}`;
+      const res = await fetchWithTimeout(targetUrl, {
+        method: 'GET',
+        headers: { 'Authorization': `Bearer ${cleanedKey}`, ...(provider.customHeaders || {}) }
+      });
+      const latencyMs = Date.now() - startedAt;
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        return {
+          status: res.status === 429 ? 'rate_limited' : (res.status === 402 ? 'exhausted' : 'invalid'),
+          balance: 0,
+          maxBalance: 1000000,
+          unit: 'tokens',
+          latencyMs,
+          details: `HTTP ${res.status}: ${errText.slice(0, 110) || 'Unauthorized or exhausted'}`
+        };
+      }
+      const remTokRaw = res.headers.get('x-ratelimit-remaining-tokens');
+      const limTokRaw = res.headers.get('x-ratelimit-limit-tokens');
+      const remRpm = res.headers.get('x-ratelimit-remaining');
+      const limRpm = res.headers.get('x-ratelimit-limit');
+      const j = await res.json().catch(() => ({}));
+      const modelCount = Array.isArray(j?.data) ? j.data.length : 0;
+      const limitTokens = Number(limTokRaw || 1000000) || 1000000;
+      const remainingTokens = remTokRaw !== null ? Number(remTokRaw) : limitTokens;
+      const rpmText = (remRpm && limRpm) ? ` • ${remRpm}/${limRpm} RPM` : '';
+      return {
+        status: remainingTokens <= 0 ? 'exhausted' : (remainingTokens < 50000 ? 'low' : 'active'),
+        balance: Number.isFinite(remainingTokens) ? remainingTokens : limitTokens,
+        maxBalance: limitTokens,
+        unit: 'tokens',
+        latencyMs,
+        details: `${Number(remainingTokens).toLocaleString()} / ${Number(limitTokens).toLocaleString()} tokens left${rpmText} • ${modelCount} models`
       };
     }
 
@@ -935,7 +1062,7 @@ export async function discoverAndProbeProviderModels(provider, apiKey, { modelsT
         body: JSON.stringify({
           model: modelId,
           messages: [{ role: 'user', content: 'Respond with OK' }],
-          max_tokens: 32,
+          max_tokens: baseUrl.includes('freemodel.in') ? 2048 : 32,
           temperature: 0.1,
           stream: false
         }),
@@ -948,9 +1075,12 @@ export async function discoverAndProbeProviderModels(provider, apiKey, { modelsT
         probed.push({ modelId, working: false, status: r.status, latencyMs, error: errText.slice(0, 140) });
         continue;
       }
-      const j = await r.json().catch(() => ({}));
+      const rawTxt = await r.text().catch(() => '');
+      const cleanJsonText = rawTxt.replace(/^\s*:[^\r\n]*(\r?\n|$)/gm, '').trim();
+      let j = {};
+      try { j = JSON.parse(cleanJsonText || '{}'); } catch {}
       const msg = j.choices?.[0]?.message || {};
-      const ok = Boolean((msg.content || '').trim() || (msg.reasoning_content || '').trim());
+      const ok = !j.error && Boolean((msg.content || '').trim() || (msg.reasoning_content || '').trim());
       probed.push({
         modelId,
         working: ok,
@@ -1260,7 +1390,10 @@ export async function executeChatTurnSync(db, {
   overrideSystemPrompt = null,
   userMemoryDoc = null,
   totalBudgetMs = 24000,
-  fastModeOnly = false
+  fastModeOnly = false,
+  userId = null,
+  userEmail = null,
+  source = 'sync'
 } = {}) {
   const resolvedDb = db || await getDb().catch(() => null);
   const config = await loadChatConfiguration(resolvedDb);
@@ -1307,10 +1440,11 @@ export async function executeChatTurnSync(db, {
       if (remainingMs < 1200) break;
       const attemptTimeout = Math.min(cand.timeoutMs || 16000, remainingMs - 200);
 
+      const isFreeModelCand = cand.providerId === 'freemodel' || String(cand.baseUrl || '').includes('freemodel.in');
       const payload = {
         model: cand.modelId,
         messages: [{ role: 'system', content: systemPrompt }, ...normalizedMessages],
-        max_tokens: finalMaxTokens,
+        max_tokens: (isFreeModelCand || reasoning) ? Math.max(2048, finalMaxTokens) : finalMaxTokens,
         temperature: finalTemp,
         stream: false
       };
@@ -1351,7 +1485,18 @@ export async function executeChatTurnSync(db, {
           continue;
         }
 
-        const json = await res.json().catch(() => ({}));
+        const rawBodyText = await res.text().catch(() => '');
+        const sanitizedBodyJson = rawBodyText.replace(/^\s*:[^\r\n]*(\r?\n|$)/gm, '').trim();
+        let json = {};
+        try { json = JSON.parse(sanitizedBodyJson || '{}'); } catch {}
+
+        if (json?.error?.message || json?.error?.code === 'empty_answer') {
+          const upstreamErrMsg = String(json?.error?.message || json?.error?.code || 'Upstream returned error payload');
+          lastError = new Error(upstreamErrMsg);
+          trace.push({ providerId: cand.providerId, modelId: cand.modelId, keyMasked: maskXkiroKey(keyObj.key), status: 502, latencyMs, ok: false, error: upstreamErrMsg.slice(0, 90) });
+          continue;
+        }
+
         const msg = json.choices?.[0]?.message || {};
         const rawContent = String(msg.content || '').trim();
         const reasoningContent = String(msg.reasoning_content || msg.reasoning || '').trim() || null;
@@ -1383,7 +1528,9 @@ export async function executeChatTurnSync(db, {
         trace.push({ providerId: cand.providerId, modelId: cand.modelId, keyMasked: maskXkiroKey(keyObj.key), status: 200, latencyMs, ok: true });
 
         recordChatLog(resolvedDb, {
-          source: 'sync',
+          source: String(source || 'sync'),
+          userId: userId || null,
+          userEmail: userEmail || null,
           requestedTier: requestedModelKey,
           tierName: routingMeta.name,
           providerId: cand.providerId,
@@ -1429,7 +1576,9 @@ export async function executeChatTurnSync(db, {
   }
 
   recordChatLog(resolvedDb, {
-    source: 'sync',
+    source: String(source || 'sync'),
+    userId: userId || null,
+    userEmail: userEmail || null,
     requestedTier: requestedModelKey,
     tierName: routingMeta.name,
     providerId: orderedCandidates[0]?.providerId || 'none',

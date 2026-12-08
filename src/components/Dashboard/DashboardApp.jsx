@@ -1108,7 +1108,7 @@ export default function DashboardApp({
                         ...m,
                         content,
                         isStreaming: true,
-                        isThinking: false,
+                        isThinking: Boolean(!content && (reasoningContent || m.reasoningContent)),
                         routing,
                         reasoningContent: reasoningContent || m.reasoningContent
                       }
@@ -2116,7 +2116,7 @@ export default function DashboardApp({
                         lineHeight: 1.65,
                         fontWeight: isUser ? 500 : 400
                       }}>
-                        {!isUser && (msg.isThinking || msg.reasoningContent) && (
+                        {!isUser && msg.reasoningContent && (
                           <ThinkingAccordion
                             duration={msg.thoughtDuration || '2s'}
                             isThinking={msg.isThinking}
@@ -2133,6 +2133,9 @@ export default function DashboardApp({
                             content={msg.content}
                             userPrompt={idx > 0 && timelineMessages[idx - 1]?.role === 'user' ? timelineMessages[idx - 1].content : ''}
                             isStreaming={Boolean(msg.isStreaming)}
+                            webSearch={Boolean(msg.webSearch || chatWebSearch)}
+                            reasoning={Boolean(msg.isThinking || chatReasoning)}
+                            compactSkeletonOnly={Boolean(msg.isThinking && msg.reasoningContent)}
                             onOpenPreview={(art) => setActiveArtifact(art)}
                           />
                         )}
@@ -2263,21 +2266,17 @@ export default function DashboardApp({
           })()}
 
 
-          {/* Real-time AI Typing Indicator while awaiting first SSE chunk */}
-          {isChatResponding && !activeThread?.messages?.some(m => m.isStreaming && m.content) && (
-            <div style={{ display: 'flex', alignItems: 'flex-end', gap: '10px', marginBottom: '20px', animation: 'fadeSlideUp 0.3s ease' }}>
+          {/* Real-time AI Typing Indicator while awaiting first SSE chunk (only if no streaming bubble exists) */}
+          {isChatResponding && !activeThread?.messages?.some(m => m.isStreaming) && (
+            <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', marginBottom: '20px', animation: 'fadeSlideUp 0.25s ease' }}>
               <BangAILogo size={32} circle title="Bang AI 5.0" />
-              <div style={{
-                background: 'var(--bg-card)',
-                border: '1px solid var(--border-subtle)',
-                borderRadius: '6px 20px 20px 20px',
-                padding: '14px 20px',
-                display: 'flex', alignItems: 'center', gap: '5px',
-                boxShadow: '0 2px 12px rgba(0,0,0,0.12)'
-              }}>
-                <div className="typing-dot" />
-                <div className="typing-dot" />
-                <div className="typing-dot" />
+              <div className="bangai-gen-loader" style={{ paddingTop: '6px' }}>
+                <div className="bangai-gen-header">
+                  <span className="bangai-gen-orb" aria-hidden="true" />
+                  <span className="bangai-shimmer-text">
+                    {chatWebSearch ? 'Searching live web sources...' : chatReasoning ? 'Reasoning step by step...' : 'Thinking...'}
+                  </span>
+                </div>
               </div>
             </div>
           )}
