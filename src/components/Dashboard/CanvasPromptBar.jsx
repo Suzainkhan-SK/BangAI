@@ -515,17 +515,56 @@ export default function CanvasPromptBar(props) {
                     position: 'absolute',
                     bottom: 'calc(100% + 10px)',
                     right: isMobile ? '-40px' : 0,
-                    width: isMobile ? 'min(290px, 90vw)' : '305px',
-                    borderRadius: '14px',
-                    padding: '12px',
+                    width: isMobile ? 'min(300px, 90vw)' : '320px',
+                    borderRadius: '16px',
+                    padding: '14px',
                     zIndex: 300,
-                    maxHeight: 'min(380px, 60vh)',
+                    maxHeight: 'min(400px, 65vh)',
                     overflowY: 'auto'
                   }}
                 >
-                  <div style={{ fontSize: '10.5px', fontWeight: 800, color: 'var(--text-muted)', padding: '2px 4px 8px 4px', borderBottom: '1px solid var(--border-subtle)', marginBottom: '8px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <span>SELECT YOUTUBE CHANNEL</span>
-                    <span style={{ color: '#ef4444', fontSize: '9.5px', background: 'rgba(239, 68, 68, 0.15)', padding: '2px 6px', borderRadius: '4px' }}>LIVE UPLOAD</span>
+                  <div style={{
+                    paddingBottom: '10px',
+                    borderBottom: '1px solid var(--border-subtle)',
+                    marginBottom: '10px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between'
+                  }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
+                      <span style={{
+                        width: '22px',
+                        height: '22px',
+                        borderRadius: '7px',
+                        background: 'rgba(239, 68, 68, 0.14)',
+                        border: '1px solid rgba(239, 68, 68, 0.28)',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center'
+                      }}>
+                        <svg width="11" height="11" viewBox="0 0 24 24" fill="#ef4444">
+                          <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/>
+                        </svg>
+                      </span>
+                      <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-primary)' }}>
+                        YouTube Destination
+                      </span>
+                    </div>
+                    <span
+                      className="font-mono"
+                      style={{
+                        color: '#ef4444',
+                        fontSize: '9.5px',
+                        fontWeight: 700,
+                        letterSpacing: '0.05em',
+                        background: 'rgba(239, 68, 68, 0.12)',
+                        border: '1px solid rgba(239, 68, 68, 0.25)',
+                        padding: '2px 7px',
+                        borderRadius: '6px'
+                      }}
+                    >
+                      LIVE UPLOAD
+                    </span>
                   </div>
 
                   <div>
@@ -546,49 +585,75 @@ export default function CanvasPromptBar(props) {
                               display: 'flex',
                               alignItems: 'center',
                               justifyContent: 'space-between',
-                              padding: '8px 10px',
-                              borderRadius: '10px',
-                              background: isSelected ? 'rgba(239, 68, 68, 0.12)' : 'var(--bg-input)',
-                              border: isExpired ? '1px solid rgba(239, 68, 68, 0.5)' : (isSelected ? '1px solid rgba(239, 68, 68, 0.4)' : '1px solid var(--border-subtle)'),
+                              gap: '10px',
+                              padding: '9px 10px',
+                              borderRadius: '11px',
+                              background: isSelected ? 'rgba(239, 68, 68, 0.1)' : 'var(--bg-input)',
+                              border: isExpired
+                                ? '1px solid rgba(239, 68, 68, 0.55)'
+                                : (isSelected ? '1px solid rgba(239, 68, 68, 0.42)' : '1px solid var(--border-subtle)'),
                               cursor: 'pointer',
-                              marginBottom: '6px',
+                              marginBottom: '7px',
                               transition: 'all 0.15s ease'
                             }}
                           >
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', overflow: 'hidden' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '9px', overflow: 'hidden' }}>
                               {ch.avatarUrl ? (
-                                <img src={ch.avatarUrl} alt="" style={{ width: '24px', height: '24px', borderRadius: '50%', flexShrink: 0 }} />
+                                <img src={ch.avatarUrl} alt="" style={{ width: '28px', height: '28px', borderRadius: '50%', flexShrink: 0, objectFit: 'cover' }} />
                               ) : (
-                                <div style={{ width: '24px', height: '24px', borderRadius: '50%', background: '#ef4444', color: '#fff', fontSize: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, flexShrink: 0 }}>
+                                <div style={{ width: '28px', height: '28px', borderRadius: '50%', background: 'linear-gradient(135deg, #ef4444, #dc2626)', color: '#fff', fontSize: '11px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, flexShrink: 0 }}>
                                   {ch.channelTitle?.[0] || 'Y'}
                                 </div>
                               )}
                               <div style={{ overflow: 'hidden' }}>
-                                <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-primary)', textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                <div style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--text-primary)', textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: '6px' }}>
                                   <span>{ch.channelTitle}</span>
                                   {isExpired && (
-                                    <span style={{ color: '#ef4444', fontSize: '9px', fontWeight: 800, background: 'rgba(239, 68, 68, 0.2)', padding: '1px 5px', borderRadius: '4px' }}>
+                                    <span style={{ color: '#ef4444', fontSize: '9px', fontWeight: 800, background: 'rgba(239, 68, 68, 0.18)', padding: '1px 5px', borderRadius: '4px' }}>
                                       EXPIRED
                                     </span>
                                   )}
                                 </div>
-                                <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
+                                <div style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>
                                   {ch.customUrl || `@${ch.channelId.substring(0, 10)}`}
                                 </div>
                               </div>
                             </div>
-                            {isSelected && <Check size={14} color="#ef4444" />}
+                            {isSelected && (
+                              <span style={{
+                                width: '18px',
+                                height: '18px',
+                                borderRadius: '50%',
+                                background: '#ef4444',
+                                color: '#fff',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                flexShrink: 0
+                              }}>
+                                <Check size={11} strokeWidth={3} />
+                              </span>
+                            )}
                           </div>
                         );
                       })
                     ) : (
-                      <div style={{ padding: '14px 10px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '12px', background: 'rgba(255, 255, 255, 0.02)', borderRadius: '10px', marginBottom: '8px' }}>
+                      <div style={{
+                        padding: '14px 12px',
+                        textAlign: 'center',
+                        color: 'var(--text-muted)',
+                        fontSize: '12px',
+                        background: 'var(--bg-input)',
+                        border: '1px dashed var(--border-subtle)',
+                        borderRadius: '11px',
+                        marginBottom: '8px'
+                      }}>
                         No YouTube channel connected yet.
                       </div>
                     )}
                   </div>
 
-                  <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '8px', marginTop: '4px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '10px', marginTop: '4px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
                     <button
                       type="button"
                       onClick={() => {
@@ -598,47 +663,65 @@ export default function CanvasPromptBar(props) {
                       }}
                       style={{
                         width: '100%',
-                        background: 'rgba(56, 189, 248, 0.08)',
-                        border: '1px solid rgba(56, 189, 248, 0.25)',
-                        borderRadius: '8px',
-                        color: '#38bdf8',
+                        background: 'var(--bg-pill)',
+                        border: '1px solid var(--border-subtle)',
+                        borderRadius: '10px',
+                        color: 'var(--text-primary)',
                         fontSize: '11.5px',
-                        fontWeight: 700,
+                        fontWeight: 600,
                         cursor: 'pointer',
                         display: 'flex',
                         alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '6px',
-                        padding: '6px 8px'
+                        justifyContent: 'space-between',
+                        padding: '7px 10px',
+                        transition: 'all 0.15s ease'
                       }}
                     >
-                      <Plus size={13} />
-                      <span>+ Connect YouTube Channel in Profile</span>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                        <Plus size={13} color="#ef4444" />
+                        <span>Connect YouTube Channel in Profile</span>
+                      </span>
+                      <ExternalLink size={11} style={{ color: 'var(--text-muted)' }} />
                     </button>
 
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '4px 6px' }}>
-                      <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Auto-Upload to this channel</span>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '2px 4px' }}>
+                      <span style={{ fontSize: '11.5px', fontWeight: 500, color: 'var(--text-secondary)' }}>Auto-upload to this channel</span>
                       <button
                         type="button"
-                        onClick={() => setAutoUploadToYouTube(!autoUploadToYouTube)}
-                        style={{
-                          background: autoUploadToYouTube ? '#ef4444' : 'var(--bg-input)',
-                          color: '#fff',
-                          border: 'none',
-                          borderRadius: '99px',
-                          padding: '3px 10px',
-                          fontSize: '10px',
-                          fontWeight: 800,
-                          cursor: 'pointer'
+                        role="switch"
+                        aria-checked={autoUploadToYouTube}
+                        onClick={() => {
+                          audioEngine.playSfx('click');
+                          setAutoUploadToYouTube(!autoUploadToYouTube);
                         }}
+                        style={{
+                          width: '36px',
+                          height: '20px',
+                          padding: '2px',
+                          borderRadius: '99px',
+                          border: '1px solid ' + (autoUploadToYouTube ? '#ef4444' : 'var(--border-medium)'),
+                          background: autoUploadToYouTube ? '#ef4444' : 'var(--bg-pill)',
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: autoUploadToYouTube ? 'flex-end' : 'flex-start',
+                          transition: 'all 0.18s ease'
+                        }}
+                        title="Toggle automatic YouTube upload"
                       >
-                        {autoUploadToYouTube ? 'ON' : 'OFF'}
+                        <span style={{
+                          width: '14px',
+                          height: '14px',
+                          borderRadius: '50%',
+                          background: '#ffffff',
+                          boxShadow: '0 1px 3px rgba(0,0,0,0.3)'
+                        }} />
                       </button>
                     </div>
 
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '6px 6px 2px', borderTop: '1px dashed var(--border-subtle)', paddingTop: '8px' }}>
-                      <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Privacy</span>
-                      <div style={{ display: 'flex', gap: '4px', background: 'var(--bg-pill)', padding: '2px', borderRadius: '8px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 4px 2px', borderTop: '1px solid var(--border-subtle)' }}>
+                      <span style={{ fontSize: '11.5px', fontWeight: 500, color: 'var(--text-secondary)' }}>Privacy</span>
+                      <div style={{ display: 'flex', gap: '2px', background: 'var(--bg-pill)', border: '1px solid var(--border-subtle)', padding: '2px', borderRadius: '9px' }}>
                         {['public', 'unlisted', 'private'].map((p) => {
                           const isAct = privacyStatus === p;
                           return (
@@ -653,10 +736,10 @@ export default function CanvasPromptBar(props) {
                               }}
                               style={{
                                 border: 'none',
-                                borderRadius: '6px',
-                                padding: '2px 8px',
-                                fontSize: '10px',
-                                fontWeight: isAct ? 800 : 500,
+                                borderRadius: '7px',
+                                padding: '3px 9px',
+                                fontSize: '10.5px',
+                                fontWeight: isAct ? 700 : 500,
                                 textTransform: 'capitalize',
                                 cursor: 'pointer',
                                 background: isAct ? '#ef4444' : 'transparent',
@@ -714,17 +797,54 @@ export default function CanvasPromptBar(props) {
                     position: 'absolute',
                     bottom: 'calc(100% + 10px)',
                     right: isMobile ? '-10px' : 0,
-                    width: isMobile ? 'min(290px, 90vw)' : '305px',
-                    borderRadius: '14px',
-                    padding: '12px',
+                    width: isMobile ? 'min(300px, 90vw)' : '320px',
+                    borderRadius: '16px',
+                    padding: '14px',
                     zIndex: 300,
-                    maxHeight: 'min(380px, 60vh)',
+                    maxHeight: 'min(400px, 65vh)',
                     overflowY: 'auto'
                   }}
                 >
-                  <div style={{ fontSize: '10.5px', fontWeight: 800, color: 'var(--text-muted)', padding: '2px 4px 8px 4px', borderBottom: '1px solid var(--border-subtle)', marginBottom: '8px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <span>SELECT GOOGLE SHEET</span>
-                    <span style={{ color: '#10b981', fontSize: '9.5px', background: 'rgba(16, 185, 129, 0.15)', padding: '2px 6px', borderRadius: '4px' }}>AUTO-SYNC</span>
+                  <div style={{
+                    paddingBottom: '10px',
+                    borderBottom: '1px solid var(--border-subtle)',
+                    marginBottom: '10px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between'
+                  }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
+                      <span style={{
+                        width: '22px',
+                        height: '22px',
+                        borderRadius: '7px',
+                        background: 'rgba(16, 185, 129, 0.14)',
+                        border: '1px solid rgba(16, 185, 129, 0.28)',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center'
+                      }}>
+                        <Table size={12} color="#10b981" />
+                      </span>
+                      <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-primary)' }}>
+                        Google Sheets Log
+                      </span>
+                    </div>
+                    <span
+                      className="font-mono"
+                      style={{
+                        color: '#10b981',
+                        fontSize: '9.5px',
+                        fontWeight: 700,
+                        letterSpacing: '0.05em',
+                        background: 'rgba(16, 185, 129, 0.12)',
+                        border: '1px solid rgba(16, 185, 129, 0.25)',
+                        padding: '2px 7px',
+                        borderRadius: '6px'
+                      }}
+                    >
+                      AUTO-SYNC
+                    </span>
                   </div>
 
                   <div>
@@ -744,38 +864,74 @@ export default function CanvasPromptBar(props) {
                               display: 'flex',
                               alignItems: 'center',
                               justifyContent: 'space-between',
-                              padding: '8px 10px',
-                              borderRadius: '10px',
-                              background: isSelected ? 'rgba(16, 185, 129, 0.12)' : 'var(--bg-input)',
-                              border: isSelected ? '1px solid rgba(16, 185, 129, 0.45)' : '1px solid var(--border-subtle)',
+                              gap: '10px',
+                              padding: '9px 10px',
+                              borderRadius: '11px',
+                              background: isSelected ? 'rgba(16, 185, 129, 0.1)' : 'var(--bg-input)',
+                              border: isSelected ? '1px solid rgba(16, 185, 129, 0.42)' : '1px solid var(--border-subtle)',
                               cursor: 'pointer',
-                              marginBottom: '6px',
+                              marginBottom: '7px',
                               transition: 'all 0.15s ease'
                             }}
                           >
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', overflow: 'hidden' }}>
-                              <Table size={16} color="#10b981" style={{ flexShrink: 0 }} />
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '9px', overflow: 'hidden' }}>
+                              <div style={{
+                                width: '28px',
+                                height: '28px',
+                                borderRadius: '8px',
+                                background: 'rgba(16, 185, 129, 0.14)',
+                                border: '1px solid rgba(16, 185, 129, 0.28)',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                flexShrink: 0
+                              }}>
+                                <Table size={14} color="#10b981" />
+                              </div>
                               <div style={{ overflow: 'hidden' }}>
-                                <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-primary)', textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}>
+                                <div style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--text-primary)', textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}>
                                   {s.title || 'Production Log'}
                                 </div>
-                                <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
+                                <div style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>
                                   Tab: {s.sheetName || 'Sheet1'}
                                 </div>
                               </div>
                             </div>
-                            {isSelected && <Check size={14} color="#10b981" />}
+                            {isSelected && (
+                              <span style={{
+                                width: '18px',
+                                height: '18px',
+                                borderRadius: '50%',
+                                background: '#10b981',
+                                color: '#fff',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                flexShrink: 0
+                              }}>
+                                <Check size={11} strokeWidth={3} />
+                              </span>
+                            )}
                           </div>
                         );
                       })
                     ) : (
-                      <div style={{ padding: '14px 10px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '12px', background: 'rgba(255, 255, 255, 0.02)', borderRadius: '10px', marginBottom: '8px' }}>
+                      <div style={{
+                        padding: '14px 12px',
+                        textAlign: 'center',
+                        color: 'var(--text-muted)',
+                        fontSize: '12px',
+                        background: 'var(--bg-input)',
+                        border: '1px dashed var(--border-subtle)',
+                        borderRadius: '11px',
+                        marginBottom: '8px'
+                      }}>
                         No Google Sheets connected yet.
                       </div>
                     )}
                   </div>
 
-                  <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '8px', marginTop: '4px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '10px', marginTop: '4px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
                     <button
                       type="button"
                       onClick={() => {
@@ -785,41 +941,59 @@ export default function CanvasPromptBar(props) {
                       }}
                       style={{
                         width: '100%',
-                        background: 'rgba(16, 185, 129, 0.08)',
-                        border: '1px solid rgba(16, 185, 129, 0.25)',
-                        borderRadius: '8px',
-                        color: '#10b981',
+                        background: 'var(--bg-pill)',
+                        border: '1px solid var(--border-subtle)',
+                        borderRadius: '10px',
+                        color: 'var(--text-primary)',
                         fontSize: '11.5px',
-                        fontWeight: 700,
+                        fontWeight: 600,
                         cursor: 'pointer',
                         display: 'flex',
                         alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '6px',
-                        padding: '6px 8px'
+                        justifyContent: 'space-between',
+                        padding: '7px 10px',
+                        transition: 'all 0.15s ease'
                       }}
                     >
-                      <Plus size={13} />
-                      <span>+ Connect / Create Sheet in Profile</span>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                        <Plus size={13} color="#10b981" />
+                        <span>Connect / Create Sheet in Profile</span>
+                      </span>
+                      <ExternalLink size={11} style={{ color: 'var(--text-muted)' }} />
                     </button>
 
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '4px 6px' }}>
-                      <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Auto-Log to this sheet</span>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '2px 4px' }}>
+                      <span style={{ fontSize: '11.5px', fontWeight: 500, color: 'var(--text-secondary)' }}>Auto-log to this sheet</span>
                       <button
                         type="button"
-                        onClick={() => setAutoLogToSheet(!autoLogToSheet)}
-                        style={{
-                          background: autoLogToSheet ? '#10b981' : 'var(--bg-input)',
-                          color: '#fff',
-                          border: 'none',
-                          borderRadius: '99px',
-                          padding: '3px 10px',
-                          fontSize: '10px',
-                          fontWeight: 800,
-                          cursor: 'pointer'
+                        role="switch"
+                        aria-checked={autoLogToSheet}
+                        onClick={() => {
+                          audioEngine.playSfx('click');
+                          setAutoLogToSheet(!autoLogToSheet);
                         }}
+                        style={{
+                          width: '36px',
+                          height: '20px',
+                          padding: '2px',
+                          borderRadius: '99px',
+                          border: '1px solid ' + (autoLogToSheet ? '#10b981' : 'var(--border-medium)'),
+                          background: autoLogToSheet ? '#10b981' : 'var(--bg-pill)',
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: autoLogToSheet ? 'flex-end' : 'flex-start',
+                          transition: 'all 0.18s ease'
+                        }}
+                        title="Toggle automatic Google Sheets logging"
                       >
-                        {autoLogToSheet ? 'ON' : 'OFF'}
+                        <span style={{
+                          width: '14px',
+                          height: '14px',
+                          borderRadius: '50%',
+                          background: '#ffffff',
+                          boxShadow: '0 1px 3px rgba(0,0,0,0.3)'
+                        }} />
                       </button>
                     </div>
                   </div>
