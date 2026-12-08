@@ -257,9 +257,16 @@ export const adminService = {
   triggerNetlifyDeploy: async () => adminFetch('trigger-netlify-deploy', 'POST'),
   getNetlifyDeploys: async (perPage = 6) => adminFetch('get-netlify-deploys', 'GET', null, { per_page: perPage }),
 
-  // 13. Chat LLM Live Testing
-  testChatPrompt: async (model, systemPrompt, userPrompt, temperature) =>
-    adminFetch('test-chat-prompt', 'POST', { model, systemPrompt, userPrompt, temperature }),
+  // 13. Enterprise Chat Manager & Multi-Provider Control Plane
+  getChatManagerConfig: async () => adminFetch('get-chat-manager-config', 'GET'),
+  saveChatManagerConfig: async (payload) => adminFetch('save-chat-manager-config', 'POST', payload),
+  resetChatManagerDefaults: async () => adminFetch('reset-chat-manager-defaults', 'POST'),
+  checkChatKeyBalance: async (payload) => adminFetch('check-chat-key-balance', 'POST', payload),
+  probeChatProviderModels: async (payload) => adminFetch('probe-chat-provider-models', 'POST', payload),
+  getChatMemories: async (limit = 40) => adminFetch('get-chat-memories', 'GET', null, { limit }),
+  clearUserChatMemory: async (payload) => adminFetch('clear-user-chat-memory', 'POST', payload),
+  testChatPrompt: async (model, systemPrompt, userPrompt, temperature, maxTokens) =>
+    adminFetch('test-chat-prompt', 'POST', { model, systemPrompt, userPrompt, temperature, maxTokens }),
 
   // 14. Security Audit Logs & Password
   getAuditLogs: async () => adminFetch('get-audit-logs', 'GET'),

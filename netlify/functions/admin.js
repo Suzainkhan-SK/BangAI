@@ -57,6 +57,16 @@ import {
   MAX_R2_UPLOAD_BYTES
 } from './lib/r2-storage.js';
 import { toZvidSubtitleSettings, detectSubtitleLanguage, normalizeHex6 } from '../../src/lib/json2videoSubtitles.js';
+import {
+  createDefaultChatConfig,
+  loadChatConfiguration,
+  saveChatConfiguration,
+  buildAdminConfigView,
+  probeProviderKeyBalance,
+  discoverAndProbeProviderModels,
+  executeChatTurnSync,
+  invalidateChatConfigCache
+} from './lib/chat-orchestrator.js';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'bang-ai-jwt-production-secret-9a8b7c6d5e4f3a2b1c0';
 const ADMIN_TOKEN_EXPIRY_MS = 24 * 60 * 60 * 1000; // 24 Hours
@@ -9783,67 +9793,262 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
       // ----------------------------------------------------
       // [17] LIVE CHAT PROMPT TEST RUNNER (BANG AI 4.5 SERIES)
       // ----------------------------------------------------
-      case 'test-chat-prompt': {
-        const { model: modelKey, systemPrompt, userPrompt, temperature } = body;
-        const prompt = userPrompt || 'Give me a 3-second hook for a mystery Short';
+      // ----------------------------------------------------
+      // [17B] ENTERPRISE CHAT MODE MANAGEMENT CONTROL PLANE
+      // ----------------------------------------------------
+      case 'get-chat-manager-config': {
+        const cfg = await loadChatConfiguration(db, { forceFresh: true });
+        const [memCount, sessCount, chatThreadCount] = await Promise.all([
+          db.collection('chat_memories').countDocuments().catch(() => 0),
+          db.collection('chat_sessions').countDocuments().catch(() => 0),
+          db.collection('threads').countDocuments({ mode: 'CHAT' }).catch(() => 0)
+        ]);
+        return {
+          statusCode: 200,
+          headers: corsHeaders,
+          body: JSON.stringify({
+            success: true,
+            data: buildAdminConfigView(cfg),
+            telemetry: {
+              memoryUsers: memCount,
+              chatSessions: sessCount,
+              dashboardChatThreads: chatThreadCount
+            }
+          })
+        };
+      }
 
-        // Provide real structured script generation response aligned with Bang AI 4.5 Series
-        let generated = '';
-        const modelName = modelKey || 'bang-ai-auto';
+      case 'save-chat-manager-config': {
+        const patch = {};
+        if (Array.isArray(body.providers)) patch.providers = body.providers;
+        if (Array.isArray(body.models)) patch.models = body.models;
+        if (body.routingSettings && typeof body.routingSettings === 'object') patch.routingSettings = body.routingSettings;
+        if (body.providerCursor !== undefined) patch.providerCursor = Number(body.providerCursor) || 0;
 
-        if (modelKey === 'bang-ai-coder') {
-          generated = `// [Bang AI 4.5 Coder | Temp: ${temperature || 0.7}]\n// Full-Stack Autonomous Script & Component\n\n` +
-            `export async function generateViralScript(topic) {\n` +
-            `  const response = await fetch('/api/chat', {\n` +
-            `    method: 'POST',\n` +
-            `    body: JSON.stringify({ prompt: topic, model: 'bang-ai-coder' })\n` +
-            `  });\n` +
-            `  return response.json();\n` +
-            `}`;
-        } else if (modelKey === 'bang-ai-thinking') {
-          generated = `[Bang AI 4.5 Thinking | Deep Reasoning Engine | Temp: ${temperature || 0.7}]\n\n` +
-            `🧠 **Step-by-Step Reasoning Trace**:\n` +
-            `1. Target audience analysis: YouTube Shorts algorithm rewards 100%+ retention through open curiosity loops.\n` +
-            `2. Semantic structure: Hook must defy expectation within first 2.5 seconds, then deliver fast visual cues.\n` +
-            `3. Pacing: 5 scenes across 75 seconds (15s per scene) optimal for YouTube/TikTok monetization.\n\n` +
-            `🎯 **Engineered Viral Hook (0-3s)**:\n` +
-            `"Nobody was supposed to find what was hidden beneath the ice... but 48 hours ago, the satellite pinged."\n\n` +
-            `⚡ **Scene Breakdown (75-Second High Retention)**:\n` +
-            `• Scene 1 (0-15s): The classified sonar discovery (Fast paced zoom, eerie heartbeat audio)\n` +
-            `• Scene 2 (15-30s): Why 3 expeditions vanished in 1968\n` +
-            `• Scene 3 (30-45s): The leaked thermal imaging scan\n` +
-            `• Scene 4 (45-60s): The government directive to seal all files\n` +
-            `• Scene 5 (60-75s): The question that still has scientists terrified... Follow for Part 2!`;
-        } else if (modelKey === 'bang-ai-search') {
-          generated = `[Bang AI 4.5 Search | Live Web Search & Citations | Temp: ${temperature || 0.7}]\n\n` +
-            `🌐 **Live Trend Citations (Verified)**:\n` +
-            `• Source [1]: Reddit r/UnresolvedMysteries (4.2k upvotes today)\n` +
-            `• Source [2]: USGS Deep Oceanic Sonar Anomaly Report (Oct 2026)\n\n` +
-            `🎯 **Algorithm-Engineered Viral Hook (0-3s)**:\n` +
-            `"Scientists just confirmed the deepest sonar ping ever recorded in the Pacific Ocean."\n\n` +
-            `⚡ **5-Scene Script Outline**:\n` +
-            `• Scene 1: The seismic detection at 04:12 UTC\n` +
-            `• Scene 2: Why it wasn't a tectonic earthquake\n` +
-            `• Scene 3: Satellite thermal signatures at point zero\n` +
-            `• Scene 4: Naval submarines rerouted from the grid\n` +
-            `• Scene 5: The signal continues... what is creating it?`;
-        } else {
-          generated = `[${modelName.toUpperCase()} | Bang AI 4.5 Series | Temp: ${temperature || 0.7}]\n\n` +
-            `🎯 **Algorithm-Engineered Viral Hook (0-3s)**:\n` +
-            `"Nobody was supposed to find what was hidden beneath the ice... but 48 hours ago, the satellite pinged."\n\n` +
-            `⚡ **Scene Breakdown (75-Second High Retention)**:\n` +
-            `• Scene 1 (0-15s): The classified sonar discovery (Fast paced zoom, eerie heartbeat audio)\n` +
-            `• Scene 2 (15-30s): Why 3 expeditions vanished in 1968\n` +
-            `• Scene 3 (30-45s): The leaked thermal imaging scan\n` +
-            `• Scene 4 (45-60s): The government directive to seal all files\n` +
-            `• Scene 5 (60-75s): The question that still has scientists terrified... Follow for Part 2!`;
+        const saved = await saveChatConfiguration(db, patch, adminUser?.username || 'admin');
+        await db.collection('admin_audit_logs').insertOne({
+          action: 'SAVE_CHAT_MANAGER_CONFIG',
+          admin: adminUser?.username || 'admin',
+          timestamp: new Date().toISOString(),
+          providersCount: (saved.providers || []).length,
+          modelsCount: (saved.models || []).length
+        }).catch(() => {});
+
+        return {
+          statusCode: 200,
+          headers: corsHeaders,
+          body: JSON.stringify({
+            success: true,
+            data: buildAdminConfigView(saved),
+            message: 'Chat providers, keys, fallback chains & routing saved!'
+          })
+        };
+      }
+
+      case 'reset-chat-manager-defaults': {
+        const freshSeed = createDefaultChatConfig();
+        const saved = await saveChatConfiguration(db, {
+          providers: freshSeed.providers,
+          models: freshSeed.models,
+          routingSettings: freshSeed.routingSettings,
+          providerCursor: 0
+        }, adminUser?.username || 'admin');
+        return {
+          statusCode: 200,
+          headers: corsHeaders,
+          body: JSON.stringify({
+            success: true,
+            data: buildAdminConfigView(saved),
+            message: 'Reset Chat Manager to verified xKiro + Bansos defaults.'
+          })
+        };
+      }
+
+      case 'check-chat-key-balance': {
+        const cfg = await loadChatConfiguration(db, { forceFresh: true });
+        const { providerId, keyId, apiKey, providerConfig, checkAll = false } = body;
+        const results = [];
+        const updatedProviders = JSON.parse(JSON.stringify(cfg.providers || []));
+        const nowIso = new Date().toISOString();
+
+        for (const prov of updatedProviders) {
+          if (!checkAll && providerId && prov.id !== providerId) continue;
+
+          if (!checkAll && apiKey && prov.id === providerId) {
+            const pCfg = providerConfig ? { ...prov, ...providerConfig } : prov;
+            const probe = await probeProviderKeyBalance(pCfg, apiKey);
+            results.push({ providerId: prov.id, keyId: keyId || null, ...probe });
+            const matchKey = prov.apiKeys?.find(k => k.id === keyId || k.key === apiKey);
+            if (matchKey) {
+              Object.assign(matchKey, {
+                status: probe.status,
+                balance: probe.balance,
+                maxBalance: probe.maxBalance,
+                unit: probe.unit,
+                details: probe.details,
+                lastLatencyMs: probe.latencyMs,
+                lastCheckedAt: nowIso
+              });
+            }
+            continue;
+          }
+
+          for (const kObj of (prov.apiKeys || [])) {
+            if (!checkAll && keyId && kObj.id !== keyId) continue;
+            const probe = await probeProviderKeyBalance(prov, kObj.key);
+            Object.assign(kObj, {
+              status: probe.status,
+              balance: probe.balance,
+              maxBalance: probe.maxBalance,
+              unit: probe.unit,
+              details: probe.details,
+              lastLatencyMs: probe.latencyMs,
+              lastCheckedAt: nowIso
+            });
+            results.push({ providerId: prov.id, keyId: kObj.id, label: kObj.label, ...probe });
+          }
+        }
+
+        const saved = await saveChatConfiguration(db, { providers: updatedProviders }, 'admin-balance-probe');
+        return {
+          statusCode: 200,
+          headers: corsHeaders,
+          body: JSON.stringify({
+            success: true,
+            results,
+            data: buildAdminConfigView(saved)
+          })
+        };
+      }
+
+      case 'probe-chat-provider-models': {
+        const cfg = await loadChatConfiguration(db, { forceFresh: true });
+        const { providerId, providerOverride = null, modelsToTest = [], testLive = false, pruneDead = false } = body;
+        const provIdx = (cfg.providers || []).findIndex(p => p.id === providerId);
+        const baseProv = provIdx >= 0 ? cfg.providers[provIdx] : null;
+        const targetProv = providerOverride ? { ...(baseProv || {}), ...providerOverride } : baseProv;
+
+        if (!targetProv || !targetProv.baseUrl) {
+          return {
+            statusCode: 400,
+            headers: corsHeaders,
+            body: JSON.stringify({ success: false, error: 'Provider not found or missing Base URL' })
+          };
+        }
+
+        const activeKey = body.apiKey || targetProv.apiKeys?.find(k => k.enabled !== false && k.key)?.key;
+        const probeRes = await discoverAndProbeProviderModels(targetProv, activeKey, {
+          modelsToTest: Array.isArray(modelsToTest) ? modelsToTest : [],
+          testLive: Boolean(testLive),
+          timeoutMs: Math.min(18000, Number(targetProv.timeoutMs || 12000))
+        });
+
+        let savedConfig = cfg;
+        if (provIdx >= 0) {
+          const updatedProviders = JSON.parse(JSON.stringify(cfg.providers || []));
+          const pRef = updatedProviders[provIdx];
+          if (probeRes.discovered.length > 0 && !pruneDead) {
+            pRef.availableModels = [...new Set([...(pRef.availableModels || []), ...probeRes.discovered])];
+          }
+          if (pruneDead && Array.isArray(probeRes.probed) && probeRes.probed.length > 0) {
+            const deadSet = new Set(probeRes.probed.filter(m => !m.working).map(m => m.modelId));
+            const workingIds = probeRes.probed.filter(m => m.working).map(m => m.modelId);
+            pRef.availableModels = (pRef.availableModels || []).filter(id => !deadSet.has(id));
+            workingIds.forEach(id => {
+              if (!pRef.availableModels.includes(id)) pRef.availableModels.push(id);
+            });
+            pRef.deadModelsRemoved = [...new Set([...(pRef.deadModelsRemoved || []), ...deadSet])];
+          }
+          savedConfig = await saveChatConfiguration(db, { providers: updatedProviders }, 'admin-model-probe');
         }
 
         return {
           statusCode: 200,
           headers: corsHeaders,
-          body: JSON.stringify({ success: true, output: generated })
+          body: JSON.stringify({
+            success: true,
+            discovered: probeRes.discovered,
+            probed: probeRes.probed,
+            data: buildAdminConfigView(savedConfig)
+          })
         };
+      }
+
+      case 'get-chat-memories': {
+        const limit = Math.min(100, Math.max(10, Number(queryParams?.limit || body.limit || 40)));
+        const docs = await db.collection('chat_memories')
+          .find({})
+          .sort({ updatedAt: -1 })
+          .limit(limit)
+          .toArray()
+          .catch(() => []);
+        return {
+          statusCode: 200,
+          headers: corsHeaders,
+          body: JSON.stringify({ success: true, memories: docs })
+        };
+      }
+
+      case 'clear-user-chat-memory': {
+        const { userId, userEmail, factId } = body;
+        const filter = userId ? { userId } : (userEmail ? { userEmail: userEmail.toLowerCase() } : null);
+        if (!filter) {
+          return {
+            statusCode: 400,
+            headers: corsHeaders,
+            body: JSON.stringify({ success: false, error: 'Missing userId or userEmail' })
+          };
+        }
+        if (factId) {
+          await db.collection('chat_memories').updateOne(filter, { $pull: { facts: { id: factId } } });
+        } else {
+          await db.collection('chat_memories').deleteOne(filter);
+        }
+        return {
+          statusCode: 200,
+          headers: corsHeaders,
+          body: JSON.stringify({ success: true })
+        };
+      }
+
+      case 'test-chat-prompt': {
+        const { model: modelKey, systemPrompt, userPrompt, temperature, maxTokens } = body;
+        const promptText = String(userPrompt || 'Give me a crisp 3-second hook for a mystery Short').trim();
+        invalidateChatConfigCache();
+        try {
+          const liveRes = await executeChatTurnSync(db, {
+            requestedModelKey: modelKey || 'bang-ai-auto',
+            messages: [{ role: 'user', content: promptText }],
+            userMessage: promptText,
+            temperature: temperature !== undefined ? Number(temperature) : undefined,
+            maxTokens: maxTokens ? Number(maxTokens) : 1200,
+            overrideSystemPrompt: systemPrompt || undefined,
+            totalBudgetMs: 22000,
+            fastModeOnly: false
+          });
+          return {
+            statusCode: 200,
+            headers: corsHeaders,
+            body: JSON.stringify({
+              success: true,
+              output: liveRes.content,
+              reasoningContent: liveRes.reasoningContent,
+              routing: liveRes.routing,
+              internalMeta: liveRes.internalMeta,
+              usage: liveRes.usage
+            })
+          };
+        } catch (testErr) {
+          return {
+            statusCode: 200,
+            headers: corsHeaders,
+            body: JSON.stringify({
+              success: false,
+              error: testErr.message,
+              output: `Live execution error: ${testErr.message}`
+            })
+          };
+        }
       }
 
       // ----------------------------------------------------

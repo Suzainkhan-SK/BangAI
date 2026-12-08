@@ -83,14 +83,14 @@ export default function Navbar({
         { label: 'Design Studio', view: 'studio/voices', icon: Palette },
         { label: 'API', view: 'api', icon: Code2 },
         { label: 'Docs', view: 'docs', icon: BookOpen },
-        { label: 'Chat', view: 'chat', icon: Bot, badge: '4.5' },
+        { label: 'Chat', view: 'chat', icon: Bot, badge: '5.0' },
       ]
     : [
         { label: 'Home', view: 'landing' },
         { label: 'Design Studio', view: 'studio/voices', icon: Palette },
         { label: 'API', view: 'api', icon: Code2 },
         { label: 'Docs', view: 'docs', icon: BookOpen },
-        { label: 'AI Chat', view: 'chat', icon: Bot, badge: '4.5' },
+        { label: 'AI Chat', view: 'chat', icon: Bot, badge: '5.0' },
         { label: 'Features', view: 'landing', anchor: '#features' },
         { label: 'Showcase', view: 'landing', anchor: '#showcase' },
         { label: 'Pricing', view: 'pricing' },

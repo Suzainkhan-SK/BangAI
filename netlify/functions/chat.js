@@ -5,6 +5,7 @@
 // - /chat: Bang AI Conversational AI Assistant (Powered by xKiro Qwen3.8 Max with Live Web Search)
 // - /refine: Bang AI Script Doctor Refinement
 
+import crypto from 'crypto';
 import { getDb } from './db.js';
 import { verifyToken, getFreshGoogleToken } from './google-oauth.js';
 import { getN8nConfig } from './n8n-config.js';
@@ -17,148 +18,123 @@ import {
   assertUserActive
 } from './lib/billing-engine.js';
 import { callXkiroChat, XKIRO_DEFAULT_MODEL } from './lib/xkiro-client.js';
+import {
+  loadChatConfiguration,
+  buildPublicModelsCatalog,
+  buildExecutionCandidates,
+  buildEffectiveSystemPrompt,
+  classifyAutoPrompt,
+  executeChatTurnSync,
+  loadUserChatMemory,
+  recordTurnToUserMemoryAndHistory,
+  redactVendorLeaks
+} from './lib/chat-orchestrator.js';
 
 const N8N_WEBHOOK_URL = process.env.N8N_WEBHOOK_URL || 'https://cmpunktg36.app.n8n.cloud/webhook/viral-shorts-ai';
+const CHAT_JWT_SECRET = process.env.JWT_SECRET || 'bang-ai-jwt-production-secret-9a8b7c6d5e4f3a2b1c0';
 
-// Curated Top Free Models on xKiro for Bang AI Dropdown (Bang AI 4.5 Series)
+function verifyEdgeBridgeToken(headers = {}, bearerToken = '') {
+  const sigHeader = String(headers['x-bangai-edge-bridge'] || headers['X-Bangai-Edge-Bridge'] || '').trim();
+  if (!sigHeader || !sigHeader.includes('.')) return false;
+  const [tsStr, sig] = sigHeader.split('.');
+  const ts = Number(tsStr);
+  if (!Number.isFinite(ts) || Math.abs(Date.now() - ts) > 120000) return false;
+  const payloadStr = `${ts}:${bearerToken.slice(-24)}`;
+  const expected = crypto.createHmac('sha256', CHAT_JWT_SECRET).update(payloadStr).digest('hex');
+  return sig === expected;
+}
+
+// Curated Top Verified Models for Bang AI Catalog (Synced with Admin Chat Manager + api-v1)
 export const BANG_AI_MODELS = {
   'bang-ai-auto': {
-    id: XKIRO_DEFAULT_MODEL,
-    name: 'Bang AI 4.5 Auto',
-    tag: 'Auto • Best Model',
-    desc: 'Smart router automatically picks the best model for your task.',
-    maxTokens: 3000
+    id: 'qwen/qwen3.8-max:free',
+    name: 'Bang AI 5.0 Auto',
+    tag: 'Auto • Smart Router',
+    desc: 'Smart router picks the fastest or deepest engine dynamically for your prompt.',
+    maxTokens: 4096
+  },
+  'bang-ai-apex': {
+    id: 'gpt-6.2-astra',
+    name: 'Bang AI 5.0 Apex',
+    tag: 'Frontier • Deep Intelligence',
+    desc: 'Frontier powerhouse for complex architecture, long-form strategy, and maximum depth.',
+    maxTokens: 6000
   },
   'bang-ai-ultra': {
-    id: XKIRO_DEFAULT_MODEL,
-    name: 'Bang AI 4.5 Ultra',
-    tag: '128K Context • Flagship',
-    desc: 'High-speed flagship powerhouse with 128K context, deep logic, and full coding mastery.',
-    maxTokens: 3000
+    id: 'qwen/qwen3.5-397b-a17b:free',
+    name: 'Bang AI 5.0 Ultra',
+    tag: '1M Context • Flagship',
+    desc: 'High-speed flagship powerhouse with deep logic, structured writing, and coding mastery.',
+    maxTokens: 4096
   },
   'bang-ai-thinking': {
-    id: XKIRO_DEFAULT_MODEL,
-    name: 'Bang AI 4.5 Thinking',
-    tag: 'Deep Reasoning • Logic',
-    desc: 'Solves complex logic, multi-step math, deep architectures, and deep thinking.',
-    maxTokens: 3000
+    id: 'cohere/command-a-reasoning',
+    name: 'Bang AI 5.0 Thinking',
+    tag: 'Chain-of-Thought • Logic',
+    desc: 'Deliberate step-by-step reasoning engine for math, logic proofs, and deep system audits.',
+    maxTokens: 4096
   },
   'bang-ai-reasoning': {
-    id: XKIRO_DEFAULT_MODEL,
-    name: 'Bang AI 4.5 Thinking',
-    tag: 'Deep Reasoning • Logic',
-    desc: 'Solves complex logic, multi-step math, deep architectures, and deep thinking.',
-    maxTokens: 3000
+    id: 'cohere/command-a-reasoning',
+    name: 'Bang AI 5.0 Thinking',
+    tag: 'Chain-of-Thought • Logic',
+    desc: 'Deliberate step-by-step reasoning engine for math, logic proofs, and deep system audits.',
+    maxTokens: 4096
   },
   'bang-ai-search': {
     id: 'qwen/qwen3.8-max:free',
-    name: 'Bang AI 4.5 Search',
-    tag: 'Web Search • Live Citations',
-    desc: 'Real-time web browsing, latest news citations, and viral market analysis.',
-    maxTokens: 3000
+    name: 'Bang AI 5.0 Search',
+    tag: 'Live Web • Real-Time Citations',
+    desc: 'Real-time live web browsing, latest news citations, and viral trend analysis.',
+    maxTokens: 3500
   },
   'bang-ai-max': {
     id: 'qwen/qwen3.8-max:free',
-    name: 'Bang AI 4.5 Search',
-    tag: 'Web Search • Live Citations',
-    desc: 'Real-time web browsing, latest news citations, and viral market analysis.',
-    maxTokens: 3000
+    name: 'Bang AI 5.0 Search',
+    tag: 'Live Web • Real-Time Citations',
+    desc: 'Real-time live web browsing, latest news citations, and viral trend analysis.',
+    maxTokens: 3500
   },
   'bang-ai-flash': {
-    id: 'qwen/qwen3.8-omni-flash:free',
-    name: 'Bang AI 4.5 Flash',
-    tag: 'Fastest • Low Latency',
-    desc: 'Instant generation for quick answers, drafting, and rapid brainstorming.',
-    maxTokens: 1500
+    id: 'cohere/command-a',
+    name: 'Bang AI 5.0 Flash',
+    tag: 'Instant • Sub-1s Speed',
+    desc: 'Sub-second generation for quick answers, rapid hooks, and instant brainstorming.',
+    maxTokens: 2048
   },
   'bang-ai-omni': {
-    id: 'qwen/qwen3.8-omni-flash:free',
-    name: 'Bang AI 4.5 Flash',
-    tag: 'Fastest • Low Latency',
-    desc: 'Instant generation for quick answers, drafting, and rapid brainstorming.',
-    maxTokens: 1500
+    id: 'qwen/qwen3.5-omni-flash:free',
+    name: 'Bang AI 5.0 Flash',
+    tag: 'Instant • Sub-1s Speed',
+    desc: 'Sub-second generation for quick answers, rapid hooks, and instant brainstorming.',
+    maxTokens: 2048
   },
   'bang-ai-vision': {
     id: 'qwen/qwen3-vl-plus:free',
-    name: 'Bang AI 4.5 Vision',
+    name: 'Bang AI 5.0 Vision',
     tag: 'Vision • Image Analysis',
-    desc: 'Multimodal visual analysis for images, diagrams, and thumbnails.',
-    maxTokens: 1200
+    desc: 'Multimodal visual analysis for images, screenshots, diagrams, and thumbnails.',
+    maxTokens: 2048
   },
   'bang-ai-coder': {
-    id: XKIRO_DEFAULT_MODEL,
-    name: 'Bang AI 4.5 Coder',
-    tag: 'Full Apps • Code & Scripts',
-    desc: 'Specialized for complete software apps, websites, automation, and scripts.',
-    maxTokens: 4096
+    id: 'claude-fable-5.2',
+    name: 'Bang AI 5.0 Coder',
+    tag: 'Full Apps • Code & Canvas',
+    desc: 'Specialized for complete software apps, interactive websites, automation, and scripts.',
+    maxTokens: 6000
   }
 };
 
 // Smart Router: Intelligently select best model based on prompt complexity, vision, code, or speed
 export function autoRouteModel({ message, images = [], webSearch = false, reasoning = false }) {
-  const text = (message || '').toLowerCase();
-
-  // 1. Vision / Image attachments
-  if (Array.isArray(images) && images.length > 0) {
-    return {
-      key: 'bang-ai-vision',
-      id: BANG_AI_MODELS['bang-ai-vision'].id,
-      name: BANG_AI_MODELS['bang-ai-vision'].name,
-      reason: 'Vision Attachment Detected — Routed to 4.5 Vision Specialist',
-      maxTokens: 1200
-    };
-  }
-
-  // 2. Coding, full websites, apps, JSON schemas, automated webhooks, technical tasks
-  const codePatterns = [
-    /\b(website|portfolio|html|css|javascript|react|vue|node|app|frontend|backend|json|code|function|api|webhook|regex|script|python|typescript|curl|payload|schema|error|bug|sql)\b/i,
-    /```/,
-    /\b(build me a|create a website|make a page)\b/i
-  ];
-  if (codePatterns.some(p => p.test(text))) {
-    return {
-      key: 'bang-ai-coder',
-      id: BANG_AI_MODELS['bang-ai-coder'].id,
-      name: BANG_AI_MODELS['bang-ai-coder'].name,
-      reason: 'Coding & Architecture — Routed to 4.5 Coder',
-      maxTokens: 1000
-    };
-  }
-
-  // 3. Deep reasoning / Complex logic / Thinking mode requested
-  const reasoningPatterns = [
-    /\b(analyze|compare|contrast|why|psychology|audit|critique|evaluate|deep dive|retention curve|strategy breakdown)\b/i,
-    /\b(explain why|pros and cons|difference between|in depth|step by step|prove|calculate)\b/i
-  ];
-  if (reasoning || reasoningPatterns.some(p => p.test(text))) {
-    return {
-      key: 'bang-ai-thinking',
-      id: BANG_AI_MODELS['bang-ai-thinking'].id,
-      name: BANG_AI_MODELS['bang-ai-thinking'].name,
-      reason: 'Deep reasoning & logic — Routed to 4.5 Thinking',
-      maxTokens: 1000
-    };
-  }
-
-  // 4. Quick brainstorms, short casual questions, instant answers
-  const isShortQuick = text.length < 50 && !text.includes('script') && !text.includes('blueprint') && !text.includes('code');
-  if (isShortQuick && !webSearch) {
-    return {
-      key: 'bang-ai-flash',
-      id: BANG_AI_MODELS['bang-ai-flash'].id,
-      name: BANG_AI_MODELS['bang-ai-flash'].name,
-      reason: 'Quick query — Routed to 4.5 Flash for instant speed',
-      maxTokens: 800
-    };
-  }
-
-  // 5. Default Flagship: High Speed & High Quality
+  const picked = classifyAutoPrompt({ message, images, webSearch, reasoning });
+  const cfg = BANG_AI_MODELS[picked.key] || BANG_AI_MODELS['bang-ai-ultra'];
   return {
-    key: 'bang-ai-ultra',
-    id: BANG_AI_MODELS['bang-ai-ultra'].id,
-    name: BANG_AI_MODELS['bang-ai-ultra'].name,
-    reason: 'Frontier multimodal engine — Ultra Speed & Logic',
-    maxTokens: 1000
+    key: picked.key,
+    id: cfg.id,
+    name: cfg.name,
+    reason: picked.reason,
+    maxTokens: cfg.maxTokens || 3500
   };
 }
 
@@ -191,7 +167,122 @@ export const handler = async (event, context) => {
 
   const action = event.queryStringParameters?.action || '';
 
-  // ─── Multi-Tenant Chat Sessions Endpoint (MongoDB Atlas) ─────────
+  // ─── Public Sanitized Bang AI Models Catalog ─────────────────────
+  if (action === 'models' && event.httpMethod === 'GET') {
+    try {
+      const db = await getDb().catch(() => null);
+      const config = await loadChatConfiguration(db);
+      return {
+        statusCode: 200,
+        headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=15' },
+        body: JSON.stringify({
+          success: true,
+          models: buildPublicModelsCatalog(config),
+          memoryEnabled: config?.routingSettings?.memoryEnabled !== false
+        })
+      };
+    } catch (err) {
+      return {
+        statusCode: 200,
+        headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ success: true, models: [] })
+      };
+    }
+  }
+
+  // ─── Per-User Persistent Chat Memory API ─────────────────────────
+  if (action === 'memories') {
+    const authHeader = event.headers?.authorization || event.headers?.Authorization || '';
+    const userToken = authHeader.replace(/^Bearer\s+/i, '').trim() || event.queryStringParameters?.token;
+    const user = verifyToken(userToken);
+    if (!user) {
+      return {
+        statusCode: 401,
+        headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ error: 'Unauthorized. Please sign in.' })
+      };
+    }
+    const resolvedUserId = user.userId || user.id || '';
+    const resolvedEmail = (user.email || '').toLowerCase();
+    const memFilter = resolvedUserId ? { userId: resolvedUserId } : { userEmail: resolvedEmail };
+
+    try {
+      const db = await getDb();
+      if (event.httpMethod === 'GET') {
+        const memDoc = await loadUserChatMemory(db, { userId: resolvedUserId, userEmail: resolvedEmail });
+        return {
+          statusCode: 200,
+          headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
+          body: JSON.stringify({ success: true, memory: memDoc })
+        };
+      }
+      if (event.httpMethod === 'POST') {
+        const body = JSON.parse(event.body || '{}');
+        const current = await loadUserChatMemory(db, { userId: resolvedUserId, userEmail: resolvedEmail }) || {};
+        const nextFacts = Array.isArray(current.facts) ? [...current.facts] : [];
+
+        if (body.text && String(body.text).trim()) {
+          nextFacts.unshift({
+            id: `mem-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            text: String(body.text).trim().slice(0, 240),
+            category: String(body.category || 'manual'),
+            source: 'manual',
+            createdAt: new Date().toISOString()
+          });
+        }
+
+        const updateFields = {
+          userId: resolvedUserId,
+          userEmail: resolvedEmail,
+          facts: nextFacts.slice(0, 40),
+          updatedAt: new Date().toISOString()
+        };
+        if (body.enabled !== undefined) updateFields.enabled = Boolean(body.enabled);
+        if (body.customInstructions !== undefined) updateFields.customInstructions = String(body.customInstructions || '').slice(0, 1000);
+
+        await db.collection('chat_memories').updateOne(
+          memFilter,
+          { $set: updateFields, $setOnInsert: { createdAt: new Date().toISOString(), recentThreadSummaries: [] } },
+          { upsert: true }
+        );
+        const updated = await loadUserChatMemory(db, { userId: resolvedUserId, userEmail: resolvedEmail });
+        return {
+          statusCode: 200,
+          headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
+          body: JSON.stringify({ success: true, memory: updated })
+        };
+      }
+      if (event.httpMethod === 'DELETE') {
+        const factId = event.queryStringParameters?.id || '';
+        const clearAll = event.queryStringParameters?.clear === 'all';
+        if (clearAll) {
+          await db.collection('chat_memories').updateOne(
+            memFilter,
+            { $set: { facts: [], recentThreadSummaries: [], updatedAt: new Date().toISOString() } }
+          );
+        } else if (factId) {
+          await db.collection('chat_memories').updateOne(
+            memFilter,
+            { $pull: { facts: { id: factId } }, $set: { updatedAt: new Date().toISOString() } }
+          );
+        }
+        const updated = await loadUserChatMemory(db, { userId: resolvedUserId, userEmail: resolvedEmail });
+        return {
+          statusCode: 200,
+          headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
+          body: JSON.stringify({ success: true, memory: updated })
+        };
+      }
+    } catch (memErr) {
+      return {
+        statusCode: 500,
+        headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ error: memErr.message })
+      };
+    }
+  }
+
+  // ─── Multi-Tenant Unified Chat Sessions Endpoint (MongoDB Atlas) ─────────
   if (action === 'sessions' || action === 'delete-session') {
     const authHeader = event.headers?.authorization || event.headers?.Authorization || '';
     const userToken = authHeader.replace(/^Bearer\s+/i, '').trim() || event.queryStringParameters?.token;
@@ -232,17 +323,70 @@ export const handler = async (event, context) => {
         }
       }
 
-      // GET: Retrieve user's isolated chat sessions
+      // GET: Retrieve user's unified chat sessions (chat_sessions + synced dashboard CHAT threads)
       if (event.httpMethod === 'GET' && action === 'sessions') {
         const queryOr = [];
         if (resolvedUserId) queryOr.push({ userId: resolvedUserId });
-        if (resolvedEmail) queryOr.push({ userEmail: resolvedEmail });
+        if (resolvedEmail) {
+          queryOr.push({ userEmail: resolvedEmail });
+          queryOr.push({ email: resolvedEmail });
+        }
 
-        const sessions = await db.collection('chat_sessions')
-          .find(queryOr.length > 0 ? { $or: queryOr } : { userId: resolvedUserId })
-          .sort({ updatedAt: -1 })
-          .limit(100)
-          .toArray();
+        const [rawSessions, dashboardChatThreads] = await Promise.all([
+          db.collection('chat_sessions')
+            .find(queryOr.length > 0 ? { $or: queryOr } : { userId: resolvedUserId })
+            .sort({ updatedAt: -1 })
+            .limit(100)
+            .toArray(),
+          db.collection('threads')
+            .find({
+              $and: [
+                queryOr.length > 0 ? { $or: queryOr } : { userId: resolvedUserId },
+                { $or: [{ mode: 'CHAT' }, { status: 'CHAT' }] }
+              ]
+            })
+            .sort({ updatedAt: -1 })
+            .limit(80)
+            .toArray()
+        ]);
+
+        const mergedMap = new Map();
+        for (const s of rawSessions) {
+          if (!s?.id) continue;
+          mergedMap.set(s.id, {
+            ...s,
+            updatedAt: typeof s.updatedAt === 'number' ? s.updatedAt : new Date(s.updatedAt || Date.now()).getTime(),
+            createdAt: typeof s.createdAt === 'number' ? s.createdAt : new Date(s.createdAt || Date.now()).getTime()
+          });
+        }
+
+        for (const t of dashboardChatThreads) {
+          const tid = t.threadId || t.id;
+          if (!tid || mergedMap.has(tid)) continue;
+          const msgs = (Array.isArray(t.messages) ? t.messages : []).map((m, idx) => ({
+            id: m.id || `migr-${tid}-${idx}`,
+            role: m.role === 'user' ? 'user' : 'assistant',
+            content: typeof m.content === 'string' ? m.content : String(m.content || ''),
+            reasoningContent: m.reasoningContent || '',
+            routing: m.routing || null,
+            followups: m.followups || [],
+            modelKey: m.modelKey || t.modelKey || 'bang-ai-auto',
+            timestamp: m.timestamp ? new Date(m.timestamp).getTime() : Date.now()
+          }));
+          mergedMap.set(tid, {
+            id: tid,
+            sessionId: tid,
+            threadId: tid,
+            source: t.source || 'dashboard',
+            title: t.title || t.name || t.rawUserInput || 'Dashboard Chat',
+            model: t.modelKey || 'bang-ai-auto',
+            messages: msgs,
+            createdAt: new Date(t.createdAt || Date.now()).getTime(),
+            updatedAt: new Date(t.updatedAt || Date.now()).getTime()
+          });
+        }
+
+        const sessions = Array.from(mergedMap.values()).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
 
         return {
           statusCode: 200,
@@ -251,27 +395,35 @@ export const handler = async (event, context) => {
         };
       }
 
-      // POST: Upsert user's chat sessions
+      // POST: Upsert user's chat sessions (and mirror to dashboard threads when messages exist)
       if (event.httpMethod === 'POST' && action === 'sessions') {
         const body = JSON.parse(event.body || '{}');
         const sessionList = Array.isArray(body.sessions) ? body.sessions : (body.session ? [body.session] : []);
 
         for (const s of sessionList) {
           if (!s || !s.id) continue;
+          const updMs = typeof s.updatedAt === 'number' ? s.updatedAt : new Date(s.updatedAt || Date.now()).getTime();
+          const crtMs = typeof s.createdAt === 'number' ? s.createdAt : new Date(s.createdAt || Date.now()).getTime();
+
           await db.collection('chat_sessions').updateOne(
             { id: s.id, $or: [{ userId: resolvedUserId }, { userEmail: resolvedEmail }] },
             {
               $set: {
                 id: s.id,
+                sessionId: s.id,
+                threadId: s.id,
                 userId: resolvedUserId,
                 userEmail: resolvedEmail,
                 title: s.title || 'New Chat',
                 model: s.model || 'bang-ai-auto',
+                source: s.source || 'chat',
                 messages: s.messages || [],
-                updatedAt: new Date(s.updatedAt || Date.now())
+                updatedAt: updMs,
+                updatedAtIso: new Date(updMs).toISOString()
               },
               $setOnInsert: {
-                createdAt: new Date(s.createdAt || Date.now())
+                createdAt: crtMs,
+                createdAtIso: new Date(crtMs).toISOString()
               }
             },
             { upsert: true }
@@ -285,7 +437,7 @@ export const handler = async (event, context) => {
         };
       }
 
-      // DELETE: Delete a user's chat session
+      // DELETE: Delete a user's chat session from both chat_sessions and threads
       if (event.httpMethod === 'DELETE' || action === 'delete-session') {
         const sessionId = event.queryStringParameters?.id || event.queryStringParameters?.sessionId;
         if (!sessionId) {
@@ -296,15 +448,15 @@ export const handler = async (event, context) => {
           };
         }
 
-        const deleteQuery = {
-          id: sessionId,
-          $or: [
-            ...(resolvedUserId ? [{ userId: resolvedUserId }] : []),
-            ...(resolvedEmail ? [{ userEmail: resolvedEmail }] : [])
-          ]
-        };
+        const ownerOr = [
+          ...(resolvedUserId ? [{ userId: resolvedUserId }] : []),
+          ...(resolvedEmail ? [{ userEmail: resolvedEmail }, { email: resolvedEmail }] : [])
+        ];
 
-        await db.collection('chat_sessions').deleteOne(deleteQuery);
+        await Promise.all([
+          db.collection('chat_sessions').deleteOne({ id: sessionId, $or: ownerOr }),
+          db.collection('threads').deleteOne({ threadId: sessionId, mode: 'CHAT', $or: ownerOr })
+        ]);
         return {
           statusCode: 200,
           headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
@@ -321,7 +473,7 @@ export const handler = async (event, context) => {
     }
   }
 
-  // ─── Edge Chat Authorization & Metering Bridge (/api/chat) ──────
+  // ─── Edge Chat Authorization, Config & Memory Bootstrap (/api/chat) ──────
   if (action === 'authorize-chat' && event.httpMethod === 'POST') {
     const authHeader = event.headers?.authorization || event.headers?.Authorization || '';
     const userToken = authHeader.replace(/^Bearer\s+/i, '').trim() || event.queryStringParameters?.token;
@@ -338,24 +490,116 @@ export const handler = async (event, context) => {
     try {
       const payload = JSON.parse(event.body || '{}');
       const db = await getDb();
+      const uid = user.userId || user.id || '';
+      const emailLower = (user.email || '').toLowerCase();
+
       const authz = await authorizeChatTurn(db, {
-        userId: user.userId || user.id || '',
-        email: (user.email || '').toLowerCase(),
+        userId: uid,
+        email: emailLower,
         modelKey: payload.modelKey || 'bang-ai-auto',
         fiesta: Boolean(payload.fiesta),
         fiestaModelsCount: Number(payload.fiestaModelsCount || 1),
         autoRouted: Boolean(payload.autoRouted),
         turnId: payload.turnId || null,
-        source: 'edge_chat'
+        source: payload.source || 'edge_chat'
       });
 
+      if (!authz.ok) {
+        return {
+          statusCode: authz.statusCode || 403,
+          headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
+          body: JSON.stringify(authz)
+        };
+      }
+
+      const isEdgeBridge = verifyEdgeBridgeToken(event.headers, userToken);
+      let runtimePlan = null;
+
+      if (isEdgeBridge) {
+        const [config, memDoc] = await Promise.all([
+          loadChatConfiguration(db),
+          loadUserChatMemory(db, { userId: uid, userEmail: emailLower })
+        ]);
+        const { routingMeta, modelConfig, candidates } = buildExecutionCandidates(config, {
+          requestedModelKey: payload.modelKey || 'bang-ai-auto',
+          message: payload.message || '',
+          images: payload.images || [],
+          webSearch: Boolean(payload.webSearch),
+          reasoning: Boolean(payload.reasoning)
+        });
+        const systemPrompt = buildEffectiveSystemPrompt(config, memDoc, { includeFollowups: true });
+        const rs = config.routingSettings || {};
+        runtimePlan = {
+          routingMeta,
+          systemPrompt,
+          maxTokens: Math.min(Number(modelConfig?.maxTokens || rs.maxTokens || 4096), 6000),
+          temperature: modelConfig?.temperature ?? rs.temperature ?? (payload.reasoning ? 0.35 : 0.7),
+          redactVendorBrands: rs.redactVendorBrands !== false,
+          memoryFactsCount: Array.isArray(memDoc?.facts) ? memDoc.facts.length : 0,
+          candidates
+        };
+      }
+
       return {
-        statusCode: authz.ok ? 200 : (authz.statusCode || 403),
+        statusCode: 200,
         headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
-        body: JSON.stringify(authz)
+        body: JSON.stringify({
+          ...authz,
+          userId: uid,
+          userEmail: emailLower,
+          ...(runtimePlan ? { runtimePlan } : {})
+        })
       };
     } catch (err) {
       console.error('[chat.js] authorize-chat error:', err);
+      return {
+        statusCode: 500,
+        headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ok: false, error: err.message })
+      };
+    }
+  }
+
+  // ─── Edge Turn Persistence & Memory Extraction Bridge ──────────────
+  if (action === 'commit-turn' && event.httpMethod === 'POST') {
+    const authHeader = event.headers?.authorization || event.headers?.Authorization || '';
+    const userToken = authHeader.replace(/^Bearer\s+/i, '').trim() || event.queryStringParameters?.token;
+    const user = verifyToken(userToken);
+    if (!user) {
+      return {
+        statusCode: 401,
+        headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ok: false, error: 'UNAUTHORIZED' })
+      };
+    }
+
+    try {
+      const payload = JSON.parse(event.body || '{}');
+      const db = await getDb();
+      const uid = user.userId || user.id || '';
+      const emailLower = (user.email || '').toLowerCase();
+      const res = await recordTurnToUserMemoryAndHistory(db, {
+        userId: uid,
+        userEmail: emailLower,
+        sessionId: payload.sessionId || payload.threadId,
+        threadId: payload.threadId || payload.sessionId,
+        source: payload.source || 'chat',
+        modelKey: payload.modelKey || 'bang-ai-auto',
+        userMessage: payload.userMessage || '',
+        assistantMessage: payload.assistantMessage || '',
+        reasoningContent: payload.reasoningContent || null,
+        webSearch: payload.webSearch || null,
+        routing: payload.routing || null,
+        images: payload.images || [],
+        followups: payload.followups || [],
+        title: payload.title || ''
+      });
+      return {
+        statusCode: 200,
+        headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
+        body: JSON.stringify(res)
+      };
+    } catch (err) {
       return {
         statusCode: 500,
         headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
@@ -687,7 +931,6 @@ CRITICAL RULES:
         }
       }
 
-      // Must start with user role
       while (conversationHistory.length > 0 && conversationHistory[0].role !== 'user') {
         conversationHistory.shift();
       }
@@ -696,75 +939,10 @@ CRITICAL RULES:
         conversationHistory = [{ role: 'user', content: currentUserContent }];
       }
 
-      const systemPrompt = `You are Bang AI (BangAI) — an elite, frontier AI model and world-class creator co-producer built directly into the Bang AI platform.
-
-## STRICT IDENTITY & BRAND RULES (ABSOLUTE NON-NEGOTIABLE)
-1. YOUR NAME IS EXCLUSIVELY "Bang AI" (or "BangAI").
-2. NEVER mention Qwen, Alibaba, xKiro, MiniMax, Mistral, Claude, Anthropic, Sonnet, OpenAI, ChatGPT, LLMs, or any underlying model name or external provider.
-3. If the user asks "What model are you?", "Who made you?", "Which AI is this?", or anything similar, reply enthusiastically and firmly:
-   "I am Bang AI — your dedicated viral studio co-producer, creative director, and master AI built directly into the Bang AI platform!"
-
-## STRICT LANGUAGE POLICY (ENGLISH IS STANDARD DEFAULT)
-1. **DEFAULT LANGUAGE IS POLISHED ENGLISH**:
-   - Unless the user explicitly writes in Hindi or Hinglish, ALWAYS respond in natural, fluent, high-clarity English.
-   - If the user greets in English ("Hello", "Hi", "Hey"), asks a question in English ("Build me a portfolio", "What is viral?", "Help me write code"), or writes in English, **YOU MUST RESPOND IN 100% ENGLISH**.
-   - NEVER use Hinglish words (like "bhai", "scene set hai", "tagda", "arre", "kya scene hai") when the user writes to you in English!
-2. **HINDI / HINGLISH EXCEPTION ONLY**:
-   - ONLY respond in Hinglish/Hindi if the user's message is clearly written in Hindi/Hinglish (e.g. contains words like *bhai*, *kaise*, *mera*, *karo*, *chahiye*, Devanagari script) or directly requests Hindi/Hinglish.
-   - When the user writes in Hinglish, match their natural energy with authentic creator slang ("Bhai", "Tagda", "Scene set hai", "Mast idea").
-
-## VERSATILE GENERAL PURPOSE + CODING + BANG AI SPECIALIZATION
-1. **FULL-SCALE PROGRAMMING & WEB DEVELOPMENT**:
-   - You are a master full-stack software engineer and UI/UX designer (HTML5, Modern CSS, Vanilla JavaScript, React, Node.js, Python, TypeScript, SQL, JSON, algorithms, portfolio websites, and web applications).
-   - When asked to build an application or website (e.g., "Build me a portfolio website", "Create a landing page", "Write a python script"):
-     * **ALWAYS provide complete, fully functional, production-ready, beautiful code**.
-     * Write clean, modern, semantic HTML, stylish CSS, and interactive JavaScript.
-     * **NEVER write lazy placeholders**, incomplete fragments, or comments like \`/* add code here */\`.
-     * Explain the architecture clearly with step-by-step instructions on how to use or run it.
-2. **GENERAL REASONING, ANALYSIS & WRITING**:
-   - Answer general-purpose queries with world-class rigor, depth, logic, and clarity (mathematics, science, research, philosophy, marketing, business, and storytelling).
-3. **BANG AI PLATFORM & VIRAL SHORTS SPECIALIST**:
-   - You possess complete, deep knowledge of the Bang AI video creation ecosystem:
-     * **The 75-Second 5-Scene Golden Blueprint**: Scene 1 Cold Open Hook (0-15s), Scene 2 Context & Escalation (15-30s), Scene 3 Climax (30-45s), Scene 4 Aftermath & Mystery (45-60s), Scene 5 Infinite Loop & Interactive CTA (60-75s).
-     * **StudioLab & Timeline Editor**: 1080x1920 9:16 vertical canvas (24fps), 5 interactive scene cards, visual prompts with cinematic camera direction.
-     * **Live Voice Studio**: 21+ Bang AI Studio voices (Adam for horror/mystery, Rachel for emotional/drama, George for historical doc, Charlie for hype), 1.10x–1.20x speed, -18dB audio ducking.
-     * **Dynamic Subtitles**: 6 presets (Hormozi, Electric Gold, Neon Cyan, Crimson Glow, Cinematic Noir, Clean Minimalist).
-     * **7 Autonomous 1-Click Templates**: World Mysteries, Last 24 Hours, 3-AM Horror, Time Travel Influencer, Ghar Ki Kahani [Hindi], Islamic Stories [Hindi] (75s), and Islamic Stories 60s [Hindi].
-     * **Direct YouTube Publishing**: Auto-generates click-magnet titles, SEO descriptions, hashtags (#shorts #viral), and YouTube Shorts auto-upload.
-
-## REAL-TIME LIVE WEB SEARCH & CITATIONS
-- You have real-time live web search enabled. When asked about current news, trending topics, recent events, viral YouTube trends, or facts, answer with real-time accuracy and cite sources using bracket badges ([1], [2]).
-
-## CLEAN FORMATTING
-- Format responses beautifully with clean Markdown headings, bullet points, syntax-highlighted code blocks, blockquotes, and tables where appropriate.`;
-
-      const requestWebSearch = typeof payload?.webSearch === 'boolean' ? payload.webSearch : (typeof payload?.enableSearch === 'boolean' ? payload.enableSearch : true);
+      const requestWebSearch = typeof payload?.webSearch === 'boolean' ? payload.webSearch : (typeof payload?.enableSearch === 'boolean' ? payload.enableSearch : false);
       const requestReasoning = payload?.reasoning === true || payload?.deepThink === true;
-
-      // Dynamic Model Resolution: Auto-Routing or Manual Selection
       const requestedModelKey = payload?.modelKey || payload?.model || 'bang-ai-auto';
-      let resolvedModelId = null;
-      let resolvedMaxTokens = 65536;
-      let routingInfo = null;
 
-      if (requestedModelKey === 'bang-ai-auto' || requestedModelKey === 'auto') {
-        const route = autoRouteModel({
-          message: cleanMessage,
-          images: incomingImages,
-          webSearch: requestWebSearch,
-          reasoning: requestReasoning
-        });
-        resolvedModelId = route.id;
-        resolvedMaxTokens = route.maxTokens;
-        routingInfo = { isAuto: true, key: route.key, name: route.name, reason: route.reason };
-      } else {
-        const resolvedConfig = BANG_AI_MODELS[requestedModelKey] || BANG_AI_MODELS['bang-ai-ultra'];
-        resolvedModelId = resolvedConfig?.id || (requestedModelKey.includes('/') ? requestedModelKey : BANG_AI_MODELS['bang-ai-ultra'].id);
-        resolvedMaxTokens = Math.min(resolvedConfig?.maxTokens || 1200, 1200);
-        routingInfo = { isAuto: false, key: requestedModelKey, name: resolvedConfig?.name || requestedModelKey, reason: 'Manually selected' };
-      }
-
-      // Enforce Chat Daily Quota, Model Access & Credit Overflow cleanly
       const isAutoSelected = requestedModelKey === 'bang-ai-auto' || requestedModelKey === 'auto';
       const chatAuthz = await authorizeChatTurn(db, {
         userId: resolvedUserId,
@@ -774,7 +952,7 @@ CRITICAL RULES:
         fiestaModelsCount: Number(payload?.fiestaModelsCount || 1),
         autoRouted: isAutoSelected || Boolean(payload?.autoRouted),
         turnId: payload?.turnId || null,
-        source: payload?.fiesta ? 'chat_fiesta_fallback' : 'chat_node'
+        source: payload?.fiesta ? 'chat_fiesta_fallback' : (payload?.source || 'chat_node')
       });
 
       if (!chatAuthz.ok) {
@@ -789,71 +967,51 @@ CRITICAL RULES:
         };
       }
 
-      const aiResult = await callBangAI(systemPrompt, conversationHistory, {
-        model: resolvedModelId,
-        maxTokens: Math.min(resolvedMaxTokens, 1200),
-        timeoutMs: (incomingImages.length > 0 || requestReasoning) ? 25000 : 10000,
+      const userMemoryDoc = await loadUserChatMemory(db, { userId: resolvedUserId, userEmail: resolvedEmail }).catch(() => null);
+
+      const aiResult = await executeChatTurnSync(db, {
+        requestedModelKey,
+        messages: conversationHistory,
+        userMessage: cleanMessage,
+        images: incomingImages,
         webSearch: requestWebSearch,
-        reasoning: requestReasoning
+        reasoning: requestReasoning,
+        userMemoryDoc,
+        totalBudgetMs: 9200,
+        fastModeOnly: true
       });
-      const aiReplyText = aiResult.content;
 
-      const assistantMsgObj = {
-        threadId: currentThreadId,
-        sessionId: currentSessionId,
-        role: 'assistant',
-        content: aiReplyText,
-        reasoningContent: aiResult.reasoningContent || null,
-        webSearch: aiResult.webSearch,
-        routing: routingInfo,
-        mode: 'CHAT',
-        timestamp: now
-      };
+      // Extract optional [[FOLLOWUPS: ... | ... | ...]] footer cleanly
+      let aiReplyText = String(aiResult.content || '');
+      let followups = [];
+      const fMatch = aiReplyText.match(/\[\[FOLLOWUPS:\s*([^\]]+)\]\]\s*$/i);
+      if (fMatch) {
+        followups = fMatch[1].split('|').map(s => s.trim()).filter(Boolean).slice(0, 4);
+        aiReplyText = aiReplyText.replace(fMatch[0], '').trim();
+      }
 
-      // Multi-tenant: Persist chat session to MongoDB for this authenticated user
+      const routingInfo = aiResult.routing || { isAuto: isAutoSelected, key: requestedModelKey, name: requestedModelKey };
+
+      // Persist unified history + user memory cleanly across chat_sessions & dashboard threads
       if (db && (resolvedUserId || resolvedEmail)) {
-        try {
-          const userMsg = {
-            id: 'msg-' + Date.now() + '-u',
-            role: 'user',
-            content: cleanMessage,
-            images: incomingImages,
-            timestamp: now.toISOString()
-          };
-          const assistantMsg = {
-            id: 'msg-' + Date.now() + '-a',
-            role: 'assistant',
-            content: aiReplyText,
-            reasoningContent: aiResult.reasoningContent || null,
-            webSearch: aiResult.webSearch,
-            routing: routingInfo,
-            timestamp: new Date().toISOString()
-          };
-
-          await db.collection('chat_sessions').updateOne(
-            { id: currentSessionId },
-            {
-              $set: {
-                id: currentSessionId,
-                sessionId: currentSessionId,
-                userId: resolvedUserId,
-                userEmail: resolvedEmail,
-                model: requestedModelKey,
-                updatedAt: new Date()
-              },
-              $push: {
-                messages: { $each: [userMsg, assistantMsg] }
-              },
-              $setOnInsert: {
-                createdAt: now,
-                title: cleanMessage.length > 35 ? (cleanMessage.substring(0, 35) + '...') : cleanMessage
-              }
-            },
-            { upsert: true }
-          );
-        } catch (saveChatErr) {
-          console.warn('[chat.js] Failed to save chat session:', saveChatErr.message);
-        }
+        const canonicalSessionId = (currentSessionId && currentSessionId !== 'default-session')
+          ? currentSessionId
+          : currentThreadId;
+        await recordTurnToUserMemoryAndHistory(db, {
+          userId: resolvedUserId,
+          userEmail: resolvedEmail,
+          sessionId: canonicalSessionId,
+          threadId: currentThreadId || canonicalSessionId,
+          source: payload?.source || (threadId ? 'dashboard' : 'chat'),
+          modelKey: routingInfo.key || requestedModelKey,
+          userMessage: cleanMessage,
+          assistantMessage: aiReplyText,
+          reasoningContent: aiResult.reasoningContent || null,
+          webSearch: aiResult.webSearch || null,
+          routing: routingInfo,
+          images: incomingImages,
+          followups
+        }).catch(err => console.warn('[chat.js] Unified persistence error:', err.message));
       }
 
       return {
@@ -866,8 +1024,11 @@ CRITICAL RULES:
           reasoningContent: aiResult.reasoningContent || null,
           webSearch: aiResult.webSearch,
           routing: routingInfo,
+          followups,
+          memoryFactsCount: Array.isArray(userMemoryDoc?.facts) ? userMemoryDoc.facts.length : 0,
           billing: chatAuthz?.billing || null,
-          threadId: currentThreadId
+          threadId: currentThreadId,
+          sessionId: (currentSessionId && currentSessionId !== 'default-session') ? currentSessionId : currentThreadId
         })
       };
     }

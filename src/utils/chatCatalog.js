@@ -1,0 +1,330 @@
+// Shared Bang AI Chat Catalog, SSE Stream Engine & Followup Extractor
+// Used identically by Standalone ChatPage (#/chat) and Dashboard Chat Mode (#/dashboard)
+
+export const DEFAULT_BANG_AI_MODELS = [
+  {
+    key: 'bang-ai-auto',
+    name: 'Bang AI 5.0 Auto',
+    shortName: '5.0 Auto',
+    tag: 'Auto • Smart Router',
+    badge: 'AUTO',
+    badgeColor: 'linear-gradient(135deg, #10b981, #06b6d4)',
+    desc: 'Smart router picks the fastest or deepest engine dynamically per prompt.',
+    tier: 'free',
+    maxTokens: 4096
+  },
+  {
+    key: 'bang-ai-apex',
+    name: 'Bang AI 5.0 Apex',
+    shortName: '5.0 Apex',
+    tag: 'Frontier • Deep Intelligence',
+    badge: 'APEX',
+    badgeColor: 'linear-gradient(135deg, #f97316, #ec4899)',
+    desc: 'Frontier flagship for complex architecture, long-form strategy, and maximum depth.',
+    tier: 'pro',
+    maxTokens: 6000
+  },
+  {
+    key: 'bang-ai-ultra',
+    name: 'Bang AI 5.0 Ultra',
+    shortName: '5.0 Ultra',
+    tag: '1M Context • Flagship',
+    badge: 'ULTRA',
+    badgeColor: 'linear-gradient(135deg, #6366f1, #8b5cf6)',
+    desc: 'High-speed flagship with 1M context, rich writing, and coding mastery.',
+    tier: 'free',
+    maxTokens: 4096
+  },
+  {
+    key: 'bang-ai-thinking',
+    name: 'Bang AI 5.0 Thinking',
+    shortName: '5.0 Thinking',
+    tag: 'Chain-of-Thought • Logic',
+    badge: 'THINKING',
+    badgeColor: 'linear-gradient(135deg, #a855f7, #ec4899)',
+    desc: 'Deliberate step-by-step reasoning engine for math, logic proofs & deep audits.',
+    tier: 'pro',
+    maxTokens: 4096
+  },
+  {
+    key: 'bang-ai-search',
+    name: 'Bang AI 5.0 Search',
+    shortName: '5.0 Search',
+    tag: 'Live Web • Real-Time Citations',
+    badge: 'LIVE WEB',
+    badgeColor: 'linear-gradient(135deg, #0284c7, #38bdf8)',
+    desc: 'Real-time live web browsing, breaking news & viral trend analysis.',
+    tier: 'free',
+    maxTokens: 3500
+  },
+  {
+    key: 'bang-ai-flash',
+    name: 'Bang AI 5.0 Flash',
+    shortName: '5.0 Flash',
+    tag: 'Instant • Sub-1s Speed',
+    badge: 'FASTEST',
+    badgeColor: 'linear-gradient(135deg, #f59e0b, #ef4444)',
+    desc: 'Sub-second generation for instant hooks, brainstorming & rapid drafts.',
+    tier: 'free',
+    maxTokens: 2048
+  },
+  {
+    key: 'bang-ai-coder',
+    name: 'Bang AI 5.0 Coder',
+    shortName: '5.0 Coder',
+    tag: 'Full Apps • Code & Canvas',
+    badge: 'CODER',
+    badgeColor: 'linear-gradient(135deg, #059669, #10b981)',
+    desc: 'Complete apps, interactive websites, n8n workflows & clean code.',
+    tier: 'pro',
+    maxTokens: 6000
+  },
+  {
+    key: 'bang-ai-vision',
+    name: 'Bang AI 5.0 Vision',
+    shortName: '5.0 Vision',
+    tag: 'Vision • Multimodal',
+    badge: 'VISION',
+    badgeColor: 'linear-gradient(135deg, #3b82f6, #6366f1)',
+    desc: 'Analyze images, screenshots, thumbnails & visual compositions.',
+    tier: 'pro',
+    maxTokens: 2048
+  }
+];
+
+let cachedPublicModels = null;
+let cachedPublicModelsAt = 0;
+
+export async function fetchPublicChatModels() {
+  if (cachedPublicModels && Date.now() - cachedPublicModelsAt < 30000) {
+    return cachedPublicModels;
+  }
+  try {
+    const res = await fetch('/.netlify/functions/chat?action=models');
+    if (res.ok) {
+      const data = await res.json();
+      if (data.success && Array.isArray(data.models) && data.models.length > 0) {
+        cachedPublicModels = data.models;
+        cachedPublicModelsAt = Date.now();
+        return cachedPublicModels;
+      }
+    }
+  } catch (e) {}
+  return DEFAULT_BANG_AI_MODELS;
+}
+
+export function stripFollowupFooter(text = '') {
+  if (!text || typeof text !== 'string') return { cleanText: '', followups: [] };
+  const completeMatch = text.match(/\[\[FOLLOWUPS:\s*([^\]]+)\]\]\s*$/i);
+  if (completeMatch) {
+    const followups = completeMatch[1]
+      .split('|')
+      .map(s => s.trim())
+      .filter(Boolean)
+      .slice(0, 4);
+    return {
+      cleanText: text.replace(completeMatch[0], '').trimEnd(),
+      followups
+    };
+  }
+  // Hide incomplete trailing tag while streaming tokens
+  const partialIdx = text.lastIndexOf('[[FOLLOWUPS');
+  if (partialIdx >= 0 && text.length - partialIdx < 240) {
+    return {
+      cleanText: text.slice(0, partialIdx).trimEnd(),
+      followups: []
+    };
+  }
+  return { cleanText: text, followups: [] };
+}
+
+/**
+ * Unified Bang AI Streaming Chat Runner (used by ChatPage & Dashboard /chat)
+ */
+export async function executeBangAIChatStream({
+  token,
+  payload,
+  stopRef = null,
+  onRouting = null,
+  onBilling = null,
+  onToken = null,
+  onDone = null
+}) {
+  const startTime = Date.now();
+  let streamSucceeded = false;
+  let fullText = '';
+  let actualReasoning = '';
+  let routingMeta = null;
+  let webSearchMeta = null;
+  let followups = [];
+  let sessionIdOut = payload?.sessionId || payload?.threadId || '';
+
+  // 1. Primary path: Global Edge Function SSE Stream (/api/chat)
+  try {
+    const streamRes = await fetch('/api/chat', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {})
+      },
+      body: JSON.stringify(payload)
+    });
+
+    if (!streamRes.ok && [400, 401, 402, 403, 429].includes(streamRes.status)) {
+      const errData = await streamRes.json().catch(() => ({}));
+      const authErr = new Error(errData.message || errData.error || `Request blocked (HTTP ${streamRes.status})`);
+      authErr.isAuthOrBillingBlock = true;
+      throw authErr;
+    }
+
+    if (streamRes.ok && streamRes.body) {
+      const routingHeader = streamRes.headers.get('x-bangai-routing');
+      if (routingHeader) {
+        try {
+          routingMeta = JSON.parse(decodeURIComponent(routingHeader));
+          if (typeof onRouting === 'function') onRouting(routingMeta);
+        } catch (e) {}
+      }
+      const billingHeader = streamRes.headers.get('x-bangai-billing');
+      if (billingHeader && typeof onBilling === 'function') {
+        try { onBilling(JSON.parse(decodeURIComponent(billingHeader))); } catch (e) {}
+      }
+      const sessHeader = streamRes.headers.get('x-bangai-session');
+      if (sessHeader) {
+        try { sessionIdOut = decodeURIComponent(sessHeader); } catch (e) {}
+      }
+
+      const reader = streamRes.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let streamErrMessage = null;
+
+      while (true) {
+        if (stopRef?.current) {
+          await reader.cancel().catch(() => {});
+          break;
+        }
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed || trimmed.startsWith(':') || trimmed === 'data: [DONE]') continue;
+          if (!trimmed.startsWith('data: ')) continue;
+
+          try {
+            const json = JSON.parse(trimmed.slice(6));
+            if (json.error?.message) {
+              streamErrMessage = json.error.message;
+              continue;
+            }
+            if (json.bangai_done) {
+              const bd = json.bangai_done;
+              if (bd.cleanContent) fullText = bd.cleanContent;
+              if (Array.isArray(bd.followups)) followups = bd.followups;
+              if (bd.routing) routingMeta = bd.routing;
+              if (bd.webSearch) webSearchMeta = bd.webSearch;
+              if (bd.sessionId) sessionIdOut = bd.sessionId;
+              continue;
+            }
+
+            const delta = json.choices?.[0]?.delta?.content || '';
+            const reasoningDelta = json.choices?.[0]?.delta?.reasoning_content || '';
+            if (reasoningDelta) actualReasoning += reasoningDelta;
+            if (delta) fullText += delta;
+
+            if (delta || reasoningDelta) {
+              streamSucceeded = true;
+              const { cleanText } = stripFollowupFooter(fullText);
+              if (typeof onToken === 'function') {
+                onToken({
+                  content: cleanText,
+                  reasoningContent: actualReasoning,
+                  routing: routingMeta
+                });
+              }
+            }
+          } catch (e) {}
+        }
+      }
+
+      if (streamSucceeded) {
+        const parsedFinal = stripFollowupFooter(fullText);
+        const finalFollowups = followups.length > 0 ? followups : parsedFinal.followups;
+        const result = {
+          content: parsedFinal.cleanText,
+          reasoningContent: actualReasoning,
+          followups: finalFollowups,
+          routing: routingMeta,
+          webSearch: webSearchMeta,
+          sessionId: sessionIdOut,
+          thoughtDuration: `${Math.max(1, Math.round((Date.now() - startTime) / 1000))}s`
+        };
+        if (typeof onDone === 'function') onDone(result);
+        return result;
+      }
+
+      if (streamErrMessage) {
+        console.warn('[chatCatalog] Edge SSE upstream reported error, trying Node fallback:', streamErrMessage);
+      }
+    }
+  } catch (edgeErr) {
+    if (edgeErr?.isAuthOrBillingBlock) throw edgeErr;
+    console.warn('[chatCatalog] Edge stream unavailable, falling back to serverless function:', edgeErr.message);
+  }
+
+  // 2. Resilient Node Serverless Fallback (/.netlify/functions/chat)
+  if (stopRef?.current) {
+    return {
+      content: stripFollowupFooter(fullText).cleanText || 'Generation stopped.',
+      reasoningContent: actualReasoning,
+      followups: [],
+      routing: routingMeta,
+      webSearch: webSearchMeta,
+      sessionId: sessionIdOut,
+      thoughtDuration: `${Math.max(1, Math.round((Date.now() - startTime) / 1000))}s`
+    };
+  }
+
+  const res = await fetch('/.netlify/functions/chat', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {})
+    },
+    body: JSON.stringify(payload)
+  });
+
+  const rawText = await res.text();
+  let data = {};
+  try {
+    data = JSON.parse(rawText);
+  } catch (e) {
+    throw new Error(`Server responded with HTTP ${res.status}. Please retry in a moment.`);
+  }
+
+  if (data?.billing && typeof onBilling === 'function') {
+    onBilling(data.billing);
+  }
+
+  if (!res.ok || data.success === false || data.error) {
+    throw new Error(data.message || data.error || `Server responded with HTTP ${res.status}`);
+  }
+
+  const parsedFallback = stripFollowupFooter(data.message || '');
+  const result = {
+    content: parsedFallback.cleanText || 'No response returned.',
+    reasoningContent: data.reasoningContent || '',
+    followups: Array.isArray(data.followups) && data.followups.length > 0 ? data.followups : parsedFallback.followups,
+    routing: data.routing || routingMeta,
+    webSearch: data.webSearch || null,
+    sessionId: data.sessionId || sessionIdOut,
+    thoughtDuration: `${Math.max(1, Math.round((Date.now() - startTime) / 1000))}s`
+  };
+  if (typeof onDone === 'function') onDone(result);
+  return result;
+}

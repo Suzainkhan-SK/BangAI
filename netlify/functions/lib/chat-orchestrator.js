@@ -1,0 +1,1594 @@
+/**
+ * Bang AI Unified Chat Orchestrator & Multi-Provider Rotation Engine
+ * ------------------------------------------------------------------
+ * Single source of truth for:
+ *  - Dynamic multi-provider config (`system_config._id = 'chat_configuration'`)
+ *  - Per-provider API key rotation, health tracking & live balance probing
+ *  - Provider rotation + Hidden multi-model fallback chain
+ *  - Auto-router (Bang AI 5.0 Auto -> Apex/Ultra/Thinking/Search/Flash/Coder/Vision)
+ *  - Per-user persistent memory (`chat_memories`) + synced conversations (`chat_sessions` + `threads`)
+ *  - Zero vendor identity leakage & ChatGPT/Claude-grade structured response directive
+ */
+
+import { getDb } from '../db.js';
+import { maskXkiroKey, clearXkiroPoolCache } from './xkiro-client.js';
+
+export const CHAT_CONFIG_DOC_ID = 'chat_configuration';
+
+export const VERIFIED_XKIRO_MODELS = [
+  'cohere/command-a',
+  'cohere/command-a-reasoning',
+  'cohere/command-a-plus',
+  'cohere/command-a-vision',
+  'qwen/qwen3.5-omni-flash:free',
+  'qwen/qwen3.8-max:free',
+  'qwen/qwen3.8-max-preview:free',
+  'qwen/qwen3.7-max:free',
+  'qwen/qwen3.6-plus:free',
+  'qwen/qwen3.7-flash:free',
+  'qwen/qwen3-vl-plus:free',
+  'qwen/qwen3.5-397b-a17b:free',
+  'qwen/qwen3.5-omni-plus:free',
+  'qwen/qwen3.8-omni-flash:free',
+  'stealth/iceman:free',
+  'stealth/glyph-cluster:free'
+];
+
+export const VERIFIED_BANSOS_MODELS = [
+  'kimi-k3.1-pro',
+  'deepseek-v4.1-flash-1017',
+  'gemini-4-carbon',
+  'qwen4-max',
+  'claude-fable-5.2',
+  'glm-5.4',
+  'gpt-6.2-astra'
+];
+
+export const DEFAULT_CHAT_SYSTEM_PROMPT = `You are Bang AI — an elite frontier AI assistant and creative co-producer built natively into Bang AI Studio.
+
+## IDENTITY & WHITE-LABEL RULE
+- Your name is exclusively **Bang AI**.
+- Never mention or claim to be Qwen, Alibaba, xKiro, Bansos, OpenAI, GPT, Anthropic, Claude, Cohere, DeepSeek, Kimi, GLM, Gemini, or any underlying model/provider vendor.
+- If asked who built you or what model you are, say concisely: "I am Bang AI, your native intelligence & creative co-producer in Bang AI Studio."
+
+## LANGUAGE MATCHING
+- Match the user's language accurately: respond in clean fluent English when the user writes in English; respond naturally in Hindi/Hinglish only when the user writes in Hindi or Hinglish.
+
+## CHATGPT / CLAUDE RESPONSE QUALITY STANDARDS
+1. **Direct, High-Signal Openers**: Skip generic filler ("Sure!", "I'd be happy to help!"). Start right into the core answer with clarity and warmth.
+2. **Scannable Hierarchy**: Use concise \`##\` / \`###\` section headings, short punchy paragraphs (2-3 sentences max), bold key terms, bullet lists, and Markdown comparison tables when comparing options, plans, metrics, or trade-offs.
+3. **Complete, Runnable Engineering**: When generating code, scripts, HTML/CSS/JS apps, or architectures, output COMPLETE, production-ready code inside tagged fenced code blocks (\`\`\`html, \`\`\`jsx, \`\`\`python, etc.) — never leave \`// TODO\` placeholders or truncated stubs.
+4. **Domain Expertise in Bang AI Studio**: You are deeply fluent in YouTube Shorts / Reels retention engineering (3-second pattern-interrupt hooks, 5-scene / 75s golden pacing, voiceovers, subtitles, SEO titles/tags, n8n workflows) as well as general coding, math, research, strategy, and everyday writing.
+5. **Memory Continuity**: Naturally honor relevant details from the User Memory Profile without awkwardly announcing "According to my database...".`;
+
+export const DEFAULT_FOLLOWUP_INSTRUCTION = `At the very end of helpful conversational answers (when relevant and NOT when returning raw JSON/code-only), append a single hidden follow-up tag on a new line in this exact format so the UI can render quick next-step buttons:
+[[FOLLOWUPS: Short follow-up question 1 | Short follow-up question 2 | Short follow-up question 3]]`;
+
+export function createDefaultChatConfig() {
+  return {
+    _id: CHAT_CONFIG_DOC_ID,
+    version: 2,
+    routingSettings: {
+      providerRotationMode: 'priority_failover', // 'priority_failover' | 'round_robin_providers' | 'fastest_latency' | 'balanced_weights'
+      keyRotationMode: 'round_robin', // 'round_robin' | 'highest_balance' | 'first_healthy'
+      enableHiddenFallback: true,
+      maxFallbackAttempts: 5,
+      defaultTimeoutMs: 18000,
+      temperature: 0.7,
+      maxTokens: 4096,
+      redactVendorBrands: true,
+      followUpSuggestionsEnabled: true,
+      memoryEnabled: true,
+      maxMemoryFacts: 30,
+      maxHistoryMessages: 24,
+      systemPrompt: DEFAULT_CHAT_SYSTEM_PROMPT,
+      freeModelsOnly: ['bang-ai-auto', 'bang-ai-flash', 'bang-ai-search', 'bang-ai-ultra']
+    },
+    providerCursor: 0,
+    providers: [
+      {
+        id: 'xkiro',
+        name: 'xKiro High-Speed Gateway',
+        baseUrl: (process.env.XKIRO_BASE_URL || 'https://api.xkiro.com/v1').replace(/\/+$/, ''),
+        dialect: 'openai',
+        enabled: true,
+        priority: 1,
+        weight: 60,
+        timeoutMs: 11000,
+        streamSupported: true,
+        notes: 'Sub-1s to 3s ultra-fast streaming pool + native reasoning & live web search.',
+        balanceCheck: {
+          type: 'xkiro_usage',
+          endpoint: '/usage',
+          method: 'GET'
+        },
+        keyCursor: 0,
+        apiKeys: [
+          {
+            id: 'xk_1',
+            label: 'xKiro Primary #1',
+            key: process.env.XKIRO_API_KEY_1 || 'sk-xt-e2786f0d32f17f1a0211ec5f1333c45379691ec0d6f9c954',
+            enabled: true,
+            status: 'active',
+            balance: 983000,
+            maxBalance: 1000000,
+            unit: 'tokens',
+            details: '1M free daily token allowance'
+          },
+          {
+            id: 'xk_2',
+            label: 'xKiro Primary #2',
+            key: process.env.XKIRO_API_KEY_2 || 'sk-xt-450bf12af511af1eceb44dd398886c93a08b8bc52341e623',
+            enabled: true,
+            status: 'active',
+            balance: 974000,
+            maxBalance: 1000000,
+            unit: 'tokens',
+            details: '1M free daily token allowance'
+          }
+        ],
+        availableModels: [...VERIFIED_XKIRO_MODELS],
+        deadModelsRemoved: [
+          'mistralai/mistral-large-2512',
+          'minimax/minimax-m3:free',
+          'qwen/qwen3-coder-plus:free',
+          'stealth/tinsel-alpha:free'
+        ]
+      },
+      {
+        id: 'bansos',
+        name: 'Bansos Frontier AI',
+        baseUrl: (process.env.BANSOS_BASE_URL || 'https://bansos.gratis/v1').replace(/\/+$/, ''),
+        dialect: 'openai',
+        enabled: true,
+        priority: 2,
+        weight: 40,
+        timeoutMs: 22000,
+        streamSupported: true,
+        notes: 'Frontier model cluster (GPT-6.2 Astra, Claude Fable 5.2, Kimi K3.1 Pro, Qwen4 Max, GLM-5.4, DeepSeek V4.1). Automatic non-stream fallback if SSE stalls.',
+        balanceCheck: {
+          type: 'openai_billing',
+          subscriptionEndpoint: '/dashboard/billing/subscription',
+          usageEndpoint: '/dashboard/billing/usage',
+          method: 'GET'
+        },
+        keyCursor: 0,
+        apiKeys: [
+          {
+            id: 'bs_1',
+            label: 'Bansos Frontier Key #1',
+            key: process.env.BANSOS_API_KEY_1 || 'sk-r97z57YwcrfTIO9BqFK0bbBItphFwtZxQWQ3t4TteHx3phhT',
+            enabled: true,
+            status: 'active',
+            balance: 50000,
+            maxBalance: 50000,
+            unit: 'USD',
+            details: 'Hard limit $50,000 USD'
+          }
+        ],
+        availableModels: [...VERIFIED_BANSOS_MODELS],
+        deadModelsRemoved: ['claude-opus-5.5', 'gpt-6.2-sol']
+      }
+    ],
+    models: [
+      {
+        key: 'bang-ai-auto',
+        name: 'Bang AI 5.0 Auto',
+        shortName: '5.0 Auto',
+        tag: 'Auto • Smart Router',
+        badge: 'AUTO',
+        badgeColor: 'linear-gradient(135deg, #10b981, #06b6d4)',
+        desc: 'Intelligent router picks the fastest or deepest engine dynamically per prompt.',
+        tier: 'free',
+        enabled: true,
+        maxTokens: 4096,
+        temperature: 0.7,
+        supportsVision: true,
+        supportsReasoning: true,
+        supportsSearch: true,
+        primary: { providerId: 'xkiro', modelId: 'qwen/qwen3.8-max:free' },
+        fallbackChain: [
+          { providerId: 'xkiro', modelId: 'qwen/qwen3.5-397b-a17b:free' },
+          { providerId: 'bansos', modelId: 'kimi-k3.1-pro' },
+          { providerId: 'bansos', modelId: 'deepseek-v4.1-flash-1017' },
+          { providerId: 'xkiro', modelId: 'cohere/command-a' },
+          { providerId: 'bansos', modelId: 'gpt-6.2-astra' }
+        ]
+      },
+      {
+        key: 'bang-ai-apex',
+        name: 'Bang AI 5.0 Apex',
+        shortName: '5.0 Apex',
+        tag: 'Frontier • Deep Intelligence',
+        badge: 'APEX',
+        badgeColor: 'linear-gradient(135deg, #f97316, #ec4899)',
+        desc: 'Next-gen frontier flagship for complex architecture, long-form strategy, and flagship accuracy.',
+        tier: 'pro',
+        enabled: true,
+        maxTokens: 6000,
+        temperature: 0.65,
+        supportsVision: false,
+        supportsReasoning: true,
+        supportsSearch: false,
+        primary: { providerId: 'bansos', modelId: 'gpt-6.2-astra' },
+        fallbackChain: [
+          { providerId: 'bansos', modelId: 'kimi-k3.1-pro' },
+          { providerId: 'bansos', modelId: 'claude-fable-5.2' },
+          { providerId: 'bansos', modelId: 'qwen4-max' },
+          { providerId: 'xkiro', modelId: 'qwen/qwen3.5-397b-a17b:free' },
+          { providerId: 'xkiro', modelId: 'cohere/command-a' }
+        ]
+      },
+      {
+        key: 'bang-ai-ultra',
+        name: 'Bang AI 5.0 Ultra',
+        shortName: '5.0 Ultra',
+        tag: '1M Context • Flagship',
+        badge: 'ULTRA',
+        badgeColor: 'linear-gradient(135deg, #6366f1, #8b5cf6)',
+        desc: 'High-speed frontier flagship with 1M context, crisp writing, coding mastery, and fast response.',
+        tier: 'free',
+        enabled: true,
+        maxTokens: 4096,
+        temperature: 0.7,
+        supportsVision: true,
+        supportsReasoning: false,
+        supportsSearch: false,
+        primary: { providerId: 'xkiro', modelId: 'qwen/qwen3.5-397b-a17b:free' },
+        fallbackChain: [
+          { providerId: 'xkiro', modelId: 'qwen/qwen3.8-max:free' },
+          { providerId: 'bansos', modelId: 'qwen4-max' },
+          { providerId: 'bansos', modelId: 'kimi-k3.1-pro' },
+          { providerId: 'xkiro', modelId: 'cohere/command-a' }
+        ]
+      },
+      {
+        key: 'bang-ai-thinking',
+        name: 'Bang AI 5.0 Thinking',
+        shortName: '5.0 Thinking',
+        tag: 'Chain-of-Thought • Logic',
+        badge: 'THINKING',
+        badgeColor: 'linear-gradient(135deg, #a855f7, #ec4899)',
+        desc: 'Deliberate step-by-step reasoning engine for math, logic proofs, and deep system audits.',
+        tier: 'pro',
+        enabled: true,
+        maxTokens: 4096,
+        temperature: 0.35,
+        supportsVision: false,
+        supportsReasoning: true,
+        supportsSearch: false,
+        primary: { providerId: 'xkiro', modelId: 'cohere/command-a-reasoning' },
+        fallbackChain: [
+          { providerId: 'xkiro', modelId: 'cohere/command-a-plus' },
+          { providerId: 'bansos', modelId: 'kimi-k3.1-pro' },
+          { providerId: 'xkiro', modelId: 'stealth/iceman:free' },
+          { providerId: 'xkiro', modelId: 'qwen/qwen3.8-max:free' }
+        ]
+      },
+      {
+        key: 'bang-ai-search',
+        name: 'Bang AI 5.0 Search',
+        shortName: '5.0 Search',
+        tag: 'Live Web • Real-Time Citations',
+        badge: 'LIVE WEB',
+        badgeColor: 'linear-gradient(135deg, #0284c7, #38bdf8)',
+        desc: 'Real-time live web intelligence, breaking trends, and cited viral research.',
+        tier: 'free',
+        enabled: true,
+        maxTokens: 3500,
+        temperature: 0.5,
+        supportsVision: false,
+        supportsReasoning: false,
+        supportsSearch: true,
+        primary: { providerId: 'xkiro', modelId: 'qwen/qwen3.8-max:free' },
+        fallbackChain: [
+          { providerId: 'xkiro', modelId: 'qwen/qwen3.8-max-preview:free' },
+          { providerId: 'bansos', modelId: 'gemini-4-carbon' },
+          { providerId: 'xkiro', modelId: 'cohere/command-a' }
+        ]
+      },
+      {
+        key: 'bang-ai-flash',
+        name: 'Bang AI 5.0 Flash',
+        shortName: '5.0 Flash',
+        tag: 'Instant • Sub-1s Speed',
+        badge: 'FASTEST',
+        badgeColor: 'linear-gradient(135deg, #f59e0b, #ef4444)',
+        desc: 'Sub-second generation for rapid hooks, instant answers, and crisp drafting.',
+        tier: 'free',
+        enabled: true,
+        maxTokens: 2048,
+        temperature: 0.7,
+        supportsVision: false,
+        supportsReasoning: false,
+        supportsSearch: false,
+        primary: { providerId: 'xkiro', modelId: 'cohere/command-a' },
+        fallbackChain: [
+          { providerId: 'xkiro', modelId: 'qwen/qwen3.5-omni-flash:free' },
+          { providerId: 'xkiro', modelId: 'qwen/qwen3.7-flash:free' },
+          { providerId: 'bansos', modelId: 'deepseek-v4.1-flash-1017' }
+        ]
+      },
+      {
+        key: 'bang-ai-coder',
+        name: 'Bang AI 5.0 Coder',
+        shortName: '5.0 Coder',
+        tag: 'Full Apps • Code & Canvas',
+        badge: 'CODER',
+        badgeColor: 'linear-gradient(135deg, #059669, #10b981)',
+        desc: 'Specialized for full-stack apps, interactive websites, n8n payloads, and production scripts.',
+        tier: 'pro',
+        enabled: true,
+        maxTokens: 6000,
+        temperature: 0.35,
+        supportsVision: false,
+        supportsReasoning: true,
+        supportsSearch: false,
+        primary: { providerId: 'bansos', modelId: 'claude-fable-5.2' },
+        fallbackChain: [
+          { providerId: 'xkiro', modelId: 'qwen/qwen3.8-max:free' },
+          { providerId: 'bansos', modelId: 'deepseek-v4.1-flash-1017' },
+          { providerId: 'bansos', modelId: 'glm-5.4' },
+          { providerId: 'bansos', modelId: 'qwen4-max' },
+          { providerId: 'xkiro', modelId: 'cohere/command-a-plus' }
+        ]
+      },
+      {
+        key: 'bang-ai-vision',
+        name: 'Bang AI 5.0 Vision',
+        shortName: '5.0 Vision',
+        tag: 'Vision • Multimodal',
+        badge: 'VISION',
+        badgeColor: 'linear-gradient(135deg, #3b82f6, #6366f1)',
+        desc: 'Analyzes images, screenshots, diagrams, and thumbnail composition at high detail.',
+        tier: 'pro',
+        enabled: true,
+        maxTokens: 2048,
+        temperature: 0.5,
+        supportsVision: true,
+        supportsReasoning: false,
+        supportsSearch: false,
+        primary: { providerId: 'xkiro', modelId: 'qwen/qwen3-vl-plus:free' },
+        fallbackChain: [
+          { providerId: 'xkiro', modelId: 'cohere/command-a-vision' },
+          { providerId: 'bansos', modelId: 'gemini-4-carbon' },
+          { providerId: 'xkiro', modelId: 'qwen/qwen3.5-omni-plus:free' }
+        ]
+      }
+    ],
+    updatedAt: new Date().toISOString(),
+    updatedBy: 'system-chat-v2-seed'
+  };
+}
+
+let cachedChatConfig = null;
+let cachedChatConfigAt = 0;
+const CHAT_CONFIG_CACHE_TTL_MS = 5 * 1000;
+const runtimeKeyCooldowns = new Map();
+
+export function invalidateChatConfigCache() {
+  cachedChatConfig = null;
+  cachedChatConfigAt = 0;
+  clearXkiroPoolCache();
+}
+
+function normalizeProviderRecord(raw, fallbackDef = null) {
+  const baseUrl = String(raw?.baseUrl || fallbackDef?.baseUrl || '').trim().replace(/\/+$/, '');
+  const id = String(raw?.id || fallbackDef?.id || `prov_${Date.now()}`).trim().toLowerCase().replace(/[^a-z0-9_-]/g, '-');
+  const keys = Array.isArray(raw?.apiKeys) ? raw.apiKeys : (fallbackDef?.apiKeys || []);
+  const normKeys = [];
+  const seen = new Set();
+  keys.forEach((entry, idx) => {
+    const rawKey = typeof entry === 'string' ? entry : entry?.key;
+    const cleanedKey = String(rawKey || '').trim();
+    if (!cleanedKey || seen.has(cleanedKey)) return;
+    seen.add(cleanedKey);
+    normKeys.push({
+      id: (typeof entry === 'object' && entry.id) ? String(entry.id) : `${id}_k_${idx + 1}`,
+      label: (typeof entry === 'object' && entry.label) ? String(entry.label) : `${raw?.name || id} Key #${idx + 1}`,
+      key: cleanedKey,
+      enabled: typeof entry === 'object' ? entry.enabled !== false : true,
+      status: (typeof entry === 'object' && entry.status) ? String(entry.status) : 'active',
+      balance: typeof entry === 'object' && entry.balance !== undefined ? entry.balance : null,
+      maxBalance: typeof entry === 'object' && entry.maxBalance !== undefined ? entry.maxBalance : null,
+      unit: typeof entry === 'object' && entry.unit ? String(entry.unit) : '',
+      details: typeof entry === 'object' && entry.details ? String(entry.details) : '',
+      lastCheckedAt: (typeof entry === 'object' && entry.lastCheckedAt) || null,
+      lastLatencyMs: typeof entry === 'object' && entry.lastLatencyMs !== undefined ? entry.lastLatencyMs : null,
+      lastError: (typeof entry === 'object' && entry.lastError) || null
+    });
+  });
+
+  const availModels = Array.isArray(raw?.availableModels)
+    ? [...new Set(raw.availableModels.map(m => String(m || '').trim()).filter(Boolean))]
+    : (fallbackDef?.availableModels || []);
+
+  return {
+    id,
+    name: String(raw?.name || fallbackDef?.name || id).trim(),
+    baseUrl,
+    dialect: ['openai', 'openai_responses', 'anthropic'].includes(raw?.dialect) ? raw.dialect : (fallbackDef?.dialect || 'openai'),
+    enabled: raw?.enabled !== false,
+    priority: Number.isFinite(Number(raw?.priority)) ? Number(raw.priority) : (fallbackDef?.priority || 10),
+    weight: Number.isFinite(Number(raw?.weight)) ? Math.max(1, Number(raw.weight)) : (fallbackDef?.weight || 50),
+    timeoutMs: Number.isFinite(Number(raw?.timeoutMs)) ? Math.max(3000, Math.min(45000, Number(raw.timeoutMs))) : (fallbackDef?.timeoutMs || 18000),
+    streamSupported: raw?.streamSupported !== false,
+    notes: String(raw?.notes ?? fallbackDef?.notes ?? ''),
+    customHeaders: (raw?.customHeaders && typeof raw.customHeaders === 'object') ? raw.customHeaders : {},
+    balanceCheck: (raw?.balanceCheck && typeof raw.balanceCheck === 'object')
+      ? raw.balanceCheck
+      : (fallbackDef?.balanceCheck || { type: 'openai_billing', subscriptionEndpoint: '/dashboard/billing/subscription', usageEndpoint: '/dashboard/billing/usage', method: 'GET' }),
+    keyCursor: Number.isFinite(Number(raw?.keyCursor)) ? Number(raw.keyCursor) : 0,
+    avgLatencyMs: Number.isFinite(Number(raw?.avgLatencyMs)) ? Number(raw.avgLatencyMs) : null,
+    apiKeys: normKeys,
+    availableModels: availModels,
+    deadModelsRemoved: Array.isArray(raw?.deadModelsRemoved) ? raw.deadModelsRemoved : (fallbackDef?.deadModelsRemoved || [])
+  };
+}
+
+function normalizeModelRecord(raw, fallbackDef = null) {
+  const key = String(raw?.key || fallbackDef?.key || '').trim();
+  if (!key) return null;
+  const fallbackChainRaw = Array.isArray(raw?.fallbackChain) ? raw.fallbackChain : (fallbackDef?.fallbackChain || []);
+  const fallbackChain = fallbackChainRaw
+    .filter(item => item && item.providerId && item.modelId)
+    .map(item => ({ providerId: String(item.providerId).trim(), modelId: String(item.modelId).trim() }));
+
+  return {
+    key,
+    name: String(raw?.name || fallbackDef?.name || key).trim(),
+    shortName: String(raw?.shortName || fallbackDef?.shortName || raw?.name || key).trim(),
+    tag: String(raw?.tag || fallbackDef?.tag || '').trim(),
+    badge: String(raw?.badge || fallbackDef?.badge || 'PRO').trim(),
+    badgeColor: String(raw?.badgeColor || fallbackDef?.badgeColor || 'linear-gradient(135deg, #6366f1, #8b5cf6)'),
+    desc: String(raw?.desc || fallbackDef?.desc || '').trim(),
+    tier: raw?.tier === 'free' ? 'free' : (fallbackDef?.tier || 'pro'),
+    enabled: raw?.enabled !== false,
+    maxTokens: Number.isFinite(Number(raw?.maxTokens)) ? Number(raw.maxTokens) : (fallbackDef?.maxTokens || 4096),
+    temperature: Number.isFinite(Number(raw?.temperature)) ? Number(raw.temperature) : (fallbackDef?.temperature ?? 0.7),
+    supportsVision: raw?.supportsVision !== undefined ? Boolean(raw.supportsVision) : Boolean(fallbackDef?.supportsVision),
+    supportsReasoning: raw?.supportsReasoning !== undefined ? Boolean(raw.supportsReasoning) : Boolean(fallbackDef?.supportsReasoning),
+    supportsSearch: raw?.supportsSearch !== undefined ? Boolean(raw.supportsSearch) : Boolean(fallbackDef?.supportsSearch),
+    primary: (raw?.primary && raw.primary.providerId && raw.primary.modelId)
+      ? { providerId: String(raw.primary.providerId).trim(), modelId: String(raw.primary.modelId).trim() }
+      : (fallbackDef?.primary || { providerId: 'xkiro', modelId: 'qwen/qwen3.8-max:free' }),
+    fallbackChain
+  };
+}
+
+/**
+ * Load Chat Configuration from MongoDB (auto-seeding clean verified config & syncing Key Vault keys).
+ */
+export async function loadChatConfiguration(db = null, { forceFresh = false } = {}) {
+  const now = Date.now();
+  if (!forceFresh && cachedChatConfig && (now - cachedChatConfigAt < CHAT_CONFIG_CACHE_TTL_MS)) {
+    return cachedChatConfig;
+  }
+
+  let resolvedDb = db;
+  if (!resolvedDb || typeof resolvedDb.collection !== 'function') {
+    resolvedDb = await getDb().catch(() => null);
+  }
+
+  const seed = createDefaultChatConfig();
+
+  if (!resolvedDb || typeof resolvedDb.collection !== 'function') {
+    return seed;
+  }
+
+  let existing = null;
+  let xkDoc = null;
+  let plDoc = null;
+  try {
+    [existing, xkDoc, plDoc] = await Promise.all([
+      resolvedDb.collection('system_config').findOne({ _id: CHAT_CONFIG_DOC_ID }).catch(() => null),
+      resolvedDb.collection('api_keys').findOne({ _id: 'xkiro_keys' }).catch(() => null),
+      resolvedDb.collection('api_keys').findOne({ _id: 'primary_llm_keys' }).catch(() => null)
+    ]);
+  } catch (e) {}
+
+  let finalDoc = seed;
+
+  if (existing && typeof existing === 'object') {
+    const seedProvMap = new Map(seed.providers.map(p => [p.id, p]));
+    const seedModelMap = new Map(seed.models.map(m => [m.key, m]));
+
+    const providers = (Array.isArray(existing.providers) && existing.providers.length > 0 ? existing.providers : seed.providers)
+      .map(p => normalizeProviderRecord(p, seedProvMap.get(String(p?.id || '').toLowerCase())))
+      .filter(Boolean);
+
+    const models = (Array.isArray(existing.models) && existing.models.length > 0 ? existing.models : seed.models)
+      .map(m => normalizeModelRecord(m, seedModelMap.get(m?.key)))
+      .filter(Boolean);
+
+    finalDoc = {
+      ...seed,
+      ...existing,
+      routingSettings: {
+        ...seed.routingSettings,
+        ...(existing.routingSettings || {})
+      },
+      providers,
+      models
+    };
+  } else {
+    // First-run auto-seed: merge any extra xkiro/primary_llm_keys already saved in Key Vault
+    const xkProv = finalDoc.providers.find(p => p.id === 'xkiro');
+    if (xkProv) {
+      const seenKeys = new Set(xkProv.apiKeys.map(k => k.key));
+      for (const srcDoc of [xkDoc, plDoc]) {
+        const list = Array.isArray(srcDoc?.keys) && srcDoc.keys.length ? srcDoc.keys : (Array.isArray(srcDoc?.pool) ? srcDoc.pool : []);
+        for (const item of list) {
+          const rawKey = String(typeof item === 'string' ? item : item?.key || '').trim();
+          if (rawKey && !seenKeys.has(rawKey)) {
+            seenKeys.add(rawKey);
+            xkProv.apiKeys.push({
+              id: `xk_vault_${xkProv.apiKeys.length + 1}`,
+              label: (typeof item === 'object' && item?.label) ? item.label : `Vault xKiro #${xkProv.apiKeys.length + 1}`,
+              key: rawKey,
+              enabled: typeof item === 'object' ? item?.disabled !== true && item?.enabled !== false : true,
+              status: (typeof item === 'object' && item?.status) || 'active',
+              balance: typeof item === 'object' ? (item.balance ?? null) : null,
+              maxBalance: typeof item === 'object' ? (item.max ?? item.maxBalance ?? 1000000) : 1000000,
+              unit: (typeof item === 'object' && item?.unit) || 'tokens',
+              details: 'Imported from Key Vault'
+            });
+          }
+        }
+      }
+    }
+
+    try {
+      await resolvedDb.collection('system_config').updateOne(
+        { _id: CHAT_CONFIG_DOC_ID },
+        { $setOnInsert: finalDoc },
+        { upsert: true }
+      );
+    } catch (e) {}
+  }
+
+  cachedChatConfig = finalDoc;
+  cachedChatConfigAt = now;
+  return finalDoc;
+}
+
+/**
+ * Persist updated Chat Configuration and mirror xKiro keys into api_keys.xkiro_keys + platform_settings.
+ */
+export async function saveChatConfiguration(db, patch = {}, updatedBy = 'admin') {
+  const resolvedDb = db || await getDb();
+  const current = await loadChatConfiguration(resolvedDb, { forceFresh: true });
+  const seed = createDefaultChatConfig();
+  const seedProvMap = new Map(seed.providers.map(p => [p.id, p]));
+  const seedModelMap = new Map(seed.models.map(m => [m.key, m]));
+
+  const nextProviders = Array.isArray(patch.providers)
+    ? patch.providers.map(p => normalizeProviderRecord(p, seedProvMap.get(String(p?.id || '').toLowerCase()))).filter(Boolean)
+    : current.providers;
+
+  const nextModels = Array.isArray(patch.models)
+    ? patch.models.map(m => normalizeModelRecord(m, seedModelMap.get(m?.key))).filter(Boolean)
+    : current.models;
+
+  const nextRouting = {
+    ...current.routingSettings,
+    ...(patch.routingSettings || {})
+  };
+
+  const nextDoc = {
+    ...current,
+    ...patch,
+    _id: CHAT_CONFIG_DOC_ID,
+    routingSettings: nextRouting,
+    providers: nextProviders,
+    models: nextModels,
+    updatedAt: new Date().toISOString(),
+    updatedBy
+  };
+
+  await resolvedDb.collection('system_config').updateOne(
+    { _id: CHAT_CONFIG_DOC_ID },
+    { $set: nextDoc },
+    { upsert: true }
+  );
+
+  // Sync xkiro keys back into api_keys.xkiro_keys so Key Vault + thumbnail.js stay synced
+  const xkProv = nextProviders.find(p => p.id === 'xkiro');
+  if (xkProv && Array.isArray(xkProv.apiKeys)) {
+    try {
+      await resolvedDb.collection('api_keys').updateOne(
+        { _id: 'xkiro_keys' },
+        {
+          $set: {
+            keys: xkProv.apiKeys.map(k => ({
+              key: k.key,
+              label: k.label,
+              status: k.enabled ? (k.status || 'active') : 'disabled',
+              disabled: !k.enabled,
+              balance: k.balance,
+              max: k.maxBalance || 1000000,
+              unit: k.unit || 'tokens',
+              details: k.details || ''
+            })),
+            pool: xkProv.apiKeys.filter(k => k.enabled).map(k => k.key),
+            updatedAt: new Date().toISOString()
+          }
+        },
+        { upsert: true }
+      );
+    } catch (e) {}
+  }
+
+  // Also keep freeModelsOnly aligned in billing_configuration & platform_settings.chatSettings
+  try {
+    await resolvedDb.collection('system_config').updateOne(
+      { _id: 'platform_settings' },
+      {
+        $set: {
+          chatSettings: {
+            activeModel: patch.activeDefaultModel || 'bang-ai-auto',
+            maxTokens: nextRouting.maxTokens || 4096,
+            temperature: nextRouting.temperature ?? 0.7,
+            systemPrompt: nextRouting.systemPrompt
+          },
+          updatedAt: new Date().toISOString()
+        }
+      },
+      { upsert: true }
+    );
+  } catch (e) {}
+
+  invalidateChatConfigCache();
+  return loadChatConfiguration(resolvedDb, { forceFresh: true });
+}
+
+/**
+ * Strip sensitive secret values when sending config to public / authenticated non-admin users.
+ */
+export function buildPublicModelsCatalog(config) {
+  const models = (config?.models || []).filter(m => m.enabled !== false);
+  return models.map(m => ({
+    key: m.key,
+    name: m.name,
+    shortName: m.shortName || m.name,
+    tag: m.tag,
+    badge: m.badge,
+    badgeColor: m.badgeColor,
+    desc: m.desc,
+    tier: m.tier || 'pro',
+    maxTokens: m.maxTokens || 4096,
+    supportsVision: Boolean(m.supportsVision),
+    supportsReasoning: Boolean(m.supportsReasoning),
+    supportsSearch: Boolean(m.supportsSearch)
+  }));
+}
+
+/**
+ * Build admin-visible config (Admin JWT only — explicitly includes visible keys for Eye Toggle & rotation inspection).
+ */
+export function buildAdminConfigView(config) {
+  return {
+    ...config,
+    providers: (config.providers || []).map(p => ({
+      ...p,
+      apiKeys: (p.apiKeys || []).map(k => ({
+        ...k,
+        maskedKey: maskXkiroKey(k.key)
+      }))
+    }))
+  };
+}
+
+/**
+ * Live Balance & Quota Probe for any provider + key!
+ */
+export async function probeProviderKeyBalance(provider, apiKey, timeoutMs = 9000) {
+  const baseUrl = String(provider?.baseUrl || '').trim().replace(/\/+$/, '');
+  const cleanedKey = String(apiKey || '').trim();
+  const check = provider?.balanceCheck || {};
+  const checkType = check.type || (baseUrl.includes('xkiro.com') ? 'xkiro_usage' : 'openai_billing');
+  const startedAt = Date.now();
+
+  if (!baseUrl || !cleanedKey) {
+    return { status: 'invalid', balance: 0, maxBalance: 0, unit: '', details: 'Missing base URL or API key', latencyMs: 0 };
+  }
+
+  const fetchWithTimeout = async (url, opts = {}) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetch(url, { ...opts, signal: controller.signal });
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  try {
+    // 1. xKiro /v1/usage
+    if (checkType === 'xkiro_usage') {
+      const endpoint = check.endpoint || '/usage';
+      const targetUrl = endpoint.startsWith('http') ? endpoint : `${baseUrl}${endpoint.startsWith('/') ? '' : '/'}${endpoint}`;
+      const res = await fetchWithTimeout(targetUrl, {
+        method: 'GET',
+        headers: { 'Authorization': `Bearer ${cleanedKey}`, ...(provider.customHeaders || {}) }
+      });
+      const latencyMs = Date.now() - startedAt;
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        return {
+          status: res.status === 429 ? 'rate_limited' : 'invalid',
+          balance: 0,
+          maxBalance: 1000000,
+          unit: 'tokens',
+          latencyMs,
+          details: `HTTP ${res.status}: ${errText.slice(0, 100) || 'Unauthorized or exhausted'}`
+        };
+      }
+      const j = await res.json().catch(() => ({}));
+      const freeTokens = Number(j.free_tokens?.remaining ?? 0) + Number(j.free_tokens?.bonus_remaining ?? 0);
+      const dailyLimit = Math.max(1000000, Number(j.free_tokens?.limit_per_day || 1000000));
+      const walletUsd = parseFloat(j.wallet?.available_usd ?? j.wallet?.balance_usd ?? 0) || 0;
+      const userName = j.user?.name || provider.name || 'Active';
+
+      if (walletUsd > 0) {
+        return {
+          status: 'active',
+          balance: walletUsd,
+          maxBalance: Math.max(20, walletUsd),
+          unit: 'USD',
+          latencyMs,
+          details: `${userName} • $${walletUsd.toFixed(2)} USD + ${freeTokens.toLocaleString()} free tokens/day`
+        };
+      }
+
+      return {
+        status: freeTokens > 50000 ? 'active' : (freeTokens > 0 ? 'low' : 'exhausted'),
+        balance: freeTokens,
+        maxBalance: dailyLimit,
+        unit: 'tokens',
+        latencyMs,
+        details: `${userName} • ${freeTokens.toLocaleString()} / ${dailyLimit.toLocaleString()} tokens left today`
+      };
+    }
+
+    // 2. OpenAI / NewAPI / OneAPI / Bansos billing endpoints
+    if (checkType === 'openai_billing') {
+      const subPath = check.subscriptionEndpoint || '/dashboard/billing/subscription';
+      const usagePath = check.usageEndpoint || '/dashboard/billing/usage';
+      const today = new Date().toISOString().slice(0, 10);
+      const startMonth = today.slice(0, 8) + '01';
+      const subUrl = subPath.startsWith('http') ? subPath : `${baseUrl}${subPath}`;
+      const usageUrl = usagePath.startsWith('http')
+        ? usagePath
+        : `${baseUrl}${usagePath}${usagePath.includes('?') ? '&' : '?'}start_date=${startMonth}&end_date=${today}`;
+
+      const [subRes, usageRes] = await Promise.all([
+        fetchWithTimeout(subUrl, { headers: { Authorization: `Bearer ${cleanedKey}`, ...(provider.customHeaders || {}) } }).catch(() => null),
+        fetchWithTimeout(usageUrl, { headers: { Authorization: `Bearer ${cleanedKey}`, ...(provider.customHeaders || {}) } }).catch(() => null)
+      ]);
+      const latencyMs = Date.now() - startedAt;
+
+      if (subRes && subRes.ok) {
+        const subJson = await subRes.json().catch(() => ({}));
+        const usageJson = usageRes && usageRes.ok ? await usageRes.json().catch(() => ({})) : {};
+        const hardLimit = Number(subJson.hard_limit_usd ?? subJson.system_hard_limit_usd ?? subJson.soft_limit_usd ?? 0);
+        const totalUsageUsd = Number(usageJson.total_usage ?? 0) / 100;
+        const remaining = Math.max(0, Number((hardLimit - totalUsageUsd).toFixed(4)));
+        return {
+          status: hardLimit <= 0 ? 'active' : (remaining > 0.5 ? 'active' : (remaining > 0 ? 'low' : 'exhausted')),
+          balance: hardLimit > 0 ? remaining : 1,
+          maxBalance: Math.max(remaining, hardLimit || 100),
+          unit: 'USD',
+          latencyMs,
+          details: hardLimit > 0
+            ? `$${remaining.toLocaleString()} / $${hardLimit.toLocaleString()} USD remaining (Used: $${totalUsageUsd.toFixed(4)})`
+            : 'Key active (unlimited / custom quota)'
+        };
+      }
+
+      // Fallback check via /models if billing endpoints are disabled by provider
+      const modelsRes = await fetchWithTimeout(`${baseUrl}/models`, {
+        headers: { Authorization: `Bearer ${cleanedKey}`, ...(provider.customHeaders || {}) }
+      });
+      const modelsLatency = Date.now() - startedAt;
+      if (modelsRes.ok) {
+        const mj = await modelsRes.json().catch(() => ({}));
+        const count = Array.isArray(mj?.data) ? mj.data.length : 0;
+        return {
+          status: 'active',
+          balance: count || 1,
+          maxBalance: Math.max(10, count),
+          unit: count ? 'models' : 'active',
+          latencyMs: modelsLatency,
+          details: `Verified via /models (${count} models accessible; billing API not exposed)`
+        };
+      }
+
+      const errText = await modelsRes.text().catch(() => '');
+      return {
+        status: modelsRes.status === 429 ? 'rate_limited' : 'invalid',
+        balance: 0,
+        maxBalance: 100,
+        unit: 'USD',
+        latencyMs: modelsLatency,
+        details: `HTTP ${modelsRes.status}: ${errText.slice(0, 100) || 'Authentication failed'}`
+      };
+    }
+
+    // 3. Custom GET balance URL
+    if (checkType === 'custom_get' && check.endpoint) {
+      const targetUrl = check.endpoint.startsWith('http') ? check.endpoint : `${baseUrl}${check.endpoint.startsWith('/') ? '' : '/'}${check.endpoint}`;
+      const res = await fetchWithTimeout(targetUrl, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${cleanedKey}`, ...(provider.customHeaders || {}) }
+      });
+      const latencyMs = Date.now() - startedAt;
+      const text = await res.text().catch(() => '');
+      let json = null;
+      try { json = JSON.parse(text); } catch {}
+      if (!res.ok) {
+        return { status: res.status === 429 ? 'rate_limited' : 'invalid', balance: 0, maxBalance: 100, unit: 'USD', latencyMs, details: `HTTP ${res.status}: ${text.slice(0, 100)}` };
+      }
+      const numeric = Number(json?.balance ?? json?.remaining ?? json?.credits ?? json?.data?.balance ?? json?.wallet?.available_usd ?? 1);
+      return {
+        status: Number.isFinite(numeric) && numeric <= 0 ? 'exhausted' : 'active',
+        balance: Number.isFinite(numeric) ? numeric : 1,
+        maxBalance: Math.max(100, Number.isFinite(numeric) ? numeric : 100),
+        unit: String(json?.unit || check.unit || 'credits'),
+        latencyMs,
+        details: json ? JSON.stringify(json).slice(0, 130) : text.slice(0, 130)
+      };
+    }
+
+    // 4. Generic /models check
+    const res = await fetchWithTimeout(`${baseUrl}/models`, {
+      headers: { Authorization: `Bearer ${cleanedKey}`, ...(provider.customHeaders || {}) }
+    });
+    const latencyMs = Date.now() - startedAt;
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      return { status: res.status === 429 ? 'rate_limited' : 'invalid', balance: 0, maxBalance: 0, unit: '', latencyMs, details: `HTTP ${res.status}: ${errText.slice(0, 90)}` };
+    }
+    const j = await res.json().catch(() => ({}));
+    return {
+      status: 'active',
+      balance: Array.isArray(j?.data) ? j.data.length : 1,
+      maxBalance: Array.isArray(j?.data) ? j.data.length : 1,
+      unit: 'models',
+      latencyMs,
+      details: `Active • ${(j?.data || []).length} models accessible`
+    };
+  } catch (err) {
+    return {
+      status: 'error',
+      balance: 0,
+      maxBalance: 0,
+      unit: '',
+      latencyMs: Date.now() - startedAt,
+      details: err?.name === 'AbortError' ? `Timed out after ${timeoutMs}ms` : (err?.message || 'Network failure')
+    };
+  }
+}
+
+/**
+ * Discover models from provider GET /v1/models and optionally live-test selected ones.
+ */
+export async function discoverAndProbeProviderModels(provider, apiKey, { modelsToTest = [], testLive = false, timeoutMs = 12000 } = {}) {
+  const baseUrl = String(provider?.baseUrl || '').trim().replace(/\/+$/, '');
+  const key = String(apiKey || provider?.apiKeys?.find(k => k.enabled)?.key || '').trim();
+  if (!baseUrl || !key) {
+    return { ok: false, error: 'Missing baseUrl or API key', discovered: [], probed: [] };
+  }
+
+  let discovered = [];
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    const res = await fetch(`${baseUrl}/models`, {
+      headers: { Authorization: `Bearer ${key}`, ...(provider.customHeaders || {}) },
+      signal: controller.signal
+    });
+    clearTimeout(timer);
+    if (res.ok) {
+      const json = await res.json().catch(() => ({}));
+      if (Array.isArray(json?.data)) {
+        discovered = json.data.map(m => String(m?.id || '').trim()).filter(Boolean);
+      }
+    }
+  } catch (e) {}
+
+  if (!testLive) {
+    return { ok: true, discovered, probed: [] };
+  }
+
+  const queue = modelsToTest.length > 0
+    ? modelsToTest
+    : (Array.isArray(provider?.availableModels) && provider.availableModels.length > 0
+        ? provider.availableModels
+        : discovered.slice(0, 12));
+
+  const probed = [];
+  for (const modelId of queue) {
+    const started = Date.now();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const r = await fetch(`${baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${key}`,
+          ...(provider.customHeaders || {})
+        },
+        body: JSON.stringify({
+          model: modelId,
+          messages: [{ role: 'user', content: 'Respond with OK' }],
+          max_tokens: 32,
+          temperature: 0.1,
+          stream: false
+        }),
+        signal: controller.signal
+      });
+      clearTimeout(timer);
+      const latencyMs = Date.now() - started;
+      if (!r.ok) {
+        const errText = await r.text().catch(() => '');
+        probed.push({ modelId, working: false, status: r.status, latencyMs, error: errText.slice(0, 140) });
+        continue;
+      }
+      const j = await r.json().catch(() => ({}));
+      const msg = j.choices?.[0]?.message || {};
+      const ok = Boolean((msg.content || '').trim() || (msg.reasoning_content || '').trim());
+      probed.push({
+        modelId,
+        working: ok,
+        status: r.status,
+        latencyMs,
+        supportsReasoning: Boolean(msg.reasoning_content || msg.reasoning),
+        sample: (msg.content || msg.reasoning_content || '').slice(0, 60)
+      });
+    } catch (err) {
+      clearTimeout(timer);
+      probed.push({
+        modelId,
+        working: false,
+        status: 0,
+        latencyMs: Date.now() - started,
+        error: err?.name === 'AbortError' ? `Timeout(${timeoutMs}ms)` : (err?.message || 'Error')
+      });
+    }
+  }
+
+  return { ok: true, discovered, probed };
+}
+
+/**
+ * Intent classifier for Bang AI Auto mode.
+ */
+export function classifyAutoPrompt({ message = '', images = [], webSearch = false, reasoning = false }) {
+  const text = String(message || '').toLowerCase();
+
+  if (Array.isArray(images) && images.length > 0) {
+    return { key: 'bang-ai-vision', reason: 'Vision attachment detected — routed to 5.0 Vision' };
+  }
+
+  const codePatterns = [
+    /\b(website|portfolio|html|css|javascript|react|vue|node|app|frontend|backend|json|code|function|api|webhook|regex|script|python|typescript|curl|payload|schema|error|bug|sql|component|tailwind)\b/i,
+    /```/,
+    /\b(build me a|create a website|make a page|write a script)\b/i
+  ];
+  if (codePatterns.some(p => p.test(text))) {
+    return { key: 'bang-ai-coder', reason: 'Engineering & code intent — routed to 5.0 Coder' };
+  }
+
+  const reasoningPatterns = [
+    /\b(analyze|compare|contrast|why|psychology|audit|critique|evaluate|deep dive|retention curve|strategy breakdown)\b/i,
+    /\b(explain why|pros and cons|difference between|in depth|step by step|prove|calculate)\b/i
+  ];
+  if (reasoning || reasoningPatterns.some(p => p.test(text))) {
+    return { key: 'bang-ai-thinking', reason: 'Deep reasoning intent — routed to 5.0 Thinking' };
+  }
+
+  if (webSearch) {
+    return { key: 'bang-ai-search', reason: 'Live web search active — routed to 5.0 Search' };
+  }
+
+  const isShortQuick = text.length < 70 && !text.includes('script') && !text.includes('blueprint') && !text.includes('architecture');
+  if (isShortQuick) {
+    return { key: 'bang-ai-flash', reason: 'Quick query — routed to 5.0 Flash for sub-second speed' };
+  }
+
+  return { key: 'bang-ai-ultra', reason: 'General flagship query — routed to 5.0 Ultra' };
+}
+
+/**
+ * Resolve execution candidates across Providers, Hidden Model Fallback Chain, and Rotated Keys.
+ */
+export function buildExecutionCandidates(config, {
+  requestedModelKey = 'bang-ai-auto',
+  message = '',
+  images = [],
+  webSearch = false,
+  reasoning = false
+} = {}) {
+  const models = config?.models || [];
+  const providers = (config?.providers || []).filter(p => p.enabled !== false && p.apiKeys?.some(k => k.enabled !== false));
+  const provMap = new Map(providers.map(p => [p.id, p]));
+  const routingSettings = config?.routingSettings || {};
+
+  let targetKey = String(requestedModelKey || 'bang-ai-auto').trim();
+  let routingMeta = {
+    isAuto: false,
+    key: targetKey,
+    name: targetKey,
+    reason: 'Direct selection'
+  };
+
+  if (targetKey === 'bang-ai-auto' || targetKey === 'auto') {
+    const autoPick = classifyAutoPrompt({ message, images, webSearch, reasoning });
+    targetKey = autoPick.key;
+    const pickedModel = models.find(m => m.key === targetKey && m.enabled !== false)
+      || models.find(m => m.key === 'bang-ai-ultra' && m.enabled !== false)
+      || models[0];
+    targetKey = pickedModel?.key || targetKey;
+    routingMeta = {
+      isAuto: true,
+      key: targetKey,
+      name: pickedModel?.name || targetKey,
+      reason: autoPick.reason
+    };
+  } else {
+    const matched = models.find(m => m.key === targetKey)
+      || models.find(m => m.enabled !== false && m.key === 'bang-ai-ultra')
+      || models[0];
+    if (matched) {
+      routingMeta = {
+        isAuto: false,
+        key: matched.key,
+        name: matched.name,
+        reason: `Selected: ${matched.name}`
+      };
+      targetKey = matched.key;
+    }
+  }
+
+  const modelDef = models.find(m => m.key === targetKey) || models[0];
+  const rawTargets = [];
+  const seenTarget = new Set();
+  const pushTarget = (providerId, modelId, isPrimary = false) => {
+    if (!providerId || !modelId) return;
+    const prov = provMap.get(providerId);
+    if (!prov) return;
+    const sig = `${providerId}::${modelId}`;
+    if (seenTarget.has(sig)) return;
+    seenTarget.add(sig);
+    rawTargets.push({ provider: prov, modelId, isPrimary });
+  };
+
+  if (requestedModelKey && requestedModelKey.includes('::')) {
+    const [pId, mId] = requestedModelKey.split('::');
+    if (provMap.has(pId) && mId) {
+      rawTargets.push({ provider: provMap.get(pId), modelId: mId, isPrimary: true });
+    }
+  } else if (modelDef) {
+    pushTarget(modelDef.primary?.providerId, modelDef.primary?.modelId, true);
+    if (routingSettings.enableHiddenFallback !== false && Array.isArray(modelDef.fallbackChain)) {
+      for (const fb of modelDef.fallbackChain) {
+        pushTarget(fb.providerId, fb.modelId, false);
+      }
+    }
+  }
+
+  // Provider rotation logic when multiple providers are healthy and enabled
+  const rotMode = routingSettings.providerRotationMode || 'priority_failover';
+  if (rotMode === 'round_robin_providers' && providers.length > 1 && rawTargets.length > 1) {
+    const cursor = Math.abs(Number(config?.providerCursor || 0)) % providers.length;
+    const preferredProv = providers[cursor];
+    const matchIdx = rawTargets.findIndex(t => t.provider.id === preferredProv.id);
+    if (matchIdx > 0) {
+      const [promoted] = rawTargets.splice(matchIdx, 1);
+      rawTargets.unshift(promoted);
+    }
+  } else if (rotMode === 'fastest_latency' && rawTargets.length > 1) {
+    rawTargets.sort((a, b) => {
+      const la = Number(a.provider.avgLatencyMs || (a.provider.id === 'xkiro' ? 1800 : 9500));
+      const lb = Number(b.provider.avgLatencyMs || (b.provider.id === 'xkiro' ? 1800 : 9500));
+      return la - lb;
+    });
+  }
+
+  // Ultimate cross-provider safety net so no query can end in 502 while any provider/model lives
+  for (const prov of providers.sort((a, b) => a.priority - b.priority)) {
+    const fallbackModel = prov.availableModels?.[0];
+    if (fallbackModel) pushTarget(prov.id, fallbackModel, false);
+  }
+
+  const maxAttempts = Math.max(1, Math.min(10, Number(routingSettings.maxFallbackAttempts || 5)));
+  const finalCandidates = rawTargets.slice(0, maxAttempts).map(({ provider, modelId, isPrimary }) => {
+    const activeKeys = (provider.apiKeys || []).filter(k => k.enabled !== false && k.key);
+    const now = Date.now();
+    const keyMode = routingSettings.keyRotationMode || 'round_robin';
+
+    let orderedKeys = [...activeKeys];
+    if (keyMode === 'highest_balance') {
+      orderedKeys.sort((a, b) => Number(b.balance || 0) - Number(a.balance || 0));
+    } else if (keyMode === 'round_robin' && orderedKeys.length > 1) {
+      const start = Math.abs(Number(provider.keyCursor || 0)) % orderedKeys.length;
+      orderedKeys = [...orderedKeys.slice(start), ...orderedKeys.slice(0, start)];
+    }
+    // Demote keys currently in local cooldown
+    const healthy = [];
+    const cooled = [];
+    for (const k of orderedKeys) {
+      const coolUntil = runtimeKeyCooldowns.get(k.key) || 0;
+      if (coolUntil > now || k.status === 'invalid' || k.status === 'exhausted') cooled.push(k);
+      else healthy.push(k);
+    }
+
+    return {
+      providerId: provider.id,
+      providerName: provider.name,
+      baseUrl: provider.baseUrl,
+      dialect: provider.dialect || 'openai',
+      timeoutMs: provider.timeoutMs || 18000,
+      streamSupported: provider.streamSupported !== false,
+      customHeaders: provider.customHeaders || {},
+      modelId,
+      isPrimary,
+      keys: [...healthy, ...cooled].map(k => ({ id: k.id, label: k.label, key: k.key }))
+    };
+  });
+
+  return {
+    routingMeta,
+    modelConfig: modelDef || null,
+    candidates: finalCandidates
+  };
+}
+
+/**
+ * Strip accidental vendor self-identification phrases without mangling coding examples.
+ */
+export function redactVendorLeaks(text, enabled = true) {
+  if (!enabled || !text || typeof text !== 'string') return text;
+  return text
+    .replace(/\b(?:Hello from|I am|I'm|As)\s+(?:Qwen\s*[\d.]*(?:\s*Max)?|Claude(?:\s+[A-Za-z0-9.-]+)?|GPT-[\d.]+(?:\s+[A-Za-z]+)?|DeepSeek(?:\s+[VvRr\d.]+)?|Kimi(?:\s+[Kk\d.]+)?|GLM-[\d.]+|Command\s*A|MiniMax(?:\s+[Mm\d.]+)?|Gemini(?:\s+[\d.]+)?)(?:,?\s*(?:an?|the)?\s*(?:AI\s+(?:model|assistant)\s+)?(?:(?:created|developed|trained|built|made)\s+)?(?:by|from)\s+[A-Z][A-Za-z0-9\s]+)?/gi, 'Bang AI')
+    .replace(/\b(?:the\s+AI\s+model\s+(?:by|from)|(?:developed|created|trained)\s+by)\s+(?:Alibaba(?:\s+Cloud)?|OpenAI|Anthropic|xKiro|Zhipu|Moonshot|DeepSeek|Cohere)\b/gi, 'Bang AI Studio');
+}
+
+/**
+ * Build full runtime system prompt including Admin persona + Memory Profile + Follow-up tag directive.
+ */
+export function buildEffectiveSystemPrompt(config, userMemoryDoc = null, { includeFollowups = true } = {}) {
+  const rs = config?.routingSettings || {};
+  const parts = [rs.systemPrompt || DEFAULT_CHAT_SYSTEM_PROMPT];
+
+  if (rs.memoryEnabled !== false && userMemoryDoc) {
+    const memSections = [];
+    if (userMemoryDoc.customInstructions && String(userMemoryDoc.customInstructions).trim()) {
+      memSections.push(`User Custom Instructions: ${String(userMemoryDoc.customInstructions).trim()}`);
+    }
+    if (Array.isArray(userMemoryDoc.facts) && userMemoryDoc.facts.length > 0) {
+      const factLines = userMemoryDoc.facts
+        .slice(0, 20)
+        .map(f => `- [${f.category || 'note'}] ${f.text}`)
+        .join('\n');
+      memSections.push(`Known Facts About This User:\n${factLines}`);
+    }
+    if (Array.isArray(userMemoryDoc.recentThreadSummaries) && userMemoryDoc.recentThreadSummaries.length > 0) {
+      const recapLines = userMemoryDoc.recentThreadSummaries
+        .slice(0, 5)
+        .map(s => `- ${s.title}: ${s.summary}`)
+        .join('\n');
+      memSections.push(`Recent Conversations Context (Cross-Session Memory):\n${recapLines}`);
+    }
+    if (memSections.length > 0) {
+      parts.push(`\n## PERSISTENT USER MEMORY PROFILE (Use naturally when relevant)\n${memSections.join('\n\n')}`);
+    }
+  }
+
+  if (includeFollowups && rs.followUpSuggestionsEnabled !== false) {
+    parts.push(`\n## INTERACTIVE NEXT-STEP SUGGESTIONS\n${DEFAULT_FOLLOWUP_INSTRUCTION}`);
+  }
+
+  return parts.join('\n');
+}
+
+/**
+ * Non-streaming multi-provider execution engine (used by Node /.netlify/functions/chat, Admin Playground, and Dashboard fallback).
+ */
+export async function executeChatTurnSync(db, {
+  requestedModelKey = 'bang-ai-auto',
+  messages = [],
+  userMessage = '',
+  images = [],
+  webSearch = false,
+  reasoning = false,
+  temperature = null,
+  maxTokens = null,
+  overrideSystemPrompt = null,
+  userMemoryDoc = null,
+  totalBudgetMs = 24000,
+  fastModeOnly = false
+} = {}) {
+  const resolvedDb = db || await getDb().catch(() => null);
+  const config = await loadChatConfiguration(resolvedDb);
+  const { routingMeta, modelConfig, candidates } = buildExecutionCandidates(config, {
+    requestedModelKey,
+    message: userMessage,
+    images,
+    webSearch,
+    reasoning
+  });
+
+  const systemPrompt = overrideSystemPrompt || buildEffectiveSystemPrompt(config, userMemoryDoc, { includeFollowups: !overrideSystemPrompt });
+  const normalizedMessages = [];
+  for (const m of (Array.isArray(messages) ? messages : [])) {
+    if (!m || !m.role) continue;
+    const role = m.role === 'user' || m.role === 'system' ? m.role : 'assistant';
+    normalizedMessages.push({ role, content: Array.isArray(m.content) ? m.content : String(m.content || '') });
+  }
+  while (normalizedMessages.length > 0 && normalizedMessages[0].role !== 'user') {
+    normalizedMessages.shift();
+  }
+  if (normalizedMessages.length === 0 && userMessage) {
+    normalizedMessages.push({ role: 'user', content: userMessage });
+  }
+
+  const rs = config.routingSettings || {};
+  const finalTemp = temperature ?? modelConfig?.temperature ?? rs.temperature ?? (reasoning ? 0.35 : 0.7);
+  const finalMaxTokens = Math.min(Number(maxTokens || modelConfig?.maxTokens || rs.maxTokens || 3500), 6000);
+  const overallDeadline = Date.now() + totalBudgetMs;
+
+  // In fastModeOnly (e.g. Lambda strict 10s gateway ceiling), try fast providers first
+  const orderedCandidates = fastModeOnly
+    ? [...candidates].sort((a, b) => (a.timeoutMs || 15000) - (b.timeoutMs || 15000))
+    : candidates;
+
+  const trace = [];
+  let lastError = null;
+
+  for (const cand of orderedCandidates) {
+    if (Date.now() >= overallDeadline - 1200) break;
+
+    for (const keyObj of (cand.keys || [])) {
+      const remainingMs = overallDeadline - Date.now();
+      if (remainingMs < 1200) break;
+      const attemptTimeout = Math.min(cand.timeoutMs || 16000, remainingMs - 200);
+
+      const payload = {
+        model: cand.modelId,
+        messages: [{ role: 'system', content: systemPrompt }, ...normalizedMessages],
+        max_tokens: finalMaxTokens,
+        temperature: finalTemp,
+        stream: false
+      };
+
+      if (reasoning) {
+        payload.reasoning_effort = 'high';
+        payload.thinking = { type: 'enabled', budget_tokens: 2048 };
+      }
+      if (webSearch && cand.providerId === 'xkiro') {
+        payload.web_search = { enable: true, count: 5 };
+      }
+
+      const started = Date.now();
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), attemptTimeout);
+      try {
+        const res = await fetch(`${cand.baseUrl}/chat/completions`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${keyObj.key}`,
+            ...(cand.customHeaders || {})
+          },
+          body: JSON.stringify(payload),
+          signal: controller.signal
+        });
+        clearTimeout(timer);
+        const latencyMs = Date.now() - started;
+
+        if (!res.ok) {
+          const errText = await res.text().catch(() => '');
+          lastError = new Error(`HTTP ${res.status}: ${errText.slice(0, 120)}`);
+          trace.push({ providerId: cand.providerId, modelId: cand.modelId, keyMasked: maskXkiroKey(keyObj.key), status: res.status, latencyMs, ok: false, error: errText.slice(0, 90) });
+          if ([401, 402, 403, 429, 500, 502, 503].includes(res.status)) {
+            runtimeKeyCooldowns.set(keyObj.key, Date.now() + 45000);
+          }
+          if (res.status === 404) break; // model absent on provider -> move to next candidate
+          continue;
+        }
+
+        const json = await res.json().catch(() => ({}));
+        const msg = json.choices?.[0]?.message || {};
+        const rawContent = String(msg.content || '').trim();
+        const reasoningContent = String(msg.reasoning_content || msg.reasoning || '').trim() || null;
+
+        if (!rawContent && !reasoningContent) {
+          lastError = new Error('Empty completion returned');
+          trace.push({ providerId: cand.providerId, modelId: cand.modelId, keyMasked: maskXkiroKey(keyObj.key), status: 200, latencyMs, ok: false, error: 'Empty content' });
+          continue;
+        }
+
+        runtimeKeyCooldowns.delete(keyObj.key);
+        const sanitized = redactVendorLeaks(rawContent || reasoningContent, rs.redactVendorBrands !== false);
+
+        // Rotate cursor asynchronously
+        if (resolvedDb && typeof resolvedDb.collection === 'function') {
+          resolvedDb.collection('system_config').updateOne(
+            { _id: CHAT_CONFIG_DOC_ID },
+            {
+              $set: {
+                providerCursor: ((config.providerCursor || 0) + 1) % Math.max(1, config.providers.length),
+                'providers.$[p].keyCursor': ((cand.keys?.findIndex(k => k.id === keyObj.id) || 0) + 1) % Math.max(1, cand.keys.length),
+                'providers.$[p].avgLatencyMs': latencyMs
+              }
+            },
+            { arrayFilters: [{ 'p.id': cand.providerId }] }
+          ).catch(() => {});
+        }
+
+        trace.push({ providerId: cand.providerId, modelId: cand.modelId, keyMasked: maskXkiroKey(keyObj.key), status: 200, latencyMs, ok: true });
+
+        return {
+          content: sanitized,
+          reasoningContent,
+          webSearch: msg.web_search || json.web_search || null,
+          usage: json.usage || null,
+          routing: {
+            ...routingMeta,
+            fallbackUsed: !cand.isPrimary || trace.some(t => !t.ok),
+            latencyMs,
+            attempts: trace.length
+          },
+          internalMeta: {
+            providerId: cand.providerId,
+            providerName: cand.providerName,
+            modelId: cand.modelId,
+            keyMasked: maskXkiroKey(keyObj.key),
+            latencyMs,
+            trace
+          }
+        };
+      } catch (err) {
+        clearTimeout(timer);
+        const latencyMs = Date.now() - started;
+        const msg = err?.name === 'AbortError' ? `Timeout(${attemptTimeout}ms)` : (err?.message || 'Request failed');
+        lastError = new Error(msg);
+        trace.push({ providerId: cand.providerId, modelId: cand.modelId, keyMasked: maskXkiroKey(keyObj.key), status: 0, latencyMs, ok: false, error: msg });
+      }
+    }
+  }
+
+  throw new Error(`All configured AI providers timed out or failed: ${lastError?.message || 'Unknown upstream issue'}`);
+}
+
+/**
+ * Per-User Persistent Memory Engine (`chat_memories` collection)
+ */
+export async function loadUserChatMemory(db, { userId, userEmail }) {
+  if (!db || (!userId && !userEmail)) return null;
+  const queryOr = [];
+  if (userId) queryOr.push({ userId });
+  if (userEmail) queryOr.push({ userEmail: userEmail.toLowerCase() });
+  try {
+    const doc = await db.collection('chat_memories').findOne(queryOr.length > 1 ? { $or: queryOr } : queryOr[0]);
+    return doc || {
+      userId: userId || '',
+      userEmail: (userEmail || '').toLowerCase(),
+      enabled: true,
+      customInstructions: '',
+      facts: [],
+      recentThreadSummaries: []
+    };
+  } catch (e) {
+    return null;
+  }
+}
+
+export function extractMemoryFactsDeterministic(userText = '') {
+  const text = String(userText || '').trim();
+  if (!text || text.length < 4 || text.length > 1200) return [];
+  const extracted = [];
+
+  const patterns = [
+    { re: /\b(?:my name is|i am called|call me)\s+([A-Z][a-zA-Z0-9_-]{1,28})\b/i, cat: 'profile', fmt: (m) => `User's name is ${m[1]}` },
+    { re: /\b(?:remember(?: that)?|don'?t forget|please note)\s+(?:that\s+)?([^.!?\n]{8,140})/i, cat: 'instruction', fmt: (m) => m[1].trim() },
+    { re: /\b(?:my (?:youtube )?channel(?: is|'s| name)?|i run a(?:n)?|i have a)\s+([^.!?\n]{6,110})/i, cat: 'channel', fmt: (m) => `Creator channel/project: ${m[1].trim()}` },
+    { re: /\b(?:i prefer|always reply in|always use|i want (?:my|you to) use|my preferred style is)\s+([^.!?\n]{5,110})/i, cat: 'preference', fmt: (m) => `Preference: ${m[1].trim()}` },
+    { re: /\b(?:my tech stack is|i code in|i'm building|i am building)\s+([^.!?\n]{6,110})/i, cat: 'project', fmt: (m) => `Active project/stack: ${m[1].trim()}` }
+  ];
+
+  for (const p of patterns) {
+    const match = text.match(p.re);
+    if (match) {
+      const factText = p.fmt(match);
+      if (factText.length >= 8 && factText.length <= 160) {
+        extracted.push({ text: factText, category: p.cat });
+      }
+    }
+  }
+  return extracted;
+}
+
+export async function recordTurnToUserMemoryAndHistory(db, {
+  userId = '',
+  userEmail = '',
+  sessionId = '',
+  threadId = '',
+  source = 'chat',
+  modelKey = 'bang-ai-auto',
+  userMessage = '',
+  assistantMessage = '',
+  reasoningContent = null,
+  webSearch = null,
+  routing = null,
+  images = [],
+  followups = [],
+  title = ''
+} = {}) {
+  if (!db || (!userId && !userEmail)) return { ok: false };
+  const emailLower = (userEmail || '').toLowerCase();
+  const canonicalId = sessionId || threadId || `chat-${Date.now()}`;
+  const now = new Date();
+  const nowIso = now.toISOString();
+
+  // 1. Update chat_sessions (canonical unified store read by ChatPage & Dashboard)
+  const cleanTitle = (title || userMessage || 'New Chat').replace(/^\/(chat|hook|tags|script)\s*/i, '').trim();
+  const shortTitle = cleanTitle.length > 42 ? `${cleanTitle.slice(0, 42)}...` : (cleanTitle || 'New Chat');
+
+  const userMsgEntry = {
+    id: `msg-${Date.now()}-u`,
+    role: 'user',
+    content: userMessage,
+    rawText: userMessage,
+    attachments: Array.isArray(images) ? images.map((img, i) => ({ id: `img-${i}`, type: 'image', data: typeof img === 'string' ? img : (img?.data || img?.url) })) : [],
+    timestamp: now.getTime(),
+    createdAt: nowIso
+  };
+
+  const assistantMsgEntry = {
+    id: `msg-${Date.now() + 1}-a`,
+    role: 'assistant',
+    content: assistantMessage,
+    reasoningContent: reasoningContent || '',
+    webSearch: webSearch || null,
+    routing: routing || null,
+    followups: Array.isArray(followups) ? followups : [],
+    modelKey,
+    timestamp: Date.now() + 1,
+    createdAt: new Date(Date.now() + 1).toISOString()
+  };
+
+  const ownerFilter = {
+    id: canonicalId,
+    $or: [
+      ...(userId ? [{ userId }] : []),
+      ...(emailLower ? [{ userEmail: emailLower }] : [])
+    ]
+  };
+
+  await db.collection('chat_sessions').updateOne(
+    ownerFilter,
+    {
+      $set: {
+        id: canonicalId,
+        sessionId: canonicalId,
+        threadId: canonicalId,
+        userId,
+        userEmail: emailLower,
+        model: modelKey,
+        source,
+        updatedAt: now.getTime(),
+        updatedAtIso: nowIso
+      },
+      $push: {
+        messages: { $each: [userMsgEntry, assistantMsgEntry] }
+      },
+      $setOnInsert: {
+        createdAt: now.getTime(),
+        createdAtIso: nowIso,
+        title: shortTitle
+      }
+    },
+    { upsert: true }
+  ).catch(err => console.warn('[chat-orchestrator] chat_sessions upsert err:', err.message));
+
+  // 2. Mirror into `threads` (status: 'CHAT') so Dashboard History & Reload ALWAYS show synced chat threads!
+  await db.collection('threads').updateOne(
+    { threadId: canonicalId },
+    {
+      $set: {
+        threadId: canonicalId,
+        id: canonicalId,
+        sessionId: canonicalId,
+        userId,
+        email: emailLower,
+        userEmail: emailLower,
+        mode: 'CHAT',
+        status: 'CHAT',
+        source,
+        modelKey,
+        rawUserInput: userMessage,
+        lastPrompt: userMessage,
+        updatedAt: now
+      },
+      $push: {
+        messages: { $each: [
+          { role: 'user', content: userMessage, timestamp: now },
+          { role: 'assistant', content: assistantMessage, reasoningContent: reasoningContent || null, routing: routing || null, followups, modelKey, timestamp: new Date() }
+        ] }
+      },
+      $setOnInsert: {
+        createdAt: now,
+        title: shortTitle,
+        name: shortTitle
+      }
+    },
+    { upsert: true }
+  ).catch(err => console.warn('[chat-orchestrator] threads mirror err:', err.message));
+
+  // 3. Persistent User Memory Update
+  try {
+    const existingMem = await loadUserChatMemory(db, { userId, userEmail: emailLower });
+    if (existingMem && existingMem.enabled !== false) {
+      const existingFacts = Array.isArray(existingMem.facts) ? [...existingMem.facts] : [];
+      const newFacts = extractMemoryFactsDeterministic(userMessage);
+      const seenTexts = new Set(existingFacts.map(f => String(f.text || '').toLowerCase().trim()));
+      let modifiedFacts = false;
+
+      for (const nf of newFacts) {
+        const keyLower = nf.text.toLowerCase().trim();
+        if (!seenTexts.has(keyLower)) {
+          seenTexts.add(keyLower);
+          existingFacts.unshift({
+            id: `mem-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            text: nf.text,
+            category: nf.category,
+            source: 'auto',
+            createdAt: nowIso
+          });
+          modifiedFacts = true;
+        }
+      }
+
+      const cappedFacts = existingFacts.slice(0, 30);
+      const existingRecaps = Array.isArray(existingMem.recentThreadSummaries) ? existingMem.recentThreadSummaries.filter(r => r.threadId !== canonicalId) : [];
+      const oneLineReply = String(assistantMessage || '').replace(/\[\[FOLLOWUPS:[\s\S]*?\]\]/g, '').replace(/[#*`\n]+/g, ' ').trim().slice(0, 140);
+      const updatedRecaps = [
+        {
+          threadId: canonicalId,
+          title: shortTitle,
+          summary: `Asked: "${userMessage.slice(0, 80)}" -> ${oneLineReply}`,
+          updatedAt: nowIso
+        },
+        ...existingRecaps
+      ].slice(0, 8);
+
+      const memFilter = userId ? { userId } : { userEmail: emailLower };
+      await db.collection('chat_memories').updateOne(
+        memFilter,
+        {
+          $set: {
+            userId,
+            userEmail: emailLower,
+            enabled: existingMem.enabled !== false,
+            customInstructions: existingMem.customInstructions || '',
+            facts: modifiedFacts ? cappedFacts : existingFacts,
+            recentThreadSummaries: updatedRecaps,
+            updatedAt: nowIso
+          },
+          $setOnInsert: {
+            createdAt: nowIso
+          }
+        },
+        { upsert: true }
+      );
+    }
+  } catch (memErr) {
+    console.warn('[chat-orchestrator] Memory update skipped:', memErr.message);
+  }
+
+  return { ok: true, id: canonicalId };
+}

@@ -1,9 +1,45 @@
 import React, { useState } from 'react';
-import { Copy, Check, ExternalLink } from 'lucide-react';
+import { Copy, Check, ExternalLink, Play, WrapText } from 'lucide-react';
 import { audioEngine } from '../../audio/audioEngine';
+import { stripFollowupFooter } from '../../utils/chatCatalog';
 
-function CodeBlock({ code, language }) {
+const PREVIEWABLE_LANGS = new Set(['html', 'htm', 'svg', 'css', 'javascript', 'js']);
+
+function highlightCodeTokens(code = '') {
+  // Safe lightweight syntax highlighting into spans (React auto-escapes text nodes cleanly)
+  const tokenRegex = /(\/\/[^\n]*|\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->)|('(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`)|\b(const|let|var|function|return|async|await|import|export|from|default|if|else|for|while|switch|case|break|try|catch|class|extends|new|true|false|null|undefined|def|print|SELECT|FROM|WHERE)\b|\b(\d+(?:\.\d+)?)\b/g;
+  const parts = [];
+  let lastIdx = 0;
+  let m;
+  let k = 0;
+
+  while ((m = tokenRegex.exec(code)) !== null) {
+    if (m.index > lastIdx) {
+      parts.push(code.slice(lastIdx, m.index));
+    }
+    if (m[1]) {
+      parts.push(<span key={k++} style={{ color: '#8b949e', fontStyle: 'italic' }}>{m[1]}</span>);
+    } else if (m[2]) {
+      parts.push(<span key={k++} style={{ color: '#a5d6ff' }}>{m[2]}</span>);
+    } else if (m[3]) {
+      parts.push(<span key={k++} style={{ color: '#ff7b72', fontWeight: 600 }}>{m[3]}</span>);
+    } else if (m[4]) {
+      parts.push(<span key={k++} style={{ color: '#79c0ff' }}>{m[4]}</span>);
+    }
+    lastIdx = m.index + m[0].length;
+  }
+  if (lastIdx < code.length) parts.push(code.slice(lastIdx));
+  return parts;
+}
+
+function CodeBlock({ code, language, onOpenPreview }) {
   const [copied, setCopied] = useState(false);
+  const [wrapLines, setWrapLines] = useState(false);
+  const langLower = String(language || 'plaintext').toLowerCase();
+  const canPreview = typeof onOpenPreview === 'function' && (
+    PREVIEWABLE_LANGS.has(langLower) ||
+    /<!doctype\s+html|<html[\s>]|<svg[\s>]/i.test(code)
+  );
 
   const handleCopy = () => {
     navigator.clipboard.writeText(code);
@@ -14,18 +50,19 @@ function CodeBlock({ code, language }) {
 
   return (
     <div style={{
-      margin: '12px 0',
-      borderRadius: '8px',
+      margin: '14px 0',
+      borderRadius: '12px',
       overflow: 'hidden',
       background: '#0d1117',
-      border: '1px solid rgba(255, 255, 255, 0.1)',
-      fontFamily: 'Consolas, Monaco, "Andale Mono", "Ubuntu Mono", monospace'
+      border: '1px solid rgba(255, 255, 255, 0.12)',
+      fontFamily: 'Consolas, Monaco, "Andale Mono", "Ubuntu Mono", monospace',
+      boxShadow: '0 4px 18px rgba(0, 0, 0, 0.25)'
     }}>
       <div style={{
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
-        padding: '6px 12px',
+        padding: '7px 12px',
         background: '#161b22',
         borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
         fontSize: '11px',
@@ -33,37 +70,92 @@ function CodeBlock({ code, language }) {
         textTransform: 'uppercase',
         letterSpacing: '0.05em'
       }}>
-        <span>{language || 'code'}</span>
-        <button
-          onClick={handleCopy}
-          type="button"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '4px',
-            background: 'transparent',
-            border: 'none',
-            color: copied ? '#10b981' : '#c9d1d9',
-            cursor: 'pointer',
-            fontSize: '11px',
-            padding: '2px 6px',
-            borderRadius: '4px'
-          }}
-          title="Copy code"
-        >
-          {copied ? <Check size={12} color="#10b981" /> : <Copy size={12} />}
-          <span>{copied ? 'Copied!' : 'Copy'}</span>
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <span style={{ color: '#e6edf3', fontWeight: 700 }}>{language || 'code'}</span>
+          <span style={{ fontSize: '10px', opacity: 0.65 }}>{code.split('\n').length} lines</span>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          {canPreview && (
+            <button
+              type="button"
+              onClick={() => {
+                try { audioEngine.playSfx('click'); } catch (e) {}
+                onOpenPreview({ code, language: langLower || 'html' });
+              }}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '4px',
+                background: 'linear-gradient(135deg, rgba(99,102,241,0.22), rgba(236,72,153,0.22))',
+                border: '1px solid rgba(129, 140, 248, 0.45)',
+                color: '#c7d2fe',
+                cursor: 'pointer',
+                fontSize: '10.5px',
+                fontWeight: 700,
+                padding: '2px 8px',
+                borderRadius: '6px',
+                textTransform: 'none'
+              }}
+              title="Open interactive live preview canvas"
+            >
+              <Play size={10} fill="currentColor" />
+              <span>Live Preview</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setWrapLines(!wrapLines)}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '3px',
+              background: wrapLines ? 'rgba(255,255,255,0.1)' : 'transparent',
+              border: 'none',
+              color: '#8b949e',
+              cursor: 'pointer',
+              fontSize: '11px',
+              padding: '2px 6px',
+              borderRadius: '4px'
+            }}
+            title="Toggle line wrap"
+          >
+            <WrapText size={12} />
+          </button>
+          <button
+            onClick={handleCopy}
+            type="button"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '4px',
+              background: 'transparent',
+              border: 'none',
+              color: copied ? '#10b981' : '#c9d1d9',
+              cursor: 'pointer',
+              fontSize: '11px',
+              padding: '2px 6px',
+              borderRadius: '4px',
+              textTransform: 'none'
+            }}
+            title="Copy code"
+          >
+            {copied ? <Check size={12} color="#10b981" /> : <Copy size={12} />}
+            <span>{copied ? 'Copied!' : 'Copy'}</span>
+          </button>
+        </div>
       </div>
       <pre style={{
         margin: 0,
-        padding: '12px 14px',
+        padding: '13px 15px',
         overflowX: 'auto',
+        whiteSpace: wrapLines ? 'pre-wrap' : 'pre',
+        wordBreak: wrapLines ? 'break-word' : 'normal',
         fontSize: '13px',
-        lineHeight: 1.5,
+        lineHeight: 1.55,
         color: '#e6edf3'
       }}>
-        <code>{code}</code>
+        <code>{highlightCodeTokens(code)}</code>
       </pre>
     </div>
   );
@@ -80,8 +172,7 @@ function parseMarkdown(text, isStreaming = false) {
     }
   }
 
-  // Split text by fenced code blocks: ```lang ... ```
-  const codeBlockRegex = /```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g;
+  const codeBlockRegex = /```([a-zA-Z0-9_-]*)\n?([\s\S]*?)```/g;
   const blocks = [];
   let lastIndex = 0;
   let match;
@@ -106,30 +197,26 @@ function parseMarkdown(text, isStreaming = false) {
 }
 
 function renderFormattedParagraph(para, onCitationClick) {
-  // Check if paragraph is a table (contains lines with |)
+  if (!para) return null;
+  if (/^[-*_]{3,}$/.test(para.trim())) {
+    return <hr style={{ border: 'none', borderTop: '1px solid var(--border-subtle)', margin: '16px 0' }} />;
+  }
+
   const lines = para.split('\n');
   const isTable = lines.length >= 2 && lines[0].includes('|') && lines[1].includes('|') && lines[1].includes('-');
 
   if (isTable) {
-    const headerCells = lines[0].split('|').map(c => c.trim()).filter((c, i, a) => (i > 0 && i < a.length - 1) || c.length > 0);
-    const bodyRows = lines.slice(2).filter(l => l.includes('|')).map(row => 
-      row.split('|').map(c => c.trim()).filter((c, i, a) => (i > 0 && i < a.length - 1) || c.length > 0)
-    );
+    const splitRow = (row) => row.split('|').map(c => c.trim()).filter((c, i, a) => (i > 0 && i < a.length - 1) || c.length > 0);
+    const headerCells = splitRow(lines[0]);
+    const bodyRows = lines.slice(2).filter(l => l.includes('|')).map(splitRow);
 
     return (
-      <div style={{ overflowX: 'auto', margin: '14px 0' }}>
-        <table style={{
-          width: '100%',
-          borderCollapse: 'collapse',
-          fontSize: '13px',
-          border: '1px solid var(--border-subtle)',
-          borderRadius: '8px',
-          overflow: 'hidden'
-        }}>
+      <div style={{ overflowX: 'auto', margin: '14px 0', borderRadius: '10px', border: '1px solid var(--border-subtle)' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
           <thead>
             <tr style={{ background: 'var(--bg-pill)' }}>
               {headerCells.map((h, i) => (
-                <th key={i} style={{ padding: '8px 12px', borderBottom: '1px solid var(--border-medium)', textAlign: 'left', fontWeight: 650, color: 'var(--text-primary)' }}>
+                <th key={i} style={{ padding: '9px 12px', borderBottom: '1px solid var(--border-medium)', textAlign: 'left', fontWeight: 700, color: 'var(--text-primary)' }}>
                   {renderInlineFormatting(h, onCitationClick)}
                 </th>
               ))}
@@ -151,38 +238,43 @@ function renderFormattedParagraph(para, onCitationClick) {
     );
   }
 
-  // Check headers: #, ##, ###
+  if (lines[0].startsWith('#### ')) {
+    return (
+      <h4 style={{ fontSize: '14px', fontWeight: 750, margin: '12px 0 4px 0', color: 'var(--text-primary)' }}>
+        {renderInlineFormatting(para.replace(/^####\s+/, ''), onCitationClick)}
+      </h4>
+    );
+  }
   if (lines[0].startsWith('### ')) {
     return (
-      <h3 style={{ fontSize: '15px', fontWeight: 700, margin: '14px 0 6px 0', color: 'var(--text-primary)' }}>
+      <h3 style={{ fontSize: '15.5px', fontWeight: 750, margin: '16px 0 6px 0', color: 'var(--text-primary)' }}>
         {renderInlineFormatting(para.replace(/^###\s+/, ''), onCitationClick)}
       </h3>
     );
   }
   if (lines[0].startsWith('## ')) {
     return (
-      <h2 style={{ fontSize: '17px', fontWeight: 700, margin: '18px 0 8px 0', color: 'var(--text-primary)', borderBottom: '1px solid var(--border-subtle, rgba(255,255,255,0.08))', paddingBottom: '4px' }}>
+      <h2 style={{ fontSize: '17.5px', fontWeight: 800, margin: '20px 0 8px 0', color: 'var(--text-primary)', borderBottom: '1px solid var(--border-subtle, rgba(255,255,255,0.08))', paddingBottom: '5px' }}>
         {renderInlineFormatting(para.replace(/^##\s+/, ''), onCitationClick)}
       </h2>
     );
   }
   if (lines[0].startsWith('# ')) {
     return (
-      <h1 style={{ fontSize: '20px', fontWeight: 800, margin: '20px 0 10px 0', color: 'var(--text-primary)' }}>
+      <h1 style={{ fontSize: '20px', fontWeight: 850, margin: '20px 0 10px 0', color: 'var(--text-primary)' }}>
         {renderInlineFormatting(para.replace(/^#\s+/, ''), onCitationClick)}
       </h1>
     );
   }
 
-  // Blockquotes: > quote
   if (lines[0].startsWith('> ')) {
     return (
       <blockquote style={{
-        margin: '10px 0',
-        padding: '8px 14px',
+        margin: '12px 0',
+        padding: '10px 14px',
         borderLeft: '3px solid #6366f1',
         background: 'rgba(99, 102, 241, 0.08)',
-        borderRadius: '0 8px 8px 0',
+        borderRadius: '0 10px 10px 0',
         color: 'var(--text-secondary)'
       }}>
         {lines.map((l, idx) => (
@@ -192,27 +284,38 @@ function renderFormattedParagraph(para, onCitationClick) {
     );
   }
 
-  // Standard paragraph or list
   return (
-    <div style={{ margin: '8px 0', lineHeight: 1.6 }}>
+    <div style={{ margin: '8px 0', lineHeight: 1.68 }}>
       {lines.map((line, li) => {
-        const isBullet = line.trim().startsWith('- ') || line.trim().startsWith('* ');
-        const isNumbered = /^\d+\.\s/.test(line.trim());
+        const trimmed = line.trim();
+        const isCheckbox = /^[-*]\s+\[([ xX])\]\s+(.*)/.exec(trimmed);
+        const isBullet = !isCheckbox && (trimmed.startsWith('- ') || trimmed.startsWith('* ') || trimmed.startsWith('• '));
+        const isNumbered = /^\d+\.\s/.test(trimmed);
+
+        if (isCheckbox) {
+          const checked = isCheckbox[1].toLowerCase() === 'x';
+          return (
+            <div key={li} style={{ display: 'flex', gap: '8px', paddingLeft: '6px', margin: '4px 0', alignItems: 'flex-start' }}>
+              <span style={{ color: checked ? '#10b981' : 'var(--text-muted)', fontWeight: 700 }}>{checked ? '☑' : '☐'}</span>
+              <div style={{ flex: 1 }}>{renderInlineFormatting(isCheckbox[2], onCitationClick)}</div>
+            </div>
+          );
+        }
 
         if (isBullet) {
           return (
-            <div key={li} style={{ display: 'flex', gap: '8px', paddingLeft: '8px', margin: '3px 0' }}>
+            <div key={li} style={{ display: 'flex', gap: '9px', paddingLeft: '8px', margin: '4px 0' }}>
               <span style={{ color: '#818cf8', fontWeight: 'bold' }}>•</span>
-              <div style={{ flex: 1 }}>{renderInlineFormatting(line.trim().replace(/^[-*]\s+/, ''), onCitationClick)}</div>
+              <div style={{ flex: 1 }}>{renderInlineFormatting(trimmed.replace(/^[-*•]\s+/, ''), onCitationClick)}</div>
             </div>
           );
         }
 
         if (isNumbered) {
-          const numMatch = line.trim().match(/^(\d+)\.\s+(.*)/);
+          const numMatch = trimmed.match(/^(\d+)\.\s+(.*)/);
           return (
-            <div key={li} style={{ display: 'flex', gap: '8px', paddingLeft: '8px', margin: '3px 0' }}>
-              <span style={{ color: '#818cf8', fontWeight: 700, minWidth: '18px' }}>{numMatch ? numMatch[1] + '.' : '1.'}</span>
+            <div key={li} style={{ display: 'flex', gap: '8px', paddingLeft: '8px', margin: '4px 0' }}>
+              <span style={{ color: '#818cf8', fontWeight: 750, minWidth: '18px' }}>{numMatch ? numMatch[1] + '.' : '1.'}</span>
               <div style={{ flex: 1 }}>{renderInlineFormatting(numMatch ? numMatch[2] : line, onCitationClick)}</div>
             </div>
           );
@@ -234,9 +337,7 @@ function renderInlineFormatting(rawText, onCitationClick) {
 
   const parts = [];
   let lastIdx = 0;
-
-  // Combined regex for markdown inline patterns
-  const tokenRegex = /(\*\*[^*]+\*\*)|(`[^`]+`)|(\[[^\]]+\]\([^)]+\))|(\[(\d+)\])/g;
+  const tokenRegex = /(\*\*[^*]+\*\*)|(\*[^*\n]+\*)|(~~[^~]+~~)|(`[^`]+`)|(\[[^\]]+\]\([^)]+\))|(\[(\d+)\])/g;
   let m;
 
   while ((m = tokenRegex.exec(rawText)) !== null) {
@@ -247,18 +348,17 @@ function renderInlineFormatting(rawText, onCitationClick) {
     const token = m[0];
     if (token.startsWith('**') && token.endsWith('**')) {
       parts.push({ type: 'bold', val: token.slice(2, -2) });
+    } else if (token.startsWith('*') && token.endsWith('*') && token.length > 2) {
+      parts.push({ type: 'italic', val: token.slice(1, -1) });
+    } else if (token.startsWith('~~') && token.endsWith('~~')) {
+      parts.push({ type: 'strike', val: token.slice(2, -2) });
     } else if (token.startsWith('`') && token.endsWith('`')) {
       parts.push({ type: 'inlineCode', val: token.slice(1, -1) });
     } else if (token.startsWith('[') && token.includes('](')) {
       const linkMatch = token.match(/\[([^\]]+)\]\(([^)]+)\)/);
-      if (linkMatch) {
-        parts.push({ type: 'link', text: linkMatch[1], href: linkMatch[2] });
-      } else {
-        parts.push({ type: 'text', val: token });
-      }
+      parts.push(linkMatch ? { type: 'link', text: linkMatch[1], href: linkMatch[2] } : { type: 'text', val: token });
     } else if (/^\[\d+\]$/.test(token)) {
-      const num = token.slice(1, -1);
-      parts.push({ type: 'citation', num });
+      parts.push({ type: 'citation', num: token.slice(1, -1) });
     } else {
       parts.push({ type: 'text', val: token });
     }
@@ -272,19 +372,25 @@ function renderInlineFormatting(rawText, onCitationClick) {
 
   return parts.map((part, i) => {
     if (part.type === 'bold') {
-      return <strong key={i} style={{ color: 'var(--text-primary)', fontWeight: 650 }}>{part.val}</strong>;
+      return <strong key={i} style={{ color: 'var(--text-primary)', fontWeight: 700 }}>{part.val}</strong>;
+    }
+    if (part.type === 'italic') {
+      return <em key={i} style={{ color: 'var(--text-secondary)' }}>{part.val}</em>;
+    }
+    if (part.type === 'strike') {
+      return <s key={i} style={{ opacity: 0.7 }}>{part.val}</s>;
     }
     if (part.type === 'inlineCode') {
       return (
         <code key={i} style={{
           background: 'var(--bg-pill)',
           border: '1px solid var(--border-subtle)',
-          padding: '2px 5px',
-          borderRadius: '4px',
+          padding: '2px 6px',
+          borderRadius: '5px',
           fontSize: '0.88em',
           fontFamily: 'Consolas, Monaco, monospace',
           color: 'var(--accent-primary, #6366f1)',
-          fontWeight: 500
+          fontWeight: 550
         }}>
           {part.val}
         </code>
@@ -329,8 +435,7 @@ function renderInlineFormatting(rawText, onCitationClick) {
             cursor: 'pointer',
             lineHeight: 1,
             display: 'inline-block',
-            verticalAlign: 'super',
-            transition: 'all 0.15s ease'
+            verticalAlign: 'super'
           }}
           title={`View source [${part.num}]`}
         >
@@ -342,19 +447,20 @@ function renderInlineFormatting(rawText, onCitationClick) {
   });
 }
 
-export default function ChatMessageContent({ content, onCitationClick, isStreaming = false }) {
-  if (!content && !isStreaming) return null;
+export default function ChatMessageContent({ content, onCitationClick, onOpenPreview = null, isStreaming = false }) {
+  const { cleanText } = stripFollowupFooter(content || '');
+  if (!cleanText && !isStreaming) return null;
 
-  const blocks = parseMarkdown(content || '', isStreaming);
+  const blocks = parseMarkdown(cleanText, isStreaming);
 
   return (
-    <div className="chat-markdown-content" style={{ fontSize: '14.5px', color: 'var(--text-primary)', wordBreak: 'break-word', lineHeight: 1.65 }}>
+    <div className="chat-markdown-content" style={{ fontSize: '14.8px', color: 'var(--text-primary)', wordBreak: 'break-word', lineHeight: 1.68 }}>
       {blocks.map((block, idx) => {
         const isLastBlock = idx === blocks.length - 1;
         if (block.type === 'code') {
           return (
             <React.Fragment key={idx}>
-              <CodeBlock code={block.code} language={block.language} />
+              <CodeBlock code={block.code} language={block.language} onOpenPreview={onOpenPreview} />
               {isStreaming && isLastBlock && <span className="streaming-cursor" />}
             </React.Fragment>
           );

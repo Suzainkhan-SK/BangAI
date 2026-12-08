@@ -38,9 +38,12 @@ import ChatPromptBar from '../components/Chat/ChatPromptBar';
 import ChatMessageContent from '../components/Chat/ChatMessageContent';
 import WebSearchSources from '../components/Chat/WebSearchSources';
 import ThinkingAccordion from '../components/Chat/ThinkingAccordion';
+import ArtifactPreviewDrawer from '../components/Chat/ArtifactPreviewDrawer';
+import MemoryModal from '../components/Chat/MemoryModal';
 import { audioEngine } from '../audio/audioEngine';
 import { useBreakpoint } from '../hooks/useMediaQuery';
 import { getAuthToken, updateStoredUserBilling } from '../utils/authClient';
+import { DEFAULT_BANG_AI_MODELS, fetchPublicChatModels, executeBangAIChatStream } from '../utils/chatCatalog';
 
 function generateId() {
   return 'chat-' + Date.now() + '-' + Math.random().toString(36).substring(2, 7);
@@ -74,65 +77,8 @@ function saveSessions(sessions, uid) {
   } catch (e) {}
 }
 
-// Curated Top Free Models with Bang AI 4.5 Series Minimalist Branding
-export const CHAT_MODELS = [
-  {
-    key: 'bang-ai-auto',
-    name: 'Bang AI 4.5 Auto',
-    tag: 'Auto • Smart Router',
-    badge: 'AUTO',
-    badgeColor: 'linear-gradient(135deg, #10b981, #06b6d4)',
-    desc: 'Smart router picks the best model dynamically for your prompt.'
-  },
-  {
-    key: 'bang-ai-ultra',
-    name: 'Bang AI 4.5 Ultra',
-    tag: '1M Context • 65K Output',
-    badge: '1M TOKENS',
-    badgeColor: 'linear-gradient(135deg, #6366f1, #8b5cf6)',
-    desc: 'Flagship powerhouse with 1M context, 65K max output, vision, and full coding mastery.'
-  },
-  {
-    key: 'bang-ai-thinking',
-    name: 'Bang AI 4.5 Thinking',
-    tag: 'Deep Reasoning • Logic',
-    badge: 'REASONING',
-    badgeColor: 'linear-gradient(135deg, #a855f7, #ec4899)',
-    desc: 'Solves complex logic, multi-step math, deep architectures, and deep thinking effort.'
-  },
-  {
-    key: 'bang-ai-search',
-    name: 'Bang AI 4.5 Search',
-    tag: 'Web Search • Live Citations',
-    badge: 'LIVE WEB',
-    badgeColor: 'linear-gradient(135deg, #0284c7, #38bdf8)',
-    desc: 'Real-time web browsing, latest news citations, and viral market analysis.'
-  },
-  {
-    key: 'bang-ai-flash',
-    name: 'Bang AI 4.5 Flash',
-    tag: 'Fastest • Low Latency',
-    badge: 'FASTEST',
-    badgeColor: 'linear-gradient(135deg, #f59e0b, #ef4444)',
-    desc: 'Sub-second speed for quick drafting, rapid brainstorming, and instant answers.'
-  },
-  {
-    key: 'bang-ai-coder',
-    name: 'Bang AI 4.5 Coder',
-    tag: 'Code & Full Apps',
-    badge: 'CODER',
-    badgeColor: 'linear-gradient(135deg, #059669, #10b981)',
-    desc: 'Specialized for complete software apps, portfolio websites, automation, and scripts.'
-  },
-  {
-    key: 'bang-ai-vision',
-    name: 'Bang AI 4.5 Vision',
-    tag: 'Vision • Image Analysis',
-    badge: 'VISION',
-    badgeColor: 'linear-gradient(135deg, #3b82f6, #6366f1)',
-    desc: 'Multimodal visual analysis for images, diagrams, thumbnails, and screenshots.'
-  }
-];
+// Curated Top Verified Models with Bang AI 5.0 Minimalist Branding
+export const CHAT_MODELS = DEFAULT_BANG_AI_MODELS;
 
 const STARTER_PROMPTS = [
   {
@@ -183,6 +129,16 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
   const [modelDropdownOpen, setModelDropdownOpen] = useState(false);
   const [feedbackMap, setFeedbackMap] = useState({});
   const [toastMessage, setToastMessage] = useState(null);
+  const [chatModels, setChatModels] = useState(DEFAULT_BANG_AI_MODELS);
+  const [memoryModalOpen, setMemoryModalOpen] = useState(false);
+  const [memoryFactsCount, setMemoryFactsCount] = useState(0);
+  const [memoryEnabled, setMemoryEnabled] = useState(true);
+  const [activeArtifact, setActiveArtifact] = useState(null);
+  const [editingMsgIdx, setEditingMsgIdx] = useState(null);
+  const [editingMsgText, setEditingMsgText] = useState('');
+  const [retryMenuMsgIdx, setRetryMenuMsgIdx] = useState(null);
+  const feedRef = useRef(null);
+  const userScrolledUpRef = useRef(false);
 
   // Chat Mode: 'single' | 'fiesta' (Multi-model arena)
   const [chatMode, setChatMode] = useState(() => {
@@ -253,7 +209,31 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
     setSessions(getStoredSessions(uid));
   }, [uid]);
 
-  // Sync remote chat sessions from MongoDB Atlas
+  const refreshMemoryCount = () => {
+    const token = getAuthToken();
+    if (!token || !uid) return;
+    fetch('/.netlify/functions/chat?action=memories', {
+      headers: { Authorization: `Bearer ${token}` }
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.success && data.memory) {
+          setMemoryEnabled(data.memory.enabled !== false);
+          setMemoryFactsCount(Array.isArray(data.memory.facts) ? data.memory.facts.length : 0);
+        }
+      })
+      .catch(() => {});
+  };
+
+  // Sync live Admin-configured models & user persistent memory on mount / login
+  useEffect(() => {
+    fetchPublicChatModels().then((list) => {
+      if (Array.isArray(list) && list.length > 0) setChatModels(list);
+    });
+    refreshMemoryCount();
+  }, [uid]);
+
+  // Sync remote chat sessions from MongoDB Atlas (includes Dashboard /chat threads)
   useEffect(() => {
     const token = getAuthToken();
     if (!token || !uid) return;
@@ -273,6 +253,7 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
                 merged.push(local);
               }
             }
+            merged.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
             saveSessions(merged, uid);
             return merged;
           });
@@ -299,12 +280,14 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
 
   // Selected Model Object
   const currentModelConfig = useMemo(() => {
-    return CHAT_MODELS.find((m) => m.key === selectedModelKey) || CHAT_MODELS[0];
-  }, [selectedModelKey]);
+    return chatModels.find((m) => m.key === selectedModelKey) || chatModels[0] || CHAT_MODELS[0];
+  }, [chatModels, selectedModelKey]);
 
-  // Auto-scroll to bottom of messages
+  // Smart auto-scroll: only auto-scroll if user hasn't scrolled up to read earlier messages
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (!userScrolledUpRef.current) {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
   }, [activeSession?.messages, isLoading]);
 
   // Stop text-to-speech on unmount
@@ -452,12 +435,6 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
     turnId,
     fiestaModelsCount = 2
   }) => {
-    const startTime = Date.now();
-    let streamSucceeded = false;
-    let fullText = '';
-    let routingMeta = null;
-    let actualReasoning = '';
-
     const requestPayload = {
       mode: 'CHAT',
       modelKey,
@@ -466,208 +443,82 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
       images: imageAttachments.map((img) => img.data),
       webSearch: !!webSearch,
       reasoning: !!reasoning,
+      sessionId: currentId,
       threadId: currentId,
+      source: 'chat_arena',
       fiesta: true,
       fiestaModelsCount,
       turnId
     };
 
     try {
-      // 1. Try real-time Edge SSE streaming (/api/chat)
-      try {
-        const streamRes = await fetch('/api/chat', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(token ? { Authorization: `Bearer ${token}` } : {})
-          },
-          body: JSON.stringify(requestPayload)
-        });
-
-        if (!streamRes.ok && [401, 402, 403, 429].includes(streamRes.status)) {
-          const errData = await streamRes.json().catch(() => ({}));
-          const quotaErr = new Error(errData.message || errData.error || `Request blocked (HTTP ${streamRes.status})`);
-          quotaErr.isAuthOrBillingBlock = true;
-          throw quotaErr;
-        }
-
-        if (streamRes.ok && streamRes.body) {
-          const routingHeader = streamRes.headers.get('x-bangai-routing');
-          if (routingHeader) {
-            try { routingMeta = JSON.parse(decodeURIComponent(routingHeader)); } catch (e) {}
-          }
-          const billingHeader = streamRes.headers.get('x-bangai-billing');
-          if (billingHeader) {
-            try { updateStoredUserBilling(JSON.parse(decodeURIComponent(billingHeader))); } catch (e) {}
-          }
-
-          const reader = streamRes.body.getReader();
-          const decoder = new TextDecoder();
-          let buffer = '';
-          let firstChunkArrived = false;
-
-          while (true) {
-            if (stopStreamingRef.current) {
-              await reader.cancel();
-              break;
-            }
-
-            const { done, value } = await reader.read();
-            if (done) break;
-
-            buffer += decoder.decode(value, { stream: true });
-            const lines = buffer.split('\n');
-            buffer = lines.pop();
-
-            for (const line of lines) {
-              const trimmed = line.trim();
-              if (!trimmed || trimmed.startsWith(':')) continue;
-              if (trimmed === 'data: [DONE]') continue;
-
-              if (trimmed.startsWith('data: ')) {
-                try {
-                  const json = JSON.parse(trimmed.slice(6));
-                  const delta = json.choices?.[0]?.delta?.content || '';
-                  const reasoningDelta = json.choices?.[0]?.delta?.reasoning_content || '';
-                  if (reasoningDelta) actualReasoning += reasoningDelta;
-
-                  if (delta) {
-                    fullText += delta;
-                    if (!firstChunkArrived) {
-                      firstChunkArrived = true;
-                      streamSucceeded = true;
-                    }
-
-                    setSessions((prev) =>
-                      prev.map((s) =>
-                        s.id === currentId
-                          ? {
-                              ...s,
-                              messages: s.messages.map((m) =>
-                                m.id === assistantMsgId && m.responses?.[modelKey]
-                                  ? {
-                                      ...m,
-                                      responses: {
-                                        ...m.responses,
-                                        [modelKey]: {
-                                          ...m.responses[modelKey],
-                                          content: fullText,
-                                          isStreaming: true,
-                                          isThinking: false,
-                                          routing: routingMeta,
-                                          reasoningContent: actualReasoning
-                                        }
-                                      }
-                                    }
-                                  : m
-                              )
-                            }
-                          : s
-                      )
-                    );
-                    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-                  }
-                } catch (e) {}
-              }
-            }
-          }
-
-          if (streamSucceeded) {
-            const totalThoughtSec = Math.max(1, Math.round((Date.now() - startTime) / 1000));
-            setSessions((prev) =>
-              prev.map((s) =>
-                s.id === currentId
-                  ? {
-                      ...s,
-                      messages: s.messages.map((m) =>
-                        m.id === assistantMsgId && m.responses?.[modelKey]
-                          ? {
-                              ...m,
-                              responses: {
-                                ...m.responses,
-                                [modelKey]: {
-                                  ...m.responses[modelKey],
-                                  isStreaming: false,
-                                  isThinking: false,
-                                  thoughtDuration: `${totalThoughtSec}s`,
-                                  reasoningContent: actualReasoning || m.responses[modelKey].reasoningContent
-                                }
+      await executeBangAIChatStream({
+        token,
+        payload: requestPayload,
+        stopRef: stopStreamingRef,
+        onBilling: updateStoredUserBilling,
+        onToken: ({ content, reasoningContent, routing }) => {
+          setSessions((prev) =>
+            prev.map((s) =>
+              s.id === currentId
+                ? {
+                    ...s,
+                    messages: s.messages.map((m) =>
+                      m.id === assistantMsgId && m.responses?.[modelKey]
+                        ? {
+                            ...m,
+                            responses: {
+                              ...m.responses,
+                              [modelKey]: {
+                                ...m.responses[modelKey],
+                                content,
+                                isStreaming: true,
+                                isThinking: false,
+                                routing,
+                                reasoningContent
                               }
                             }
-                          : m
-                      )
-                    }
-                  : s
-              )
-            );
-          }
-        }
-      } catch (streamErr) {
-        if (streamErr?.isAuthOrBillingBlock) throw streamErr;
-        console.warn(`[Fiesta ${modelKey}] Edge streaming unavailable, falling back:`, streamErr);
-      }
-
-      // 2. Fallback to standard Netlify function if streaming did not start
-      if (!streamSucceeded) {
-        const res = await fetch('/.netlify/functions/chat', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(token ? { Authorization: `Bearer ${token}` } : {})
-          },
-          body: JSON.stringify(requestPayload)
-        });
-
-        const rawText = await res.text();
-        let data;
-        try {
-          data = JSON.parse(rawText);
-        } catch (jsonErr) {
-          throw new Error(`Server returned HTTP ${res.status}`);
-        }
-
-        if (data?.billing) {
-          updateStoredUserBilling(data.billing);
-        }
-
-        if (!res.ok || data.error) {
-          throw new Error(data.message || data.error || `Server responded with ${res.status}`);
-        }
-
-        const totalThoughtSec = Math.max(1, Math.round((Date.now() - startTime) / 1000));
-        fullText = data.message || 'No response returned.';
-        actualReasoning = data.reasoningContent || '';
-
-        setSessions((prev) =>
-          prev.map((s) =>
-            s.id === currentId
-              ? {
-                  ...s,
-                  messages: s.messages.map((m) =>
-                    m.id === assistantMsgId && m.responses?.[modelKey]
-                      ? {
-                          ...m,
-                          responses: {
-                            ...m.responses,
-                            [modelKey]: {
-                              ...m.responses[modelKey],
-                              content: fullText,
-                              isStreaming: false,
-                              isThinking: false,
-                              thoughtDuration: `${totalThoughtSec}s`,
-                              reasoningContent: actualReasoning,
-                              webSearch: data.webSearch || null,
-                              routing: data.routing || null
+                          }
+                        : m
+                    )
+                  }
+                : s
+            )
+          );
+        },
+        onDone: (final) => {
+          setSessions((prev) =>
+            prev.map((s) =>
+              s.id === currentId
+                ? {
+                    ...s,
+                    messages: s.messages.map((m) =>
+                      m.id === assistantMsgId && m.responses?.[modelKey]
+                        ? {
+                            ...m,
+                            responses: {
+                              ...m.responses,
+                              [modelKey]: {
+                                ...m.responses[modelKey],
+                                content: final.content,
+                                isStreaming: false,
+                                isThinking: false,
+                                thoughtDuration: final.thoughtDuration,
+                                reasoningContent: final.reasoningContent || m.responses[modelKey].reasoningContent,
+                                webSearch: final.webSearch || null,
+                                routing: final.routing || null,
+                                followups: final.followups || []
+                              }
                             }
                           }
-                        }
-                      : m
-                  )
-                }
-              : s
-          )
-        );
-      }
+                        : m
+                    )
+                  }
+                : s
+            )
+          );
+        }
+      });
     } catch (err) {
       console.error(`[Fiesta ${modelKey}] Error:`, err);
       setSessions((prev) =>
@@ -700,9 +551,10 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
   };
 
   // ─── MESSAGE DISPATCH ───
-  const handleSendMessage = async ({ text, attachments = [], webSearch, reasoning }) => {
+  const handleSendMessage = async ({ text, attachments = [], webSearch, reasoning, overrideModelKey = null, truncateAtMsgIdx = null }) => {
     let currentId = activeSessionId;
     let targetSession = sessions.find((s) => s.id === currentId);
+    userScrolledUpRef.current = false;
 
     // Create session if none exists
     if (!targetSession) {
@@ -721,6 +573,10 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
         window.history.replaceState(null, '', window.location.pathname + `#/chat/${currentId}`);
       }
     }
+
+    const baseMessages = (truncateAtMsgIdx !== null && truncateAtMsgIdx >= 0)
+      ? (targetSession.messages || []).slice(0, truncateAtMsgIdx)
+      : (targetSession.messages || []);
 
     const imageAttachments = attachments.filter((a) => a.type === 'image');
     const fileAttachments = attachments.filter((a) => a.type === 'file');
@@ -746,13 +602,12 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
     };
 
     const assistantMsgId = 'msg-' + (Date.now() + 1);
-    const startTime = Date.now();
     const token = getAuthToken();
     const turnId = `ct_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
     // Build conversation history for API payload with full multi-turn vision memory
     const historyPayload = [
-      ...(targetSession.messages || []).map((m) => {
+      ...baseMessages.map((m) => {
         if (m.role === 'user' && m.attachments && m.attachments.some((a) => a.type === 'image')) {
           const priorImgs = m.attachments.filter((a) => a.type === 'image');
           return {
@@ -875,9 +730,9 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
         s.id === currentId
           ? {
               ...s,
-              title: s.messages.length === 0 ? ((text || combinedPrompt).substring(0, 35) || 'New conversation') : s.title,
+              title: baseMessages.length === 0 ? ((text || combinedPrompt).substring(0, 35) || 'New conversation') : s.title,
               updatedAt: Date.now(),
-              messages: [...s.messages, userMessage, assistantPlaceholder]
+              messages: [...baseMessages, userMessage, assistantPlaceholder]
             }
           : s
       )
@@ -908,15 +763,10 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
     }
 
     try {
-      let streamSucceeded = false;
-      let fullText = '';
-      let routingMeta = null;
-      let actualReasoning = '';
-
-      // Auto-route to vision if image attachment is present and auto mode selected
-      const effectiveModelKey = (imageAttachments.length > 0 && selectedModelKey === 'bang-ai-auto')
+      const requestedOrOverride = overrideModelKey || selectedModelKey;
+      const effectiveModelKey = (imageAttachments.length > 0 && requestedOrOverride === 'bang-ai-auto')
         ? 'bang-ai-vision'
-        : selectedModelKey;
+        : requestedOrOverride;
 
       const requestPayload = {
         mode: 'CHAT',
@@ -926,260 +776,93 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
         images: imageAttachments.map((img) => img.data),
         webSearch: !!webSearch,
         reasoning: !!reasoning,
+        sessionId: currentId,
         threadId: currentId,
+        source: 'chat',
         fiesta: false,
-        autoRouted: selectedModelKey === 'bang-ai-auto',
+        autoRouted: requestedOrOverride === 'bang-ai-auto',
         turnId
       };
 
-      // 1. Try real-time SSE streaming via Edge Function (/api/chat)
-      try {
-        const streamRes = await fetch('/api/chat', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(token ? { Authorization: `Bearer ${token}` } : {})
-          },
-          body: JSON.stringify(requestPayload)
-        });
-
-        if (!streamRes.ok && [401, 402, 403, 429].includes(streamRes.status)) {
-          const errData = await streamRes.json().catch(() => ({}));
-          const quotaErr = new Error(errData.message || errData.error || `Request blocked (HTTP ${streamRes.status})`);
-          quotaErr.isAuthOrBillingBlock = true;
-          throw quotaErr;
-        }
-
-        if (streamRes.ok && streamRes.body) {
-          const routingHeader = streamRes.headers.get('x-bangai-routing');
-          if (routingHeader) {
-            try { routingMeta = JSON.parse(decodeURIComponent(routingHeader)); } catch (e) {}
-          }
-          const billingHeader = streamRes.headers.get('x-bangai-billing');
-          if (billingHeader) {
-            try { updateStoredUserBilling(JSON.parse(decodeURIComponent(billingHeader))); } catch (e) {}
-          }
-
-          const reader = streamRes.body.getReader();
-          const decoder = new TextDecoder();
-          let buffer = '';
-          let firstChunkArrived = false;
-
-          while (true) {
-            if (stopStreamingRef.current) {
-              await reader.cancel();
-              break;
-            }
-
-            const { done, value } = await reader.read();
-            if (done) break;
-
-            buffer += decoder.decode(value, { stream: true });
-            const lines = buffer.split('\n');
-            buffer = lines.pop();
-
-            for (const line of lines) {
-              const trimmed = line.trim();
-              if (!trimmed || trimmed.startsWith(':')) continue;
-              if (trimmed === 'data: [DONE]') continue;
-
-              if (trimmed.startsWith('data: ')) {
-                try {
-                  const json = JSON.parse(trimmed.slice(6));
-                  const delta = json.choices?.[0]?.delta?.content || '';
-                  const reasoningDelta = json.choices?.[0]?.delta?.reasoning_content || '';
-                  if (reasoningDelta) actualReasoning += reasoningDelta;
-
-                  if (delta) {
-                    fullText += delta;
-                    if (!firstChunkArrived) {
-                      firstChunkArrived = true;
-                      streamSucceeded = true;
-                      if (thinkingInterval) clearInterval(thinkingInterval);
-                      const totalThoughtSec = Math.max(1, Math.round((Date.now() - startTime) / 1000));
-                      setSessions((prev) =>
-                        prev.map((s) =>
-                          s.id === currentId
-                            ? {
-                                ...s,
-                                messages: s.messages.map((m) =>
-                                  m.id === assistantMsgId
-                                    ? {
-                                        ...m,
-                                        isThinking: false,
-                                        thoughtDuration: `${totalThoughtSec}s`,
-                                        routing: routingMeta
-                                      }
-                                    : m
-                                )
-                              }
-                            : s
-                        )
-                      );
-                    }
-
-                    // Live real-time token injection
-                    setSessions((prev) =>
-                      prev.map((s) =>
-                        s.id === currentId
-                          ? {
-                              ...s,
-                              messages: s.messages.map((m) =>
-                                m.id === assistantMsgId
-                                  ? { ...m, content: fullText, isStreaming: true }
-                                  : m
-                              )
-                            }
-                          : s
-                      )
-                    );
-                    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+      await executeBangAIChatStream({
+        token,
+        payload: requestPayload,
+        stopRef: stopStreamingRef,
+        onBilling: updateStoredUserBilling,
+        onRouting: (rMeta) => {
+          setSessions((prev) =>
+            prev.map((s) =>
+              s.id === currentId
+                ? {
+                    ...s,
+                    messages: s.messages.map((m) =>
+                      m.id === assistantMsgId ? { ...m, routing: rMeta } : m
+                    )
                   }
-                } catch (e) {}
-              }
-            }
+                : s
+            )
+          );
+        },
+        onToken: ({ content, reasoningContent, routing }) => {
+          if (thinkingInterval) {
+            clearInterval(thinkingInterval);
+            thinkingInterval = null;
           }
-
-          if (streamSucceeded) {
-            setSessions((prev) =>
-              prev.map((s) =>
-                s.id === currentId
-                  ? {
-                      ...s,
-                      messages: s.messages.map((m) =>
-                        m.id === assistantMsgId
-                          ? {
-                              ...m,
-                              isStreaming: false,
-                              reasoningContent: actualReasoning || m.reasoningContent
-                            }
-                          : m
-                      )
-                    }
-                  : s
-              )
-            );
+          setSessions((prev) =>
+            prev.map((s) =>
+              s.id === currentId
+                ? {
+                    ...s,
+                    messages: s.messages.map((m) =>
+                      m.id === assistantMsgId
+                        ? {
+                            ...m,
+                            content,
+                            isStreaming: true,
+                            isThinking: false,
+                            routing,
+                            reasoningContent: reasoningContent || m.reasoningContent
+                          }
+                        : m
+                    )
+                  }
+                : s
+            )
+          );
+        },
+        onDone: (final) => {
+          if (thinkingInterval) {
+            clearInterval(thinkingInterval);
+            thinkingInterval = null;
           }
+          setSessions((prev) =>
+            prev.map((s) =>
+              s.id === currentId
+                ? {
+                    ...s,
+                    updatedAt: Date.now(),
+                    messages: s.messages.map((m) =>
+                      m.id === assistantMsgId
+                        ? {
+                            ...m,
+                            content: final.content,
+                            isStreaming: false,
+                            isThinking: false,
+                            thoughtDuration: final.thoughtDuration,
+                            reasoningContent: final.reasoningContent || m.reasoningContent,
+                            webSearch: final.webSearch || null,
+                            routing: final.routing || m.routing || null,
+                            followups: Array.isArray(final.followups) ? final.followups : []
+                          }
+                        : m
+                    )
+                  }
+                : s
+            )
+          );
+          refreshMemoryCount();
         }
-      } catch (streamErr) {
-        if (streamErr?.isAuthOrBillingBlock) throw streamErr;
-        console.warn('[ChatPage] Edge SSE streaming unavailable, attempting fallback:', streamErr);
-      }
-
-      // 2. Fallback to standard Netlify function if streaming did not start
-      if (!streamSucceeded) {
-        const res = await fetch('/.netlify/functions/chat', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(token ? { Authorization: `Bearer ${token}` } : {})
-          },
-          body: JSON.stringify(requestPayload)
-        });
-
-        const rawText = await res.text();
-        if (thinkingInterval) clearInterval(thinkingInterval);
-
-        let data;
-        try {
-          data = JSON.parse(rawText);
-        } catch (jsonErr) {
-          if (res.status === 504 || rawText.includes('Inactivity Timeout') || rawText.includes('504')) {
-            throw new Error('Server request timed out. Please ensure Live Web Search is toggled OFF for heavy code generation, or switch to Bang AI 4.5 Flash.');
-          }
-          if (res.status === 502) {
-            throw new Error('Connection gateway error (502). Please check network and retry.');
-          }
-          throw new Error(`Server returned HTTP ${res.status}: ${rawText.slice(0, 90)}`);
-        }
-
-        if (data?.billing) {
-          updateStoredUserBilling(data.billing);
-        }
-
-        if (!res.ok || data.error) {
-          throw new Error(data.message || data.error || `Server responded with ${res.status}`);
-        }
-
-        const totalThoughtSec = Math.max(1, Math.round((Date.now() - startTime) / 1000));
-        fullText = data.message || 'No response returned.';
-        actualReasoning = data.reasoningContent || '';
-
-        // First update thinking status to complete and attach citations
-        setSessions((prev) =>
-          prev.map((s) =>
-            s.id === currentId
-              ? {
-                  ...s,
-                  messages: s.messages.map((m) =>
-                    m.id === assistantMsgId
-                      ? {
-                          ...m,
-                          isThinking: false,
-                          thoughtDuration: `${totalThoughtSec}s`,
-                          reasoningContent: actualReasoning,
-                          webSearch: data.webSearch || null,
-                          routing: data.routing || null
-                        }
-                      : m
-                  )
-                }
-              : s
-          )
-        );
-
-        // Real-time typewriter streaming animation (like ChatGPT)
-        let currentIdx = 0;
-        const totalChars = fullText.length;
-        const chunkSize = totalChars > 2500 ? 16 : (totalChars > 800 ? 8 : 4);
-        const delayMs = 16;
-
-        await new Promise((resolve) => {
-          const streamTimer = setInterval(() => {
-            if (stopStreamingRef.current) {
-              clearInterval(streamTimer);
-              setSessions((prev) =>
-                prev.map((s) =>
-                  s.id === currentId
-                    ? {
-                        ...s,
-                        messages: s.messages.map((m) =>
-                          m.id === assistantMsgId ? { ...m, content: fullText, isStreaming: false } : m
-                        )
-                      }
-                    : s
-                )
-              );
-              resolve();
-              return;
-            }
-
-            currentIdx = Math.min(totalChars, currentIdx + chunkSize);
-            const nextSlice = fullText.slice(0, currentIdx);
-            const isDone = currentIdx >= totalChars;
-
-            setSessions((prev) =>
-              prev.map((s) =>
-                s.id === currentId
-                  ? {
-                      ...s,
-                      messages: s.messages.map((m) =>
-                        m.id === assistantMsgId ? { ...m, content: nextSlice, isStreaming: !isDone } : m
-                      )
-                    }
-                  : s
-              )
-            );
-
-            messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-
-            if (isDone) {
-              clearInterval(streamTimer);
-              resolve();
-            }
-          }, delayMs);
-        });
-      }
+      });
 
       try { audioEngine.playSfx('boom'); } catch (e) {}
     } catch (err) {
@@ -1241,23 +924,42 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
     setSpeakingMessageId(msgId);
   };
 
-  const handleRegenerate = (msgIdx) => {
+  const handleRegenerate = (msgIdx, overrideModelKey = null) => {
     if (!activeSession || isLoading) return;
-    const historyUpToLastUser = [];
-    for (let i = 0; i <= msgIdx; i++) {
+    setRetryMenuMsgIdx(null);
+    let lastUserIdx = -1;
+    for (let i = msgIdx; i >= 0; i--) {
       if (activeSession.messages[i]?.role === 'user') {
-        historyUpToLastUser.push(activeSession.messages[i]);
+        lastUserIdx = i;
+        break;
       }
     }
-    const lastUser = historyUpToLastUser[historyUpToLastUser.length - 1];
-    if (lastUser) {
+    if (lastUserIdx >= 0) {
+      const lastUser = activeSession.messages[lastUserIdx];
       handleSendMessage({
         text: lastUser.rawText || lastUser.content,
         attachments: lastUser.attachments || [],
         webSearch: webSearchEnabled,
-        reasoning: reasoningEnabled
+        reasoning: reasoningEnabled,
+        overrideModelKey,
+        truncateAtMsgIdx: lastUserIdx
       });
     }
+  };
+
+  const handleSaveEditUserMessage = (msgIdx) => {
+    const trimmed = editingMsgText.trim();
+    if (!trimmed || !activeSession || isLoading) return;
+    const orig = activeSession.messages[msgIdx];
+    setEditingMsgIdx(null);
+    setEditingMsgText('');
+    handleSendMessage({
+      text: trimmed,
+      attachments: orig?.attachments || [],
+      webSearch: webSearchEnabled,
+      reasoning: reasoningEnabled,
+      truncateAtMsgIdx: msgIdx
+    });
   };
 
   // Convert script to video in Bang AI Studio
@@ -1791,15 +1493,16 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
                   style={{
                     display: 'flex',
                     alignItems: 'center',
-                    gap: '7px',
-                    padding: '5px 12px',
+                    gap: isMobile ? '5px' : '7px',
+                    padding: isMobile ? '4px 9px' : '5px 12px',
                     borderRadius: '10px',
                     background: modelDropdownOpen ? 'var(--bg-card-hover)' : 'var(--bg-card)',
                     border: `1px solid ${modelDropdownOpen ? 'var(--accent-primary)' : 'var(--border-subtle)'}`,
                     color: 'var(--text-primary)',
-                    fontSize: '12.5px',
+                    fontSize: isMobile ? '11.5px' : '12.5px',
                     fontWeight: 650,
                     cursor: 'pointer',
+                    whiteSpace: 'nowrap',
                     transition: 'all 0.15s ease'
                   }}
                   title="Select Active Bang AI Model"
@@ -1808,21 +1511,24 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
                     width: '8px',
                     height: '8px',
                     borderRadius: '50%',
+                    flexShrink: 0,
                     background: currentModelConfig.badgeColor,
                     boxShadow: '0 0 8px rgba(99, 102, 241, 0.45)'
                   }} />
-                  <span>{currentModelConfig.name}</span>
-                  <span style={{
-                    fontSize: '9.5px',
-                    fontWeight: 800,
-                    padding: '1px 6px',
-                    borderRadius: '4px',
-                    background: 'var(--bg-pill)',
-                    color: 'var(--accent-primary)',
-                    letterSpacing: '0.04em'
-                  }}>
-                    {currentModelConfig.badge}
-                  </span>
+                  <span>{isMobile ? (currentModelConfig.shortName || currentModelConfig.name) : currentModelConfig.name}</span>
+                  {!isMobile && (
+                    <span style={{
+                      fontSize: '9.5px',
+                      fontWeight: 800,
+                      padding: '1px 6px',
+                      borderRadius: '4px',
+                      background: 'var(--bg-pill)',
+                      color: 'var(--accent-primary)',
+                      letterSpacing: '0.04em'
+                    }}>
+                      {currentModelConfig.badge}
+                    </span>
+                  )}
                   <ChevronDown size={13} style={{ transform: modelDropdownOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s ease', opacity: 0.6 }} />
                 </button>
 
@@ -1856,7 +1562,7 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
                     }}>
                       Select AI Model
                     </div>
-                    {CHAT_MODELS.map((m) => {
+                    {chatModels.map((m) => {
                       const isSelected = m.key === selectedModelKey;
                       return (
                         <div
@@ -1947,9 +1653,9 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
                       width: '8px',
                       height: '8px',
                       borderRadius: '50%',
-                      background: CHAT_MODELS.find((m) => m.key === fiestaModels[0])?.badgeColor || '#6366f1'
+                      background: chatModels.find((m) => m.key === fiestaModels[0])?.badgeColor || '#6366f1'
                     }} />
-                    <span>{CHAT_MODELS.find((m) => m.key === fiestaModels[0])?.name || fiestaModels[0]}</span>
+                    <span>{chatModels.find((m) => m.key === fiestaModels[0])?.name || fiestaModels[0]}</span>
                     <ChevronDown size={12} />
                   </button>
                   {fiestaDropdownSlot === 0 && (
@@ -1967,7 +1673,7 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
                       padding: '5px',
                       zIndex: 250
                     }} className="thin-scroll">
-                      {CHAT_MODELS.map((m) => (
+                      {chatModels.map((m) => (
                         <div
                           key={m.key}
                           onClick={() => handleUpdateFiestaModel(0, m.key)}
@@ -2033,9 +1739,9 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
                       width: '8px',
                       height: '8px',
                       borderRadius: '50%',
-                      background: CHAT_MODELS.find((m) => m.key === fiestaModels[1])?.badgeColor || '#a855f7'
+                      background: chatModels.find((m) => m.key === fiestaModels[1])?.badgeColor || '#a855f7'
                     }} />
-                    <span>{CHAT_MODELS.find((m) => m.key === fiestaModels[1])?.name || fiestaModels[1]}</span>
+                    <span>{chatModels.find((m) => m.key === fiestaModels[1])?.name || fiestaModels[1]}</span>
                     <ChevronDown size={12} />
                   </button>
                   {fiestaDropdownSlot === 1 && (
@@ -2053,7 +1759,7 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
                       padding: '5px',
                       zIndex: 250
                     }} className="thin-scroll">
-                      {CHAT_MODELS.map((m) => (
+                      {chatModels.map((m) => (
                         <div
                           key={m.key}
                           onClick={() => handleUpdateFiestaModel(1, m.key)}
@@ -2090,34 +1796,64 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
             )}
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? '5px' : '8px', flexShrink: 0 }}>
+            {/* Memory Modal Trigger (Desktop Header; mobile accesses via PromptBar pill) */}
+            {uid && !isMobile && (
+              <button
+                type="button"
+                onClick={() => {
+                  try { audioEngine.playSfx('click'); } catch (e) {}
+                  setMemoryModalOpen(true);
+                }}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  padding: '6px 10px',
+                  borderRadius: '8px',
+                  background: memoryEnabled ? 'rgba(16, 185, 129, 0.1)' : 'var(--bg-card)',
+                  border: `1px solid ${memoryEnabled ? 'rgba(16, 185, 129, 0.3)' : 'var(--border-subtle)'}`,
+                  color: memoryEnabled ? '#10b981' : 'var(--text-muted)',
+                  fontSize: '12px',
+                  fontWeight: 650,
+                  cursor: 'pointer'
+                }}
+                title="View or manage Bang AI Persistent Memory"
+              >
+                <Brain size={13} />
+                {!isMobile && <span>Memory{memoryFactsCount > 0 ? ` (${memoryFactsCount})` : ''}</span>}
+              </button>
+            )}
+
             {/* Quick Link to Video Studio */}
-            <button
-              type="button"
-              onClick={() => {
-                try { audioEngine.playSfx('click'); } catch (e) {}
-                if (typeof onNavigate === 'function') onNavigate('dashboard');
-                else window.location.hash = '#/dashboard';
-              }}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '6px 12px',
-                borderRadius: '8px',
-                background: 'rgba(255, 79, 0, 0.08)',
-                border: '1px solid rgba(255, 79, 0, 0.25)',
-                color: 'var(--accent-primary)',
-                fontSize: '12px',
-                fontWeight: 650,
-                cursor: 'pointer',
-                transition: 'all 0.15s ease'
-              }}
-              title="Open Bang AI Video Studio"
-            >
-              <Film size={13} />
-              <span>Video Studio</span>
-            </button>
+            {!isMobile && (
+              <button
+                type="button"
+                onClick={() => {
+                  try { audioEngine.playSfx('click'); } catch (e) {}
+                  if (typeof onNavigate === 'function') onNavigate('dashboard');
+                  else window.location.hash = '#/dashboard';
+                }}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '6px 12px',
+                  borderRadius: '8px',
+                  background: 'rgba(255, 79, 0, 0.08)',
+                  border: '1px solid rgba(255, 79, 0, 0.25)',
+                  color: 'var(--accent-primary)',
+                  fontSize: '12px',
+                  fontWeight: 650,
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease'
+                }}
+                title="Open Bang AI Video Studio"
+              >
+                <Film size={13} />
+                <span>Video Studio</span>
+              </button>
+            )}
 
             {activeSession && activeSession.messages.length > 0 && (
               <button
@@ -2218,16 +1954,27 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
           </div>
         )}
 
-        {/* Message Feed / Conversation Container */}
-        <div style={{
-          flex: 1,
-          overflowY: 'auto',
-          WebkitOverflowScrolling: 'touch',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          padding: '20px 16px 140px 16px'
-        }} className="thin-scroll">
+        {/* Split-View Container: Chat Column (Feed + Composer) + Optional Live Code Canvas */}
+        <div style={{ flex: 1, display: 'flex', minHeight: 0, overflow: 'hidden', position: 'relative' }}>
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0, position: 'relative' }}>
+        <div
+          ref={feedRef}
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+            userScrolledUpRef.current = distFromBottom > 120;
+          }}
+          style={{
+            flex: 1,
+            overflowY: 'auto',
+            WebkitOverflowScrolling: 'touch',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            padding: '20px 16px 150px 16px'
+          }}
+          className="thin-scroll"
+        >
           {/* Empty State / Welcome Screen */}
           {(!activeSession || activeSession.messages.length === 0) && (
             <div style={{
@@ -2425,13 +2172,13 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
                         </div>
                       )}
 
-                      {/* Auto-Routing Badge for Assistant */}
-                      {isAssistant && msg.routing?.isAuto && (
+                      {/* Routing + Speed Pill for Assistant */}
+                      {isAssistant && (msg.routing?.isAuto || msg.routing?.latencyMs) && (
                         <div style={{
                           display: 'inline-flex',
                           alignItems: 'center',
                           gap: '6px',
-                          padding: '3px 9px',
+                          padding: '3px 10px',
                           borderRadius: '99px',
                           background: 'rgba(16, 185, 129, 0.1)',
                           border: '1px solid rgba(16, 185, 129, 0.25)',
@@ -2441,7 +2188,11 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
                           marginBottom: '6px'
                         }}>
                           <Sparkles size={11} />
-                          <span>Auto-routed to {msg.routing.name} ({msg.routing.reason})</span>
+                          <span>
+                            {msg.routing?.name || 'Bang AI 5.0'}
+                            {msg.routing?.latencyMs ? ` • ${(msg.routing.latencyMs / 1000).toFixed(1)}s` : ''}
+                            {msg.routing?.memoryFactsCount > 0 ? ` • Memory Active (${msg.routing.memoryFactsCount})` : ''}
+                          </span>
                         </div>
                       )}
 
@@ -2565,6 +2316,7 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
                                     content={resp.content}
                                     isStreaming={resp.isStreaming}
                                     onCitationClick={(num) => setHighlightedCitation(num)}
+                                    onOpenPreview={(art) => setActiveArtifact(art)}
                                   />
                                 </div>
 
@@ -2680,17 +2432,72 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
 
                             {/* Main Body */}
                             {isUser ? (
-                              <div style={{ fontSize: '15px', lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>
-                                {msg.rawText || msg.content}
-                              </div>
+                              editingMsgIdx === idx ? (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', minWidth: 'min(420px, 72vw)' }}>
+                                  <textarea
+                                    rows={3}
+                                    value={editingMsgText}
+                                    onChange={(e) => setEditingMsgText(e.target.value)}
+                                    style={{
+                                      width: '100%',
+                                      padding: '8px 10px',
+                                      borderRadius: '10px',
+                                      background: 'var(--bg-card)',
+                                      border: '1px solid var(--accent-primary)',
+                                      color: 'var(--text-primary)',
+                                      fontSize: '14px',
+                                      fontFamily: 'inherit',
+                                      boxSizing: 'border-box'
+                                    }}
+                                  />
+                                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '6px' }}>
+                                    <button type="button" onClick={() => setEditingMsgIdx(null)} className="btn-outline" style={{ fontSize: '11px', padding: '4px 10px' }}>Cancel</button>
+                                    <button type="button" onClick={() => handleSaveEditUserMessage(idx)} className="btn-glow" style={{ fontSize: '11px', padding: '4px 12px' }}>Save & Resend</button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '4px' }}>
+                                  <div style={{ fontSize: '15px', lineHeight: 1.55, whiteSpace: 'pre-wrap' }}>
+                                    {msg.rawText || msg.content}
+                                  </div>
+                                </div>
+                              )
                             ) : (
                               <ChatMessageContent
                                 content={msg.content}
                                 isStreaming={msg.isStreaming}
                                 onCitationClick={(num) => setHighlightedCitation(num)}
+                                onOpenPreview={(art) => setActiveArtifact(art)}
                               />
                             )}
                           </div>
+
+                          {/* Edit user prompt trigger */}
+                          {isUser && editingMsgIdx !== idx && !isLoading && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingMsgIdx(idx);
+                                setEditingMsgText(msg.rawText || msg.content || '');
+                              }}
+                              style={{
+                                background: 'transparent',
+                                border: 'none',
+                                color: 'var(--text-muted)',
+                                fontSize: '11px',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                cursor: 'pointer',
+                                marginTop: '4px',
+                                opacity: 0.75
+                              }}
+                              title="Edit message & resend"
+                            >
+                              <Edit2 size={11} />
+                              <span>Edit</span>
+                            </button>
+                          )}
 
                           {/* Assistant Action Buttons Toolbar */}
                           {isAssistant && !msg.isStreaming && msg.content && (
@@ -2743,22 +2550,90 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
                                 {speakingMessageId === msg.id ? <VolumeX size={13} /> : <Volume2 size={13} />}
                               </button>
 
-                              {/* Regenerate */}
-                              <button
-                                type="button"
-                                onClick={() => handleRegenerate(idx)}
-                                style={{
-                                  background: 'transparent',
-                                  border: 'none',
-                                  color: 'var(--text-muted)',
-                                  cursor: 'pointer',
-                                  padding: '4px',
-                                  borderRadius: '4px'
-                                }}
-                                title="Regenerate response"
-                              >
-                                <RotateCcw size={13} />
-                              </button>
+                              {/* Regenerate & Try Different Model */}
+                              <div style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', gap: '2px' }}>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRegenerate(idx)}
+                                  style={{
+                                    background: 'transparent',
+                                    border: 'none',
+                                    color: 'var(--text-muted)',
+                                    cursor: 'pointer',
+                                    padding: '4px',
+                                    borderRadius: '4px',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '3px',
+                                    fontSize: '11px'
+                                  }}
+                                  title="Regenerate response"
+                                >
+                                  <RotateCcw size={13} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setRetryMenuMsgIdx(retryMenuMsgIdx === idx ? null : idx)}
+                                  style={{
+                                    background: 'transparent',
+                                    border: 'none',
+                                    color: 'var(--text-muted)',
+                                    cursor: 'pointer',
+                                    padding: '2px 4px',
+                                    borderRadius: '4px',
+                                    fontSize: '10.5px',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '2px'
+                                  }}
+                                  title="Switch model & retry"
+                                >
+                                  <ChevronDown size={11} />
+                                </button>
+                                {retryMenuMsgIdx === idx && (
+                                  <div style={{
+                                    position: 'absolute',
+                                    bottom: '100%',
+                                    left: 0,
+                                    marginBottom: '6px',
+                                    width: '210px',
+                                    background: 'var(--bg-card)',
+                                    border: '1px solid var(--border-medium)',
+                                    borderRadius: '12px',
+                                    boxShadow: 'var(--shadow-card)',
+                                    padding: '5px',
+                                    zIndex: 300
+                                  }}>
+                                    <div style={{ fontSize: '10px', fontWeight: 750, color: 'var(--text-muted)', padding: '4px 8px', textTransform: 'uppercase' }}>
+                                      Retry with model
+                                    </div>
+                                    {chatModels.map(cm => (
+                                      <button
+                                        key={cm.key}
+                                        type="button"
+                                        onClick={() => handleRegenerate(idx, cm.key)}
+                                        style={{
+                                          width: '100%',
+                                          textAlign: 'left',
+                                          padding: '6px 8px',
+                                          borderRadius: '8px',
+                                          border: 'none',
+                                          background: 'transparent',
+                                          color: 'var(--text-primary)',
+                                          fontSize: '12px',
+                                          cursor: 'pointer',
+                                          display: 'flex',
+                                          justifyContent: 'space-between',
+                                          alignItems: 'center'
+                                        }}
+                                      >
+                                        <span>{cm.shortName || cm.name}</span>
+                                        <span style={{ fontSize: '9px', fontWeight: 800, color: '#818cf8' }}>{cm.badge}</span>
+                                      </button>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
 
                               {/* Feedback Thumbs Up / Down */}
                               <button
@@ -2812,6 +2687,41 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
                               </button>
                             </div>
                           )}
+
+                          {/* Interactive Follow-Up Suggestion Chips */}
+                          {isAssistant && !msg.isStreaming && Array.isArray(msg.followups) && msg.followups.length > 0 && idx === activeSession.messages.length - 1 && (
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '10px' }}>
+                              {msg.followups.map((q, qi) => (
+                                <button
+                                  key={qi}
+                                  type="button"
+                                  disabled={isLoading}
+                                  onClick={() => handleSendMessage({
+                                    text: q,
+                                    attachments: [],
+                                    webSearch: webSearchEnabled,
+                                    reasoning: reasoningEnabled
+                                  })}
+                                  style={{
+                                    padding: '6px 12px',
+                                    borderRadius: '99px',
+                                    background: 'var(--bg-card)',
+                                    border: '1px solid var(--border-subtle)',
+                                    color: 'var(--text-secondary)',
+                                    fontSize: '12px',
+                                    cursor: 'pointer',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '5px',
+                                    transition: 'all 0.15s ease'
+                                  }}
+                                >
+                                  <Sparkles size={11} color="#818cf8" />
+                                  <span>{q}</span>
+                                </button>
+                              ))}
+                            </div>
+                          )}
                         </>
                       )}
                     </div>
@@ -2845,7 +2755,7 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
           )}
         </div>
 
-        {/* Floating Bottom Prompt Bar */}
+        {/* Floating Bottom Prompt Bar (anchored to Chat Column so Preview Drawer never overlaps) */}
         <div style={{
           position: 'absolute',
           bottom: '0',
@@ -2858,6 +2768,7 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
           <ChatPromptBar
             theme={theme}
             user={user}
+            models={chatModels}
             selectedModelKey={selectedModelKey}
             chatMode={chatMode}
             fiestaModels={fiestaModels}
@@ -2874,6 +2785,9 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
             onToggleWebSearch={() => setWebSearchEnabled(!webSearchEnabled)}
             reasoningEnabled={reasoningEnabled}
             onToggleReasoning={() => setReasoningEnabled(!reasoningEnabled)}
+            memoryEnabled={memoryEnabled}
+            memoryFactsCount={memoryFactsCount}
+            onOpenMemory={() => setMemoryModalOpen(true)}
             onSelectQuickAction={(type) => {
               if (type === 'hook') {
                 handleSendMessage({
@@ -2893,7 +2807,21 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
             }}
           />
         </div>
+        </div>
+        {activeArtifact && (
+          <ArtifactPreviewDrawer
+            artifact={activeArtifact}
+            onClose={() => setActiveArtifact(null)}
+          />
+        )}
+        </div>
       </main>
+
+      <MemoryModal
+        isOpen={memoryModalOpen}
+        onClose={() => setMemoryModalOpen(false)}
+        onMemoryChanged={refreshMemoryCount}
+      />
     </div>
   );
 }

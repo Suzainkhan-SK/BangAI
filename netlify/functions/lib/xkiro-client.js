@@ -12,10 +12,10 @@ export const XKIRO_DEFAULT_MODEL = process.env.XKIRO_DEFAULT_MODEL || 'qwen/qwen
 export const XKIRO_FAST_MODEL = process.env.XKIRO_FAST_MODEL || 'cohere/command-a';
 export const XKIRO_FALLBACK_MODELS = [
   'cohere/command-a',
-  'cohere/command-r-08-2024',
+  'qwen/qwen3.5-omni-flash:free',
   'qwen/qwen3.8-max:free',
-  'qwen/qwen3.6-35b-a3b:free',
-  'qwen/qwen3.7-plus:free'
+  'qwen/qwen3.8-max-preview:free',
+  'cohere/command-r-08-2024'
 ];
 
 const ENV_AND_DEFAULT_KEYS = [

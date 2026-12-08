@@ -18,76 +18,29 @@ import {
   Zap
 } from 'lucide-react';
 import { audioEngine } from '../../audio/audioEngine';
+import { DEFAULT_BANG_AI_MODELS } from '../../utils/chatCatalog';
 
-const AVAILABLE_MODELS = [
-  {
-    key: 'bang-ai-auto',
-    name: 'Bang AI 4.5 Auto',
-    shortName: '4.5 Auto',
-    badge: 'AUTO',
-    badgeBg: 'linear-gradient(135deg, #10b981, #06b6d4)',
-    desc: 'Smart router picks best model dynamically',
-    icon: Sparkles
-  },
-  {
-    key: 'bang-ai-ultra',
-    name: 'Bang AI 4.5 Ultra',
-    shortName: '4.5 Ultra',
-    badge: '1M CONTEXT',
-    badgeBg: 'linear-gradient(135deg, #6366f1, #8b5cf6)',
-    desc: 'Flagship powerhouse • 65K output • Full code & video',
-    icon: Zap
-  },
-  {
-    key: 'bang-ai-thinking',
-    name: 'Bang AI 4.5 Thinking',
-    shortName: '4.5 Thinking',
-    badge: 'REASONING',
-    badgeBg: 'linear-gradient(135deg, #a855f7, #ec4899)',
-    desc: 'Deep logic, math & multi-step thinking effort',
-    icon: Brain
-  },
-  {
-    key: 'bang-ai-search',
-    name: 'Bang AI 4.5 Search',
-    shortName: '4.5 Search',
-    badge: 'LIVE WEB',
-    badgeBg: 'linear-gradient(135deg, #0284c7, #38bdf8)',
-    desc: 'Real-time web browsing & news citations',
-    icon: Globe
-  },
-  {
-    key: 'bang-ai-flash',
-    name: 'Bang AI 4.5 Flash',
-    shortName: '4.5 Flash',
-    badge: 'FASTEST',
-    badgeBg: 'linear-gradient(135deg, #f59e0b, #ef4444)',
-    desc: 'Sub-second speed for quick drafting & brainstorming',
-    icon: Sparkles
-  },
-  {
-    key: 'bang-ai-coder',
-    name: 'Bang AI 4.5 Coder',
-    shortName: '4.5 Coder',
-    badge: 'CODE & APPS',
-    badgeBg: 'linear-gradient(135deg, #059669, #10b981)',
-    desc: 'Portfolio sites, web apps, scripts & autonomous workflows',
-    icon: Wand2
-  },
-  {
-    key: 'bang-ai-vision',
-    name: 'Bang AI 4.5 Vision',
-    shortName: '4.5 Vision',
-    badge: 'VISION',
-    badgeBg: 'linear-gradient(135deg, #3b82f6, #6366f1)',
-    desc: 'Image analysis, diagram auditing & thumbnails',
-    icon: ImageIcon
-  }
-];
+function getIconForModelKey(key = '') {
+  if (key.includes('thinking') || key.includes('reason')) return Brain;
+  if (key.includes('search')) return Globe;
+  if (key.includes('coder')) return Wand2;
+  if (key.includes('vision')) return ImageIcon;
+  if (key.includes('flash')) return Sparkles;
+  if (key.includes('apex') || key.includes('ultra')) return Zap;
+  return Sparkles;
+}
+
+const AVAILABLE_MODELS = DEFAULT_BANG_AI_MODELS.map((m) => ({
+  ...m,
+  shortName: m.shortName || m.name.replace(/^Bang AI\s*/i, '').trim(),
+  badgeBg: m.badgeColor,
+  icon: getIconForModelKey(m.key)
+}));
 
 export default function ChatPromptBar({
   theme = 'dark',
   user = null,
+  models = null,
   selectedModelKey = 'bang-ai-auto',
   onSelectModelKey,
   chatMode = 'single',
@@ -99,6 +52,9 @@ export default function ChatPromptBar({
   onToggleWebSearch,
   reasoningEnabled = false,
   onToggleReasoning,
+  memoryEnabled = true,
+  memoryFactsCount = 0,
+  onOpenMemory = null,
   onSelectQuickAction
 }) {
   const [text, setText] = useState('');
@@ -116,7 +72,13 @@ export default function ChatPromptBar({
   const modelMenuRef = useRef(null);
   const recognitionRef = useRef(null);
 
-  const currentModel = AVAILABLE_MODELS.find((m) => m.key === selectedModelKey) || AVAILABLE_MODELS[0];
+  const effectiveModels = (Array.isArray(models) && models.length > 0 ? models : AVAILABLE_MODELS).map((m) => ({
+    ...m,
+    shortName: m.shortName || m.name?.replace(/^Bang AI\s*/i, '').trim() || m.name,
+    badgeBg: m.badgeBg || m.badgeColor || 'linear-gradient(135deg, #6366f1, #8b5cf6)',
+    icon: m.icon || getIconForModelKey(m.key)
+  }));
+  const currentModel = effectiveModels.find((m) => m.key === selectedModelKey) || effectiveModels[0];
   const ActiveIcon = currentModel.icon;
 
   // Handle clicking outside the model popover
@@ -915,7 +877,7 @@ export default function ChatPromptBar({
                   }}>
                     Bang AI Models
                   </div>
-                  {AVAILABLE_MODELS.map((m) => {
+                  {effectiveModels.map((m) => {
                     const isSelected = m.key === selectedModelKey || (m.key === 'bang-ai-auto' && !selectedModelKey);
                     const IconComp = m.icon;
                     const planId = user?.planEntitlements?.planId || user?.planId || 'free';
@@ -1062,6 +1024,33 @@ export default function ChatPromptBar({
                 <span style={{ width: '5px', height: '5px', borderRadius: '50%', background: '#9333ea', boxShadow: '0 0 5px #9333ea' }} />
               )}
             </button>
+
+            {typeof onOpenMemory === 'function' && (
+              <button
+                type="button"
+                onClick={() => {
+                  try { audioEngine.playSfx('click'); } catch (e) {}
+                  onOpenMemory();
+                }}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  padding: '3px 8px',
+                  borderRadius: '99px',
+                  background: memoryEnabled ? 'rgba(16, 185, 129, 0.12)' : 'var(--bg-input)',
+                  border: `1px solid ${memoryEnabled ? 'rgba(16, 185, 129, 0.32)' : 'transparent'}`,
+                  color: memoryEnabled ? '#10b981' : 'var(--text-muted)',
+                  fontSize: '11px',
+                  fontWeight: 650,
+                  cursor: 'pointer'
+                }}
+                title="Manage Bang AI Persistent Memory across chats"
+              >
+                <Sparkles size={10} />
+                <span>Memory{memoryFactsCount > 0 ? ` (${memoryFactsCount})` : ''}</span>
+              </button>
+            )}
           </div>
 
           <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
@@ -1104,10 +1093,10 @@ export default function ChatPromptBar({
                 </span>
               );
             })()}
-            <span>Bang AI 4.5</span>
+            <span>Bang AI 5.0</span>
             <span style={{ opacity: 0.5 }}>•</span>
             <span style={{ color: '#818cf8', fontWeight: 600 }}>
-              {chatMode === 'fiesta' ? 'Multi-Model Arena' : '1M Context • 65K Output'}
+              {chatMode === 'fiesta' ? 'Multi-Model Arena' : 'Synced Memory • Streaming'}
             </span>
           </div>
         </div>

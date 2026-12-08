@@ -14,16 +14,16 @@ import { SUBTITLE_STYLES } from '../../data/subtitleStyles';
 import { useVideoSettings } from '../../state/videoSettings';
 import { audioEngine } from '../../audio/audioEngine';
 import { detectMode } from '../../utils/detectIntent';
-import { 
-  Sparkles, 
-  Loader2, 
-  Plus, 
-  ArrowLeft, 
-  XCircle, 
-  AlertTriangle, 
+import {
+  Sparkles,
+  Loader2,
+  Plus,
+  ArrowLeft,
+  XCircle,
+  AlertTriangle,
   AlertCircle,
-  RefreshCw, 
-  Wand2, 
+  RefreshCw,
+  Wand2,
   MessageSquare,
   CheckCircle2,
   Bot,
@@ -31,11 +31,25 @@ import {
   Send,
   ExternalLink,
   Menu,
-  Clock
+  Clock,
+  Brain,
+  Copy,
+  Check,
+  RotateCcw,
+  Volume2,
+  VolumeX,
+  Film,
+  ArrowRight
 } from 'lucide-react';
 import { useBreakpoint, useBodyScrollLock } from '../../hooks/useMediaQuery';
 import { getAuthToken, getStoredUser, openGoogleOAuthPopup, updateStoredUserBilling } from '../../utils/authClient';
 import { ensureCamelCaseSubtitles } from '../../lib/json2videoSubtitles';
+import ChatMessageContent from '../Chat/ChatMessageContent';
+import ThinkingAccordion from '../Chat/ThinkingAccordion';
+import WebSearchSources from '../Chat/WebSearchSources';
+import MemoryModal from '../Chat/MemoryModal';
+import ArtifactPreviewDrawer from '../Chat/ArtifactPreviewDrawer';
+import { DEFAULT_BANG_AI_MODELS, fetchPublicChatModels, executeBangAIChatStream } from '../../utils/chatCatalog';
 
 const SESSION_ID_KEY = 'shortsai_session_id';
 
@@ -54,7 +68,7 @@ function getOrCreateSessionId() {
   return 'sess-default';
 }
 
-export default function DashboardApp({ 
+export default function DashboardApp({
   initialPresetId = null,
   initialPrompt = '',
   routeThreadId = null,
@@ -82,7 +96,7 @@ export default function DashboardApp({
           const parsed = JSON.parse(cached);
           if (Array.isArray(parsed) && parsed.length > 0) return parsed;
         }
-      } catch (e) {}
+      } catch (e) { }
     }
     return [];
   });
@@ -90,7 +104,7 @@ export default function DashboardApp({
   const [activeThreadId, setActiveThreadId] = useState(routeThreadId || initialPresetId || null);
 
   useEffect(() => {
-    try { localStorage.removeItem('shortsai_active_thread_id'); } catch (e) {}
+    try { localStorage.removeItem('shortsai_active_thread_id'); } catch (e) { }
   }, []);
 
   useEffect(() => {
@@ -239,6 +253,42 @@ export default function DashboardApp({
   const [isChatResponding, setIsChatResponding] = useState(false);
   const [generationStage, setGenerationStage] = useState('');
 
+  // Synced Bang AI Chat State (Shared with Standalone #/chat)
+  const [chatModels, setChatModels] = useState(DEFAULT_BANG_AI_MODELS);
+  const [chatModelKey, setChatModelKey] = useState(() => {
+    try { return localStorage.getItem('bangai_chat_model') || 'bang-ai-auto'; } catch { return 'bang-ai-auto'; }
+  });
+  const [chatWebSearch, setChatWebSearch] = useState(false);
+  const [chatReasoning, setChatReasoning] = useState(false);
+  const [memoryModalOpen, setMemoryModalOpen] = useState(false);
+  const [memoryFactsCount, setMemoryFactsCount] = useState(0);
+  const [activeArtifact, setActiveArtifact] = useState(null);
+  const [copiedChatIdx, setCopiedChatIdx] = useState(null);
+  const [speakingChatIdx, setSpeakingChatIdx] = useState(null);
+  const stopChatRef = useRef(false);
+
+  const refreshChatMemoryCount = useCallback(() => {
+    const token = getAuthToken();
+    if (!token) return;
+    fetch('/.netlify/functions/chat?action=memories', {
+      headers: { Authorization: `Bearer ${token}` }
+    })
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => {
+        if (d?.success && d.memory) {
+          setMemoryFactsCount(Array.isArray(d.memory.facts) ? d.memory.facts.length : 0);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    fetchPublicChatModels().then(list => {
+      if (Array.isArray(list) && list.length > 0) setChatModels(list);
+    });
+    refreshChatMemoryCount();
+  }, [user?.id, user?.email, refreshChatMemoryCount]);
+
   // Active Thread Object
   const activeThread = pastShorts.find(t => t.id === activeThreadId || t.threadId === activeThreadId) || null;
 
@@ -296,23 +346,54 @@ export default function DashboardApp({
         if (token) headers['Authorization'] = `Bearer ${token}`;
 
         const uid = user?.id || user?.userId || user?._id || '';
-        const url = uid 
+        const url = uid
           ? `/.netlify/functions/threads?userId=${encodeURIComponent(uid)}&sessionId=${sessionId}`
           : `/.netlify/functions/threads?sessionId=${sessionId}`;
 
-        const res = await fetch(url, { headers });
-        if (res.ok) {
-          const data = await res.json();
-          if (Array.isArray(data.threads)) {
-            // Replace with user's verified threads, deduplicated by threadId and preserving fresher local state if newer
+        const [threadsRes, chatSessRes] = await Promise.all([
+          fetch(url, { headers }),
+          fetch('/.netlify/functions/chat?action=sessions', { headers }).catch(() => null)
+        ]);
+        if (threadsRes.ok) {
+          const data = await threadsRes.json();
+          const remoteChatSessions = (chatSessRes && chatSessRes.ok) ? ((await chatSessRes.json().catch(() => ({}))).sessions || []) : [];
+          if (Array.isArray(data.threads) || remoteChatSessions.length > 0) {
+            // Replace with user's verified threads + synced chat sessions, deduplicated by threadId
             setPastShorts(prev => {
               const seen = new Set();
               const byId = new Map();
-              data.threads.forEach(item => {
+              (data.threads || []).forEach(item => {
                 const tid = item?.threadId || item?.id;
                 if (tid && !seen.has(tid)) {
                   seen.add(tid);
                   byId.set(tid, item);
+                }
+              });
+              // Merge synced Standalone #/chat sessions that aren't in threads yet
+              remoteChatSessions.forEach(cs => {
+                const tid = cs?.id || cs?.sessionId;
+                if (tid && !byId.has(tid)) {
+                  byId.set(tid, {
+                    id: tid,
+                    threadId: tid,
+                    sessionId: tid,
+                    name: cs.title || 'Bang AI Chat',
+                    title: cs.title || 'Bang AI Chat',
+                    status: 'CHAT',
+                    mode: 'CHAT',
+                    source: cs.source || 'chat',
+                    modelKey: cs.model || 'bang-ai-auto',
+                    messages: (cs.messages || []).map(m => ({
+                      role: m.role,
+                      content: m.content || (m.responses ? Object.values(m.responses).map(r => r.content).filter(Boolean).join('\n\n') : ''),
+                      reasoningContent: m.reasoningContent || null,
+                      webSearch: m.webSearch || null,
+                      routing: m.routing || null,
+                      followups: m.followups || []
+                    })),
+                    createdAt: cs.createdAt ? new Date(cs.createdAt).toISOString() : new Date().toISOString(),
+                    updatedAt: cs.updatedAt ? new Date(cs.updatedAt).toISOString() : new Date().toISOString()
+                  });
                 }
               });
               (Array.isArray(prev) ? prev : []).forEach(localItem => {
@@ -331,7 +412,7 @@ export default function DashboardApp({
               try {
                 const key = getThreadCacheKey(uid);
                 localStorage.setItem(key, JSON.stringify(merged));
-              } catch (e) {}
+              } catch (e) { }
               return merged;
             });
           }
@@ -659,10 +740,10 @@ export default function DashboardApp({
           const currentBrief = (data.story?.storyBrief || data.storyBrief || '').trim();
           const currentTitle = (data.story?.suggestedTitle || data.title || '').trim();
           const storyChanged = (currentBrief && previousBriefRef.current && currentBrief !== previousBriefRef.current) || (currentTitle && previousTitleRef.current && currentTitle !== previousTitleRef.current);
-          
+
           const rawStoryTime = data.storyTimestamp || data.story?.timestamp || data.timestamp || data.refineTimestamp || data.updatedAt || 0;
           const storyTime = rawStoryTime ? new Date(rawStoryTime).getTime() : 0;
-          
+
           const isTimestampNew = storyTime >= refiningStartTimeRef.current - 1000;
           const isNewRefined = storyChanged || isTimestampNew;
 
@@ -689,7 +770,7 @@ export default function DashboardApp({
             if (['GENERATING_SCENES', 'SCENES_READY_FOR_APPROVAL', 'RENDERING_VIDEO', 'COMPLETED'].includes(t.status)) return t;
             const existing = t.messages || [];
             const titleStr = data.story?.suggestedTitle || data.title || t.title;
-            const msgText = (data.refined || data.story?.refined) 
+            const msgText = (data.refined || data.story?.refined)
               ? `✍️ Refined story ready for review: "${titleStr}"`
               : `Story ready for review: "${titleStr}"`;
             return {
@@ -815,11 +896,11 @@ export default function DashboardApp({
 
     try {
       const token = getAuthToken();
-      fetch(`/.netlify/functions/threads?threadId=${encodeURIComponent(id)}`, { 
+      fetch(`/.netlify/functions/threads?threadId=${encodeURIComponent(id)}`, {
         method: 'DELETE',
         headers: token ? { 'Authorization': `Bearer ${token}` } : {}
-      }).catch(() => {});
-    } catch (e) {}
+      }).catch(() => { });
+    } catch (e) { }
 
     if (activeThreadId === id) {
       handleNewShort();
@@ -917,6 +998,147 @@ export default function DashboardApp({
 
     setPrompt('');
 
+    if (mode === 'CHAT') {
+      audioEngine.playSfx('click');
+      stopChatRef.current = false;
+      setIsGenerating(false);
+      setIsChatResponding(true);
+
+      const cleanUserText = messageText.replace(/^\/(chat|hook|tags|script)\s*/i, '').trim() || messageText;
+      const priorMsgs = (activeThread?.messages || [])
+        .filter(m => m && m.role && (m.content || '').trim())
+        .map(m => ({ role: m.role === 'user' ? 'user' : 'assistant', content: String(m.content) }));
+      const historyPayload = [...priorMsgs, { role: 'user', content: cleanUserText }];
+      const assistantPlaceholderId = `dash-a-${Date.now()}`;
+
+      // Append streaming placeholder message cleanly
+      setPastShorts(prev => prev.map(t =>
+        (t.threadId === currentThreadId || t.id === currentThreadId)
+          ? {
+              ...t,
+              status: 'CHAT',
+              mode: 'CHAT',
+              messages: [
+                ...(t.messages || []),
+                {
+                  id: assistantPlaceholderId,
+                  role: 'assistant',
+                  content: '',
+                  isStreaming: true,
+                  isThinking: !!chatReasoning,
+                  reasoningContent: '',
+                  routing: null,
+                  followups: []
+                }
+              ]
+            }
+          : t
+      ));
+
+      try {
+        const token = getAuthToken();
+        const turnId = `dct_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        await executeBangAIChatStream({
+          token,
+          stopRef: stopChatRef,
+          onBilling: updateStoredUserBilling,
+          payload: {
+            mode: 'CHAT',
+            modelKey: chatModelKey || 'bang-ai-auto',
+            message: cleanUserText,
+            messages: historyPayload,
+            webSearch: !!chatWebSearch,
+            reasoning: !!chatReasoning,
+            sessionId: currentThreadId,
+            threadId: currentThreadId,
+            source: 'dashboard',
+            autoRouted: !chatModelKey || chatModelKey === 'bang-ai-auto',
+            turnId
+          },
+          onRouting: (rMeta) => {
+            setPastShorts(prev => prev.map(t =>
+              (t.threadId === currentThreadId || t.id === currentThreadId)
+                ? {
+                    ...t,
+                    messages: (t.messages || []).map(m =>
+                      m.id === assistantPlaceholderId ? { ...m, routing: rMeta } : m
+                    )
+                  }
+                : t
+            ));
+          },
+          onToken: ({ content, reasoningContent, routing }) => {
+            setPastShorts(prev => prev.map(t =>
+              (t.threadId === currentThreadId || t.id === currentThreadId)
+                ? {
+                    ...t,
+                    messages: (t.messages || []).map(m =>
+                      m.id === assistantPlaceholderId
+                        ? {
+                            ...m,
+                            content,
+                            isStreaming: true,
+                            isThinking: false,
+                            routing,
+                            reasoningContent: reasoningContent || m.reasoningContent
+                          }
+                        : m
+                    )
+                  }
+                : t
+            ));
+          },
+          onDone: (final) => {
+            audioEngine.playSfx('success');
+            setIsChatResponding(false);
+            setPastShorts(prev => prev.map(t =>
+              (t.threadId === currentThreadId || t.id === currentThreadId)
+                ? {
+                    ...t,
+                    status: 'CHAT',
+                    mode: 'CHAT',
+                    updatedAt: new Date().toISOString(),
+                    messages: (t.messages || []).map(m =>
+                      m.id === assistantPlaceholderId
+                        ? {
+                            ...m,
+                            content: final.content,
+                            isStreaming: false,
+                            isThinking: false,
+                            thoughtDuration: final.thoughtDuration,
+                            reasoningContent: final.reasoningContent || m.reasoningContent,
+                            webSearch: final.webSearch || null,
+                            routing: final.routing || m.routing || null,
+                            followups: Array.isArray(final.followups) ? final.followups : []
+                          }
+                        : m
+                    )
+                  }
+                : t
+            ));
+            refreshChatMemoryCount();
+          }
+        });
+      } catch (chatErr) {
+        audioEngine.playSfx('click');
+        setIsChatResponding(false);
+        setPastShorts(prev => prev.map(t =>
+          (t.threadId === currentThreadId || t.id === currentThreadId)
+            ? {
+                ...t,
+                status: 'CHAT',
+                messages: (t.messages || []).map(m =>
+                  m.id === assistantPlaceholderId
+                    ? { ...m, content: `⚠️ ${chatErr.message || 'Chat request failed. Please retry.'}`, isStreaming: false, isThinking: false, isError: true }
+                    : m
+                )
+              }
+            : t
+        ));
+      }
+      return;
+    }
+
     if (mode === 'VIDEO_GENERATION') {
       audioEngine.playSfx('shimmer');
       setIsGenerating(true);
@@ -932,7 +1154,7 @@ export default function DashboardApp({
       const authToken = getAuthToken();
       const res = await fetch('/.netlify/functions/chat', {
         method: 'POST',
-        headers: { 
+        headers: {
           'Content-Type': 'application/json',
           ...(authToken ? { 'Authorization': `Bearer ${authToken}` } : {})
         },
@@ -989,20 +1211,20 @@ export default function DashboardApp({
         setPastShorts(prev => prev.map(t =>
           (t.threadId === currentThreadId || t.id === currentThreadId)
             ? (mode === 'CHAT'
-                ? {
-                    ...t,
-                    status: 'CHAT',
-                    messages: [
-                      ...(t.messages || []),
-                      { role: 'assistant', content: `⚠️ ${errMsg}` }
-                    ]
-                  }
-                : {
-                    ...t,
-                    status: 'WORKFLOW_INACTIVE',
-                    errorMessage: errMsg,
-                    n8nStatus: chatData.n8nStatus
-                  })
+              ? {
+                ...t,
+                status: 'CHAT',
+                messages: [
+                  ...(t.messages || []),
+                  { role: 'assistant', content: `⚠️ ${errMsg}` }
+                ]
+              }
+              : {
+                ...t,
+                status: 'WORKFLOW_INACTIVE',
+                errorMessage: errMsg,
+                n8nStatus: chatData.n8nStatus
+              })
             : t
         ));
         return;
@@ -1018,13 +1240,13 @@ export default function DashboardApp({
         setPastShorts(prev => prev.map(t =>
           (t.threadId === currentThreadId || t.id === currentThreadId)
             ? {
-                ...t,
-                status: 'CHAT',
-                messages: [
-                  ...(t.messages || []),
-                  { role: 'assistant', content: chatData.message }
-                ]
-              }
+              ...t,
+              status: 'CHAT',
+              messages: [
+                ...(t.messages || []),
+                { role: 'assistant', content: chatData.message }
+              ]
+            }
             : t
         ));
         return;
@@ -1037,15 +1259,15 @@ export default function DashboardApp({
         setPastShorts(prev => prev.map(t =>
           (t.threadId === currentThreadId || t.id === currentThreadId)
             ? {
-                ...t,
-                status: 'READY_FOR_APPROVAL',
-                title: chatData.story?.suggestedTitle || messageText,
-                story: chatData.story,
-                messages: [
-                  ...(t.messages || []),
-                  { role: 'assistant', content: `✍️ **Script Doctor Refinement:**\n${chatData.message || 'Story adjusted.'}` }
-                ]
-              }
+              ...t,
+              status: 'READY_FOR_APPROVAL',
+              title: chatData.story?.suggestedTitle || messageText,
+              story: chatData.story,
+              messages: [
+                ...(t.messages || []),
+                { role: 'assistant', content: `✍️ **Script Doctor Refinement:**\n${chatData.message || 'Story adjusted.'}` }
+              ]
+            }
             : t
         ));
         return;
@@ -1058,15 +1280,15 @@ export default function DashboardApp({
         setPastShorts(prev => prev.map(t =>
           (t.threadId === currentThreadId || t.id === currentThreadId)
             ? {
-                ...t,
-                status: 'READY_FOR_APPROVAL',
-                title: chatData.story.suggestedTitle || messageText,
-                story: chatData.story,
-                messages: [
-                  ...(t.messages || []),
-                  { role: 'assistant', content: `Story ready for review: "${chatData.story.suggestedTitle}"` }
-                ]
-              }
+              ...t,
+              status: 'READY_FOR_APPROVAL',
+              title: chatData.story.suggestedTitle || messageText,
+              story: chatData.story,
+              messages: [
+                ...(t.messages || []),
+                { role: 'assistant', content: `Story ready for review: "${chatData.story.suggestedTitle}"` }
+              ]
+            }
             : t
         ));
         return;
@@ -1078,10 +1300,10 @@ export default function DashboardApp({
       setPastShorts(prev => prev.map(t =>
         (t.threadId === currentThreadId || t.id === currentThreadId)
           ? {
-              ...t,
-              status: 'WORKFLOW_INACTIVE',
-              errorMessage: `Could not connect to Bang AI Cloud: ${err.message}. Please retry.`
-            }
+            ...t,
+            status: 'WORKFLOW_INACTIVE',
+            errorMessage: `Could not connect to Bang AI Cloud: ${err.message}. Please retry.`
+          }
           : t
       ));
     }
@@ -1090,6 +1312,7 @@ export default function DashboardApp({
   // ─── STOP / TERMINATE EXECUTION (Instant Cancel from Prompt Bar) ───
   const handleTerminateExecution = async () => {
     audioEngine.playSfx('click');
+    stopChatRef.current = true;
     setIsGenerating(false);
     setIsChatResponding(false);
     setGenerationStage('');
@@ -1107,14 +1330,14 @@ export default function DashboardApp({
     setPastShorts(prev => prev.map(t =>
       (t.threadId === targetThreadId || t.id === targetThreadId)
         ? {
-            ...t,
-            status: 'CANCELLED',
-            errorMessage: 'Generation was cancelled by creator.',
-            messages: [
-              ...(t.messages || []),
-              { role: 'assistant', content: '⏹️ Generation cancelled by creator.' }
-            ]
-          }
+          ...t,
+          status: 'CANCELLED',
+          errorMessage: 'Generation was cancelled by creator.',
+          messages: [
+            ...(t.messages || []),
+            { role: 'assistant', content: '⏹️ Generation cancelled by creator.' }
+          ]
+        }
         : t
     ));
 
@@ -1167,14 +1390,14 @@ export default function DashboardApp({
     setPastShorts(prev => prev.map(t =>
       (t.threadId === targetThreadId || t.id === targetThreadId)
         ? {
-            ...t,
-            status: 'CANCELLED',
-            errorMessage: 'Generation was cancelled by creator.',
-            messages: [
-              ...(t.messages || []),
-              { role: 'assistant', content: '⏹️ Generation cancelled by creator.' }
-            ]
-          }
+          ...t,
+          status: 'CANCELLED',
+          errorMessage: 'Generation was cancelled by creator.',
+          messages: [
+            ...(t.messages || []),
+            { role: 'assistant', content: '⏹️ Generation cancelled by creator.' }
+          ]
+        }
         : t
     ));
 
@@ -1266,20 +1489,20 @@ export default function DashboardApp({
     setPastShorts(prev => prev.map(t =>
       (t.threadId === currentThreadId || t.id === currentThreadId)
         ? {
-            ...t,
-            status: 'GENERATING',
-            generationStage: stageMsg,
-            refineRound: currentRound,
-            refineMode: refineMode,
-            errorMessage: null,
-            ...(customSettings ? {
-              voiceId: customSettings.voiceId || t.voiceId,
-              finalSettings: {
-                ...(t.finalSettings || {}),
-                ...customSettings
-              }
-            } : {})
-          }
+          ...t,
+          status: 'GENERATING',
+          generationStage: stageMsg,
+          refineRound: currentRound,
+          refineMode: refineMode,
+          errorMessage: null,
+          ...(customSettings ? {
+            voiceId: customSettings.voiceId || t.voiceId,
+            finalSettings: {
+              ...(t.finalSettings || {}),
+              ...customSettings
+            }
+          } : {})
+        }
         : t
     ));
 
@@ -1335,10 +1558,10 @@ export default function DashboardApp({
         setPastShorts(prev => prev.map(t =>
           (t.threadId === currentThreadId || t.id === currentThreadId)
             ? {
-                ...t,
-                status: effectiveActionType === 'REFINE_SCENES' ? 'SCENES_READY_FOR_APPROVAL' : 'READY_FOR_APPROVAL',
-                errorMessage: errMsg
-              }
+              ...t,
+              status: effectiveActionType === 'REFINE_SCENES' ? 'SCENES_READY_FOR_APPROVAL' : 'READY_FOR_APPROVAL',
+              errorMessage: errMsg
+            }
             : t
         ));
         if (data.error === 'STALE_EXECUTION') {
@@ -1359,10 +1582,10 @@ export default function DashboardApp({
       setPastShorts(prev => prev.map(t =>
         (t.threadId === currentThreadId || t.id === currentThreadId)
           ? {
-              ...t,
-              status: effectiveActionType === 'REFINE_SCENES' ? 'SCENES_READY_FOR_APPROVAL' : 'READY_FOR_APPROVAL',
-              errorMessage: `Network error connecting to AI Agent: ${err.message}`
-            }
+            ...t,
+            status: effectiveActionType === 'REFINE_SCENES' ? 'SCENES_READY_FOR_APPROVAL' : 'READY_FOR_APPROVAL',
+            errorMessage: `Network error connecting to AI Agent: ${err.message}`
+          }
           : t
       ));
     }
@@ -1411,7 +1634,7 @@ export default function DashboardApp({
           language: activeThread?.story?.language || language || 'English',
           voiceId: chosenVoiceId,
           elevenLabsVoiceId: chosenElevenLabsVoiceId,
-          voiceSpeed: (function() { const v = Number(chosenVoiceSpeed); return isFinite(v) && v > 0 ? Math.max(0.5, Math.min(4, v)) : 1.10; })(),
+          voiceSpeed: (function () { const v = Number(chosenVoiceSpeed); return isFinite(v) && v > 0 ? Math.max(0.5, Math.min(4, v)) : 1.10; })(),
           visualStyle: activeThread?.visualStyleId || styleId || 'cinematic',
           subtitleSettings: normalizedSubtitles,
           musicId: chosenMusicId,
@@ -1441,12 +1664,12 @@ export default function DashboardApp({
         const errMsg = data.error === 'STALE_EXECUTION'
           ? (data.message || 'This approval request has expired or a newer execution is active.')
           : (data.message || 'Workflow approval failed. Please retry.');
-        setPastShorts(prev => prev.map(t => 
+        setPastShorts(prev => prev.map(t =>
           (t.threadId === currentThreadId || t.id === currentThreadId)
-            ? { 
-                ...t, 
-                errorMessage: errMsg
-              }
+            ? {
+              ...t,
+              errorMessage: errMsg
+            }
             : t
         ));
         if (data.error === 'STALE_EXECUTION') {
@@ -1465,25 +1688,25 @@ export default function DashboardApp({
         setIsGenerating(true);
         const stage1SceneCount = activeThread?.totalScenes || (Array.isArray(activeThread?.scenes) ? activeThread.scenes.length : 5);
         setGenerationStage(`Generating ${stage1SceneCount}-scene master screenplay in Bang AI Cloud...`);
-        setPastShorts(prev => prev.map(t => 
+        setPastShorts(prev => prev.map(t =>
           (t.threadId === currentThreadId || t.id === currentThreadId)
             ? {
-                ...t,
-                status: 'GENERATING_SCENES',
-                errorMessage: null,
-                finalSettings: {
-                  ...(t.finalSettings || {}),
-                  voiceId: chosenVoiceId,
-                  elevenLabsVoiceId: chosenElevenLabsVoiceId,
-                  voiceSpeed: chosenVoiceSpeed,
-                  visualStyle: activeThread?.visualStyleId || styleId || 'cinematic',
-                  subtitleSettings: normalizedSubtitles,
-                  musicId: chosenMusicId,
-                  musicTrackUrl: chosenMusicTrackUrl,
-                  musicVolume: chosenMusicVolume,
-                  privacyStatus: chosenPrivacyStatus
-                }
+              ...t,
+              status: 'GENERATING_SCENES',
+              errorMessage: null,
+              finalSettings: {
+                ...(t.finalSettings || {}),
+                voiceId: chosenVoiceId,
+                elevenLabsVoiceId: chosenElevenLabsVoiceId,
+                voiceSpeed: chosenVoiceSpeed,
+                visualStyle: activeThread?.visualStyleId || styleId || 'cinematic',
+                subtitleSettings: normalizedSubtitles,
+                musicId: chosenMusicId,
+                musicTrackUrl: chosenMusicTrackUrl,
+                musicVolume: chosenMusicVolume,
+                privacyStatus: chosenPrivacyStatus
               }
+            }
             : t
         ));
       } else if (isStage2) {
@@ -1492,37 +1715,37 @@ export default function DashboardApp({
         generationStartTimeRef.current = Date.now();
         setIsGenerating(true);
         setGenerationStage('Autonomous HD video rendering dispatched on Bang AI Cloud...');
-        setPastShorts(prev => prev.map(t => 
+        setPastShorts(prev => prev.map(t =>
           (t.threadId === currentThreadId || t.id === currentThreadId)
-            ? { 
-                ...t, 
-                status: 'RENDERING_VIDEO',
-                scenes: customSettings.editedScenes || customSettings.scenes || t.scenes || null,
-                finalSettings: {
-                  ...(t.finalSettings || {}),
-                  voiceId: chosenVoiceId,
-                  elevenLabsVoiceId: chosenElevenLabsVoiceId,
-                  voiceSpeed: chosenVoiceSpeed,
-                  visualStyle: activeThread?.visualStyleId || styleId || 'cinematic',
-                  subtitleSettings: normalizedSubtitles,
-                  musicId: chosenMusicId,
-                  musicTrackUrl: chosenMusicTrackUrl,
-                  musicVolume: chosenMusicVolume,
-                  privacyStatus: chosenPrivacyStatus,
-                  scenes: customSettings.editedScenes || customSettings.scenes || t.scenes || null
-                },
-                messages: [
-                  ...(t.messages || []),
-                  { role: 'assistant', content: '🎬 Scenes approved! Autonomous HD video rendering pipeline dispatched on Bang AI Cloud...' }
-                ]
-              }
+            ? {
+              ...t,
+              status: 'RENDERING_VIDEO',
+              scenes: customSettings.editedScenes || customSettings.scenes || t.scenes || null,
+              finalSettings: {
+                ...(t.finalSettings || {}),
+                voiceId: chosenVoiceId,
+                elevenLabsVoiceId: chosenElevenLabsVoiceId,
+                voiceSpeed: chosenVoiceSpeed,
+                visualStyle: activeThread?.visualStyleId || styleId || 'cinematic',
+                subtitleSettings: normalizedSubtitles,
+                musicId: chosenMusicId,
+                musicTrackUrl: chosenMusicTrackUrl,
+                musicVolume: chosenMusicVolume,
+                privacyStatus: chosenPrivacyStatus,
+                scenes: customSettings.editedScenes || customSettings.scenes || t.scenes || null
+              },
+              messages: [
+                ...(t.messages || []),
+                { role: 'assistant', content: '🎬 Scenes approved! Autonomous HD video rendering pipeline dispatched on Bang AI Cloud...' }
+              ]
+            }
             : t
         ));
       }
     } catch (e) {
       console.warn('Approve story error:', e.message);
       setIsGenerating(false);
-      setPastShorts(prev => prev.map(t => 
+      setPastShorts(prev => prev.map(t =>
         (t.threadId === activeThreadId || t.id === activeThreadId)
           ? { ...t, status: 'WORKFLOW_INACTIVE', errorMessage: `Failed to dispatch to Bang AI Engine: ${e.message}` }
           : t
@@ -1566,33 +1789,33 @@ export default function DashboardApp({
 
       if (res.ok) {
         const data = await res.json();
-        setPastShorts(prev => prev.map(t => 
+        setPastShorts(prev => prev.map(t =>
           (t.threadId === activeThreadId || t.id === activeThreadId)
             ? {
-                ...t,
-                uploadStatus: 'UPLOADING',
-                uploadError: null,
-                messages: [
-                  ...(t.messages || []),
-                  { role: 'assistant', content: `🚀 **1-Click Upload to YouTube initiated.** Uploading to ${data.channel ? `**${data.channel}**` : 'YouTube'}...` }
-                ]
-              }
+              ...t,
+              uploadStatus: 'UPLOADING',
+              uploadError: null,
+              messages: [
+                ...(t.messages || []),
+                { role: 'assistant', content: `🚀 **1-Click Upload to YouTube initiated.** Uploading to ${data.channel ? `**${data.channel}**` : 'YouTube'}...` }
+              ]
+            }
             : t
         ));
       } else {
         const errData = await res.json().catch(() => ({}));
         const errMsg = errData.message || 'YouTube upload request failed.';
-        setPastShorts(prev => prev.map(t => 
+        setPastShorts(prev => prev.map(t =>
           (t.threadId === activeThreadId || t.id === activeThreadId)
             ? {
-                ...t,
-                uploadStatus: 'FAILED',
-                uploadError: errMsg,
-                messages: [
-                  ...(t.messages || []),
-                  { role: 'assistant', content: `❌ **YouTube upload failed to start:** ${errMsg}` }
-                ]
-              }
+              ...t,
+              uploadStatus: 'FAILED',
+              uploadError: errMsg,
+              messages: [
+                ...(t.messages || []),
+                { role: 'assistant', content: `❌ **YouTube upload failed to start:** ${errMsg}` }
+              ]
+            }
             : t
         ));
       }
@@ -1741,36 +1964,62 @@ export default function DashboardApp({
                   <span>New Video</span>
                 </button>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span className={`badge ${
-                  activeThread.status === 'COMPLETED' ? 'badge-cyan' :
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                {activeThread.status === 'CHAT' && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audioEngine.playSfx('click');
+                        setMemoryModalOpen(true);
+                      }}
+                      className="btn-outline"
+                      style={{ fontSize: '11.5px', padding: '4px 10px', gap: '5px', color: '#10b981', borderColor: 'rgba(16,185,129,0.35)' }}
+                    >
+                      <Brain size={12} />
+                      <span>Memory{memoryFactsCount > 0 ? ` (${memoryFactsCount})` : ''}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audioEngine.playSfx('click');
+                        const chatId = activeThread.id || activeThread.threadId;
+                        if (typeof onNavigate === 'function') onNavigate(`chat/${chatId}`);
+                        else window.location.hash = `#/chat/${chatId}`;
+                      }}
+                      className="btn-outline"
+                      style={{ fontSize: '11.5px', padding: '4px 10px', gap: '5px' }}
+                    >
+                      <ExternalLink size={12} />
+                      <span>Open in Full Chat</span>
+                    </button>
+                  </>
+                )}
+                <span className={`badge ${activeThread.status === 'COMPLETED' ? 'badge-cyan' :
                   activeThread.status === 'SCENES_READY_FOR_APPROVAL' ? 'badge-cyan' :
-                  activeThread.status === 'READY_FOR_APPROVAL' ? 'badge-brand' :
-                  activeThread.status === 'EXECUTION_TIMEOUT' ? 'badge-dark' :
-                  activeThread.status === 'WORKFLOW_INACTIVE' ? 'badge-dark' :
-                  activeThread.status === 'CANCELLED' ? 'badge-dark' : 'badge-brand'
-                }`} style={{ fontSize: '11px' }}>
+                    activeThread.status === 'READY_FOR_APPROVAL' ? 'badge-brand' :
+                      activeThread.status === 'EXECUTION_TIMEOUT' ? 'badge-dark' :
+                        activeThread.status === 'WORKFLOW_INACTIVE' ? 'badge-dark' :
+                          activeThread.status === 'CANCELLED' ? 'badge-dark' : 'badge-brand'
+                  }`} style={{ fontSize: '11px' }}>
                   {activeThread.status === 'COMPLETED' ? '✓ Completed Short' :
-                   activeThread.status === 'SCENES_READY_FOR_APPROVAL' ? `🎬 Final ${activeThread.totalScenes || activeThread.scenes?.length || 5} Scenes Review` :
-                   activeThread.status === 'READY_FOR_APPROVAL' ? '⚡ Stage 1 Story Review' :
-                   activeThread.status === 'EXECUTION_TIMEOUT' ? '⏱️ Timed Out' :
-                   activeThread.status === 'WORKFLOW_INACTIVE' ? '⚠️ Pipeline Unavailable' :
-                   activeThread.status === 'CANCELLED' ? '❌ Cancelled' : '⚡ Bang AI Pipeline'}
+                   activeThread.status === 'CHAT' ? '💬 Synced Bang AI Chat' :
+                    activeThread.status === 'SCENES_READY_FOR_APPROVAL' ? `🎬 Final ${activeThread.totalScenes || activeThread.scenes?.length || 5} Scenes Review` :
+                      activeThread.status === 'READY_FOR_APPROVAL' ? '⚡ Stage 1 Story Review' :
+                        activeThread.status === 'EXECUTION_TIMEOUT' ? '⏱️ Timed Out' :
+                          activeThread.status === 'WORKFLOW_INACTIVE' ? '⚠️ Pipeline Unavailable' :
+                            activeThread.status === 'CANCELLED' ? '❌ Cancelled' : '⚡ Bang AI Pipeline'}
                 </span>
               </div>
             </div>
           )}
 
-          {/* Chronological Chat Messages Timeline — ChatGPT/Claude style
-               Only shows messages BEFORE completion. YouTube upload success
-               messages are shown BELOW the ResultThreadCard. */}
+          {/* Chronological Chat Messages Timeline — Upgraded ChatGPT/Claude Rich Rendering */}
           {activeThread?.messages && activeThread.messages.length > 0 && (() => {
-            // Separate pre-completion messages from post-completion (YouTube upload etc.)
             const isCompleted = activeThread.status === 'COMPLETED';
             const youtubeKeywords = ['1-Click Upload to YouTube', 'YouTube Success', 'Uploaded to YouTube', 'Watch Short:', '🚀', '📺'];
             const isYouTubeMsg = (msg) => youtubeKeywords.some(kw => (msg.content || '').includes(kw));
-            
-            // When completed: show only non-YouTube messages in the timeline above the card
+
             const timelineMessages = isCompleted
               ? activeThread.messages.filter(m => !isYouTubeMsg(m))
               : activeThread.messages;
@@ -1781,33 +2030,16 @@ export default function DashboardApp({
             <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', marginBottom: '24px' }}>
               {timelineMessages.map((msg, idx) => {
                 const isUser = msg.role === 'user';
-                // Render markdown-style bold, bullets, and line breaks
-                const renderContent = (text) => {
-                  if (!text || typeof text !== 'string') return null;
-                  return text.split('\n').map((line, li) => {
-                    // Bold **text**
-                    const parts = line.split(/(\*\*[^*]+\*\*)/g);
-                    return (
-                      <span key={li}>
-                        {parts.map((part, pi) =>
-                          /^\*\*[^*]+\*\*$/.test(part)
-                            ? <strong key={pi}>{part.slice(2, -2)}</strong>
-                            : part
-                        )}
-                        {li < text.split('\n').length - 1 && <br />}
-                      </span>
-                    );
-                  });
-                };
+                const isLastMsg = idx === timelineMessages.length - 1;
                 return (
                   <div
-                    key={idx}
+                    key={msg.id || idx}
                     style={{
                       display: 'flex',
                       justifyContent: isUser ? 'flex-end' : 'flex-start',
-                      alignItems: 'flex-end',
-                      gap: '10px',
-                      animation: 'fadeSlideUp 0.3s ease'
+                      alignItems: 'flex-start',
+                      gap: '12px',
+                      animation: 'fadeSlideUp 0.25s ease'
                     }}
                   >
                     {!isUser && (
@@ -1816,30 +2048,173 @@ export default function DashboardApp({
                         background: 'linear-gradient(135deg, #6366f1, #38bdf8)',
                         display: 'flex', alignItems: 'center', justifyContent: 'center',
                         flexShrink: 0, boxShadow: '0 2px 12px rgba(99,102,241,0.4)',
-                        marginBottom: '2px'
+                        marginTop: '2px'
                       }}>
-                        <Sparkles size={15} color="#fff" />
+                        {renderContent(msg.content)}
                       </div>
-                    )}
 
                     <div style={{
-                      maxWidth: isUser ? '72%' : '80%',
-                      background: isUser
-                        ? 'linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%)'
-                        : 'var(--bg-card)',
-                      color: isUser ? '#fff' : 'var(--text-primary)',
-                      padding: isUser ? '11px 18px' : '14px 20px',
-                      borderRadius: isUser ? '20px 20px 6px 20px' : '6px 20px 20px 20px',
-                      boxShadow: isUser
-                        ? '0 4px 20px rgba(99,102,241,0.35)'
-                        : '0 2px 12px rgba(0,0,0,0.12)',
-                      fontSize: '14px',
-                      lineHeight: 1.65,
-                      fontWeight: isUser ? 500 : 400,
-                      border: !isUser ? '1px solid var(--border-subtle)' : 'none',
-                      letterSpacing: '0.01em'
+                      maxWidth: isUser ? '76%' : '100%',
+                      flex: !isUser ? 1 : undefined,
+                      minWidth: 0
                     }}>
-                      {renderContent(msg.content)}
+                      {!isUser && (msg.routing?.name || msg.routing?.latencyMs) && (
+                        <div style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '5px',
+                          padding: '2px 9px',
+                          borderRadius: '99px',
+                          background: 'rgba(16, 185, 129, 0.1)',
+                          border: '1px solid rgba(16, 185, 129, 0.25)',
+                          color: '#10b981',
+                          fontSize: '10.5px',
+                          fontWeight: 650,
+                          marginBottom: '6px'
+                        }}>
+                          <Sparkles size={10} />
+                          <span>
+                            {msg.routing?.name || 'Bang AI 5.0'}
+                            {msg.routing?.latencyMs ? ` • ${(msg.routing.latencyMs / 1000).toFixed(1)}s` : ''}
+                          </span>
+                        </div>
+                      )}
+
+                      <div style={{
+                        background: isUser ? 'linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%)' : 'transparent',
+                        color: isUser ? '#fff' : 'var(--text-primary)',
+                        padding: isUser ? '11px 18px' : '2px 0',
+                        borderRadius: isUser ? '20px 20px 6px 20px' : '0',
+                        boxShadow: isUser ? '0 4px 20px rgba(99,102,241,0.35)' : 'none',
+                        fontSize: '14.5px',
+                        lineHeight: 1.65,
+                        fontWeight: isUser ? 500 : 400
+                      }}>
+                        {!isUser && (msg.isThinking || msg.reasoningContent) && (
+                          <ThinkingAccordion
+                            duration={msg.thoughtDuration || '2s'}
+                            isThinking={msg.isThinking}
+                            thoughtText={msg.reasoningContent}
+                          />
+                        )}
+                        {!isUser && msg.webSearch && (
+                          <WebSearchSources webSearch={msg.webSearch} />
+                        )}
+                        {isUser ? (
+                          <div style={{ whiteSpace: 'pre-wrap' }}>{msg.content}</div>
+                        ) : (
+                          <ChatMessageContent
+                            content={msg.content}
+                            isStreaming={Boolean(msg.isStreaming)}
+                            onOpenPreview={(art) => setActiveArtifact(art)}
+                          />
+                        )}
+                      </div>
+
+                      {/* Rich Chat Action Toolbar */}
+                      {!isUser && !msg.isStreaming && msg.content && activeThread.status === 'CHAT' && (
+                        <>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '8px', flexWrap: 'wrap' }}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard.writeText(msg.content);
+                                setCopiedChatIdx(idx);
+                                audioEngine.playSfx('click');
+                                setTimeout(() => setCopiedChatIdx(null), 1800);
+                              }}
+                              style={{ background: 'transparent', border: 'none', color: copiedChatIdx === idx ? '#10b981' : 'var(--text-muted)', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11px', padding: '3px 5px' }}
+                            >
+                              {copiedChatIdx === idx ? <Check size={12} color="#10b981" /> : <Copy size={12} />}
+                              <span>{copiedChatIdx === idx ? 'Copied' : 'Copy'}</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (!('speechSynthesis' in window)) return;
+                                if (speakingChatIdx === idx) {
+                                  window.speechSynthesis.cancel();
+                                  setSpeakingChatIdx(null);
+                                  return;
+                                }
+                                window.speechSynthesis.cancel();
+                                const utt = new SpeechSynthesisUtterance(String(msg.content).replace(/[*#`_\[\]()]/g, ''));
+                                utt.onend = () => setSpeakingChatIdx(null);
+                                window.speechSynthesis.speak(utt);
+                                setSpeakingChatIdx(idx);
+                              }}
+                              style={{ background: 'transparent', border: 'none', color: speakingChatIdx === idx ? '#818cf8' : 'var(--text-muted)', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11px', padding: '3px 5px' }}
+                            >
+                              {speakingChatIdx === idx ? <VolumeX size={12} /> : <Volume2 size={12} />}
+                              <span>{speakingChatIdx === idx ? 'Stop' : 'Speak'}</span>
+                            </button>
+
+                            {isLastMsg && timelineMessages[idx - 1]?.role === 'user' && (
+                              <button
+                                type="button"
+                                disabled={isChatResponding}
+                                onClick={() => handleGenerate('CHAT', timelineMessages[idx - 1].content)}
+                                style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11px', padding: '3px 5px' }}
+                              >
+                                <RotateCcw size={12} />
+                                <span>Regenerate</span>
+                              </button>
+                            )}
+
+                            <button
+                              type="button"
+                              onClick={() => handleGenerate('VIDEO_GENERATION', msg.content.slice(0, 1200))}
+                              style={{
+                                marginLeft: 'auto',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '5px',
+                                padding: '4px 10px',
+                                borderRadius: '8px',
+                                background: 'rgba(255, 79, 0, 0.1)',
+                                border: '1px solid rgba(255, 79, 0, 0.28)',
+                                color: 'var(--accent-primary)',
+                                fontSize: '11px',
+                                fontWeight: 700,
+                                cursor: 'pointer'
+                              }}
+                            >
+                              <Film size={11} />
+                              <span>Generate Video from Reply</span>
+                              <ArrowRight size={10} />
+                            </button>
+                          </div>
+
+                          {isLastMsg && Array.isArray(msg.followups) && msg.followups.length > 0 && (
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '10px' }}>
+                              {msg.followups.map((q, qi) => (
+                                <button
+                                  key={qi}
+                                  type="button"
+                                  disabled={isChatResponding}
+                                  onClick={() => handleGenerate('CHAT', q)}
+                                  style={{
+                                    padding: '5px 11px',
+                                    borderRadius: '99px',
+                                    background: 'var(--bg-card)',
+                                    border: '1px solid var(--border-subtle)',
+                                    color: 'var(--text-secondary)',
+                                    fontSize: '11.5px',
+                                    cursor: 'pointer',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '5px'
+                                  }}
+                                >
+                                  <Sparkles size={10} color="#818cf8" />
+                                  <span>{q}</span>
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </>
+                      )}
                     </div>
 
                     {isUser && (
@@ -1848,7 +2223,7 @@ export default function DashboardApp({
                         background: 'var(--bg-input)', border: '2px solid var(--border-subtle)',
                         display: 'flex', alignItems: 'center', justifyContent: 'center',
                         flexShrink: 0, fontSize: '13px', fontWeight: 700,
-                        color: 'var(--text-secondary)', marginBottom: '2px'
+                        color: 'var(--text-secondary)', marginTop: '2px'
                       }}>
                         {(user?.name || user?.email || 'U')[0].toUpperCase()}
                       </div>
@@ -1861,8 +2236,8 @@ export default function DashboardApp({
           })()}
 
 
-          {/* Real-time Claude AI Typing Indicator — bouncing dots like ChatGPT */}
-          {isChatResponding && (
+          {/* Real-time AI Typing Indicator while awaiting first SSE chunk */}
+          {isChatResponding && !activeThread?.messages?.some(m => m.isStreaming && m.content) && (
             <div style={{ display: 'flex', alignItems: 'flex-end', gap: '10px', marginBottom: '20px', animation: 'fadeSlideUp 0.3s ease' }}>
               <div style={{
                 width: '34px', height: '34px', borderRadius: '50%',
@@ -2019,26 +2394,26 @@ export default function DashboardApp({
             activeThread.status === 'READY_FOR_APPROVAL' ||
             activeThread.status === 'SCENES_READY_FOR_APPROVAL'
           ) && (activeThread.story || activeThread.scenes) && (
-            <StoryApprovalCard
-              story={activeThread.story || activeThread}
-              scenes={activeThread.scenes}
-              threadLanguage={activeThread.language || language}
-              initialVoiceId={activeThread.finalSettings?.voiceId || activeThread.story?.finalSettings?.voiceId || voiceId}
-              initialVoiceSpeed={activeThread.finalSettings?.voiceSpeed ?? activeThread.story?.finalSettings?.voiceSpeed ?? voiceSpeed}
-              initialSubtitleSettings={activeThread.finalSettings?.subtitleSettings || activeThread.story?.finalSettings?.subtitleSettings || subtitleSettings}
-              initialMusicId={activeThread.finalSettings?.musicId || activeThread.story?.finalSettings?.musicId || musicId}
-              initialMusicVolume={activeThread.finalSettings?.musicVolume ?? activeThread.story?.finalSettings?.musicVolume ?? musicVolume}
-              initialVoiceVolume={activeThread.finalSettings?.voiceVolume ?? activeThread.story?.finalSettings?.voiceVolume ?? videoSettings?.voiceVolume ?? 1.0}
-              initialPrivacyStatus={activeThread.finalSettings?.privacyStatus || activeThread.story?.finalSettings?.privacyStatus || privacyStatus}
-              onApprove={handleApproveStory}
-              onReject={handleRejectStory}
-              onRefine={handleRefineStory}
-              onVoiceChange={(newVoiceId, voiceObj) => {
-                setVoiceId(newVoiceId);
-                const chosenElevenLabsId = voiceObj?.elevenLabsId || voiceObj?.id || newVoiceId;
-                setPastShorts(prev => prev.map(t =>
-                  (t.threadId === activeThreadId || t.id === activeThreadId)
-                    ? {
+              <StoryApprovalCard
+                story={activeThread.story || activeThread}
+                scenes={activeThread.scenes}
+                threadLanguage={activeThread.language || language}
+                initialVoiceId={activeThread.finalSettings?.voiceId || activeThread.story?.finalSettings?.voiceId || voiceId}
+                initialVoiceSpeed={activeThread.finalSettings?.voiceSpeed ?? activeThread.story?.finalSettings?.voiceSpeed ?? voiceSpeed}
+                initialSubtitleSettings={activeThread.finalSettings?.subtitleSettings || activeThread.story?.finalSettings?.subtitleSettings || subtitleSettings}
+                initialMusicId={activeThread.finalSettings?.musicId || activeThread.story?.finalSettings?.musicId || musicId}
+                initialMusicVolume={activeThread.finalSettings?.musicVolume ?? activeThread.story?.finalSettings?.musicVolume ?? musicVolume}
+                initialVoiceVolume={activeThread.finalSettings?.voiceVolume ?? activeThread.story?.finalSettings?.voiceVolume ?? videoSettings?.voiceVolume ?? 1.0}
+                initialPrivacyStatus={activeThread.finalSettings?.privacyStatus || activeThread.story?.finalSettings?.privacyStatus || privacyStatus}
+                onApprove={handleApproveStory}
+                onReject={handleRejectStory}
+                onRefine={handleRefineStory}
+                onVoiceChange={(newVoiceId, voiceObj) => {
+                  setVoiceId(newVoiceId);
+                  const chosenElevenLabsId = voiceObj?.elevenLabsId || voiceObj?.id || newVoiceId;
+                  setPastShorts(prev => prev.map(t =>
+                    (t.threadId === activeThreadId || t.id === activeThreadId)
+                      ? {
                         ...t,
                         voiceId: newVoiceId,
                         elevenLabsVoiceId: chosenElevenLabsId,
@@ -2048,11 +2423,11 @@ export default function DashboardApp({
                           elevenLabsVoiceId: chosenElevenLabsId
                         }
                       }
-                    : t
-                ));
-              }}
-            />
-          )}
+                      : t
+                  ));
+                }}
+              />
+            )}
 
           {/* 4. If Cancelled: Show Graceful Conversational Cancellation Card */}
           {activeThread && activeThread.status === 'CANCELLED' && !isGenerating && (
@@ -2318,9 +2693,42 @@ export default function DashboardApp({
               onOpenStudio={(tab) => handleOpenStudio(tab)}
               onOpenProfile={() => { if (typeof onNavigateToProfile === 'function') onNavigateToProfile(); else window.location.hash = '#/profile'; }}
               onStop={handleTerminateExecution}
+              chatModels={chatModels}
+              selectedChatModel={chatModelKey}
+              onSelectChatModel={(k) => {
+                setChatModelKey(k);
+                try { localStorage.setItem('bangai_chat_model', k); } catch (e) {}
+              }}
+              chatWebSearch={chatWebSearch}
+              onToggleChatWebSearch={() => setChatWebSearch(!chatWebSearch)}
+              chatReasoning={chatReasoning}
+              onToggleChatReasoning={() => setChatReasoning(!chatReasoning)}
+              memoryFactsCount={memoryFactsCount}
+              onOpenMemory={() => setMemoryModalOpen(true)}
             />
           </div>
         </div>
+
+        <MemoryModal
+          isOpen={memoryModalOpen}
+          onClose={() => setMemoryModalOpen(false)}
+          onMemoryChanged={refreshChatMemoryCount}
+        />
+
+        {activeArtifact && (
+          <div style={{
+            position: 'fixed',
+            inset: '16px',
+            zIndex: 9998,
+            display: 'flex',
+            justifyContent: 'flex-end',
+            pointerEvents: 'none'
+          }}>
+            <div style={{ pointerEvents: 'auto', width: 'min(680px, 100%)', height: '100%' }}>
+              <ArtifactPreviewDrawer artifact={activeArtifact} onClose={() => setActiveArtifact(null)} />
+            </div>
+          </div>
+        )}
 
         {/* ── EXPIRED YOUTUBE TOKEN INTERCEPTOR MODAL ── */}
         {showTokenExpiredModal && (

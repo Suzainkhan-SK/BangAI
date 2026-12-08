@@ -21,7 +21,8 @@ import {
   ExternalLink,
   Table,
   Layers,
-  Star
+  Star,
+  Brain
 } from 'lucide-react';
 import { VOICES, VOICE_LANGUAGES, getVoiceById } from '../../data/voices';
 import { VISUAL_STYLES } from '../../data/visualStyles';
@@ -29,6 +30,7 @@ import { MUSIC_TRACKS } from '../../data/musicTracks';
 import { audioEngine } from '../../audio/audioEngine';
 import { detectMode } from '../../utils/detectIntent';
 import { useBreakpoint } from '../../hooks/useMediaQuery';
+import { DEFAULT_BANG_AI_MODELS } from '../../utils/chatCatalog';
 
 const SLASH_COMMANDS = [
   {
@@ -1080,7 +1082,7 @@ export default function CanvasPromptBar(props) {
           paddingTop: '8px',
           borderTop: '1px solid var(--border-subtle)'
         }}>
-          {/* Quick Config Dropdowns — guaranteed single clean line on desktop & swipe rail on phone */}
+          {/* Quick Config Dropdowns — shows Voice/Style/Language for /video OR Synced Model/Search/Think/Memory for /chat */}
           <div
             className="rail"
             style={{
@@ -1093,6 +1095,112 @@ export default function CanvasPromptBar(props) {
               flex: 1
             }}
           >
+            {effectiveMode === 'CHAT' ? (
+              <>
+                <div className="bang-prompt-select-wrap" title="Select Bang AI Chat Model (Synced with Bang AI Chat)">
+                  <Sparkles size={12} color="#6366f1" style={{ position: 'absolute', left: '9px', pointerEvents: 'none' }} />
+                  <select
+                    className="bang-prompt-select"
+                    value={props.selectedChatModel || 'bang-ai-auto'}
+                    onChange={(e) => typeof props.onSelectChatModel === 'function' && props.onSelectChatModel(e.target.value)}
+                    aria-label="Bang AI Chat Model"
+                    style={{
+                      maxWidth: isMobile ? '130px' : '185px',
+                      paddingTop: isTouch ? '6px' : '5px',
+                      paddingBottom: isTouch ? '6px' : '5px',
+                      paddingLeft: isMobile ? '24px' : undefined,
+                      paddingRight: isMobile ? '20px' : undefined
+                    }}
+                  >
+                    {(Array.isArray(props.chatModels) && props.chatModels.length > 0 ? props.chatModels : DEFAULT_BANG_AI_MODELS).map((m) => (
+                      <option key={m.key} value={m.key}>{m.name}</option>
+                    ))}
+                  </select>
+                  <ChevronDown size={11} style={{ position: 'absolute', right: '8px', pointerEvents: 'none', color: 'var(--text-muted)' }} />
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioEngine.playSfx('click');
+                    if (typeof props.onToggleChatWebSearch === 'function') props.onToggleChatWebSearch();
+                  }}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    padding: '5px 10px',
+                    borderRadius: '99px',
+                    border: `1px solid ${props.chatWebSearch ? 'rgba(14, 165, 233, 0.45)' : 'var(--border-subtle)'}`,
+                    background: props.chatWebSearch ? 'rgba(14, 165, 233, 0.14)' : 'var(--bg-input)',
+                    color: props.chatWebSearch ? '#38bdf8' : 'var(--text-muted)',
+                    fontSize: '11.5px',
+                    fontWeight: 650,
+                    cursor: 'pointer',
+                    flexShrink: 0
+                  }}
+                  title="Toggle Live Web Search"
+                >
+                  <Globe size={11} />
+                  <span>Search</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioEngine.playSfx('click');
+                    if (typeof props.onToggleChatReasoning === 'function') props.onToggleChatReasoning();
+                  }}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    padding: '5px 10px',
+                    borderRadius: '99px',
+                    border: `1px solid ${props.chatReasoning ? 'rgba(168, 85, 247, 0.45)' : 'var(--border-subtle)'}`,
+                    background: props.chatReasoning ? 'rgba(168, 85, 247, 0.14)' : 'var(--bg-input)',
+                    color: props.chatReasoning ? '#c084fc' : 'var(--text-muted)',
+                    fontSize: '11.5px',
+                    fontWeight: 650,
+                    cursor: 'pointer',
+                    flexShrink: 0
+                  }}
+                  title="Toggle Deep Reasoning Thinking Trace"
+                >
+                  <Brain size={11} />
+                  <span>Deep Think</span>
+                </button>
+
+                {typeof props.onOpenMemory === 'function' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audioEngine.playSfx('click');
+                      props.onOpenMemory();
+                    }}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                      padding: '5px 10px',
+                      borderRadius: '99px',
+                      border: '1px solid rgba(16, 185, 129, 0.35)',
+                      background: 'rgba(16, 185, 129, 0.1)',
+                      color: '#10b981',
+                      fontSize: '11.5px',
+                      fontWeight: 650,
+                      cursor: 'pointer',
+                      flexShrink: 0
+                    }}
+                    title="Manage Bang AI Persistent Memory"
+                  >
+                    <Sparkles size={11} />
+                    <span>Memory{props.memoryFactsCount > 0 ? ` (${props.memoryFactsCount})` : ''}</span>
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
             {/* 1. Voice Selector Pill */}
             <div className="bang-prompt-select-wrap" title={activeVoiceObj?.name || 'Narration voice'}>
               <Mic size={12} color="#ff4f00" style={{ position: 'absolute', left: '9px', pointerEvents: 'none' }} />
@@ -1184,6 +1292,8 @@ export default function CanvasPromptBar(props) {
               </select>
               <ChevronDown size={11} style={{ position: 'absolute', right: '8px', pointerEvents: 'none', color: 'var(--text-muted)' }} />
             </div>
+              </>
+            )}
           </div>
 
           {/* Send / Stop Button */}

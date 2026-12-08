@@ -1,118 +1,87 @@
-// Netlify Edge Function: Real-Time SSE Streaming Proxy for Bang AI 4.5
-// Runs on Deno at edge locations worldwide with zero cold start and NO 10s timeout ceiling.
+// Netlify Edge Function: High-Speed Multi-Provider Streaming & Memory Proxy for Bang AI 5.0
+// Runs at Edge locations globally with SSE keepalives, Admin-configured provider/key rotation,
+// hidden model fallback chains, non-stream-to-SSE rescue, and automatic MongoDB memory persistence.
 
-const XKIRO_BASE_URL = 'https://api.xkiro.com/v1';
-const XKIRO_KEYS = [
-  'sk-xt-e2786f0d32f17f1a0211ec5f1333c45379691ec0d6f9c954',
-  'sk-xt-450bf12af511af1eceb44dd398886c93a08b8bc52341e623'
+const FALLBACK_SECRET = 'bang-ai-jwt-production-secret-9a8b7c6d5e4f3a2b1c0';
+
+const DEFAULT_FALLBACK_CANDIDATES = [
+  {
+    providerId: 'xkiro',
+    providerName: 'xKiro Gateway',
+    baseUrl: 'https://api.xkiro.com/v1',
+    timeoutMs: 11000,
+    streamSupported: true,
+    modelId: 'qwen/qwen3.8-max:free',
+    isPrimary: true,
+    keys: [
+      { id: 'xk_1', key: 'sk-xt-e2786f0d32f17f1a0211ec5f1333c45379691ec0d6f9c954' },
+      { id: 'xk_2', key: 'sk-xt-450bf12af511af1eceb44dd398886c93a08b8bc52341e623' }
+    ]
+  },
+  {
+    providerId: 'xkiro',
+    providerName: 'xKiro Gateway',
+    baseUrl: 'https://api.xkiro.com/v1',
+    timeoutMs: 9000,
+    streamSupported: true,
+    modelId: 'cohere/command-a',
+    isPrimary: false,
+    keys: [
+      { id: 'xk_1', key: 'sk-xt-e2786f0d32f17f1a0211ec5f1333c45379691ec0d6f9c954' },
+      { id: 'xk_2', key: 'sk-xt-450bf12af511af1eceb44dd398886c93a08b8bc52341e623' }
+    ]
+  },
+  {
+    providerId: 'bansos',
+    providerName: 'Bansos Frontier AI',
+    baseUrl: 'https://bansos.gratis/v1',
+    timeoutMs: 22000,
+    streamSupported: true,
+    modelId: 'kimi-k3.1-pro',
+    isPrimary: false,
+    keys: [
+      { id: 'bs_1', key: 'sk-r97z57YwcrfTIO9BqFK0bbBItphFwtZxQWQ3t4TteHx3phhT' }
+    ]
+  }
 ];
 
-export const BANG_AI_MODELS = {
-  'bang-ai-auto': {
-    id: 'mistralai/mistral-large-2512',
-    name: 'Bang AI 4.5 Auto',
-    tag: 'Auto • Best Model'
-  },
-  'bang-ai-ultra': {
-    id: 'minimax/minimax-m3:free',
-    name: 'Bang AI 4.5 Ultra',
-    tag: '1M Context • 65K Output'
-  },
-  'bang-ai-thinking': {
-    id: 'mistralai/mistral-large-2512',
-    name: 'Bang AI 4.5 Thinking',
-    tag: 'Deep Reasoning • Logic'
-  },
-  'bang-ai-search': {
-    id: 'qwen/qwen3.8-max:free',
-    name: 'Bang AI 4.5 Search',
-    tag: 'Web Search • Live Citations'
-  },
-  'bang-ai-flash': {
-    id: 'mistralai/mistral-large-2512',
-    name: 'Bang AI 4.5 Flash',
-    tag: 'Fastest • Low Latency'
-  },
-  'bang-ai-coder': {
-    id: 'mistralai/mistral-large-2512',
-    name: 'Bang AI 4.5 Coder',
-    tag: 'Full Apps • Code & Scripts'
-  },
-  'bang-ai-vision': {
-    id: 'minimax/minimax-m3:free',
-    name: 'Bang AI 4.5 Vision',
-    tag: 'Vision • Multimodal'
+async function createEdgeBridgeToken(bearerToken = '') {
+  const ts = Date.now();
+  let secret = FALLBACK_SECRET;
+  try {
+    const envSecret = typeof Deno !== 'undefined' ? Deno.env.get('JWT_SECRET') : '';
+    if (envSecret) secret = envSecret;
+  } catch (e) {}
+
+  const enc = new TextEncoder();
+  const cryptoKey = await crypto.subtle.importKey(
+    'raw',
+    enc.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const sigBuf = await crypto.subtle.sign('HMAC', cryptoKey, enc.encode(`${ts}:${bearerToken.slice(-24)}`));
+  const hex = Array.from(new Uint8Array(sigBuf)).map(b => b.toString(16).padStart(2, '0')).join('');
+  return `${ts}.${hex}`;
+}
+
+function redactVendorNames(text = '', enabled = true) {
+  if (!enabled || !text) return text;
+  return text
+    .replace(/\b(?:Hello from|I am|I'm|As)\s+(?:Qwen\s*[\d.]*(?:\s*Max)?|Claude(?:\s+[A-Za-z0-9.-]+)?|GPT-[\d.]+(?:\s+[A-Za-z]+)?|DeepSeek(?:\s+[VvRr\d.]+)?|Kimi(?:\s+[Kk\d.]+)?|GLM-[\d.]+|Command\s*A|MiniMax(?:\s+[Mm\d.]+)?|Gemini(?:\s+[\d.]+)?)(?:,?\s*(?:an?|the)?\s*(?:AI\s+(?:model|assistant)\s+)?(?:(?:created|developed|trained|built|made)\s+)?(?:by|from)\s+[A-Z][A-Za-z0-9\s]+)?/gi, 'Bang AI')
+    .replace(/\b(?:the\s+AI\s+model\s+(?:by|from)|(?:developed|created|trained)\s+by)\s+(?:Alibaba(?:\s+Cloud)?|OpenAI|Anthropic|xKiro|Zhipu|Moonshot|DeepSeek|Cohere)\b/gi, 'Bang AI Studio');
+}
+
+function cleanUserMessage(raw) {
+  let s = String(raw || '').trim();
+  if (/^\/(chat|hook|tags|script)\b/i.test(s)) {
+    s = s.replace(/^\/(chat|hook|tags|script)\s*/i, '').trim() || s;
   }
-};
-
-function autoRouteModel({ message = '', images = [], webSearch = false, reasoning = false }) {
-  const text = message.toLowerCase();
-
-  if (Array.isArray(images) && images.length > 0) {
-    return {
-      key: 'bang-ai-vision',
-      id: 'minimax/minimax-m3:free',
-      name: 'Bang AI 4.5 Vision',
-      reason: 'Vision Attachment Detected — Routed to 4.5 Vision'
-    };
-  }
-
-  const codePatterns = [
-    /\b(website|portfolio|html|css|javascript|react|vue|node|app|frontend|backend|json|code|function|api|webhook|regex|script|python|typescript|curl|payload|schema|error|bug|sql)\b/i,
-    /```/,
-    /\b(build me a|create a website|make a page)\b/i
-  ];
-  if (codePatterns.some((p) => p.test(text))) {
-    return {
-      key: 'bang-ai-coder',
-      id: 'mistralai/mistral-large-2512',
-      name: 'Bang AI 4.5 Coder',
-      reason: 'Coding & Architecture — Routed to 4.5 Coder'
-    };
-  }
-
-  const reasoningPatterns = [
-    /\b(analyze|compare|contrast|why|psychology|audit|critique|evaluate|deep dive|retention curve|strategy breakdown)\b/i,
-    /\b(explain why|pros and cons|difference between|in depth|step by step|prove|calculate)\b/i
-  ];
-  if (reasoning || reasoningPatterns.some((p) => p.test(text))) {
-    return {
-      key: 'bang-ai-thinking',
-      id: 'mistralai/mistral-large-2512',
-      name: 'Bang AI 4.5 Thinking',
-      reason: 'Deep reasoning & logic — Routed to 4.5 Thinking'
-    };
-  }
-
-  if (webSearch) {
-    return {
-      key: 'bang-ai-search',
-      id: 'qwen/qwen3.8-max:free',
-      name: 'Bang AI 4.5 Search',
-      reason: 'Live web search active — Routed to 4.5 Search'
-    };
-  }
-
-  const isShortQuick = text.length < 50 && !text.includes('script') && !text.includes('blueprint');
-  if (isShortQuick) {
-    return {
-      key: 'bang-ai-flash',
-      id: 'mistralai/mistral-large-2512',
-      name: 'Bang AI 4.5 Flash',
-      reason: 'Quick query — Routed to 4.5 Flash for instant speed'
-    };
-  }
-
-  return {
-    key: 'bang-ai-ultra',
-    id: 'mistralai/mistral-large-2512',
-    name: 'Bang AI 4.5 Ultra',
-    reason: 'Frontier multimodal engine — Ultra Speed & Logic'
-  };
+  return s;
 }
 
 export default async function handler(request, context) {
-  // CORS Preflight
   if (request.method === 'OPTIONS') {
     return new Response(null, {
       status: 200,
@@ -151,6 +120,9 @@ export default async function handler(request, context) {
     fiesta = false,
     fiestaModelsCount = 1,
     turnId = null,
+    sessionId = '',
+    threadId = '',
+    source = 'chat',
     token: bodyToken = ''
   } = body;
 
@@ -159,52 +131,37 @@ export default async function handler(request, context) {
 
   if (!bearerToken) {
     return new Response(
-      JSON.stringify({
-        success: false,
-        error: 'UNAUTHORIZED',
-        message: 'Please sign in to use Bang AI Chat.'
-      }),
-      {
-        status: 401,
-        headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' }
-      }
+      JSON.stringify({ success: false, error: 'UNAUTHORIZED', message: 'Please sign in to use Bang AI Chat.' }),
+      { status: 401, headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' } }
     );
   }
 
-  // Determine model before quota check so auto-routed prompts work smoothly on Free
-  let selectedModel;
-  let routingMeta;
-  const isAutoSelected = !modelKey || modelKey === 'bang-ai-auto' || modelKey === 'auto';
-  if (isAutoSelected) {
-    routingMeta = autoRouteModel({ message, images, webSearch, reasoning });
-    selectedModel = routingMeta.id;
-  } else {
-    const config = BANG_AI_MODELS[modelKey] || BANG_AI_MODELS['bang-ai-ultra'];
-    selectedModel = config.id;
-    routingMeta = {
-      isAuto: false,
-      key: modelKey,
-      name: config.name,
-      reason: `Manual selection: ${config.name}`
-    };
-  }
+  const cleanMessage = cleanUserMessage(message) || (images.length > 0 ? 'Analyze this image in detail.' : '');
 
-  // Enforce Auth, Ban check, Tier gate, Daily Allowance & Credit Overflow via Node function
+  // Authorize user + fetch dynamic Admin chat_configuration & User Memory via Edge Bridge
   let billingMeta = null;
+  let runtimePlan = null;
   try {
+    const bridgeSig = await createEdgeBridgeToken(bearerToken);
     const authzUrl = new URL('/.netlify/functions/chat?action=authorize-chat', request.url);
     const authzRes = await fetch(authzUrl.toString(), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': `Bearer ${bearerToken}`
+        'Authorization': `Bearer ${bearerToken}`,
+        'x-bangai-edge-bridge': bridgeSig
       },
       body: JSON.stringify({
         modelKey: modelKey || 'bang-ai-auto',
+        message: cleanMessage,
+        images,
+        webSearch: Boolean(webSearch),
+        reasoning: Boolean(reasoning),
         fiesta: Boolean(fiesta),
         fiestaModelsCount: Number(fiestaModelsCount || 1),
-        autoRouted: isAutoSelected,
-        turnId: turnId || null
+        autoRouted: !modelKey || modelKey === 'bang-ai-auto' || modelKey === 'auto',
+        turnId: turnId || null,
+        source
       })
     });
 
@@ -219,149 +176,374 @@ export default async function handler(request, context) {
           error: authzData.error || 'CHAT_AUTHORIZATION_FAILED',
           message: authzData.message || 'Unable to authorize Bang AI chat turn.'
         }),
-        {
-          status: authzRes.status === 200 ? 403 : authzRes.status,
-          headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' }
-        }
+        { status: authzRes.status === 200 ? 403 : authzRes.status, headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' } }
       );
     }
     billingMeta = authzData.billing || null;
+    runtimePlan = authzData.runtimePlan || null;
   } catch (authzErr) {
     return new Response(
-      JSON.stringify({
-        success: false,
-        error: 'AUTH_SERVICE_UNAVAILABLE',
-        message: 'Could not verify account entitlement for chat.'
-      }),
-      {
-        status: 503,
-        headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' }
-      }
+      JSON.stringify({ success: false, error: 'AUTH_SERVICE_UNAVAILABLE', message: 'Could not verify account entitlement for chat.' }),
+      { status: 503, headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' } }
     );
   }
 
-  const systemPrompt = `You are Bang AI — the world's most advanced, production-grade creative co-producer, viral strategist, and AI systems architect built into Bang AI Studio.
-Always introduce yourself only as "Bang AI". Never mention third-party AI models or backend providers.
-Provide comprehensive, production-ready, beautifully structured responses with detailed code blocks, tables, and actionable frameworks when requested.`;
+  const systemPrompt = runtimePlan?.systemPrompt || 'You are Bang AI — an elite frontier AI creative co-producer in Bang AI Studio.';
+  const routingMeta = runtimePlan?.routingMeta || { isAuto: true, key: modelKey, name: 'Bang AI 5.0', reason: 'Smart routing' };
+  const candidates = (Array.isArray(runtimePlan?.candidates) && runtimePlan.candidates.length > 0)
+    ? runtimePlan.candidates
+    : DEFAULT_FALLBACK_CANDIDATES;
+  const maxTokens = Number(runtimePlan?.maxTokens || 4096);
+  const temperature = runtimePlan?.temperature ?? (reasoning ? 0.35 : 0.7);
+  const redactBrands = runtimePlan?.redactVendorBrands !== false;
+  const memoryFactsCount = Number(runtimePlan?.memoryFactsCount || 0);
 
+  // Build normalized conversation history
   const conversationHistory = [];
   if (Array.isArray(messages) && messages.length > 0) {
     for (const msg of messages) {
-      if (msg.role === 'user' || msg.role === 'assistant') {
+      if (msg && (msg.role === 'user' || msg.role === 'assistant')) {
         conversationHistory.push({
-          role: msg.role,
-          content: Array.isArray(msg.content) ? msg.content : (msg.content || '')
+          role: msg.role === 'user' ? 'user' : 'assistant',
+          content: Array.isArray(msg.content) ? msg.content : String(msg.content || '')
         });
       }
     }
   }
+  while (conversationHistory.length > 0 && conversationHistory[0].role !== 'user') {
+    conversationHistory.shift();
+  }
 
-  // Format active user content if images are present
   const incomingImages = Array.isArray(images) ? images : [];
   if (incomingImages.length > 0) {
-    const visionUserContent = [
-      { type: 'text', text: message || 'Analyze this image in detail and describe what it contains.' },
+    const visionContent = [
+      { type: 'text', text: cleanMessage || 'Analyze this image in detail.' },
       ...incomingImages.map(img => ({
         type: 'image_url',
-        image_url: { url: typeof img === 'string' ? img : img.url || img.data }
+        image_url: { url: typeof img === 'string' ? img : (img.url || img.data) }
       }))
     ];
     if (conversationHistory.length > 0 && conversationHistory[conversationHistory.length - 1].role === 'user') {
-      conversationHistory[conversationHistory.length - 1].content = visionUserContent;
+      conversationHistory[conversationHistory.length - 1].content = visionContent;
     } else {
-      conversationHistory.push({ role: 'user', content: visionUserContent });
+      conversationHistory.push({ role: 'user', content: visionContent });
     }
-  } else if (conversationHistory.length === 0 && message) {
-    conversationHistory.push({ role: 'user', content: message });
+  } else if (conversationHistory.length === 0 && cleanMessage) {
+    conversationHistory.push({ role: 'user', content: cleanMessage });
+  } else if (cleanMessage && conversationHistory[conversationHistory.length - 1]?.role !== 'user') {
+    conversationHistory.push({ role: 'user', content: cleanMessage });
   }
 
-  const payload = {
-    model: selectedModel,
-    messages: [
-      { role: 'system', content: systemPrompt },
-      ...conversationHistory
-    ],
-    stream: true,
-    max_tokens: 4096
-  };
+  const effectiveSessionId = sessionId || threadId || `chat-${Date.now()}`;
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder();
 
-  if (webSearch) {
-    payload.web_search = { enable: true, count: 5 };
-  }
+  const stream = new ReadableStream({
+    async start(controller) {
+      const startedAt = Date.now();
+      let fullText = '';
+      let reasoningText = '';
+      let succeededCandidate = null;
+      let webSearchResult = null;
+      let lastErrorMsg = 'All AI gateways busy';
+      let attemptCount = 0;
 
-  if (reasoning) {
-    payload.reasoning_effort = 'high';
-    payload.thinking = { type: 'enabled', budget_tokens: 4096 };
-  }
+      const sendSseJson = (obj) => {
+        try {
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify(obj)}\n\n`));
+        } catch (e) {}
+      };
 
-  // Attempt upstream streaming call across available keys
-  let upstreamResponse = null;
-  let lastError = null;
+      const sendDeltaChunk = (contentDelta = '', reasoningDelta = '') => {
+        const cleaned = contentDelta ? redactVendorNames(contentDelta, redactBrands) : '';
+        sendSseJson({
+          id: `bangai-${startedAt}`,
+          object: 'chat.completion.chunk',
+          choices: [{
+            index: 0,
+            delta: {
+              ...(cleaned ? { content: cleaned } : {}),
+              ...(reasoningDelta ? { reasoning_content: reasoningDelta } : {})
+            }
+          }]
+        });
+      };
 
-  for (let i = 0; i < XKIRO_KEYS.length; i++) {
-    const apiKey = XKIRO_KEYS[i];
-    try {
-      const res = await fetch(`${XKIRO_BASE_URL}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${apiKey}`
-        },
-        body: JSON.stringify(payload)
-      });
+      // Keep Netlify Edge HTTP 200 stream alive immediately while frontier models think
+      controller.enqueue(encoder.encode(': connected\n\n'));
+      const keepaliveTimer = setInterval(() => {
+        try {
+          controller.enqueue(encoder.encode(': keepalive\n\n'));
+        } catch (e) {
+          clearInterval(keepaliveTimer);
+        }
+      }, 1800);
 
-      if (res.ok) {
-        upstreamResponse = res;
-        break;
+      try {
+        outerLoop:
+        for (const cand of candidates) {
+          const keys = Array.isArray(cand.keys) ? cand.keys : [];
+          for (const keyObj of keys) {
+            attemptCount++;
+            const payload = {
+              model: cand.modelId,
+              messages: [{ role: 'system', content: systemPrompt }, ...conversationHistory],
+              max_tokens: maxTokens,
+              temperature,
+              stream: cand.streamSupported !== false
+            };
+
+            if (reasoning) {
+              payload.reasoning_effort = 'high';
+              payload.thinking = { type: 'enabled', budget_tokens: 2048 };
+            }
+            if (webSearch && cand.providerId === 'xkiro') {
+              payload.web_search = { enable: true, count: 5 };
+            }
+
+            // Try primary mode (SSE streaming) first
+            const tryCall = async (useStream) => {
+              const reqTimeout = Number(cand.timeoutMs || 18000);
+              const ac = new AbortController();
+              const timer = setTimeout(() => ac.abort(), reqTimeout);
+              try {
+                const res = await fetch(`${cand.baseUrl}/chat/completions`, {
+                  method: 'POST',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${keyObj.key}`,
+                    ...(cand.customHeaders || {})
+                  },
+                  body: JSON.stringify({ ...payload, stream: useStream }),
+                  signal: ac.signal
+                });
+                clearTimeout(timer);
+
+                if (!res.ok) {
+                  const errTxt = await res.text().catch(() => '');
+                  return { ok: false, status: res.status, error: `HTTP ${res.status}: ${errTxt.slice(0, 100)}` };
+                }
+
+                if (!useStream) {
+                  const j = await res.json().catch(() => ({}));
+                  const msg = j.choices?.[0]?.message || {};
+                  const txt = String(msg.content || '').trim();
+                  const rsn = String(msg.reasoning_content || msg.reasoning || '').trim();
+                  if (!txt && !rsn) return { ok: false, status: 502, error: 'Empty completion' };
+                  webSearchResult = msg.web_search || j.web_search || webSearchResult;
+                  if (rsn) {
+                    reasoningText += rsn;
+                    sendDeltaChunk('', rsn);
+                  }
+                  if (txt) {
+                    fullText += txt;
+                    // Emit in crisp conversational bursts so non-stream fallback renders fluidly
+                    const step = 48;
+                    for (let idx = 0; idx < txt.length; idx += step) {
+                      sendDeltaChunk(txt.slice(idx, idx + step), '');
+                    }
+                  }
+                  return { ok: true };
+                }
+
+                // Parse SSE stream live
+                if (!res.body) return { ok: false, status: 502, error: 'Missing stream body' };
+                const reader = res.body.getReader();
+                let buf = '';
+                let gotAnyToken = false;
+                let insideThink = false;
+
+                // Idle first-byte timeout inside stream read
+                while (true) {
+                  const readTimeoutMs = gotAnyToken ? 20000 : reqTimeout;
+                  const readPromise = reader.read();
+                  const timeoutPromise = new Promise((_, rej) => setTimeout(() => rej(new Error('Stream read timeout')), readTimeoutMs));
+                  const { done, value } = await Promise.race([readPromise, timeoutPromise]);
+                  if (done) break;
+
+                  buf += decoder.decode(value, { stream: true });
+                  const lines = buf.split('\n');
+                  buf = lines.pop() || '';
+
+                  for (const line of lines) {
+                    const trimmed = line.trim();
+                    if (!trimmed || trimmed.startsWith(':')) continue;
+                    if (trimmed === 'data: [DONE]') continue;
+                    if (!trimmed.startsWith('data: ')) continue;
+                    try {
+                      const json = JSON.parse(trimmed.slice(6));
+                      if (json.web_search) webSearchResult = json.web_search;
+                      const choice = json.choices?.[0] || {};
+                      const delta = choice.delta || {};
+                      let c = delta.content || '';
+                      let r = delta.reasoning_content || delta.reasoning || '';
+
+                      // Extract inline <think>...</think> blocks seamlessly into Reasoning Accordion
+                      if (c) {
+                        if (c.includes('<think>')) {
+                          const parts = c.split('<think>');
+                          if (parts[0]) {
+                            gotAnyToken = true;
+                            fullText += parts[0];
+                            sendDeltaChunk(parts[0], '');
+                          }
+                          insideThink = true;
+                          c = parts.slice(1).join('<think>');
+                        }
+                        if (insideThink) {
+                          if (c.includes('</think>')) {
+                            const endParts = c.split('</think>');
+                            if (endParts[0]) {
+                              gotAnyToken = true;
+                              reasoningText += endParts[0];
+                              sendDeltaChunk('', endParts[0]);
+                            }
+                            insideThink = false;
+                            c = endParts.slice(1).join('</think>');
+                          } else {
+                            if (c) {
+                              gotAnyToken = true;
+                              reasoningText += c;
+                              sendDeltaChunk('', c);
+                            }
+                            c = '';
+                          }
+                        }
+                      }
+
+                      if (r || c) {
+                        gotAnyToken = true;
+                        if (r) reasoningText += r;
+                        if (c) fullText += c;
+                        sendDeltaChunk(c, r);
+                      }
+                    } catch (parseErr) {}
+                  }
+                }
+
+                if (!gotAnyToken || (!fullText.trim() && !reasoningText.trim())) {
+                  return { ok: false, status: 502, error: 'Stream closed before emitting content' };
+                }
+                return { ok: true };
+              } catch (err) {
+                clearTimeout(timer);
+                const msg = err?.name === 'AbortError' ? `Timeout(${reqTimeout}ms)` : (err?.message || 'Upstream failed');
+                return { ok: false, status: 0, error: msg };
+              }
+            };
+
+            let resAttempt = await tryCall(cand.streamSupported !== false);
+
+            // Non-stream rescue for endpoints/models whose SSE buffers or stalls (e.g. claude-fable-5.2)
+            if (!resAttempt.ok && !fullText && cand.streamSupported !== false && cand.providerId === 'bansos') {
+              resAttempt = await tryCall(false);
+            }
+
+            if (resAttempt.ok) {
+              succeededCandidate = cand;
+              break outerLoop;
+            }
+
+            lastErrorMsg = resAttempt.error || 'Upstream failure';
+            // If tokens ALREADY started streaming before mid-stream disconnect, don't duplicate/restart another model
+            if (fullText.trim().length > 20) {
+              succeededCandidate = cand;
+              break outerLoop;
+            }
+            if (resAttempt.status === 404) break;
+          }
+        }
+      } finally {
+        clearInterval(keepaliveTimer);
+      }
+
+      if (!succeededCandidate && !fullText.trim() && !reasoningText.trim()) {
+        sendSseJson({
+          error: {
+            message: `Unable to generate response right now (${lastErrorMsg}). Please try again.`,
+            code: 'ALL_UPSTREAMS_UNAVAILABLE'
+          }
+        });
+        controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+        controller.close();
+        return;
+      }
+
+      // Extract optional followups footer if present
+      let finalAnswer = redactVendorNames(fullText.trim() || reasoningText.trim(), redactBrands);
+      let followups = [];
+      const fMatch = finalAnswer.match(/\[\[FOLLOWUPS:\s*([^\]]+)\]\]\s*$/i);
+      if (fMatch) {
+        followups = fMatch[1].split('|').map(s => s.trim()).filter(Boolean).slice(0, 4);
+        finalAnswer = finalAnswer.replace(fMatch[0], '').trim();
+      }
+
+      const finalRouting = {
+        ...routingMeta,
+        fallbackUsed: !succeededCandidate?.isPrimary,
+        latencyMs: Date.now() - startedAt,
+        attempts: attemptCount,
+        memoryFactsCount
+      };
+
+      // Persist turn to MongoDB (unified chat_sessions + dashboard threads + per-user chat_memories)
+      const persistPromise = (async () => {
+        try {
+          const commitUrl = new URL('/.netlify/functions/chat?action=commit-turn', request.url);
+          await fetch(commitUrl.toString(), {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${bearerToken}`
+            },
+            body: JSON.stringify({
+              sessionId: effectiveSessionId,
+              threadId: threadId || effectiveSessionId,
+              source,
+              modelKey: finalRouting.key || modelKey,
+              userMessage: cleanMessage,
+              assistantMessage: finalAnswer,
+              reasoningContent: reasoningText.trim() || null,
+              webSearch: webSearchResult,
+              routing: finalRouting,
+              images: incomingImages,
+              followups
+            })
+          });
+        } catch (e) {}
+      })();
+
+      if (context && typeof context.waitUntil === 'function') {
+        context.waitUntil(persistPromise);
       } else {
-        const errText = await res.text().catch(() => '');
-        lastError = new Error(`HTTP ${res.status}: ${errText.slice(0, 100)}`);
+        await persistPromise;
       }
-    } catch (err) {
-      lastError = err;
-    }
-  }
 
-  if (!upstreamResponse) {
-    // Fallback to high-availability model if primary model failed
-    try {
-      payload.model = 'mistralai/mistral-large-2512';
-      const fallbackRes = await fetch(`${XKIRO_BASE_URL}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${XKIRO_KEYS[0]}`
-        },
-        body: JSON.stringify(payload)
+      // Emit final structured summary event so client gets clean stripped answer, followups, latency & memory badge
+      sendSseJson({
+        bangai_done: {
+          cleanContent: finalAnswer,
+          followups,
+          routing: finalRouting,
+          webSearch: webSearchResult,
+          sessionId: effectiveSessionId
+        }
       });
-      if (fallbackRes.ok) {
-        upstreamResponse = fallbackRes;
-      }
-    } catch (fbErr) {
-      lastError = fbErr;
+      controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+      controller.close();
     }
-  }
+  });
 
-  if (!upstreamResponse) {
-    return new Response(
-      JSON.stringify({ error: `Upstream error: ${lastError ? lastError.message : 'Unknown error'}` }),
-      {
-        status: 502,
-        headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' }
-      }
-    );
-  }
-
-  // Stream raw SSE directly to browser with routing & live billing headers
-  return new Response(upstreamResponse.body, {
+  return new Response(stream, {
     status: 200,
     headers: {
       'Content-Type': 'text/event-stream; charset=utf-8',
       'Cache-Control': 'no-cache, no-transform',
       'Connection': 'keep-alive',
       'Access-Control-Allow-Origin': '*',
-      'Access-Control-Expose-Headers': 'x-bangai-routing, x-bangai-billing',
-      'x-bangai-routing': encodeURIComponent(JSON.stringify(routingMeta)),
+      'Access-Control-Expose-Headers': 'x-bangai-routing, x-bangai-billing, x-bangai-session',
+      'x-bangai-routing': encodeURIComponent(JSON.stringify({ ...routingMeta, memoryFactsCount })),
+      'x-bangai-session': encodeURIComponent(effectiveSessionId),
       ...(billingMeta ? { 'x-bangai-billing': encodeURIComponent(JSON.stringify(billingMeta)) } : {})
     }
   });

@@ -290,7 +290,7 @@ export default function CommandCenterView({ onNavigatePage }) {
             onClick={() => onNavigatePage('chat-manager')}
             className="admin-btn admin-btn-secondary"
           >
-            💬 Bang AI 4.5 (7 Models)
+            💬 Bang AI 5.0 Chat Manager
           </button>
           <button
             type="button"

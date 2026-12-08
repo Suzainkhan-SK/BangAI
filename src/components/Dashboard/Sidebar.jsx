@@ -367,7 +367,7 @@ export default function Sidebar({
           <button
             type="button"
             onClick={() => navigateTo('chat')}
-            title="Bang AI Chat (4.0)"
+            title="Bang AI Chat (5.0)"
             aria-label="Bang AI Chat"
             aria-current={isItemActive('chat') ? 'page' : undefined}
             style={{
@@ -771,7 +771,7 @@ export default function Sidebar({
               <span>Bang AI Chat</span>
             </div>
             <span style={{ fontSize: '9px', fontWeight: 800, padding: '1px 5px', borderRadius: '4px', background: 'linear-gradient(135deg, #10b981, #06b6d4)', color: '#fff' }}>
-              4.0
+              5.0
             </span>
           </button>
 
