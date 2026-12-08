@@ -9976,7 +9976,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
       }
 
       case 'get-chat-memories': {
-        const limit = Math.min(100, Math.max(10, Number(queryParams?.limit || body.limit || 40)));
+        const limit = Math.min(100, Math.max(10, Number(query?.limit || body.limit || 40)));
         const docs = await db.collection('chat_memories')
           .find({})
           .sort({ updatedAt: -1 })
@@ -10054,10 +10054,10 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
 
       case 'get-chat-logs': {
         const logs = await listChatLogs(db, {
-          limit: Number(queryParams?.limit || body.limit || 80),
-          status: queryParams?.status || body.status || 'ALL',
-          provider: queryParams?.provider || body.provider || 'ALL',
-          search: queryParams?.search || body.search || ''
+          limit: Number(query?.limit || body.limit || 80),
+          status: query?.status || body.status || 'ALL',
+          provider: query?.provider || body.provider || 'ALL',
+          search: query?.search || body.search || ''
         });
         return {
           statusCode: 200,

@@ -136,6 +136,7 @@ export default function ChatManagerView() {
   // Live Chat Telemetry Logs
   const [chatLogs, setChatLogs] = useState([]);
   const [loadingLogs, setLoadingLogs] = useState(false);
+  const [logsError, setLogsError] = useState('');
   const [logsAutoRefresh, setLogsAutoRefresh] = useState(true);
   const [logStatusFilter, setLogStatusFilter] = useState('ALL');
   const [logProviderFilter, setLogProviderFilter] = useState('ALL');
@@ -195,7 +196,12 @@ export default function ChatManagerView() {
       });
       if (res.success && Array.isArray(res.logs)) {
         setChatLogs(res.logs);
+        setLogsError('');
+      } else if (!silent) {
+        setLogsError(res.error || 'Failed to load chat logs');
       }
+    } catch (err) {
+      if (!silent) setLogsError(err.message || 'Network error loading chat logs');
     } finally {
       if (!silent) setLoadingLogs(false);
     }
@@ -1653,6 +1659,12 @@ export default function ChatManagerView() {
               ))}
             </select>
           </div>
+
+          {logsError && (
+            <div style={{ padding: '10px 14px', marginBottom: '12px', borderRadius: '8px', background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.35)', color: '#f87171', fontSize: '12.5px', fontWeight: 600 }}>
+              {logsError}
+            </div>
+          )}
 
           {chatLogs.length === 0 ? (
             <div style={{ padding: '36px', textAlign: 'center', color: 'var(--admin-text-sub)', fontSize: '13px' }}>

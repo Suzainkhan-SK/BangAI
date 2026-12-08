@@ -281,7 +281,7 @@ export default async function handler(request, context) {
       }, 1800);
 
       try {
-        const preTokenBudgetMs = 38000;
+        const preTokenBudgetMs = 42000;
         outerLoop:
         for (const cand of candidates) {
           if (!fullText && (Date.now() - startedAt) > preTokenBudgetMs) break;
@@ -305,12 +305,12 @@ export default async function handler(request, context) {
               payload.web_search = { enable: true, count: 5 };
             }
 
-            // Try primary mode (SSE streaming) first with snappy first-byte timeout
+            // Try primary mode (SSE streaming) first with balanced first-byte & full-generation timeouts
             const tryCall = async (useStream) => {
               const reqTimeout = Number(cand.timeoutMs || 18000);
               const firstByteLimitMs = useStream
-                ? (cand.providerId === 'bansos' ? 9000 : Math.min(10000, reqTimeout))
-                : Math.min(16500, reqTimeout);
+                ? (cand.providerId === 'bansos' ? 14000 : Math.min(11000, reqTimeout))
+                : Math.min(24000, Math.max(reqTimeout, 20000));
               const ac = new AbortController();
               const timer = setTimeout(() => ac.abort(), firstByteLimitMs);
               try {
@@ -362,7 +362,7 @@ export default async function handler(request, context) {
 
                 // Idle first-byte timeout inside stream read
                 while (true) {
-                  const readTimeoutMs = gotAnyToken ? 18000 : firstByteLimitMs;
+                  const readTimeoutMs = gotAnyToken ? 24000 : firstByteLimitMs;
                   const readPromise = reader.read();
                   const timeoutPromise = new Promise((_, rej) => setTimeout(() => rej(new Error('Stream read timeout')), readTimeoutMs));
                   const { done, value } = await Promise.race([readPromise, timeoutPromise]);
