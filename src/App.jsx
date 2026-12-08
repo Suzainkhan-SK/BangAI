@@ -639,8 +639,8 @@ function AppContent() {
 export default function App() {
   return (
     <VideoSettingsProvider>
-      <SilkCursorAndHover />
       <AppContent />
+      <SilkCursorAndHover />
     </VideoSettingsProvider>
   );
 }

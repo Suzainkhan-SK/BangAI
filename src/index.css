@@ -1578,6 +1578,10 @@ input[type='range'].landing-range {
     cursor: ew-resize !important;
   }
 
+  html.bang-silk-pointer select {
+    cursor: pointer !important;
+  }
+
   /* Smooth silk hover curves & mouse-light sheen without breaking positioning */
   html.bang-silk-pointer .landing-btn-primary,
   html.bang-silk-pointer .btn-zapier-primary,
@@ -1657,7 +1661,7 @@ input[type='range'].landing-range {
 .bang-fluid-canvas {
   position: fixed;
   inset: 0;
-  z-index: 9996;
+  z-index: 2147483640;
   pointer-events: none;
 }
 
@@ -1668,7 +1672,7 @@ input[type='range'].landing-range {
   left: 0;
   width: 0;
   height: 0;
-  z-index: 9998;
+  z-index: 2147483642;
   pointer-events: none;
   opacity: 0;
   will-change: transform, opacity;
@@ -1738,7 +1742,7 @@ input[type='range'].landing-range {
   border-radius: 999px;
   background: #ff5a1f;
   box-shadow: 0 0 10px rgba(255, 90, 31, 0.85), 0 0 0 1.5px rgba(255, 255, 255, 0.8);
-  z-index: 9999;
+  z-index: 2147483645;
   pointer-events: none;
   opacity: 0;
   will-change: transform, opacity;

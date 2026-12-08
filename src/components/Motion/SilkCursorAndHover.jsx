@@ -446,18 +446,18 @@ export default function SilkCursorAndHover({ enabled = true }) {
       }
     };
 
-    window.addEventListener('pointermove', onPointerMove, { passive: true });
+    window.addEventListener('pointermove', onPointerMove, { passive: true, capture: true });
     window.addEventListener('pointerdown', onPointerDown, { passive: true, capture: true });
-    window.addEventListener('pointerup', onPointerUp, { passive: true });
+    window.addEventListener('pointerup', onPointerUp, { passive: true, capture: true });
     window.addEventListener('scroll', onScroll, { passive: true });
     document.addEventListener('mouseout', onMouseOut, { passive: true });
 
     return () => {
       cancelAnimationFrame(rafId);
       window.removeEventListener('resize', resizeCanvas);
-      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointermove', onPointerMove, true);
       window.removeEventListener('pointerdown', onPointerDown, true);
-      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointerup', onPointerUp, true);
       window.removeEventListener('scroll', onScroll);
       document.removeEventListener('mouseout', onMouseOut);
       if (activeMagEl) releaseMagnetic(activeMagEl);
