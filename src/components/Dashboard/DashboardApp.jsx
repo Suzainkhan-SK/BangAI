@@ -282,7 +282,9 @@ export default function DashboardApp({
   };
 
   useEffect(() => {
-    scrollToBottom();
+    if (activeThread || isChatResponding || isGenerating) {
+      scrollToBottom();
+    }
   }, [activeThread?.messages, isChatResponding, isGenerating]);
 
   // ─── 1. FETCH THREADS FROM MONGODB ON LOAD (STRICT USER ISOLATION) ──
@@ -2195,14 +2197,16 @@ export default function DashboardApp({
             />
           )}
 
-          {/* If Empty Canvas: Show Inspiration Templates */}
+          {/* If Empty Canvas: Show Balanced Studio Greeting & Inspiration Templates */}
           {!activeThread && !isGenerating && (
-            <TemplateCards
-              onSelectTemplate={handleSelectTemplate}
-              onSelectPreset={handleSelectShort}
-              onNavigate={onNavigate}
-              user={user}
-            />
+            <div className="bang-dashboard-empty">
+              <TemplateCards
+                onSelectTemplate={handleSelectTemplate}
+                onSelectPreset={handleSelectShort}
+                onNavigate={onNavigate}
+                user={user}
+              />
+            </div>
           )}
 
           <div ref={messagesEndRef} />

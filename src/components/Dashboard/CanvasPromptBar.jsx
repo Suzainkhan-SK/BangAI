@@ -354,91 +354,120 @@ export default function CanvasPromptBar(props) {
         </div>
       )}
 
-      {/* ─── 2. GEMINI / GROK FLOATING PROMPT BOX ───────────────────────── */}
+      {/* ─── 2. STUDIO PROMPT COMPOSER ──────────────────────────────── */}
       <form
         onSubmit={handleSubmit}
-        style={{
-          background: 'var(--bg-gemini-input)',
-          border: '1.5px solid var(--border-glow)',
-          borderRadius: isMobile ? '20px' : '24px',
-          padding: isMobile ? '10px 12px' : '12px 18px',
-          boxShadow: 'var(--shadow-prompt)',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: isMobile ? '8px' : '10px',
-          backdropFilter: 'blur(28px)',
-          WebkitBackdropFilter: 'blur(28px)',
-          transition: 'border-color 0.2s ease, box-shadow 0.2s ease'
-        }}
+        className="bang-prompt-composer"
       >
-        {/* Top Direct Mode Switcher Pills + Auto-Upload Toggle
-            On phones this collapses to a single horizontally swipeable rail so the
-            prompt box stays short enough to leave the conversation visible. */}
+        {/* Top Mode Segmented Switch + YouTube/Sheets Integrations */}
         <div
           className={isMobile ? 'rail' : undefined}
           style={{
             display: 'flex',
             alignItems: 'center',
             justifyContent: isMobile ? 'flex-start' : 'space-between',
-            flexWrap: isMobile ? 'nowrap' : 'wrap',
+            flexWrap: 'nowrap',
             overflowX: isMobile ? 'auto' : 'visible',
             gap: '8px'
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: isMobile ? 'nowrap' : 'wrap', flexShrink: 0 }}>
-            <button
-              type="button"
-              onClick={() => {
-                audioEngine.playSfx('click');
-                setExplicitMode(explicitMode === 'VIDEO_GENERATION' ? null : 'VIDEO_GENERATION');
-              }}
-              style={{
-                background: effectiveMode === 'VIDEO_GENERATION' ? 'var(--grad-primary)' : 'var(--bg-input)',
-                color: effectiveMode === 'VIDEO_GENERATION' ? '#ffffff' : 'var(--text-secondary)',
-                border: `1px solid ${effectiveMode === 'VIDEO_GENERATION' ? 'var(--accent-primary)' : 'var(--border-subtle)'}`,
-                borderRadius: '99px',
-                padding: '4px 12px',
-                fontSize: '11.5px',
-                fontWeight: 700,
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '5px',
-                transition: 'all 0.15s ease'
-              }}
-            >
-              <Film size={12} />
-              <span>/video</span>
-            </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+            <div style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '2px',
+              padding: '3px',
+              borderRadius: '11px',
+              background: 'var(--bg-pill)',
+              border: '1px solid var(--border-subtle)'
+            }}>
+              <button
+                type="button"
+                onClick={() => {
+                  audioEngine.playSfx('click');
+                  setExplicitMode(explicitMode === 'VIDEO_GENERATION' ? null : 'VIDEO_GENERATION');
+                }}
+                style={{
+                  background: effectiveMode === 'VIDEO_GENERATION' ? 'var(--grad-primary)' : 'transparent',
+                  color: effectiveMode === 'VIDEO_GENERATION' ? '#ffffff' : 'var(--text-secondary)',
+                  border: 'none',
+                  borderRadius: '8px',
+                  padding: '4px 10px',
+                  fontSize: '11.5px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  transition: 'all 0.15s ease'
+                }}
+              >
+                <Film size={12} />
+                <span>/video</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                audioEngine.playSfx('click');
-                setExplicitMode(explicitMode === 'CHAT' ? null : 'CHAT');
-              }}
-              style={{
-                background: effectiveMode === 'CHAT' ? 'linear-gradient(135deg, #0ea5e9, #6366f1)' : 'var(--bg-input)',
-                color: effectiveMode === 'CHAT' ? '#ffffff' : 'var(--text-secondary)',
-                border: `1px solid ${effectiveMode === 'CHAT' ? '#0ea5e9' : 'var(--border-subtle)'}`,
-                borderRadius: '99px',
-                padding: '4px 12px',
-                fontSize: '11.5px',
-                fontWeight: 700,
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '5px',
-                transition: 'all 0.15s ease'
-              }}
-            >
-              <MessageSquare size={12} />
-              <span>/chat</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => {
+                  audioEngine.playSfx('click');
+                  setExplicitMode(explicitMode === 'CHAT' ? null : 'CHAT');
+                }}
+                style={{
+                  background: effectiveMode === 'CHAT' ? 'linear-gradient(135deg, #0ea5e9, #6366f1)' : 'transparent',
+                  color: effectiveMode === 'CHAT' ? '#ffffff' : 'var(--text-secondary)',
+                  border: 'none',
+                  borderRadius: '8px',
+                  padding: '4px 10px',
+                  fontSize: '11.5px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  transition: 'all 0.15s ease'
+                }}
+              >
+                <MessageSquare size={12} />
+                <span>/chat</span>
+              </button>
+            </div>
+
+            {!isMobile && (
+              <button
+                type="button"
+                onClick={() => {
+                  audioEngine.playSfx('click');
+                  if (!promptValue.startsWith('/')) {
+                    setPromptValue('/');
+                  } else {
+                    setShowSlashMenu(prev => !prev);
+                  }
+                  if (textareaRef.current) textareaRef.current.focus();
+                }}
+                title="Open slash command palette (/)"
+                style={{
+                  background: 'transparent',
+                  border: '1px solid var(--border-subtle)',
+                  borderRadius: '8px',
+                  padding: '4px 8px',
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  color: 'var(--text-muted)',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  transition: 'all 0.15s ease'
+                }}
+              >
+                <Command size={10} />
+                <span>/</span>
+              </button>
+            )}
           </div>
 
-          {/* Target YouTube Channel & Google Sheet Selectors (Top Header Bar) */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: isMobile ? 'wrap' : 'nowrap' }}>
+          {/* Target YouTube Channel & Google Sheet Selectors (Theme-safe high contrast) */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'nowrap', flexShrink: 0 }}>
             {/* 1. YouTube Channel Dropdown Popover */}
             <div ref={channelDropdownRef} style={{ position: 'relative' }}>
               <button
@@ -453,12 +482,16 @@ export default function CanvasPromptBar(props) {
                   alignItems: 'center',
                   gap: '6px',
                   padding: '4px 10px',
-                  borderRadius: '99px',
+                  borderRadius: '10px',
                   fontSize: '11.5px',
-                  fontWeight: 700,
-                  border: props.isChannelTokenExpired ? '1px solid #ef4444' : (activeChannel ? '1px solid rgba(239, 68, 68, 0.45)' : '1px solid var(--border-subtle)'),
-                  background: props.isChannelTokenExpired ? 'rgba(239, 68, 68, 0.22)' : (activeChannel ? 'rgba(239, 68, 68, 0.14)' : 'var(--bg-input)'),
-                  color: props.isChannelTokenExpired ? '#f87171' : (activeChannel ? '#fca5a5' : 'var(--text-secondary)'),
+                  fontWeight: 600,
+                  border: props.isChannelTokenExpired
+                    ? '1px solid rgba(239, 68, 68, 0.7)'
+                    : (activeChannel ? '1px solid rgba(239, 68, 68, 0.35)' : '1px solid var(--border-subtle)'),
+                  background: props.isChannelTokenExpired
+                    ? 'rgba(239, 68, 68, 0.14)'
+                    : (activeChannel ? 'rgba(239, 68, 68, 0.08)' : 'var(--bg-input)'),
+                  color: props.isChannelTokenExpired ? '#ef4444' : 'var(--text-primary)',
                   cursor: 'pointer',
                   transition: 'all 0.15s ease'
                 }}
@@ -467,7 +500,7 @@ export default function CanvasPromptBar(props) {
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="#ef4444">
                   <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/>
                 </svg>
-                <span style={{ maxWidth: isMobile ? '85px' : '130px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <span style={{ maxWidth: isMobile ? '90px' : '140px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {activeChannel ? activeChannel.channelTitle : (channels.length > 0 ? channels[0].channelTitle : 'YouTube: Auto')}
                 </span>
                 {props.isChannelTokenExpired && (
@@ -475,7 +508,7 @@ export default function CanvasPromptBar(props) {
                     EXPIRED
                   </span>
                 )}
-                <ChevronDown size={12} />
+                <ChevronDown size={11} style={{ color: 'var(--text-muted)' }} />
               </button>
 
               {showChannelDropdown && (
@@ -483,14 +516,12 @@ export default function CanvasPromptBar(props) {
                   position: 'absolute',
                   bottom: 'calc(100% + 10px)',
                   right: isMobile ? '-40px' : 0,
-                  width: isMobile ? 'min(290px, 90vw)' : '300px',
-                  background: 'rgba(18, 24, 38, 0.96)',
-                  border: '1px solid rgba(239, 68, 68, 0.3)',
-                  borderRadius: '16px',
+                  width: isMobile ? 'min(290px, 90vw)' : '305px',
+                  background: 'var(--bg-card)',
+                  border: '1px solid var(--border-subtle)',
+                  borderRadius: '14px',
                   padding: '12px',
-                  boxShadow: '0 -16px 36px rgba(0, 0, 0, 0.65), 0 0 20px rgba(239, 68, 68, 0.15)',
-                  backdropFilter: 'blur(20px)',
-                  WebkitBackdropFilter: 'blur(20px)',
+                  boxShadow: 'var(--shadow-card), 0 16px 36px -8px rgba(0, 0, 0, 0.28)',
                   zIndex: 300,
                   maxHeight: 'min(380px, 60vh)',
                   overflowY: 'auto'
@@ -520,8 +551,8 @@ export default function CanvasPromptBar(props) {
                               justifyContent: 'space-between',
                               padding: '8px 10px',
                               borderRadius: '10px',
-                              background: isSelected ? 'rgba(239, 68, 68, 0.18)' : 'rgba(255, 255, 255, 0.03)',
-                              border: isExpired ? '1px solid rgba(239, 68, 68, 0.5)' : (isSelected ? '1px solid rgba(239, 68, 68, 0.45)' : '1px solid rgba(255, 255, 255, 0.04)'),
+                              background: isSelected ? 'rgba(239, 68, 68, 0.12)' : 'var(--bg-input)',
+                              border: isExpired ? '1px solid rgba(239, 68, 68, 0.5)' : (isSelected ? '1px solid rgba(239, 68, 68, 0.4)' : '1px solid var(--border-subtle)'),
                               cursor: 'pointer',
                               marginBottom: '6px',
                               transition: 'all 0.15s ease'
@@ -608,9 +639,9 @@ export default function CanvasPromptBar(props) {
                       </button>
                     </div>
 
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '4px 6px', borderTop: '1px dashed rgba(255,255,255,0.08)', paddingTop: '8px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '6px 6px 2px', borderTop: '1px dashed var(--border-subtle)', paddingTop: '8px' }}>
                       <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Privacy</span>
-                      <div style={{ display: 'flex', gap: '4px', background: 'rgba(0,0,0,0.25)', padding: '2px', borderRadius: '8px' }}>
+                      <div style={{ display: 'flex', gap: '4px', background: 'var(--bg-pill)', padding: '2px', borderRadius: '8px' }}>
                         {['public', 'unlisted', 'private'].map((p) => {
                           const isAct = privacyStatus === p;
                           return (
@@ -661,22 +692,22 @@ export default function CanvasPromptBar(props) {
                   alignItems: 'center',
                   gap: '6px',
                   padding: '4px 10px',
-                  borderRadius: '99px',
+                  borderRadius: '10px',
                   fontSize: '11.5px',
-                  fontWeight: 700,
-                  border: activeSheet ? '1px solid rgba(16, 185, 129, 0.45)' : '1px solid var(--border-subtle)',
-                  background: activeSheet ? 'rgba(16, 185, 129, 0.14)' : 'var(--bg-input)',
-                  color: activeSheet ? '#6ee7b7' : 'var(--text-secondary)',
+                  fontWeight: 600,
+                  border: activeSheet ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid var(--border-subtle)',
+                  background: activeSheet ? 'rgba(16, 185, 129, 0.08)' : 'var(--bg-input)',
+                  color: 'var(--text-primary)',
                   cursor: 'pointer',
                   transition: 'all 0.15s ease'
                 }}
                 title="Select Google Sheet to log video data (Change anytime)"
               >
-                <Table size={13} color="#10b981" />
-                <span style={{ maxWidth: isMobile ? '85px' : '130px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <Table size={13} color="#059669" />
+                <span style={{ maxWidth: isMobile ? '90px' : '140px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {activeSheet ? activeSheet.title : (sheets.length > 0 ? sheets[0].title : 'Sheets: Auto-Log')}
                 </span>
-                <ChevronDown size={12} />
+                <ChevronDown size={11} style={{ color: 'var(--text-muted)' }} />
               </button>
 
               {showSheetDropdown && (
@@ -684,14 +715,12 @@ export default function CanvasPromptBar(props) {
                   position: 'absolute',
                   bottom: 'calc(100% + 10px)',
                   right: isMobile ? '-10px' : 0,
-                  width: isMobile ? 'min(290px, 90vw)' : '300px',
-                  background: 'rgba(18, 24, 38, 0.96)',
-                  border: '1px solid rgba(16, 185, 129, 0.3)',
-                  borderRadius: '16px',
+                  width: isMobile ? 'min(290px, 90vw)' : '305px',
+                  background: 'var(--bg-card)',
+                  border: '1px solid var(--border-subtle)',
+                  borderRadius: '14px',
                   padding: '12px',
-                  boxShadow: '0 -16px 36px rgba(0, 0, 0, 0.65), 0 0 20px rgba(16, 185, 129, 0.15)',
-                  backdropFilter: 'blur(20px)',
-                  WebkitBackdropFilter: 'blur(20px)',
+                  boxShadow: 'var(--shadow-card), 0 16px 36px -8px rgba(0, 0, 0, 0.28)',
                   zIndex: 300,
                   maxHeight: 'min(380px, 60vh)',
                   overflowY: 'auto'
@@ -720,8 +749,8 @@ export default function CanvasPromptBar(props) {
                               justifyContent: 'space-between',
                               padding: '8px 10px',
                               borderRadius: '10px',
-                              background: isSelected ? 'rgba(16, 185, 129, 0.18)' : 'rgba(255, 255, 255, 0.03)',
-                              border: isSelected ? '1px solid rgba(16, 185, 129, 0.45)' : '1px solid rgba(255, 255, 255, 0.04)',
+                              background: isSelected ? 'rgba(16, 185, 129, 0.12)' : 'var(--bg-input)',
+                              border: isSelected ? '1px solid rgba(16, 185, 129, 0.45)' : '1px solid var(--border-subtle)',
                               cursor: 'pointer',
                               marginBottom: '6px',
                               transition: 'all 0.15s ease'
@@ -801,11 +830,6 @@ export default function CanvasPromptBar(props) {
               )}
             </div>
 
-            {!isMobile && (
-              <span style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
-                <Command size={10} /> <code>/</code>
-              </span>
-            )}
           </div>
         </div>
 
@@ -825,11 +849,12 @@ export default function CanvasPromptBar(props) {
                       : "Describe your video idea… ('/' for commands)")
                 : effectiveMode === 'CHAT' ? "Ask Bang AI anything... (e.g. 'What makes a 3-second hook viral in Hindi?')" :
                   effectiveMode === 'REFINE_STORY' ? "Tell Bang AI how to refine the story... (e.g. 'Make hook more dramatic and focus on the ending')" :
-                  "Ask Bang AI to generate any video... (Type '/' for commands or enter topic)"
+                  "Describe any video topic, mystery, or story... (Press / for commands)"
             }
             rows={isMobile ? 1 : 2}
             style={{
               width: '100%',
+              minHeight: isMobile ? '36px' : '44px',
               background: 'transparent',
               border: 'none',
               outline: 'none',
@@ -839,7 +864,7 @@ export default function CanvasPromptBar(props) {
               fontWeight: 500,
               lineHeight: 1.5,
               resize: 'none',
-              paddingRight: promptValue ? '32px' : '0'
+              padding: promptValue ? '2px 32px 2px 2px' : '2px 2px'
             }}
             onKeyDown={handleKeyDown}
           />
@@ -855,7 +880,7 @@ export default function CanvasPromptBar(props) {
                 position: 'absolute',
                 right: 0,
                 top: '4px',
-                background: 'var(--border-subtle)',
+                background: 'var(--bg-pill)',
                 border: 'none',
                 borderRadius: '50%',
                 width: '22px',
@@ -874,32 +899,34 @@ export default function CanvasPromptBar(props) {
           )}
         </div>
 
-        {/* Settings Dropdowns + Send Action Row */}
+        {/* Single-Line Settings Pills + High-Contrast CTA Action */}
         <div style={{
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
           flexWrap: 'nowrap',
           gap: '8px',
-          paddingTop: '6px',
+          paddingTop: '8px',
           borderTop: '1px solid var(--border-subtle)'
         }}>
-          {/* Quick Config Dropdowns — one swipeable line on phones */}
+          {/* Quick Config Dropdowns — guaranteed single clean line on desktop & swipe rail on phone */}
           <div
-            className={isMobile ? 'rail' : undefined}
+            className="rail"
             style={{
               display: 'flex',
               alignItems: 'center',
               gap: '6px',
-              flexWrap: isMobile ? 'nowrap' : 'wrap',
-              overflowX: isMobile ? 'auto' : 'visible',
+              flexWrap: 'nowrap',
+              overflowX: 'auto',
               minWidth: 0,
               flex: 1
             }}
           >
             {/* 1. Voice Selector Pill */}
-            <div style={{ position: 'relative', display: 'flex', alignItems: 'center', flexShrink: 0 }}>
+            <div className="bang-prompt-select-wrap" title={activeVoiceObj?.name || 'Narration voice'}>
+              <Mic size={12} color="#ff4f00" style={{ position: 'absolute', left: '9px', pointerEvents: 'none' }} />
               <select
+                className="bang-prompt-select"
                 value={activeVoiceObj?.id || currentVoiceId}
                 aria-label="Narration voice"
                 onChange={(e) => {
@@ -910,106 +937,81 @@ export default function CanvasPromptBar(props) {
                   setVoiceValue(e.target.value);
                 }}
                 style={{
-                  background: 'var(--bg-input)',
-                  color: 'var(--text-secondary)',
-                  border: '1px solid var(--border-subtle)',
-                  borderRadius: '99px',
-                  paddingTop: isTouch ? '7px' : '5px',
-                  paddingBottom: isTouch ? '7px' : '5px',
-                  paddingLeft: isTouch ? '14px' : '12px',
-                  paddingRight: '14px',
-                  fontSize: '12px',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  outline: 'none',
-                  appearance: 'none',
-                  maxWidth: isMobile ? '54vw' : 'none',
-                  textOverflow: 'ellipsis'
+                  maxWidth: isMobile ? '118px' : '185px',
+                  paddingTop: isTouch ? '6px' : '5px',
+                  paddingBottom: isTouch ? '6px' : '5px',
+                  paddingLeft: isMobile ? '24px' : undefined,
+                  paddingRight: isMobile ? '20px' : undefined
                 }}
               >
-                {/* If selected voice is from 23,858 JSON2Video unified library, display it prominently */}
                 {isCustomVoice && activeVoiceObj && (
                   <option value={activeVoiceObj.id}>
-                    💎 {activeVoiceObj.name} ({activeVoiceObj.flag || activeVoiceObj.language || 'Premium'})
+                    {activeVoiceObj.name} ({activeVoiceObj.flag || activeVoiceObj.language || 'Studio'})
                   </option>
                 )}
-                <optgroup label="⚡ Bang AI Studio Voices">
+                <optgroup label="Bang AI Studio Voices">
                   {VOICES.map((v) => (
                     <option key={v.id} value={v.id}>
-                      🎙️ {v.name} ({v.flag || v.gender || 'Universal'})
+                      {v.name} ({v.flag || v.gender || 'Universal'})
                     </option>
                   ))}
                 </optgroup>
-                <optgroup label="🌐 Full Voice Library">
-                  <option value="__open_studio__">🌐 Browse 23,800+ Voices in Studio...</option>
+                <optgroup label="Full Voice Library">
+                  <option value="__open_studio__">Browse 23,800+ Voices in Studio...</option>
                 </optgroup>
               </select>
+              <ChevronDown size={11} style={{ position: 'absolute', right: '8px', pointerEvents: 'none', color: 'var(--text-muted)' }} />
             </div>
 
             {/* 2. Visual Style Preference Pill */}
-            <div style={{ position: 'relative', display: 'flex', alignItems: 'center', flexShrink: 0 }}>
+            <div className="bang-prompt-select-wrap" title="Style Preference: AI adapts cinematography to your selected style">
+              <Palette size={12} color="#0284c7" style={{ position: 'absolute', left: '9px', pointerEvents: 'none' }} />
               <select
+                className="bang-prompt-select"
                 value={currentStyleId}
                 onChange={(e) => setStyleValue(e.target.value)}
                 aria-label="Visual style preference"
-                title="Style Preference: AI will adapt cinematography based on your selected visual style"
                 style={{
-                  background: 'var(--bg-input)',
-                  color: 'var(--text-secondary)',
-                  border: '1px solid var(--border-subtle)',
-                  borderRadius: '99px',
-                  paddingTop: isTouch ? '7px' : '5px',
-                  paddingBottom: isTouch ? '7px' : '5px',
-                  paddingLeft: isTouch ? '14px' : '12px',
-                  paddingRight: '14px',
-                  fontSize: '12px',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  outline: 'none',
-                  appearance: 'none',
-                  maxWidth: isMobile ? '54vw' : 'none',
-                  textOverflow: 'ellipsis'
+                  maxWidth: isMobile ? '110px' : '165px',
+                  paddingTop: isTouch ? '6px' : '5px',
+                  paddingBottom: isTouch ? '6px' : '5px',
+                  paddingLeft: isMobile ? '24px' : undefined,
+                  paddingRight: isMobile ? '20px' : undefined
                 }}
               >
                 {VISUAL_STYLES.map((s) => (
                   <option key={s.id} value={s.id}>
-                    🎨 Style Preference: {s.name}
+                    {s.name}
                   </option>
                 ))}
               </select>
+              <ChevronDown size={11} style={{ position: 'absolute', right: '8px', pointerEvents: 'none', color: 'var(--text-muted)' }} />
             </div>
 
             {/* 3. Language Pill */}
-            <div style={{ position: 'relative', display: 'flex', alignItems: 'center', flexShrink: 0 }}>
+            <div className="bang-prompt-select-wrap" title="Narration language">
+              <Globe size={12} color="#059669" style={{ position: 'absolute', left: '9px', pointerEvents: 'none' }} />
               <select
+                className="bang-prompt-select"
                 value={currentLanguage}
                 onChange={(e) => setLanguageValue(e.target.value)}
                 aria-label="Narration language"
                 style={{
-                  background: 'var(--bg-input)',
-                  color: 'var(--text-secondary)',
-                  border: '1px solid var(--border-subtle)',
-                  borderRadius: '99px',
-                  paddingTop: isTouch ? '7px' : '5px',
-                  paddingBottom: isTouch ? '7px' : '5px',
-                  paddingLeft: isTouch ? '14px' : '12px',
-                  paddingRight: '14px',
-                  fontSize: '12px',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  outline: 'none',
-                  appearance: 'none',
-                  maxWidth: isMobile ? '54vw' : 'none',
-                  textOverflow: 'ellipsis'
+                  maxWidth: isMobile ? '96px' : '140px',
+                  paddingTop: isTouch ? '6px' : '5px',
+                  paddingBottom: isTouch ? '6px' : '5px',
+                  paddingLeft: isMobile ? '24px' : undefined,
+                  paddingRight: isMobile ? '20px' : undefined
                 }}
               >
-                <option value="Hinglish">🔮 Hinglish (Hindi + English)</option>
+                <option value="Hinglish">Hinglish (IN)</option>
                 {VOICE_LANGUAGES.map((l) => (
                   <option key={l.id} value={l.label}>
                     {l.flag} {l.label}
                   </option>
                 ))}
               </select>
+              <ChevronDown size={11} style={{ position: 'absolute', right: '8px', pointerEvents: 'none', color: 'var(--text-muted)' }} />
             </div>
           </div>
 
@@ -1023,69 +1025,77 @@ export default function CanvasPromptBar(props) {
                 if (typeof props.onStop === 'function') props.onStop();
               }}
               style={{
-                width: isTouch ? '42px' : '36px',
-                height: isTouch ? '42px' : '36px',
-                borderRadius: '50%',
+                height: isTouch ? '38px' : '32px',
+                padding: isMobile ? '0 10px' : '0 13px',
+                borderRadius: '10px',
                 background: 'linear-gradient(135deg, #ef4444, #dc2626)',
                 border: 'none',
-                display: 'flex',
+                display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
+                gap: '6px',
                 color: '#ffffff',
+                fontSize: '12px',
+                fontWeight: 700,
                 cursor: 'pointer',
-                boxShadow: '0 0 16px rgba(239, 68, 68, 0.55)',
+                boxShadow: '0 4px 16px rgba(239, 68, 68, 0.35)',
                 transition: 'all 0.2s ease',
                 flexShrink: 0
               }}
               title="Stop / Terminate Generation"
             >
-              <Square size={13} fill="#ffffff" strokeWidth={0} />
+              <Square size={11} fill="#ffffff" strokeWidth={0} />
+              {!isMobile && <span>Stop</span>}
             </button>
           ) : (
             <button
               type="submit"
               disabled={!promptValue.trim()}
               style={{
-                width: isTouch ? '42px' : '36px',
-                height: isTouch ? '42px' : '36px',
-                borderRadius: '50%',
-                background: promptValue.trim() ? 'var(--grad-gemini)' : 'var(--bg-input)',
-                border: 'none',
-                display: 'flex',
+                width: isMobile ? '36px' : 'auto',
+                height: isTouch ? '36px' : '32px',
+                padding: isMobile ? '0' : '0 15px',
+                borderRadius: isMobile ? '50%' : '10px',
+                background: promptValue.trim() ? 'var(--grad-primary)' : 'var(--bg-pill)',
+                border: promptValue.trim() ? '1px solid #ff5a1f' : '1px solid var(--border-subtle)',
+                display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
+                gap: '6px',
                 color: promptValue.trim() ? '#ffffff' : 'var(--text-muted)',
+                fontSize: '12px',
+                fontWeight: 700,
                 cursor: promptValue.trim() ? 'pointer' : 'not-allowed',
-                boxShadow: promptValue.trim() ? '0 0 20px rgba(56, 189, 248, 0.45)' : 'none',
+                boxShadow: promptValue.trim() ? '0 6px 20px -4px rgba(255, 79, 0, 0.45)' : 'none',
                 transition: 'all 0.2s ease',
                 flexShrink: 0
               }}
-              title="Send (Enter)"
+              title="Generate (Enter)"
             >
-              <ArrowUp size={18} strokeWidth={2.5} />
+              {!isMobile && <span>{effectiveMode === 'CHAT' ? 'Send' : 'Generate'}</span>}
+              <ArrowUp size={15} strokeWidth={2.5} />
             </button>
           )}
         </div>
       </form>
 
-      {/* Style & Prompt Priority Helper Note — desktop only; on phones the
-          vertical space is better spent on the conversation above the bar. */}
+      {/* Style & Prompt Priority Helper Note — clean micro-hint without emoji clutter */}
       {!isMobile && (
-      <div style={{
-        marginTop: '6px',
-        textAlign: 'center',
-        fontSize: '11px',
-        color: 'var(--text-muted)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: '4px'
-      }}>
-        <span>💡</span>
-        <span>
-          <strong>Tip:</strong> You can also name a style directly in your prompt, e.g. <em>"anime style"</em>, <em>"documentary look"</em> — words in your prompt take priority.
-        </span>
-      </div>
+        <div style={{
+          marginTop: '7px',
+          textAlign: 'center',
+          fontSize: '11px',
+          color: 'var(--text-muted)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: '5px'
+        }}>
+          <Sparkles size={11} color="#ff4f00" />
+          <span>
+            Mention a visual style directly in your prompt (e.g. <em>anime style</em>, <em>documentary look</em>) to override presets · Press <strong>Enter</strong> to run
+          </span>
+        </div>
       )}
     </div>
   );
