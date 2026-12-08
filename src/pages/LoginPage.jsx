@@ -3,6 +3,7 @@ import { Sparkles, Mail, Lock, ArrowRight, Eye, EyeOff, AlertCircle, Loader2, Sh
 import { audioEngine } from '../audio/audioEngine';
 import { loginUser, initiateGoogleAuth } from '../utils/authClient';
 import GoogleAuthButton from '../components/Auth/GoogleAuthButton';
+import { BangAILogo } from '../components/Brand/BangAILogo';
 
 export default function LoginPage({ onLoginSuccess, onNavigateToRegister, onNavigateToLanding }) {
   const [email, setEmail] = useState('');
@@ -138,18 +139,8 @@ export default function LoginPage({ onLoginSuccess, onNavigateToRegister, onNavi
 
         {/* Logo Header */}
         <div style={{ textAlign: 'center', marginBottom: '24px', marginTop: '4px' }}>
-          <div style={{
-            width: '48px',
-            height: '48px',
-            borderRadius: '16px',
-            background: 'var(--grad-gemini)',
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            marginBottom: '14px',
-            boxShadow: '0 0 24px rgba(56, 189, 248, 0.45)'
-          }}>
-            <Sparkles size={24} color="#ffffff" />
+          <div style={{ marginBottom: '14px', display: 'inline-flex' }}>
+            <BangAILogo size={48} rounded={14} gradient />
           </div>
           <h1 className="font-display" style={{ fontSize: 'clamp(21px, 3.8vw, 26px)', fontWeight: 800, color: 'var(--text-primary)', marginBottom: '6px' }}>
             Sign In to Bang AI

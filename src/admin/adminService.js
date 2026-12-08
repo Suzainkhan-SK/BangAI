@@ -265,6 +265,9 @@ export const adminService = {
   probeChatProviderModels: async (payload) => adminFetch('probe-chat-provider-models', 'POST', payload),
   getChatMemories: async (limit = 40) => adminFetch('get-chat-memories', 'GET', null, { limit }),
   clearUserChatMemory: async (payload) => adminFetch('clear-user-chat-memory', 'POST', payload),
+  getChatLogs: async ({ limit = 80, status = 'ALL', provider = 'ALL', search = '' } = {}) =>
+    adminFetch('get-chat-logs', 'GET', null, { limit, status, provider, search }),
+  clearChatLogs: async () => adminFetch('clear-chat-logs', 'POST'),
   testChatPrompt: async (model, systemPrompt, userPrompt, temperature, maxTokens) =>
     adminFetch('test-chat-prompt', 'POST', { model, systemPrompt, userPrompt, temperature, maxTokens }),
 

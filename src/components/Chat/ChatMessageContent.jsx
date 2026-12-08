@@ -1,9 +1,135 @@
 import React, { useState } from 'react';
-import { Copy, Check, ExternalLink, Play, WrapText } from 'lucide-react';
+import { Copy, Check, ExternalLink, Play, WrapText, Presentation, FileText, Download, FileSpreadsheet } from 'lucide-react';
 import { audioEngine } from '../../audio/audioEngine';
 import { stripFollowupFooter } from '../../utils/chatCatalog';
+import {
+  extractPresentationDeck,
+  detectDocumentArtifacts,
+  exportToPdf,
+  exportToPptx,
+  exportToWordDoc,
+  exportToCsv
+} from '../../utils/documentBuilder';
 
 const PREVIEWABLE_LANGS = new Set(['html', 'htm', 'svg', 'css', 'javascript', 'js']);
+
+function logDocumentExportActivity(title, format) {
+  try {
+    const token = localStorage.getItem('bangai_token') || localStorage.getItem('shortsai_token') || '';
+    if (!token) return;
+    fetch('/.netlify/functions/chat?action=log-activity', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        category: 'export',
+        title: `${title} (.${format})`,
+        subtitle: `Exported ${format.toUpperCase()} document from Bang AI Chat`,
+        status: 'COMPLETED',
+        route: 'chat'
+      })
+    }).catch(() => {});
+  } catch (e) {}
+}
+
+function SlideDeckArtifactCard({ code, onOpenPreview }) {
+  const [busy, setBusy] = useState('');
+  const deck = extractPresentationDeck(`\`\`\`slides\n${code}\n\`\`\``, 'Bang AI Presentation');
+
+  return (
+    <div style={{
+      margin: '14px 0',
+      padding: '14px 16px',
+      borderRadius: '14px',
+      background: 'linear-gradient(135deg, rgba(255, 79, 0, 0.08), rgba(15, 23, 42, 0.45))',
+      border: '1px solid rgba(255, 79, 0, 0.35)',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: '12px',
+      flexWrap: 'wrap'
+    }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '11px', minWidth: 0 }}>
+        <div style={{
+          width: '38px', height: '38px', borderRadius: '10px',
+          background: '#ff4f00', color: '#fff', display: 'flex',
+          alignItems: 'center', justifyContent: 'center', flexShrink: 0
+        }}>
+          <Presentation size={18} />
+        </div>
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontSize: '13.5px', fontWeight: 750, color: 'var(--text-primary)' }}>
+            {deck.title || 'Bang AI Presentation'}
+          </div>
+          <div style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>
+            {deck.slides.length} interactive slide{deck.slides.length === 1 ? '' : 's'} • PowerPoint & PDF ready
+          </div>
+        </div>
+      </div>
+
+      <div style={{ display: 'flex', alignItems: 'center', gap: '7px', flexWrap: 'wrap' }}>
+        {typeof onOpenPreview === 'function' && (
+          <button
+            type="button"
+            onClick={() => onOpenPreview({ kind: 'slides', language: 'slides', code, deck })}
+            style={{
+              display: 'inline-flex', alignItems: 'center', gap: '5px',
+              padding: '6px 12px', borderRadius: '8px',
+              background: '#ff4f00', color: '#fff', border: 'none',
+              fontSize: '11.5px', fontWeight: 700, cursor: 'pointer'
+            }}
+          >
+            <Play size={11} fill="#fff" />
+            <span>Preview Slides</span>
+          </button>
+        )}
+        <button
+          type="button"
+          disabled={busy === 'pptx'}
+          onClick={async () => {
+            setBusy('pptx');
+            try {
+              await exportToPptx({ title: deck.title, deck });
+              logDocumentExportActivity(deck.title, 'pptx');
+            } finally {
+              setBusy('');
+            }
+          }}
+          style={{
+            display: 'inline-flex', alignItems: 'center', gap: '5px',
+            padding: '6px 11px', borderRadius: '8px',
+            background: 'var(--bg-card)', color: 'var(--text-primary)',
+            border: '1px solid var(--border-medium)', fontSize: '11.5px', fontWeight: 650, cursor: 'pointer'
+          }}
+        >
+          <Download size={12} />
+          <span>{busy === 'pptx' ? 'Building...' : 'Download .PPTX'}</span>
+        </button>
+        <button
+          type="button"
+          disabled={busy === 'pdf'}
+          onClick={async () => {
+            setBusy('pdf');
+            try {
+              await exportToPdf({ title: deck.title, content: `\`\`\`slides\n${code}\n\`\`\`` });
+              logDocumentExportActivity(deck.title, 'pdf');
+            } finally {
+              setBusy('');
+            }
+          }}
+          style={{
+            display: 'inline-flex', alignItems: 'center', gap: '4px',
+            padding: '6px 10px', borderRadius: '8px',
+            background: 'var(--bg-card)', color: 'var(--text-secondary)',
+            border: '1px solid var(--border-subtle)', fontSize: '11.5px', fontWeight: 650, cursor: 'pointer'
+          }}
+        >
+          <FileText size={12} />
+          <span>{busy === 'pdf' ? '...' : '.PDF'}</span>
+        </button>
+      </div>
+    </div>
+  );
+}
 
 function highlightCodeTokens(code = '') {
   // Safe lightweight syntax highlighting into spans (React auto-escapes text nodes cleanly)
@@ -447,17 +573,29 @@ function renderInlineFormatting(rawText, onCitationClick) {
   });
 }
 
-export default function ChatMessageContent({ content, onCitationClick, onOpenPreview = null, isStreaming = false }) {
+export default function ChatMessageContent({ content, userPrompt = '', onCitationClick, onOpenPreview = null, isStreaming = false }) {
   const { cleanText } = stripFollowupFooter(content || '');
+  const [exportBusy, setExportBusy] = useState('');
   if (!cleanText && !isStreaming) return null;
 
   const blocks = parseMarkdown(cleanText, isStreaming);
+  const hasExplicitSlidesBlock = blocks.some(b => b.type === 'code' && ['slides', 'pptx', 'deck'].includes(String(b.language || '').toLowerCase()));
+  const docArtifacts = !isStreaming ? detectDocumentArtifacts(cleanText, userPrompt) : [];
 
   return (
     <div className="chat-markdown-content" style={{ fontSize: '14.8px', color: 'var(--text-primary)', wordBreak: 'break-word', lineHeight: 1.68 }}>
       {blocks.map((block, idx) => {
         const isLastBlock = idx === blocks.length - 1;
         if (block.type === 'code') {
+          const langLower = String(block.language || '').toLowerCase();
+          if (langLower === 'slides' || langLower === 'pptx' || langLower === 'deck') {
+            return (
+              <React.Fragment key={idx}>
+                <SlideDeckArtifactCard code={block.code} onOpenPreview={onOpenPreview} />
+                {isStreaming && isLastBlock && <span className="streaming-cursor" />}
+              </React.Fragment>
+            );
+          }
           return (
             <React.Fragment key={idx}>
               <CodeBlock code={block.code} language={block.language} onOpenPreview={onOpenPreview} />
@@ -481,6 +619,75 @@ export default function ChatMessageContent({ content, onCitationClick, onOpenPre
         );
       })}
       {isStreaming && blocks.length === 0 && <span className="streaming-cursor" />}
+
+      {/* Auto-detected Document & Deliverable Download Strip (.PDF / .PPTX / .DOC / .CSV) */}
+      {!isStreaming && docArtifacts.length > 0 && (
+        <div style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          gap: '8px',
+          marginTop: '12px',
+          paddingTop: '10px',
+          borderTop: '1px solid var(--border-subtle)'
+        }}>
+          {docArtifacts.filter(a => !(a.kind === 'pptx' && hasExplicitSlidesBlock)).map((art, i) => (
+            <div key={art.kind + '-' + i} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+              {art.kind === 'pptx' && typeof onOpenPreview === 'function' && (
+                <button
+                  type="button"
+                  onClick={() => onOpenPreview({ kind: 'slides', language: 'slides', code: cleanText, deck: art.deck })}
+                  style={{
+                    display: 'inline-flex', alignItems: 'center', gap: '5px',
+                    padding: '5px 10px', borderRadius: '8px',
+                    background: 'rgba(255, 79, 0, 0.12)', border: '1px solid rgba(255, 79, 0, 0.35)',
+                    color: '#ff6a2b', fontSize: '11.5px', fontWeight: 700, cursor: 'pointer'
+                  }}
+                >
+                  <Presentation size={12} />
+                  <span>Preview {art.deck?.slides?.length || ''} Slides</span>
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={exportBusy === art.kind}
+                onClick={async () => {
+                  setExportBusy(art.kind);
+                  try {
+                    if (art.kind === 'pdf') {
+                      await exportToPdf({ title: art.label, content: art.content });
+                    } else if (art.kind === 'pptx') {
+                      await exportToPptx({ title: art.label, deck: art.deck });
+                    } else if (art.kind === 'doc') {
+                      exportToWordDoc({ title: art.label, content: art.content });
+                    } else if (art.kind === 'csv') {
+                      exportToCsv({ title: 'bang-ai-data', csvData: art.csvData });
+                    }
+                    logDocumentExportActivity(art.label || 'Bang AI Document', art.kind);
+                  } finally {
+                    setExportBusy('');
+                  }
+                }}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '5px 11px',
+                  borderRadius: '8px',
+                  background: 'var(--bg-card)',
+                  border: '1px solid var(--border-medium)',
+                  color: 'var(--text-primary)',
+                  fontSize: '11.5px',
+                  fontWeight: 650,
+                  cursor: 'pointer'
+                }}
+              >
+                {art.kind === 'csv' ? <FileSpreadsheet size={12} color="#10b981" /> : art.kind === 'pptx' ? <Presentation size={12} color="#ff4f00" /> : <FileText size={12} color="#38bdf8" />}
+                <span>{exportBusy === art.kind ? `Generating .${art.kind.toUpperCase()}...` : `Download .${art.kind.toUpperCase()}`}</span>
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

@@ -7,6 +7,7 @@ import { ShieldCheck, CheckCircle2, AlertCircle, Zap, ArrowRight, Bot, XCircle }
 import { loginUser, getAuthToken } from '../utils/authClient';
 import { audioEngine } from '../audio/audioEngine';
 import GoogleAuthButton from '../components/Auth/GoogleAuthButton';
+import { BangAILogo } from '../components/Brand/BangAILogo';
 
 export default function OAuthConsentPage({ user, onAuthSuccess, onNavigate }) {
   const params = useMemo(() => {
@@ -127,12 +128,10 @@ export default function OAuthConsentPage({ user, onAuthSuccess, onNavigate }) {
     <div style={{ minHeight: '100vh', background: 'var(--bg-app)', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px 16px' }}>
       <div style={{ width: '100%', maxWidth: '460px', background: 'var(--bg-card)', border: '1px solid var(--border-medium)', borderRadius: '20px', padding: '28px', boxShadow: 'var(--shadow-xl)' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '12px', marginBottom: '18px' }}>
-          <div style={{ width: '44px', height: '44px', borderRadius: '12px', background: '#ff4f00', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <Zap size={22} color="#fff" fill="#fff" />
-          </div>
+          <BangAILogo size={44} rounded={12} shadow={false} />
           <ArrowRight size={18} color="var(--text-muted)" />
           <div style={{ width: '44px', height: '44px', borderRadius: '12px', background: 'var(--bg-input)', border: '1px solid var(--border-medium)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <Bot size={22} color="#ff5a1f" />
+            <ShieldCheck size={22} color="#ff5a1f" />
           </div>
         </div>
 

@@ -24,7 +24,9 @@ import {
   Sparkles,
   CheckCircle2,
   XCircle,
-  Search
+  Search,
+  Activity,
+  Power
 } from 'lucide-react';
 import { adminService } from '../adminService';
 
@@ -32,6 +34,7 @@ const TABS = [
   { id: 'providers', label: 'Providers & API Keys', icon: Server },
   { id: 'models', label: 'Models & Hidden Fallback', icon: Layers },
   { id: 'routing', label: 'Rotation, Persona & Memory', icon: Sliders },
+  { id: 'logs', label: 'Live Chat Logs', icon: Activity },
   { id: 'memories', label: 'User Memory Inspector', icon: Brain },
   { id: 'playground', label: 'Live AI Playground', icon: Play }
 ];
@@ -130,6 +133,14 @@ export default function ChatManagerView() {
   const [loadingMemories, setLoadingMemories] = useState(false);
   const [memorySearch, setMemorySearch] = useState('');
 
+  // Live Chat Telemetry Logs
+  const [chatLogs, setChatLogs] = useState([]);
+  const [loadingLogs, setLoadingLogs] = useState(false);
+  const [logsAutoRefresh, setLogsAutoRefresh] = useState(true);
+  const [logStatusFilter, setLogStatusFilter] = useState('ALL');
+  const [logProviderFilter, setLogProviderFilter] = useState('ALL');
+  const [logSearch, setLogSearch] = useState('');
+
   // Live AI Playground
   const [playModel, setPlayModel] = useState('bang-ai-auto');
   const [playPrompt, setPlayPrompt] = useState('Give me a 3-point viral strategy breakdown + 1 sample YouTube Short hook about ancient underground cities.');
@@ -173,6 +184,23 @@ export default function ChatManagerView() {
     }
   };
 
+  const fetchLogs = async ({ silent = false } = {}) => {
+    if (!silent) setLoadingLogs(true);
+    try {
+      const res = await adminService.getChatLogs({
+        limit: 100,
+        status: logStatusFilter,
+        provider: logProviderFilter,
+        search: logSearch
+      });
+      if (res.success && Array.isArray(res.logs)) {
+        setChatLogs(res.logs);
+      }
+    } finally {
+      if (!silent) setLoadingLogs(false);
+    }
+  };
+
   useEffect(() => {
     fetchConfig();
   }, []);
@@ -181,7 +209,18 @@ export default function ChatManagerView() {
     if (activeTab === 'memories') {
       fetchMemories();
     }
+    if (activeTab === 'logs') {
+      fetchLogs();
+    }
   }, [activeTab]);
+
+  useEffect(() => {
+    if (activeTab !== 'logs') return;
+    fetchLogs();
+    if (!logsAutoRefresh) return;
+    const id = setInterval(() => fetchLogs({ silent: true }), 5000);
+    return () => clearInterval(id);
+  }, [activeTab, logsAutoRefresh, logStatusFilter, logProviderFilter, logSearch]);
 
   const providers = config?.providers || [];
   const models = config?.models || [];
@@ -386,6 +425,40 @@ export default function ChatManagerView() {
       ))
     }));
     setNewModelDrafts(prev => ({ ...prev, [providerId]: '' }));
+  };
+
+  const handleToggleRawModelDisabled = (providerId, modelId) => {
+    setConfig(prev => ({
+      ...prev,
+      providers: (prev.providers || []).map(p => {
+        if (p.id !== providerId) return p;
+        const curr = Array.isArray(p.disabledModels) ? p.disabledModels : [];
+        const isDisabled = curr.includes(modelId);
+        return {
+          ...p,
+          disabledModels: isDisabled ? curr.filter(m => m !== modelId) : [...curr, modelId]
+        };
+      })
+    }));
+  };
+
+  const handleSetOrderedProviders = (primaryId, secondaryId) => {
+    setConfig(prev => {
+      const nextProviders = (prev.providers || []).map(p => {
+        if (p.id === primaryId) return { ...p, priority: 1, enabled: true };
+        if (secondaryId && p.id === secondaryId) return { ...p, priority: 2, enabled: true };
+        return { ...p, priority: Math.max(3, Number(p.priority || 3)) };
+      });
+      return {
+        ...prev,
+        providers: nextProviders,
+        routingSettings: {
+          ...(prev.routingSettings || {}),
+          primaryProviderId: primaryId,
+          secondaryProviderId: secondaryId
+        }
+      };
+    });
   };
 
   const handleRemoveRawModel = (providerId, modelId) => {
@@ -711,6 +784,65 @@ export default function ChatManagerView() {
       {/* ─── TAB 1: PROVIDERS & VISIBLE API KEYS VAULT ─── */}
       {activeTab === 'providers' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+          {/* Quick Primary & Secondary Provider Failover Bar */}
+          <div className="admin-card" style={{ padding: '16px 20px', border: '1px solid rgba(56, 189, 248, 0.3)', background: 'linear-gradient(135deg, rgba(14, 165, 233, 0.06), rgba(99, 102, 241, 0.06))' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '12px' }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 800 }}>Primary & Secondary Provider Failover Chain</h3>
+                <p style={{ margin: '2px 0 0 0', fontSize: '12px', color: 'var(--admin-text-sub)' }}>
+                  Choose your active Primary Provider, Secondary Failover Provider, and routing policy. Disabled providers or models are automatically skipped.
+                </p>
+              </div>
+              <span className="admin-badge admin-badge-cyan">
+                1st: {routingSettings.primaryProviderId || providers[0]?.id || 'xkiro'} → 2nd: {routingSettings.secondaryProviderId || providers[1]?.id || 'bansos'}
+              </span>
+            </div>
+            <div className="admin-grid admin-grid-3" style={{ gap: '12px' }}>
+              <div>
+                <label className="admin-label">Primary Provider (#1 Priority)</label>
+                <select
+                  className="admin-select"
+                  value={routingSettings.primaryProviderId || providers[0]?.id || 'xkiro'}
+                  onChange={e => handleSetOrderedProviders(e.target.value, routingSettings.secondaryProviderId === e.target.value ? '' : routingSettings.secondaryProviderId)}
+                >
+                  {providers.map(p => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} ({p.id}) {p.enabled === false ? '[Disabled]' : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="admin-label">Secondary Provider (#2 Failover)</label>
+                <select
+                  className="admin-select"
+                  value={routingSettings.secondaryProviderId || ''}
+                  onChange={e => handleSetOrderedProviders(routingSettings.primaryProviderId || providers[0]?.id, e.target.value)}
+                >
+                  <option value="">-- Automatic Next Enabled --</option>
+                  {providers.filter(p => p.id !== routingSettings.primaryProviderId).map(p => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} ({p.id}) {p.enabled === false ? '[Disabled]' : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="admin-label">Global Routing Strategy</label>
+                <select
+                  className="admin-select"
+                  value={routingSettings.providerRotationMode || 'priority_failover'}
+                  onChange={e => updateRoutingField('providerRotationMode', e.target.value)}
+                >
+                  <option value="primary_secondary">Enforce Primary → Secondary Chain Always</option>
+                  <option value="priority_failover">Per-Tier Model Primary + Failover Chain</option>
+                  <option value="round_robin_providers">Round-Robin Across Enabled Providers</option>
+                  <option value="fastest_latency">Fastest Average Latency First</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
             <div>
               <h2 style={{ margin: 0, fontSize: '17px', fontWeight: 800 }}>Connected LLM Service Providers ({providers.length})</h2>
@@ -1072,6 +1204,7 @@ export default function ChatManagerView() {
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
                     {(prov.availableModels || []).map(mId => {
                       const probe = workingMap.get(mId);
+                      const isDisabled = Array.isArray(prov.disabledModels) && prov.disabledModels.includes(mId);
                       return (
                         <span
                           key={mId}
@@ -1083,24 +1216,38 @@ export default function ChatManagerView() {
                             borderRadius: '8px',
                             fontSize: '11.5px',
                             fontFamily: 'var(--admin-font-mono)',
-                            background: probe
-                              ? (probe.working ? 'rgba(16, 185, 129, 0.14)' : 'rgba(239, 68, 68, 0.14)')
-                              : 'var(--admin-bg-elevated)',
-                            border: probe
-                              ? `1px solid ${probe.working ? 'rgba(16, 185, 129, 0.4)' : 'rgba(239, 68, 68, 0.4)'}`
-                              : '1px solid var(--admin-border-glass)',
-                            color: 'var(--admin-text-main)'
+                            opacity: isDisabled ? 0.5 : 1,
+                            background: isDisabled
+                              ? 'rgba(239, 68, 68, 0.08)'
+                              : probe
+                                ? (probe.working ? 'rgba(16, 185, 129, 0.14)' : 'rgba(239, 68, 68, 0.14)')
+                                : 'var(--admin-bg-elevated)',
+                            border: isDisabled
+                              ? '1px dashed rgba(239, 68, 68, 0.45)'
+                              : probe
+                                ? `1px solid ${probe.working ? 'rgba(16, 185, 129, 0.4)' : 'rgba(239, 68, 68, 0.4)'}`
+                                : '1px solid var(--admin-border-glass)',
+                            color: 'var(--admin-text-main)',
+                            textDecoration: isDisabled ? 'line-through' : 'none'
                           }}
-                          title={probe?.error || (probe?.working ? `Healthy • ${probe.latencyMs}ms` : mId)}
+                          title={isDisabled ? 'Disabled in rotation (click power icon to re-enable)' : (probe?.error || (probe?.working ? `Healthy • ${probe.latencyMs}ms` : mId))}
                         >
-                          {probe ? (probe.working ? <CheckCircle2 size={11} color="#10b981" /> : <XCircle size={11} color="#ef4444" />) : null}
+                          <button
+                            type="button"
+                            onClick={() => handleToggleRawModelDisabled(prov.id, mId)}
+                            style={{ background: 'none', border: 'none', color: isDisabled ? '#ef4444' : '#10b981', cursor: 'pointer', padding: 0, display: 'inline-flex', alignItems: 'center' }}
+                            title={isDisabled ? 'Enable model' : 'Disable model temporarily'}
+                          >
+                            <Power size={11} />
+                          </button>
+                          {probe && !isDisabled ? (probe.working ? <CheckCircle2 size={11} color="#10b981" /> : <XCircle size={11} color="#ef4444" />) : null}
                           <span>{mId}</span>
                           {probe?.latencyMs ? <span style={{ fontSize: '10px', color: 'var(--admin-text-sub)' }}>{probe.latencyMs}ms</span> : null}
                           <button
                             type="button"
                             onClick={() => handleRemoveRawModel(prov.id, mId)}
                             style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', padding: 0, lineHeight: 1 }}
-                            title="Remove model"
+                            title="Delete model from provider"
                           >
                             ×
                           </button>
@@ -1378,6 +1525,7 @@ export default function ChatManagerView() {
                   value={routingSettings.providerRotationMode || 'priority_failover'}
                   onChange={e => updateRoutingField('providerRotationMode', e.target.value)}
                 >
+                  <option value="primary_secondary">Enforce Primary → Secondary Chain Always</option>
                   <option value="priority_failover">Model Primary + Automatic Multi-Provider Failover</option>
                   <option value="round_robin_providers">Round-Robin Rotation Across All Enabled Providers</option>
                   <option value="fastest_latency">Fastest Average Latency First (Dynamic Speed Routing)</option>
@@ -1445,7 +1593,134 @@ export default function ChatManagerView() {
         </div>
       )}
 
-      {/* ─── TAB 4: PER-USER MEMORY INSPECTOR ─── */}
+      {/* ─── TAB 4: LIVE CHAT TELEMETRY LOGS ─── */}
+      {activeTab === 'logs' && (
+        <div className="admin-card" style={{ padding: '20px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '16px' }}>
+            <div>
+              <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: logsAutoRefresh ? '#10b981' : '#64748b', display: 'inline-block' }} />
+                <span>Live Chat Mode Telemetry & Failover Logs ({chatLogs.length})</span>
+              </h3>
+              <p style={{ margin: '4px 0 0 0', fontSize: '12px', color: 'var(--admin-text-sub)' }}>
+                Real-time visibility into who is chatting, which Bang AI tier was requested, which provider & upstream model served the response, failover attempts, and latency.
+              </p>
+            </div>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', cursor: 'pointer', padding: '6px 10px', borderRadius: '8px', background: 'var(--admin-bg-elevated)', border: '1px solid var(--admin-border-glass)' }}>
+                <input type="checkbox" checked={logsAutoRefresh} onChange={e => setLogsAutoRefresh(e.target.checked)} />
+                <span>Live Auto-Refresh (5s)</span>
+              </label>
+              <button type="button" onClick={() => fetchLogs()} className="admin-btn">
+                <RefreshCw size={13} className={loadingLogs ? 'animate-spin' : ''} />
+                <span>Refresh</span>
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  if (!window.confirm('Clear stored live chat logs?')) return;
+                  await adminService.clearChatLogs();
+                  setChatLogs([]);
+                  showToast('Live chat logs cleared.');
+                }}
+                className="admin-btn"
+                style={{ color: '#ef4444' }}
+              >
+                <Trash2 size={13} />
+                <span>Clear</span>
+              </button>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '14px' }}>
+            <input
+              className="admin-input"
+              style={{ flex: 1, minWidth: '220px', fontSize: '12.5px' }}
+              placeholder="Search user email, upstream model, tier, or prompt..."
+              value={logSearch}
+              onChange={e => setLogSearch(e.target.value)}
+            />
+            <select className="admin-select" style={{ width: '160px', fontSize: '12.5px' }} value={logStatusFilter} onChange={e => setLogStatusFilter(e.target.value)}>
+              <option value="ALL">All Statuses</option>
+              <option value="success">Success Only</option>
+              <option value="failover">Failover Used</option>
+              <option value="error">Errors Only</option>
+            </select>
+            <select className="admin-select" style={{ width: '170px', fontSize: '12.5px' }} value={logProviderFilter} onChange={e => setLogProviderFilter(e.target.value)}>
+              <option value="ALL">All Providers</option>
+              {providers.map(p => (
+                <option key={p.id} value={p.id}>{p.name} ({p.id})</option>
+              ))}
+            </select>
+          </div>
+
+          {chatLogs.length === 0 ? (
+            <div style={{ padding: '36px', textAlign: 'center', color: 'var(--admin-text-sub)', fontSize: '13px' }}>
+              {loadingLogs ? 'Loading live chat telemetry...' : 'No chat logs recorded yet. Send a message in Chat Mode, Dashboard /chat, or Playground to observe live routing.'}
+            </div>
+          ) : (
+            <div style={{ overflowX: 'auto', borderRadius: '10px', border: '1px solid var(--admin-border-glass)' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px', textAlign: 'left' }}>
+                <thead>
+                  <tr style={{ background: 'var(--admin-bg-elevated)', borderBottom: '1px solid var(--admin-border-glass)', color: 'var(--admin-text-sub)' }}>
+                    <th style={{ padding: '10px 12px' }}>Time</th>
+                    <th style={{ padding: '10px 12px' }}>User</th>
+                    <th style={{ padding: '10px 12px' }}>Surface</th>
+                    <th style={{ padding: '10px 12px' }}>Requested Tier</th>
+                    <th style={{ padding: '10px 12px' }}>Provider & Model</th>
+                    <th style={{ padding: '10px 12px' }}>Status</th>
+                    <th style={{ padding: '10px 12px' }}>Latency</th>
+                    <th style={{ padding: '10px 12px' }}>Prompt Snippet</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {chatLogs.map((log, i) => {
+                    const st = String(log.status || 'success').toLowerCase();
+                    const stColor = st === 'error' ? '#ef4444' : (st === 'failover' || log.fallbackUsed ? '#f59e0b' : '#10b981');
+                    return (
+                      <tr key={log.id || log._id || i} style={{ borderBottom: '1px solid var(--admin-border-glass)', background: i % 2 === 0 ? 'transparent' : 'rgba(255,255,255,0.015)' }}>
+                        <td style={{ padding: '9px 12px', whiteSpace: 'nowrap', color: 'var(--admin-text-sub)', fontFamily: 'var(--admin-font-mono)', fontSize: '11px' }}>
+                          {log.timestamp ? new Date(log.timestamp).toLocaleTimeString() : '—'}
+                        </td>
+                        <td style={{ padding: '9px 12px', maxWidth: '170px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={log.userEmail || log.userId}>
+                          <div style={{ fontWeight: 700, color: 'var(--admin-text-main)' }}>{log.userName || 'Guest/Sync'}</div>
+                          <div style={{ fontSize: '10.5px', color: 'var(--admin-text-sub)' }}>{log.userEmail || log.userId || '—'}</div>
+                        </td>
+                        <td style={{ padding: '9px 12px' }}>
+                          <span className="admin-badge" style={{ fontSize: '10px', textTransform: 'uppercase' }}>{log.source || 'chat'}</span>
+                        </td>
+                        <td style={{ padding: '9px 12px', fontWeight: 650 }}>
+                          {log.tierName || log.requestedTier}
+                        </td>
+                        <td style={{ padding: '9px 12px', fontFamily: 'var(--admin-font-mono)', fontSize: '11px' }}>
+                          <span style={{ color: 'var(--admin-accent-cyan)', fontWeight: 700 }}>{log.providerId}</span>
+                          <span style={{ color: 'var(--admin-text-sub)' }}> :: </span>
+                          <span>{log.upstreamModelId}</span>
+                          {log.keyLabel ? <div style={{ fontSize: '10px', color: 'var(--admin-text-sub)' }}>Key: {log.keyLabel}</div> : null}
+                        </td>
+                        <td style={{ padding: '9px 12px', whiteSpace: 'nowrap' }}>
+                          <span style={{ padding: '2px 8px', borderRadius: '99px', fontSize: '10px', fontWeight: 800, background: `${stColor}20`, color: stColor, border: `1px solid ${stColor}55` }}>
+                            {st.toUpperCase()} ({log.attempts || 1}x)
+                          </span>
+                          {log.errorMessage ? <div style={{ fontSize: '10px', color: '#f87171', marginTop: '2px', maxWidth: '180px', overflow: 'hidden', textOverflow: 'ellipsis' }} title={log.errorMessage}>{log.errorMessage}</div> : null}
+                        </td>
+                        <td style={{ padding: '9px 12px', whiteSpace: 'nowrap', fontFamily: 'var(--admin-font-mono)', fontSize: '11px' }}>
+                          {log.latencyMs ? `${(log.latencyMs / 1000).toFixed(2)}s` : '—'}
+                        </td>
+                        <td style={{ padding: '9px 12px', maxWidth: '240px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--admin-text-sub)' }} title={log.promptPreview}>
+                          {log.promptPreview || '—'}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ─── TAB 5: PER-USER MEMORY INSPECTOR ─── */}
       {activeTab === 'memories' && (
         <div className="admin-card" style={{ padding: '20px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '16px' }}>

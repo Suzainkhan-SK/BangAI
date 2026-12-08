@@ -1,12 +1,12 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
-  Plus, Sparkles, MessageSquare, PanelLeftClose, PanelLeft,
-  Settings, LogOut, Search, Trash2, Video, Film, Clock,
-  CheckCircle2, AlertCircle, XCircle, Loader2, Zap,
-  Mic2, Music, Type, X, LayoutDashboard, User, CreditCard,
-  Bot, Palette, Image as ImageIcon
+  Plus, MessageSquare, PanelLeftClose, PanelLeft,
+  Search, Trash2, Video, Film,
+  Zap, X, LayoutDashboard, Palette, Image as ImageIcon,
+  Pin, Activity
 } from 'lucide-react';
 import { audioEngine } from '../../audio/audioEngine';
+import { BangAILogo } from '../Brand/BangAILogo';
 
 const STATUS_CONFIG = {
   COMPLETED:                { color: '#10b981', label: 'Completed' },
@@ -77,6 +77,8 @@ export default function Sidebar({
   onSelectShort,
   onNewShort,
   onDeleteShort,
+  onTogglePinShort,
+  onOpenGlobalActivities,
   collapsed = false,
   onToggleCollapse,
   user,
@@ -165,6 +167,7 @@ export default function Sidebar({
     const startOf7Days = startOfToday - (6 * oneDay);
 
     const groups = {
+      pinned: [],
       today: [],
       yesterday: [],
       last7Days: [],
@@ -172,6 +175,10 @@ export default function Sidebar({
     };
 
     filtered.forEach(thread => {
+      if (thread.pinned) {
+        groups.pinned.push(thread);
+        return;
+      }
       const ts = getThreadTimestamp(thread);
       if (ts >= startOfToday) {
         groups.today.push(thread);
@@ -185,6 +192,7 @@ export default function Sidebar({
     });
 
     return [
+      { key: 'pinned', title: 'Pinned', items: groups.pinned },
       { key: 'today', title: 'Today', items: groups.today },
       { key: 'yesterday', title: 'Yesterday', items: groups.yesterday },
       { key: 'last7Days', title: 'Previous 7 Days', items: groups.last7Days },
@@ -374,18 +382,42 @@ export default function Sidebar({
               width: '36px',
               height: '36px',
               borderRadius: '8px',
-              background: isItemActive('chat') ? 'rgba(99,102,241,0.22)' : 'transparent',
-              border: `1.5px solid ${isItemActive('chat') ? '#6366f1' : 'transparent'}`,
+              background: isItemActive('chat') ? 'rgba(255,79,0,0.16)' : 'transparent',
+              border: `1.5px solid ${isItemActive('chat') ? '#ff4f00' : 'transparent'}`,
               cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              color: isItemActive('chat') ? '#a5b4fc' : 'var(--text-muted)',
+              color: isItemActive('chat') ? '#ff4f00' : 'var(--text-muted)',
               transition: 'all 0.15s ease'
             }}
           >
-            <Bot size={16} />
+            <BangAILogo size={20} rounded={6} shadow={false} />
           </button>
+
+          {typeof onOpenGlobalActivities === 'function' && (
+            <button
+              type="button"
+              onClick={() => { audioEngine.playSfx('click'); onOpenGlobalActivities(); }}
+              title="Global Recent Activities"
+              aria-label="Global Recent Activities"
+              style={{
+                width: '36px',
+                height: '36px',
+                borderRadius: '8px',
+                background: 'transparent',
+                border: '1px solid transparent',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: 'var(--text-muted)',
+                transition: 'all 0.15s ease'
+              }}
+            >
+              <Activity size={16} color="#ff4f00" />
+            </button>
+          )}
 
           {/* Design Studio */}
           <button
@@ -513,8 +545,8 @@ export default function Sidebar({
           padding: '2px 4px 0 4px',
           minHeight: '28px'
         }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <Sparkles size={13} color="#818cf8" />
+          <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
+            <BangAILogo size={16} rounded={5} shadow={false} />
             <span style={{
               fontSize: '11px',
               fontWeight: 800,
@@ -767,10 +799,10 @@ export default function Sidebar({
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <Bot size={14} color={isItemActive('chat') ? '#a5b4fc' : '#818cf8'} />
+              <BangAILogo size={16} rounded={5} shadow={false} />
               <span>Bang AI Chat</span>
             </div>
-            <span style={{ fontSize: '9px', fontWeight: 800, padding: '1px 5px', borderRadius: '4px', background: 'linear-gradient(135deg, #10b981, #06b6d4)', color: '#fff' }}>
+            <span style={{ fontSize: '9px', fontWeight: 800, padding: '1px 5px', borderRadius: '4px', background: '#ff4f00', color: '#fff' }}>
               5.0
             </span>
           </button>
@@ -806,6 +838,34 @@ export default function Sidebar({
             </span>
           </button>
         </div>
+
+        {/* Global Recent Activities Trigger */}
+        {typeof onOpenGlobalActivities === 'function' && (
+          <button
+            type="button"
+            onClick={() => { audioEngine.playSfx('click'); onOpenGlobalActivities(); }}
+            style={{
+              width: '100%',
+              padding: '6px 8px',
+              borderRadius: '8px',
+              background: 'rgba(255, 79, 0, 0.08)',
+              border: '1px solid rgba(255, 79, 0, 0.25)',
+              color: 'var(--text-primary)',
+              fontSize: '11.5px',
+              fontWeight: 650,
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between'
+            }}
+          >
+            <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <Activity size={13} color="#ff4f00" />
+              <span>Recent Activities</span>
+            </span>
+            <span style={{ fontSize: '9.5px', color: '#ff4f00', fontWeight: 800 }}>GLOBAL</span>
+          </button>
+        )}
 
         {/* Search Bar */}
         <div style={{ position: 'relative', marginTop: '2px' }}>
@@ -892,12 +952,16 @@ export default function Sidebar({
               <div style={{
                 fontSize: '9px',
                 fontWeight: 700,
-                color: 'var(--text-muted)',
+                color: group.key === 'pinned' ? '#ff4f00' : 'var(--text-muted)',
                 padding: '3px 6px 1px 6px',
                 textTransform: 'uppercase',
-                letterSpacing: '0.04em'
+                letterSpacing: '0.04em',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '4px'
               }}>
-                {group.title}
+                {group.key === 'pinned' && <Pin size={9} color="#ff4f00" />}
+                <span>{group.title}</span>
               </div>
               {group.items.map((s, idx) => {
                 const id = s.threadId || s.id;
@@ -964,6 +1028,33 @@ export default function Sidebar({
                         </span>
                       )}
                     </div>
+                    {typeof onTogglePinShort === 'function' && (s.pinned || isHovered || isActive) && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          audioEngine.playSfx('click');
+                          onTogglePinShort(id);
+                        }}
+                        title={s.pinned ? 'Unpin' : 'Pin to top'}
+                        aria-label={s.pinned ? 'Unpin thread' : 'Pin thread'}
+                        style={{
+                          background: 'transparent',
+                          border: 'none',
+                          padding: '3px 3px',
+                          cursor: 'pointer',
+                          borderRadius: '4px',
+                          flexShrink: 0,
+                          color: s.pinned ? '#ff4f00' : 'var(--text-muted)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center'
+                        }}
+                      >
+                        <Pin size={11} />
+                      </button>
+                    )}
                     {typeof onDeleteShort === 'function' && (
                       <button
                         type="button"

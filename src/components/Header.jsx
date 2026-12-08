@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { PRESETS } from '../data/presets';
 import { audioEngine } from '../audio/audioEngine';
+import { BangAILogo } from './Brand/BangAILogo';
 
 export default function Header({ 
   activePresetId, 
@@ -39,18 +40,7 @@ export default function Header({
       {/* Brand & AI Engine Badge */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <div style={{
-            width: '38px',
-            height: '38px',
-            borderRadius: '12px',
-            background: 'var(--grad-primary)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            boxShadow: 'var(--glow-primary)'
-          }}>
-            <Sparkles size={20} color="#ffffff" />
-          </div>
+          <BangAILogo size={38} rounded={12} />
           <div>
             <div style={{
               fontFamily: 'var(--font-display)',

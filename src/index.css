@@ -2370,3 +2370,14 @@ input[type='range'].landing-range {
     display: none !important;
   }
 }
+
+/* Keep native crisp cursor inside Live Canvas / Interactive Sandbox & Iframes */
+.bang-canvas-drawer,
+.bang-canvas-drawer *,
+.bang-canvas-drawer iframe {
+  cursor: auto !important;
+}
+.bang-canvas-drawer button,
+.bang-canvas-drawer a {
+  cursor: pointer !important;
+}

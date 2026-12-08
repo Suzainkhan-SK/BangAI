@@ -15,19 +15,23 @@ import {
   Wand2,
   Film,
   ChevronDown,
-  Zap
+  Zap,
+  Presentation,
+  FileDown,
+  Gamepad2
 } from 'lucide-react';
 import { audioEngine } from '../../audio/audioEngine';
 import { DEFAULT_BANG_AI_MODELS } from '../../utils/chatCatalog';
+import { BangAIBoltIcon } from '../Brand/BangAILogo';
 
 function getIconForModelKey(key = '') {
   if (key.includes('thinking') || key.includes('reason')) return Brain;
   if (key.includes('search')) return Globe;
   if (key.includes('coder')) return Wand2;
   if (key.includes('vision')) return ImageIcon;
-  if (key.includes('flash')) return Sparkles;
+  if (key.includes('flash')) return Zap;
   if (key.includes('apex') || key.includes('ultra')) return Zap;
-  return Sparkles;
+  return BangAIBoltIcon;
 }
 
 const AVAILABLE_MODELS = DEFAULT_BANG_AI_MODELS.map((m) => ({
@@ -71,6 +75,20 @@ export default function ChatPromptBar({
   const menuRef = useRef(null);
   const modelMenuRef = useRef(null);
   const recognitionRef = useRef(null);
+  const lastPasteRef = useRef({ sig: '', ts: 0 });
+  const [inputFocused, setInputFocused] = useState(false);
+
+  const appendUniqueAttachment = (item) => {
+    setAttachments((prev) => {
+      const exists = prev.some((p) => {
+        if (p.type !== item.type) return false;
+        if (item.data && p.data) return p.data === item.data;
+        return p.name === item.name && p.size === item.size && p.content === item.content;
+      });
+      if (exists) return prev;
+      return [...prev, item];
+    });
+  };
 
   const effectiveModels = (Array.isArray(models) && models.length > 0 ? models : AVAILABLE_MODELS).map((m) => ({
     ...m,
@@ -140,11 +158,20 @@ export default function ChatPromptBar({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Global paste listener: captures screenshots pasted anywhere while on the chat interface
+  // Global paste listener: captures screenshots ONLY when user is NOT already pasting inside an input/textarea
   useEffect(() => {
     const handleGlobalPaste = (e) => {
-      // Don't intercept if user is typing in another specific input element (e.g. search input)
-      if (e.target && e.target.tagName === 'INPUT') return;
+      if (e.defaultPrevented) return;
+      const target = e.target;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable ||
+          (typeof target.closest === 'function' && target.closest('.bang-prompt-root')))
+      ) {
+        return;
+      }
       handlePaste(e);
     };
 
@@ -152,71 +179,62 @@ export default function ChatPromptBar({
     return () => window.removeEventListener('paste', handleGlobalPaste);
   }, []);
 
-  // Process image & screenshot paste from clipboard
+  // Process image & screenshot paste from clipboard (strictly deduplicated)
   const handlePaste = (e) => {
+    if (e.defaultPrevented) return;
     const clipboardData = e.clipboardData || window.clipboardData;
     if (!clipboardData) return;
 
+    const imageFiles = [];
     const items = clipboardData.items;
-    const files = clipboardData.files;
-    let handledImage = false;
-
-    // 1. Check clipboard items for image blobs (Snipping Tool, PrtScn, Win+Shift+S)
     if (items && items.length > 0) {
       for (let i = 0; i < items.length; i++) {
         const item = items[i];
-        if (item.type && item.type.startsWith('image/')) {
-          const file = item.getAsFile();
-          if (file) {
-            handledImage = true;
-            e.preventDefault();
-            const reader = new FileReader();
-            reader.onload = (uploadEvent) => {
-              const base64Data = uploadEvent.target.result;
-              const formattedName = file.name && !file.name.includes('image.png')
-                ? file.name
-                : `screenshot-${new Date().toLocaleTimeString().replace(/[:\s]/g, '')}.png`;
-              setAttachments((prev) => [
-                ...prev,
-                {
-                  type: 'image',
-                  name: formattedName,
-                  size: (file.size / 1024).toFixed(1) + ' KB',
-                  data: base64Data
-                }
-              ]);
-              try { audioEngine.playSfx('click'); } catch (err) {}
-            };
-            reader.readAsDataURL(file);
-          }
+        if (item.kind === 'file' && item.type && item.type.startsWith('image/')) {
+          const f = item.getAsFile();
+          if (f) imageFiles.push(f);
         }
       }
     }
 
-    // 2. Check clipboard files fallback
-    if (!handledImage && files && files.length > 0) {
-      for (let i = 0; i < files.length; i++) {
-        const file = files[i];
-        if (file.type && file.type.startsWith('image/')) {
-          handledImage = true;
-          e.preventDefault();
-          const reader = new FileReader();
-          reader.onload = (uploadEvent) => {
-            setAttachments((prev) => [
-              ...prev,
-              {
-                type: 'image',
-                name: file.name || `pasted-image-${Date.now().toString().slice(-4)}.png`,
-                size: (file.size / 1024).toFixed(1) + ' KB',
-                data: uploadEvent.target.result
-              }
-            ]);
-            try { audioEngine.playSfx('click'); } catch (err) {}
-          };
-          reader.readAsDataURL(file);
-        }
+    if (imageFiles.length === 0 && clipboardData.files && clipboardData.files.length > 0) {
+      for (let i = 0; i < clipboardData.files.length; i++) {
+        const f = clipboardData.files[i];
+        if (f.type && f.type.startsWith('image/')) imageFiles.push(f);
       }
     }
+
+    if (imageFiles.length === 0) return;
+
+    const sig = imageFiles.map(f => `${f.name}:${f.size}:${f.type}`).join('|');
+    const now = Date.now();
+    if (lastPasteRef.current.sig === sig && (now - lastPasteRef.current.ts) < 500) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    lastPasteRef.current = { sig, ts: now };
+
+    e.preventDefault();
+    e.stopPropagation();
+
+    imageFiles.forEach((file) => {
+      const reader = new FileReader();
+      reader.onload = (uploadEvent) => {
+        const base64Data = uploadEvent.target.result;
+        const formattedName = file.name && !file.name.includes('image.png')
+          ? file.name
+          : `screenshot-${new Date().toLocaleTimeString().replace(/[:\s]/g, '')}.png`;
+        appendUniqueAttachment({
+          type: 'image',
+          name: formattedName,
+          size: (file.size / 1024).toFixed(1) + ' KB',
+          data: base64Data
+        });
+        try { audioEngine.playSfx('click'); } catch (err) {}
+      };
+      reader.readAsDataURL(file);
+    });
   };
 
   // Drag & drop handlers
@@ -244,15 +262,12 @@ export default function ChatPromptBar({
       if (file.type.startsWith('image/')) {
         const reader = new FileReader();
         reader.onload = (uploadEvent) => {
-          setAttachments((prev) => [
-            ...prev,
-            {
-              type: 'image',
-              name: file.name,
-              size: (file.size / 1024).toFixed(1) + ' KB',
-              data: uploadEvent.target.result
-            }
-          ]);
+          appendUniqueAttachment({
+            type: 'image',
+            name: file.name,
+            size: (file.size / 1024).toFixed(1) + ' KB',
+            data: uploadEvent.target.result
+          });
           try { audioEngine.playSfx('click'); } catch (err) {}
         };
         reader.readAsDataURL(file);
@@ -260,15 +275,12 @@ export default function ChatPromptBar({
         const reader = new FileReader();
         reader.onload = (uploadEvent) => {
           const fileContent = uploadEvent.target.result;
-          setAttachments((prev) => [
-            ...prev,
-            {
-              type: 'file',
-              name: file.name,
-              size: (file.size / 1024).toFixed(1) + ' KB',
-              content: typeof fileContent === 'string' ? fileContent.substring(0, 200000) : ''
-            }
-          ]);
+          appendUniqueAttachment({
+            type: 'file',
+            name: file.name,
+            size: (file.size / 1024).toFixed(1) + ' KB',
+            content: typeof fileContent === 'string' ? fileContent.substring(0, 200000) : ''
+          });
           try { audioEngine.playSfx('click'); } catch (err) {}
         };
         reader.readAsText(file);
@@ -346,15 +358,12 @@ export default function ChatPromptBar({
       if (!file.type.startsWith('image/')) return;
       const reader = new FileReader();
       reader.onload = (uploadEvent) => {
-        setAttachments((prev) => [
-          ...prev,
-          {
-            type: 'image',
-            name: file.name,
-            size: (file.size / 1024).toFixed(1) + ' KB',
-            data: uploadEvent.target.result
-          }
-        ]);
+        appendUniqueAttachment({
+          type: 'image',
+          name: file.name,
+          size: (file.size / 1024).toFixed(1) + ' KB',
+          data: uploadEvent.target.result
+        });
       };
       reader.readAsDataURL(file);
     });
@@ -368,15 +377,12 @@ export default function ChatPromptBar({
       if (file.type && file.type.startsWith('image/')) {
         const reader = new FileReader();
         reader.onload = (uploadEvent) => {
-          setAttachments((prev) => [
-            ...prev,
-            {
-              type: 'image',
-              name: file.name,
-              size: (file.size / 1024).toFixed(1) + ' KB',
-              data: uploadEvent.target.result
-            }
-          ]);
+          appendUniqueAttachment({
+            type: 'image',
+            name: file.name,
+            size: (file.size / 1024).toFixed(1) + ' KB',
+            data: uploadEvent.target.result
+          });
         };
         reader.readAsDataURL(file);
         return;
@@ -384,15 +390,12 @@ export default function ChatPromptBar({
       const reader = new FileReader();
       reader.onload = (uploadEvent) => {
         const fileContent = uploadEvent.target.result;
-        setAttachments((prev) => [
-          ...prev,
-          {
-            type: 'file',
-            name: file.name,
-            size: (file.size / 1024).toFixed(1) + ' KB',
-            content: typeof fileContent === 'string' ? fileContent.substring(0, 200000) : ''
-          }
-        ]);
+        appendUniqueAttachment({
+          type: 'file',
+          name: file.name,
+          size: (file.size / 1024).toFixed(1) + ' KB',
+          content: typeof fileContent === 'string' ? fileContent.substring(0, 200000) : ''
+        });
       };
       reader.readAsText(file);
     });
@@ -415,13 +418,16 @@ export default function ChatPromptBar({
   const canSend = text.trim().length > 0 || attachments.length > 0;
 
   return (
-    <div style={{
-      width: '100%',
-      maxWidth: '820px',
-      margin: '0 auto',
-      padding: '0 16px',
-      position: 'relative'
-    }}>
+    <div
+      className="bang-prompt-root"
+      style={{
+        width: '100%',
+        maxWidth: '760px',
+        margin: '0 auto',
+        padding: '0 16px',
+        position: 'relative'
+      }}
+    >
       {/* ─── HIDDEN FILE INPUTS ─── */}
       <input
         ref={imageInputRef}
@@ -434,25 +440,31 @@ export default function ChatPromptBar({
       <input
         ref={fileInputRef}
         type="file"
-        accept=".txt,.md,.json,.csv,.js,.py,.html,.css"
+        accept=".txt,.md,.json,.csv,.js,.jsx,.ts,.tsx,.py,.html,.css,.xml,.yaml,.yml,.sql"
         multiple
         style={{ display: 'none' }}
         onChange={handleFileUpload}
       />
 
-      {/* ─── MAIN CHATGPT CAPSULE CONTAINER ─── */}
+      {/* ─── MAIN MINIMAL CHATGPT / CLAUDE PROMPT COMPOSER ─── */}
       <div
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
         style={{
-          background: isDraggingOver ? 'rgba(99, 102, 241, 0.08)' : 'var(--bg-card)',
-          borderRadius: '26px',
-          border: isDraggingOver ? '2px dashed #6366f1' : '1px solid var(--border-medium)',
-          boxShadow: isDraggingOver ? '0 0 20px rgba(99, 102, 241, 0.3)' : 'var(--shadow-prompt, 0 10px 30px rgba(0, 0, 0, 0.12))',
-          backdropFilter: 'blur(16px)',
-          padding: '10px 14px 10px 14px',
-          transition: 'all 0.15s ease',
+          background: isDraggingOver ? 'rgba(255, 79, 0, 0.08)' : 'var(--bg-gemini-input, var(--bg-card))',
+          borderRadius: '24px',
+          border: isDraggingOver
+            ? '1.5px dashed #ff4f00'
+            : `1px solid ${inputFocused ? 'rgba(255, 79, 0, 0.45)' : 'var(--border-medium)'}`,
+          boxShadow: isDraggingOver
+            ? '0 0 24px rgba(255, 79, 0, 0.25)'
+            : inputFocused
+              ? '0 14px 38px rgba(0, 0, 0, 0.22), 0 0 0 3px rgba(255, 79, 0, 0.08)'
+              : '0 8px 28px rgba(0, 0, 0, 0.16)',
+          backdropFilter: 'blur(18px)',
+          padding: '10px 14px 8px 14px',
+          transition: 'border-color 0.16s ease, box-shadow 0.18s ease',
           display: 'flex',
           flexDirection: 'column',
           gap: '6px'
@@ -635,41 +647,79 @@ export default function ChatPromptBar({
                     <div style={{ height: '1px', background: 'var(--border-subtle)', margin: '4px 0' }} />
                     <button
                       type="button"
-                      onClick={() => { onSelectQuickAction('hook'); setMenuOpen(false); }}
+                      onClick={() => {
+                        setMenuOpen(false);
+                        setText((prev) => prev || 'Create an executive 7-slide PowerPoint presentation (.pptx) on: ');
+                        textareaRef.current?.focus();
+                      }}
                       style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '10px',
-                        padding: '8px 12px',
-                        borderRadius: '10px',
-                        border: 'none',
-                        background: 'transparent',
-                        color: 'var(--text-primary)',
-                        cursor: 'pointer',
-                        fontSize: '13px',
-                        textAlign: 'left'
+                        display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 12px',
+                        borderRadius: '10px', border: 'none', background: 'transparent',
+                        color: 'var(--text-primary)', cursor: 'pointer', fontSize: '13px', textAlign: 'left'
                       }}
                       onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--bg-card-hover)')}
                       onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
                     >
-                      <Sparkles size={16} color="#ec4899" />
+                      <Presentation size={16} color="#ff4f00" />
+                      <span>Create Slides (.pptx)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        setText((prev) => prev || 'Create a structured printable PDF report with executive summary and comparison table about: ');
+                        textareaRef.current?.focus();
+                      }}
+                      style={{
+                        display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 12px',
+                        borderRadius: '10px', border: 'none', background: 'transparent',
+                        color: 'var(--text-primary)', cursor: 'pointer', fontSize: '13px', textAlign: 'left'
+                      }}
+                      onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--bg-card-hover)')}
+                      onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+                    >
+                      <FileDown size={16} color="#38bdf8" />
+                      <span>Create PDF Report (.pdf)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        setText((prev) => prev || 'Build a complete playable interactive HTML5 mini-game in Live Canvas: ');
+                        textareaRef.current?.focus();
+                      }}
+                      style={{
+                        display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 12px',
+                        borderRadius: '10px', border: 'none', background: 'transparent',
+                        color: 'var(--text-primary)', cursor: 'pointer', fontSize: '13px', textAlign: 'left'
+                      }}
+                      onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--bg-card-hover)')}
+                      onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+                    >
+                      <Gamepad2 size={16} color="#10b981" />
+                      <span>Interactive Canvas App</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { onSelectQuickAction('hook'); setMenuOpen(false); }}
+                      style={{
+                        display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 12px',
+                        borderRadius: '10px', border: 'none', background: 'transparent',
+                        color: 'var(--text-primary)', cursor: 'pointer', fontSize: '13px', textAlign: 'left'
+                      }}
+                      onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--bg-card-hover)')}
+                      onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+                    >
+                      <Zap size={16} color="#ec4899" />
                       <span>3s Viral Hook Crafter</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => { onSelectQuickAction('script'); setMenuOpen(false); }}
                       style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '10px',
-                        padding: '8px 12px',
-                        borderRadius: '10px',
-                        border: 'none',
-                        background: 'transparent',
-                        color: 'var(--text-primary)',
-                        cursor: 'pointer',
-                        fontSize: '13px',
-                        textAlign: 'left'
+                        display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 12px',
+                        borderRadius: '10px', border: 'none', background: 'transparent',
+                        color: 'var(--text-primary)', cursor: 'pointer', fontSize: '13px', textAlign: 'left'
                       }}
                       onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--bg-card-hover)')}
                       onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
@@ -689,14 +739,16 @@ export default function ChatPromptBar({
             className="chat-prompt-textarea"
             value={text}
             onChange={(e) => setText(e.target.value)}
+            onFocus={() => setInputFocused(true)}
+            onBlur={() => setInputFocused(false)}
             onKeyDown={handleKeyDown}
             onPaste={handlePaste}
             placeholder={
               isRecording
                 ? 'Listening... Speak now...'
                 : chatMode === 'fiesta'
-                  ? 'Ask both models simultaneously... (Enter to send)'
-                  : 'Ask Bang AI anything, or search the web...'
+                  ? `Message ${Math.max(2, fiestaModels.length)} Arena models simultaneously...`
+                  : 'Message Bang AI...'
             }
             rows={1}
             style={{
@@ -706,10 +758,10 @@ export default function ChatPromptBar({
               outline: 'none',
               resize: 'none',
               fontSize: '15px',
-              lineHeight: '1.4',
+              lineHeight: '1.45',
               color: 'var(--text-primary)',
               fontFamily: 'inherit',
-              padding: '6px 0',
+              padding: '5px 0',
               maxHeight: '200px',
               minHeight: '24px'
             }}
@@ -1047,7 +1099,7 @@ export default function ChatPromptBar({
                 }}
                 title="Manage Bang AI Persistent Memory across chats"
               >
-                <Sparkles size={10} />
+                <BangAIBoltIcon size={10} />
                 <span>Memory{memoryFactsCount > 0 ? ` (${memoryFactsCount})` : ''}</span>
               </button>
             )}
@@ -1061,9 +1113,9 @@ export default function ChatPromptBar({
                 return (
                   <span style={{
                     fontSize: '10px', fontWeight: 700, padding: '1px 6px', borderRadius: '99px',
-                    background: 'rgba(16,185,129,0.12)', color: '#10b981', border: '1px solid rgba(16,185,129,0.25)'
+                    background: 'rgba(16,185,129,0.1)', color: '#10b981'
                   }}>
-                    ∞ Unlimited Chat
+                    ∞ Unlimited
                   </span>
                 );
               }
@@ -1071,7 +1123,7 @@ export default function ChatPromptBar({
                 return (
                   <span style={{
                     fontSize: '10px', fontWeight: 700, padding: '1px 6px', borderRadius: '99px',
-                    background: 'rgba(99,102,241,0.12)', color: '#818cf8', border: '1px solid rgba(99,102,241,0.25)'
+                    background: 'rgba(255,79,0,0.1)', color: '#ff4f00'
                   }}>
                     {chatEnt.creditCostPerMessage} Cr/msg
                   </span>
@@ -1083,34 +1135,29 @@ export default function ChatPromptBar({
                 <span
                   title={chatEnt.overflowChargesCredits ? `${rem}/${total} free messages left today (${chatEnt.creditCostAfterLimit || 1} Cr/msg after limit)` : `${rem}/${total} daily messages remaining`}
                   style={{
-                    fontSize: '10px', fontWeight: 700, padding: '1px 6px', borderRadius: '99px',
-                    background: rem > 0 ? 'rgba(16,185,129,0.12)' : 'rgba(245,158,11,0.14)',
-                    color: rem > 0 ? '#10b981' : '#f59e0b',
-                    border: `1px solid ${rem > 0 ? 'rgba(16,185,129,0.25)' : 'rgba(245,158,11,0.3)'}`
+                    fontSize: '10px', fontWeight: 650, padding: '1px 6px', borderRadius: '99px',
+                    background: rem > 0 ? 'rgba(16,185,129,0.1)' : 'rgba(245,158,11,0.12)',
+                    color: rem > 0 ? '#10b981' : '#f59e0b'
                   }}
                 >
-                  {rem > 0 ? `${rem}/${total} free today` : `${chatEnt.creditCostAfterLimit || 1} Cr overflow`}
+                  {rem > 0 ? `${rem}/${total} free` : `${chatEnt.creditCostAfterLimit || 1} Cr/msg`}
                 </span>
               );
             })()}
-            <span>Bang AI 5.0</span>
-            <span style={{ opacity: 0.5 }}>•</span>
-            <span style={{ color: '#818cf8', fontWeight: 600 }}>
-              {chatMode === 'fiesta' ? 'Multi-Model Arena' : 'Synced Memory • Streaming'}
-            </span>
           </div>
         </div>
       </div>
 
-      {/* ChatGPT Footnote Disclaimer */}
+      {/* Subtle ChatGPT-style Footnote */}
       <div style={{
         textAlign: 'center',
-        padding: '8px 0 2px 0',
-        fontSize: '11px',
+        padding: '6px 0 0 0',
+        fontSize: '10.5px',
         color: 'var(--text-muted)',
+        opacity: 0.78,
         userSelect: 'none'
       }}>
-        Bang AI can make mistakes. Verify important info and viral statistics.
+        Bang AI can make mistakes. Check important info.
       </div>
     </div>
   );

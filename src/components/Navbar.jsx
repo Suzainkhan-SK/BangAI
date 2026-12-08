@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { audioEngine } from '../audio/audioEngine';
 import { navbarMusicPlayer, DEFAULT_NAVBAR_MUSIC_SETTINGS } from '../audio/navbarMusicPlayer';
+import { BangAIBoltIcon } from './Brand/BangAILogo';
 import { useDesignStudioCatalog } from '../hooks/useDesignStudioCatalog';
 import { useBreakpoint, useBodyScrollLock } from '../hooks/useMediaQuery';
 
@@ -83,14 +84,14 @@ export default function Navbar({
         { label: 'Design Studio', view: 'studio/voices', icon: Palette },
         { label: 'API', view: 'api', icon: Code2 },
         { label: 'Docs', view: 'docs', icon: BookOpen },
-        { label: 'Chat', view: 'chat', icon: Bot, badge: '5.0' },
+        { label: 'Chat', view: 'chat', icon: BangAIBoltIcon, badge: '5.0' },
       ]
     : [
         { label: 'Home', view: 'landing' },
         { label: 'Design Studio', view: 'studio/voices', icon: Palette },
         { label: 'API', view: 'api', icon: Code2 },
         { label: 'Docs', view: 'docs', icon: BookOpen },
-        { label: 'AI Chat', view: 'chat', icon: Bot, badge: '5.0' },
+        { label: 'AI Chat', view: 'chat', icon: BangAIBoltIcon, badge: '5.0' },
         { label: 'Features', view: 'landing', anchor: '#features' },
         { label: 'Showcase', view: 'landing', anchor: '#showcase' },
         { label: 'Pricing', view: 'pricing' },

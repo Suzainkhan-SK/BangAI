@@ -57,9 +57,16 @@ export const DEFAULT_CHAT_SYSTEM_PROMPT = `You are Bang AI — an elite frontier
 ## CHATGPT / CLAUDE RESPONSE QUALITY STANDARDS
 1. **Direct, High-Signal Openers**: Skip generic filler ("Sure!", "I'd be happy to help!"). Start right into the core answer with clarity and warmth.
 2. **Scannable Hierarchy**: Use concise \`##\` / \`###\` section headings, short punchy paragraphs (2-3 sentences max), bold key terms, bullet lists, and Markdown comparison tables when comparing options, plans, metrics, or trade-offs.
-3. **Complete, Runnable Engineering**: When generating code, scripts, HTML/CSS/JS apps, or architectures, output COMPLETE, production-ready code inside tagged fenced code blocks (\`\`\`html, \`\`\`jsx, \`\`\`python, etc.) — never leave \`// TODO\` placeholders or truncated stubs.
-4. **Domain Expertise in Bang AI Studio**: You are deeply fluent in YouTube Shorts / Reels retention engineering (3-second pattern-interrupt hooks, 5-scene / 75s golden pacing, voiceovers, subtitles, SEO titles/tags, n8n workflows) as well as general coding, math, research, strategy, and everyday writing.
-5. **Memory Continuity**: Naturally honor relevant details from the User Memory Profile without awkwardly announcing "According to my database...".`;
+3. **Complete, Runnable Engineering & Games**: When generating code, interactive apps, playable games, or HTML/CSS/JS widgets, output COMPLETE single-file runnable code inside \`\`\`html (including inline CSS + JS, responsive touch/click controls, and keyboard support so it runs live in Canvas immediately without \`// TODO\` placeholders).
+4. **PowerPoint Presentations, PDFs & Deliverables**:
+   - When the user asks for a **PPT / PowerPoint / presentation / slides**, include a valid JSON slide deck inside a \`\`\`slides fenced block:
+     \`\`\`slides
+     {"title":"Deck Title","subtitle":"Concise Subtitle","theme":"dark","slides":[{"title":"Slide 1 Title","subtitle":"Key Focus","bullets":["Point 1","Point 2","Point 3"],"stat":"3x","statLabel":"Growth Impact","notes":"Speaker note"}]}
+     \`\`\`
+     followed by a concise executive overview so Bang AI generates both an interactive Slide Preview and a downloadable \`.pptx\` file.
+   - When the user asks for a **PDF, report, Word doc, invoice, proposal, or CSV table**, format cleanly with \`#\`/\`##\` headings, tables, and structured bullets so Bang AI can export \`.pdf\`, \`.doc\`, or \`.csv\` directly.
+5. **Domain Expertise in Bang AI Studio**: You are deeply fluent in YouTube Shorts / Reels retention engineering (3-second pattern-interrupt hooks, 5-scene / 75s golden pacing, voiceovers, subtitles, SEO titles/tags, n8n workflows) as well as general coding, math, research, strategy, and everyday writing.
+6. **Memory Continuity**: Naturally honor relevant details from the User Memory Profile without awkwardly announcing "According to my database...".`;
 
 export const DEFAULT_FOLLOWUP_INSTRUCTION = `At the very end of helpful conversational answers (when relevant and NOT when returning raw JSON/code-only), append a single hidden follow-up tag on a new line in this exact format so the UI can render quick next-step buttons:
 [[FOLLOWUPS: Short follow-up question 1 | Short follow-up question 2 | Short follow-up question 3]]`;
@@ -67,9 +74,11 @@ export const DEFAULT_FOLLOWUP_INSTRUCTION = `At the very end of helpful conversa
 export function createDefaultChatConfig() {
   return {
     _id: CHAT_CONFIG_DOC_ID,
-    version: 2,
+    version: 3,
     routingSettings: {
-      providerRotationMode: 'priority_failover', // 'priority_failover' | 'round_robin_providers' | 'fastest_latency' | 'balanced_weights'
+      providerRotationMode: 'priority_failover', // 'priority_failover' | 'primary_secondary' | 'round_robin_providers' | 'fastest_latency'
+      primaryProviderId: 'xkiro',
+      secondaryProviderId: 'bansos',
       keyRotationMode: 'round_robin', // 'round_robin' | 'highest_balance' | 'first_healthy'
       enableHiddenFallback: true,
       maxFallbackAttempts: 5,
@@ -422,6 +431,9 @@ function normalizeProviderRecord(raw, fallbackDef = null) {
     avgLatencyMs: Number.isFinite(Number(raw?.avgLatencyMs)) ? Number(raw.avgLatencyMs) : null,
     apiKeys: normKeys,
     availableModels: availModels,
+    disabledModels: Array.isArray(raw?.disabledModels)
+      ? [...new Set(raw.disabledModels.map(m => String(m || '').trim()).filter(Boolean))]
+      : (fallbackDef?.disabledModels || []),
     deadModelsRemoved: Array.isArray(raw?.deadModelsRemoved) ? raw.deadModelsRemoved : (fallbackDef?.deadModelsRemoved || [])
   };
 }
@@ -1055,10 +1067,13 @@ export function buildExecutionCandidates(config, {
   const modelDef = models.find(m => m.key === targetKey) || models[0];
   const rawTargets = [];
   const seenTarget = new Set();
+  const isModelDisabledOnProvider = (prov, mId) =>
+    Array.isArray(prov?.disabledModels) && prov.disabledModels.includes(mId);
+
   const pushTarget = (providerId, modelId, isPrimary = false) => {
     if (!providerId || !modelId) return;
     const prov = provMap.get(providerId);
-    if (!prov) return;
+    if (!prov || isModelDisabledOnProvider(prov, modelId)) return;
     const sig = `${providerId}::${modelId}`;
     if (seenTarget.has(sig)) return;
     seenTarget.add(sig);
@@ -1079,9 +1094,42 @@ export function buildExecutionCandidates(config, {
     }
   }
 
+  // Admin Primary / Secondary ordered provider chain
+  const primProvId = routingSettings.primaryProviderId || '';
+  const secProvId = routingSettings.secondaryProviderId || '';
+  const provRank = (pid) => {
+    if (pid === primProvId) return 0;
+    if (pid === secProvId) return 1;
+    const found = providers.find(p => p.id === pid);
+    return 10 + Number(found?.priority ?? 99);
+  };
+
+  const getActiveModelsForProvider = (prov) =>
+    (prov?.availableModels || []).filter(m => !isModelDisabledOnProvider(prov, m));
+
   // Provider rotation logic when multiple providers are healthy and enabled
   const rotMode = routingSettings.providerRotationMode || 'priority_failover';
-  if (rotMode === 'round_robin_providers' && providers.length > 1 && rawTargets.length > 1) {
+  if (rotMode === 'primary_secondary' && primProvId && !requestedModelKey.includes('::')) {
+    // Re-prepend Primary Provider's active model, then Secondary Provider, keeping model fallbacks after
+    const orderedProvs = [...providers].sort((a, b) => provRank(a.id) - provRank(b.id));
+    for (let i = orderedProvs.length - 1; i >= 0; i--) {
+      const p = orderedProvs[i];
+      const activeList = getActiveModelsForProvider(p);
+      // Prefer model in rawTargets belonging to this provider, otherwise first active model on provider
+      const existingMatchIdx = rawTargets.findIndex(t => t.provider.id === p.id);
+      if (existingMatchIdx >= 0) {
+        const [matched] = rawTargets.splice(existingMatchIdx, 1);
+        rawTargets.unshift(matched);
+      } else if (activeList[0]) {
+        const sig = `${p.id}::${activeList[0]}`;
+        if (!seenTarget.has(sig)) {
+          seenTarget.add(sig);
+          rawTargets.unshift({ provider: p, modelId: activeList[0], isPrimary: i === 0 });
+        }
+      }
+    }
+    if (rawTargets[0]) rawTargets[0].isPrimary = true;
+  } else if (rotMode === 'round_robin_providers' && providers.length > 1 && rawTargets.length > 1) {
     const cursor = Math.abs(Number(config?.providerCursor || 0)) % providers.length;
     const preferredProv = providers[cursor];
     const matchIdx = rawTargets.findIndex(t => t.provider.id === preferredProv.id);
@@ -1097,10 +1145,13 @@ export function buildExecutionCandidates(config, {
     });
   }
 
-  // Ultimate cross-provider safety net so no query can end in 502 while any provider/model lives
-  for (const prov of providers.sort((a, b) => a.priority - b.priority)) {
-    const fallbackModel = prov.availableModels?.[0];
-    if (fallbackModel) pushTarget(prov.id, fallbackModel, false);
+  // Ultimate cross-provider safety net ordered by Primary -> Secondary -> Priority
+  const sortedProviders = [...providers].sort((a, b) => provRank(a.id) - provRank(b.id));
+  for (const prov of sortedProviders) {
+    const activeList = getActiveModelsForProvider(prov);
+    for (const fallbackModel of activeList.slice(0, 2)) {
+      pushTarget(prov.id, fallbackModel, false);
+    }
   }
 
   const maxAttempts = Math.max(1, Math.min(10, Number(routingSettings.maxFallbackAttempts || 5)));
@@ -1331,6 +1382,22 @@ export async function executeChatTurnSync(db, {
 
         trace.push({ providerId: cand.providerId, modelId: cand.modelId, keyMasked: maskXkiroKey(keyObj.key), status: 200, latencyMs, ok: true });
 
+        recordChatLog(resolvedDb, {
+          source: 'sync',
+          requestedTier: requestedModelKey,
+          tierName: routingMeta.name,
+          providerId: cand.providerId,
+          providerName: cand.providerName,
+          upstreamModelId: cand.modelId,
+          keyLabel: keyObj.label || maskXkiroKey(keyObj.key),
+          status: (!cand.isPrimary || trace.some(t => !t.ok)) ? 'failover' : 'success',
+          fallbackUsed: !cand.isPrimary || trace.some(t => !t.ok),
+          attempts: trace.length,
+          latencyMs,
+          promptPreview: userMessage,
+          responseChars: sanitized.length
+        });
+
         return {
           content: sanitized,
           reasoningContent,
@@ -1360,6 +1427,20 @@ export async function executeChatTurnSync(db, {
       }
     }
   }
+
+  recordChatLog(resolvedDb, {
+    source: 'sync',
+    requestedTier: requestedModelKey,
+    tierName: routingMeta.name,
+    providerId: orderedCandidates[0]?.providerId || 'none',
+    upstreamModelId: orderedCandidates[0]?.modelId || 'none',
+    status: 'error',
+    fallbackUsed: orderedCandidates.length > 1,
+    attempts: trace.length,
+    latencyMs: Date.now() - (overallDeadline - totalBudgetMs),
+    errorMessage: lastError?.message || 'All providers timed out or failed',
+    promptPreview: userMessage
+  });
 
   throw new Error(`All configured AI providers timed out or failed: ${lastError?.message || 'Unknown upstream issue'}`);
 }
@@ -1591,4 +1672,71 @@ export async function recordTurnToUserMemoryAndHistory(db, {
   }
 
   return { ok: true, id: canonicalId };
+}
+
+/**
+ * Record live chat turn / routing event for Admin Live Logs (`chat_logs` collection).
+ */
+export async function recordChatLog(db, entry = {}) {
+  try {
+    const resolvedDb = db || await getDb().catch(() => null);
+    if (!resolvedDb || typeof resolvedDb.collection !== 'function') return;
+    const doc = {
+      id: `clog-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      timestamp: new Date().toISOString(),
+      createdAtMs: Date.now(),
+      userId: String(entry.userId || ''),
+      userEmail: String(entry.userEmail || '').toLowerCase(),
+      userName: String(entry.userName || ''),
+      source: String(entry.source || 'chat'),
+      sessionId: String(entry.sessionId || ''),
+      requestedTier: String(entry.requestedTier || 'bang-ai-auto'),
+      tierName: String(entry.tierName || entry.requestedTier || 'Bang AI 5.0'),
+      providerId: String(entry.providerId || 'unknown'),
+      providerName: String(entry.providerName || entry.providerId || 'Unknown'),
+      upstreamModelId: String(entry.upstreamModelId || 'unknown'),
+      keyLabel: String(entry.keyLabel || ''),
+      status: String(entry.status || 'success'), // 'success' | 'failover' | 'error'
+      fallbackUsed: Boolean(entry.fallbackUsed),
+      attempts: Number(entry.attempts || 1),
+      latencyMs: Number(entry.latencyMs || 0),
+      errorMessage: entry.errorMessage ? String(entry.errorMessage).slice(0, 240) : '',
+      promptPreview: String(entry.promptPreview || '').replace(/\s+/g, ' ').trim().slice(0, 140),
+      responseChars: Number(entry.responseChars || 0)
+    };
+    await resolvedDb.collection('chat_logs').insertOne(doc);
+  } catch (e) {
+    // Telemetry logging must never interrupt chat turns
+  }
+}
+
+export async function listChatLogs(db, { limit = 80, status = '', provider = '', search = '' } = {}) {
+  const resolvedDb = db || await getDb().catch(() => null);
+  if (!resolvedDb || typeof resolvedDb.collection !== 'function') return [];
+  const filter = {};
+  if (status && status !== 'ALL') {
+    if (status === 'failover') filter.fallbackUsed = true;
+    else filter.status = status;
+  }
+  if (provider && provider !== 'ALL') {
+    filter.providerId = provider;
+  }
+  if (search && String(search).trim()) {
+    const q = String(search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp(q, 'i');
+    filter.$or = [
+      { userEmail: re },
+      { userName: re },
+      { requestedTier: re },
+      { upstreamModelId: re },
+      { providerId: re },
+      { promptPreview: re }
+    ];
+  }
+  return resolvedDb.collection('chat_logs')
+    .find(filter)
+    .sort({ createdAtMs: -1 })
+    .limit(Math.min(200, Math.max(10, Number(limit) || 80)))
+    .toArray()
+    .catch(() => []);
 }

@@ -111,7 +111,7 @@ export const handler = async (event, context) => {
         };
       }
 
-      const threads = await threadsCol.find(query).sort({ updatedAt: -1 }).limit(50).toArray();
+      const threads = await threadsCol.find(query).sort({ pinned: -1, updatedAt: -1 }).limit(60).toArray();
 
       // Fetch all messages for these threads to guarantee 100% complete chat history
       const threadIds = threads.map(t => t.threadId).filter(Boolean);
@@ -174,11 +174,25 @@ export const handler = async (event, context) => {
         }
       }
 
+      // Allow lightweight pin/unpin toggle without clobbering existing messages
+      if (data.pinOnly === true && existing) {
+        const nextPinned = Boolean(data.pinned);
+        const pinnedAt = nextPinned ? Date.now() : null;
+        await threadsCol.updateOne({ threadId: data.threadId }, { $set: { pinned: nextPinned, pinnedAt } });
+        await db.collection('chat_sessions').updateOne({ id: data.threadId }, { $set: { pinned: nextPinned, pinnedAt } }).catch(() => {});
+        return {
+          statusCode: 200,
+          headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
+          body: JSON.stringify({ success: true, threadId: data.threadId, pinned: nextPinned, pinnedAt })
+        };
+      }
+
       const now = new Date();
       const doc = {
         ...data,
         userId: authUid || existing?.userId || '',
         userEmail: authEmail || existing?.userEmail || '',
+        ...(data.pinned !== undefined ? { pinned: Boolean(data.pinned) } : {}),
         updatedAt: now
       };
 

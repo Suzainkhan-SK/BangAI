@@ -43,6 +43,8 @@ import {
 } from 'lucide-react';
 import { useBreakpoint, useBodyScrollLock } from '../../hooks/useMediaQuery';
 import { getAuthToken, getStoredUser, openGoogleOAuthPopup, updateStoredUserBilling } from '../../utils/authClient';
+import { BangAILogo, BangAIBoltIcon } from '../Brand/BangAILogo';
+import GlobalActivityDrawer from './GlobalActivityDrawer';
 import { ensureCamelCaseSubtitles } from '../../lib/json2videoSubtitles';
 import ChatMessageContent from '../Chat/ChatMessageContent';
 import ThinkingAccordion from '../Chat/ThinkingAccordion';
@@ -220,6 +222,7 @@ export default function DashboardApp({
   const isChannelTokenExpired = !!(activeChannel && (activeChannel.needsReconnect || activeChannel.isTokenExpired));
 
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+  const [activityDrawerOpen, setActivityDrawerOpen] = useState(false);
 
   const handleOpenStudio = (tab = 'voices') => {
     if (typeof onOpenStudio === 'function') {
@@ -905,6 +908,33 @@ export default function DashboardApp({
     if (activeThreadId === id) {
       handleNewShort();
     }
+  };
+
+  const handleTogglePinShort = (id) => {
+    audioEngine.playSfx('click');
+    let nextPinnedValue = false;
+    setPastShorts(prev => {
+      const updated = prev.map(x => {
+        if (x.id !== id && x.threadId !== id) return x;
+        nextPinnedValue = !x.pinned;
+        return { ...x, pinned: nextPinnedValue, pinnedAt: nextPinnedValue ? Date.now() : null };
+      });
+      if (typeof window !== 'undefined') {
+        const uid = user?.id || user?.userId || user?._id || '';
+        localStorage.setItem(getThreadCacheKey(uid), JSON.stringify(updated));
+      }
+      return updated;
+    });
+    try {
+      const token = getAuthToken();
+      if (token) {
+        fetch('/.netlify/functions/threads', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ threadId: id, pinOnly: true, pinned: nextPinnedValue })
+        }).catch(() => {});
+      }
+    } catch (e) {}
   };
 
   // ─── UNIVERSAL CONVERSATIONAL MESSAGE & DISPATCH HANDLER ─────────
@@ -1862,6 +1892,8 @@ export default function DashboardApp({
           onSelectShort={(id) => { handleSelectShort(id); setIsMobileSidebarOpen(false); }}
           onNewShort={() => { handleNewShort(); setIsMobileSidebarOpen(false); }}
           onDeleteShort={handleDeleteShort}
+          onTogglePinShort={handleTogglePinShort}
+          onOpenGlobalActivities={() => setActivityDrawerOpen(true)}
           collapsed={isMobile ? false : sidebarCollapsed}
           onToggleCollapse={onToggleSidebar}
           user={user}
@@ -2043,15 +2075,12 @@ export default function DashboardApp({
                       }}
                     >
                       {!isUser && (
-                      <div style={{
-                        width: '34px', height: '34px', borderRadius: '50%',
-                        background: 'linear-gradient(135deg, #6366f1, #38bdf8)',
-                        display: 'flex', alignItems: 'center', justifyContent: 'center',
-                        flexShrink: 0, boxShadow: '0 2px 12px rgba(99,102,241,0.4)',
-                        marginTop: '2px'
-                      }}>
-                        <Sparkles size={15} color="#fff" />
-                      </div>
+                      <BangAILogo
+                        size={32}
+                        circle
+                        title="Bang AI 5.0"
+                        style={{ marginTop: '2px' }}
+                      />
                     )}
 
                     <div style={{
@@ -2064,16 +2093,12 @@ export default function DashboardApp({
                           display: 'inline-flex',
                           alignItems: 'center',
                           gap: '5px',
-                          padding: '2px 9px',
-                          borderRadius: '99px',
-                          background: 'rgba(16, 185, 129, 0.1)',
-                          border: '1px solid rgba(16, 185, 129, 0.25)',
-                          color: '#10b981',
                           fontSize: '10.5px',
-                          fontWeight: 650,
-                          marginBottom: '6px'
+                          fontWeight: 600,
+                          color: 'var(--text-muted)',
+                          marginBottom: '5px'
                         }}>
-                          <Sparkles size={10} />
+                          <BangAIBoltIcon size={10} color="#ff4f00" />
                           <span>
                             {msg.routing?.name || 'Bang AI 5.0'}
                             {msg.routing?.latencyMs ? ` • ${(msg.routing.latencyMs / 1000).toFixed(1)}s` : ''}
@@ -2106,6 +2131,7 @@ export default function DashboardApp({
                         ) : (
                           <ChatMessageContent
                             content={msg.content}
+                            userPrompt={idx > 0 && timelineMessages[idx - 1]?.role === 'user' ? timelineMessages[idx - 1].content : ''}
                             isStreaming={Boolean(msg.isStreaming)}
                             onOpenPreview={(art) => setActiveArtifact(art)}
                           />
@@ -2208,7 +2234,7 @@ export default function DashboardApp({
                                     gap: '5px'
                                   }}
                                 >
-                                  <Sparkles size={10} color="#818cf8" />
+                                  <BangAIBoltIcon size={10} color="#ff4f00" />
                                   <span>{q}</span>
                                 </button>
                               ))}
@@ -2240,14 +2266,7 @@ export default function DashboardApp({
           {/* Real-time AI Typing Indicator while awaiting first SSE chunk */}
           {isChatResponding && !activeThread?.messages?.some(m => m.isStreaming && m.content) && (
             <div style={{ display: 'flex', alignItems: 'flex-end', gap: '10px', marginBottom: '20px', animation: 'fadeSlideUp 0.3s ease' }}>
-              <div style={{
-                width: '34px', height: '34px', borderRadius: '50%',
-                background: 'linear-gradient(135deg, #6366f1, #38bdf8)',
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                flexShrink: 0, boxShadow: '0 2px 12px rgba(99,102,241,0.4)'
-              }}>
-                <Sparkles size={15} color="#fff" />
-              </div>
+              <BangAILogo size={32} circle title="Bang AI 5.0" />
               <div style={{
                 background: 'var(--bg-card)',
                 border: '1px solid var(--border-subtle)',
@@ -2714,6 +2733,13 @@ export default function DashboardApp({
           isOpen={memoryModalOpen}
           onClose={() => setMemoryModalOpen(false)}
           onMemoryChanged={refreshChatMemoryCount}
+        />
+
+        <GlobalActivityDrawer
+          isOpen={activityDrawerOpen}
+          onClose={() => setActivityDrawerOpen(false)}
+          onNavigate={onNavigate}
+          localThreads={pastShorts}
         />
 
         {activeArtifact && (

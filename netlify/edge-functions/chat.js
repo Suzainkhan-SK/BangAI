@@ -244,6 +244,7 @@ export default async function handler(request, context) {
       let fullText = '';
       let reasoningText = '';
       let succeededCandidate = null;
+      let succeededKeyObj = null;
       let webSearchResult = null;
       let lastErrorMsg = 'All AI gateways busy';
       let attemptCount = 0;
@@ -280,10 +281,13 @@ export default async function handler(request, context) {
       }, 1800);
 
       try {
+        const preTokenBudgetMs = 38000;
         outerLoop:
         for (const cand of candidates) {
+          if (!fullText && (Date.now() - startedAt) > preTokenBudgetMs) break;
           const keys = Array.isArray(cand.keys) ? cand.keys : [];
           for (const keyObj of keys) {
+            if (!fullText && (Date.now() - startedAt) > preTokenBudgetMs) break outerLoop;
             attemptCount++;
             const payload = {
               model: cand.modelId,
@@ -301,11 +305,14 @@ export default async function handler(request, context) {
               payload.web_search = { enable: true, count: 5 };
             }
 
-            // Try primary mode (SSE streaming) first
+            // Try primary mode (SSE streaming) first with snappy first-byte timeout
             const tryCall = async (useStream) => {
               const reqTimeout = Number(cand.timeoutMs || 18000);
+              const firstByteLimitMs = useStream
+                ? (cand.providerId === 'bansos' ? 9000 : Math.min(10000, reqTimeout))
+                : Math.min(16500, reqTimeout);
               const ac = new AbortController();
-              const timer = setTimeout(() => ac.abort(), reqTimeout);
+              const timer = setTimeout(() => ac.abort(), firstByteLimitMs);
               try {
                 const res = await fetch(`${cand.baseUrl}/chat/completions`, {
                   method: 'POST',
@@ -355,7 +362,7 @@ export default async function handler(request, context) {
 
                 // Idle first-byte timeout inside stream read
                 while (true) {
-                  const readTimeoutMs = gotAnyToken ? 20000 : reqTimeout;
+                  const readTimeoutMs = gotAnyToken ? 18000 : firstByteLimitMs;
                   const readPromise = reader.read();
                   const timeoutPromise = new Promise((_, rej) => setTimeout(() => rej(new Error('Stream read timeout')), readTimeoutMs));
                   const { done, value } = await Promise.race([readPromise, timeoutPromise]);
@@ -441,6 +448,7 @@ export default async function handler(request, context) {
 
             if (resAttempt.ok) {
               succeededCandidate = cand;
+              succeededKeyObj = keyObj;
               break outerLoop;
             }
 
@@ -448,6 +456,7 @@ export default async function handler(request, context) {
             // If tokens ALREADY started streaming before mid-stream disconnect, don't duplicate/restart another model
             if (fullText.trim().length > 20) {
               succeededCandidate = cand;
+              succeededKeyObj = keyObj;
               break outerLoop;
             }
             if (resAttempt.status === 404) break;
@@ -458,6 +467,35 @@ export default async function handler(request, context) {
       }
 
       if (!succeededCandidate && !fullText.trim() && !reasoningText.trim()) {
+        try {
+          const commitUrl = new URL('/.netlify/functions/chat?action=commit-turn', request.url);
+          const errLogPromise = fetch(commitUrl.toString(), {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${bearerToken}`
+            },
+            body: JSON.stringify({
+              isErrorOnly: true,
+              sessionId: effectiveSessionId,
+              threadId: threadId || effectiveSessionId,
+              source,
+              modelKey: routingMeta.key || modelKey,
+              userMessage: cleanMessage,
+              routing: { ...routingMeta, requestedKey: modelKey, attempts: attemptCount, latencyMs: Date.now() - startedAt },
+              logMeta: {
+                providerId: candidates[0]?.providerId || 'none',
+                providerName: candidates[0]?.providerName || 'Gateway',
+                upstreamModelId: candidates[0]?.modelId || 'none',
+                attempts: attemptCount,
+                latencyMs: Date.now() - startedAt,
+                errorMessage: lastErrorMsg
+              }
+            })
+          }).catch(() => {});
+          if (context && typeof context.waitUntil === 'function') context.waitUntil(errLogPromise);
+        } catch (e) {}
+
         sendSseJson({
           error: {
             message: `Unable to generate response right now (${lastErrorMsg}). Please try again.`,
@@ -480,13 +518,14 @@ export default async function handler(request, context) {
 
       const finalRouting = {
         ...routingMeta,
+        requestedKey: modelKey,
         fallbackUsed: !succeededCandidate?.isPrimary,
         latencyMs: Date.now() - startedAt,
         attempts: attemptCount,
         memoryFactsCount
       };
 
-      // Persist turn to MongoDB (unified chat_sessions + dashboard threads + per-user chat_memories)
+      // Persist turn + Live Admin Logs + Per-User Memory to MongoDB
       const persistPromise = (async () => {
         try {
           const commitUrl = new URL('/.netlify/functions/chat?action=commit-turn', request.url);
@@ -506,6 +545,14 @@ export default async function handler(request, context) {
               reasoningContent: reasoningText.trim() || null,
               webSearch: webSearchResult,
               routing: finalRouting,
+              logMeta: {
+                providerId: succeededCandidate?.providerId || 'unknown',
+                providerName: succeededCandidate?.providerName || succeededCandidate?.providerId || 'Gateway',
+                upstreamModelId: succeededCandidate?.modelId || 'auto',
+                keyLabel: succeededKeyObj?.label || '',
+                attempts: attemptCount,
+                latencyMs: Date.now() - startedAt
+              },
               images: incomingImages,
               followups
             })

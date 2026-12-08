@@ -27,7 +27,8 @@ import {
   executeChatTurnSync,
   loadUserChatMemory,
   recordTurnToUserMemoryAndHistory,
-  redactVendorLeaks
+  redactVendorLeaks,
+  recordChatLog
 } from './lib/chat-orchestrator.js';
 
 const N8N_WEBHOOK_URL = process.env.N8N_WEBHOOK_URL || 'https://cmpunktg36.app.n8n.cloud/webhook/viral-shorts-ai';
@@ -380,13 +381,19 @@ export const handler = async (event, context) => {
             source: t.source || 'dashboard',
             title: t.title || t.name || t.rawUserInput || 'Dashboard Chat',
             model: t.modelKey || 'bang-ai-auto',
+            pinned: Boolean(t.pinned),
+            pinnedAt: t.pinnedAt || null,
             messages: msgs,
             createdAt: new Date(t.createdAt || Date.now()).getTime(),
             updatedAt: new Date(t.updatedAt || Date.now()).getTime()
           });
         }
 
-        const sessions = Array.from(mergedMap.values()).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+        const sessions = Array.from(mergedMap.values()).sort((a, b) => {
+          const pinDiff = (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0);
+          if (pinDiff !== 0) return pinDiff;
+          return (b.updatedAt || 0) - (a.updatedAt || 0);
+        });
 
         return {
           statusCode: 200,
@@ -417,6 +424,8 @@ export const handler = async (event, context) => {
                 title: s.title || 'New Chat',
                 model: s.model || 'bang-ai-auto',
                 source: s.source || 'chat',
+                pinned: Boolean(s.pinned),
+                pinnedAt: s.pinnedAt || null,
                 messages: s.messages || [],
                 updatedAt: updMs,
                 updatedAtIso: new Date(updMs).toISOString()
@@ -428,6 +437,18 @@ export const handler = async (event, context) => {
             },
             { upsert: true }
           );
+
+          await db.collection('threads').updateOne(
+            { threadId: s.id, mode: 'CHAT' },
+            {
+              $set: {
+                title: s.title || 'New Chat',
+                name: s.title || 'New Chat',
+                pinned: Boolean(s.pinned),
+                pinnedAt: s.pinnedAt || null
+              }
+            }
+          ).catch(() => {});
         }
 
         return {
@@ -560,7 +581,7 @@ export const handler = async (event, context) => {
     }
   }
 
-  // ─── Edge Turn Persistence & Memory Extraction Bridge ──────────────
+  // ─── Edge Turn Persistence, Logging & Memory Extraction Bridge ────
   if (action === 'commit-turn' && event.httpMethod === 'POST') {
     const authHeader = event.headers?.authorization || event.headers?.Authorization || '';
     const userToken = authHeader.replace(/^Bearer\s+/i, '').trim() || event.queryStringParameters?.token;
@@ -578,6 +599,40 @@ export const handler = async (event, context) => {
       const db = await getDb();
       const uid = user.userId || user.id || '';
       const emailLower = (user.email || '').toLowerCase();
+      const logMeta = payload.logMeta || {};
+
+      // Record live admin telemetry log (both success/failover and errors)
+      await recordChatLog(db, {
+        userId: uid,
+        userEmail: emailLower,
+        userName: user.name || emailLower.split('@')[0] || 'User',
+        source: payload.source || 'chat',
+        sessionId: payload.sessionId || payload.threadId || '',
+        requestedTier: payload.routing?.requestedKey || payload.modelKey || 'bang-ai-auto',
+        tierName: payload.routing?.name || payload.modelKey || 'Bang AI 5.0',
+        providerId: logMeta.providerId || 'edge',
+        providerName: logMeta.providerName || logMeta.providerId || 'Edge Gateway',
+        upstreamModelId: logMeta.upstreamModelId || 'auto',
+        keyLabel: logMeta.keyLabel || '',
+        status: payload.isErrorOnly
+          ? 'error'
+          : (payload.routing?.fallbackUsed ? 'failover' : 'success'),
+        fallbackUsed: Boolean(payload.routing?.fallbackUsed),
+        attempts: Number(payload.routing?.attempts || logMeta.attempts || 1),
+        latencyMs: Number(payload.routing?.latencyMs || logMeta.latencyMs || 0),
+        errorMessage: logMeta.errorMessage || '',
+        promptPreview: payload.userMessage || '',
+        responseChars: String(payload.assistantMessage || '').length
+      });
+
+      if (payload.isErrorOnly) {
+        return {
+          statusCode: 200,
+          headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ok: true, loggedError: true })
+        };
+      }
+
       const res = await recordTurnToUserMemoryAndHistory(db, {
         userId: uid,
         userEmail: emailLower,
@@ -605,6 +660,225 @@ export const handler = async (event, context) => {
         headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
         body: JSON.stringify({ ok: false, error: err.message })
       };
+    }
+  }
+
+  // ─── Global User Recent Activities & Pinning Sync (/api/chat) ──────
+  if (action === 'pin-session' && event.httpMethod === 'POST') {
+    const authHeader = event.headers?.authorization || event.headers?.Authorization || '';
+    const userToken = authHeader.replace(/^Bearer\s+/i, '').trim() || event.queryStringParameters?.token;
+    const user = verifyToken(userToken);
+    if (!user) {
+      return {
+        statusCode: 401,
+        headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ error: 'Unauthorized' })
+      };
+    }
+    try {
+      const payload = JSON.parse(event.body || '{}');
+      const targetId = payload.id || payload.sessionId || payload.threadId;
+      if (!targetId) {
+        return { statusCode: 400, headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify({ error: 'id required' }) };
+      }
+      const db = await getDb();
+      const uid = user.userId || user.id || '';
+      const emailLower = (user.email || '').toLowerCase();
+      const ownerOr = [
+        ...(uid ? [{ userId: uid }] : []),
+        ...(emailLower ? [{ userEmail: emailLower }, { email: emailLower }] : [])
+      ];
+      const nextPinned = Boolean(payload.pinned);
+      const pinnedAt = nextPinned ? Date.now() : null;
+      await Promise.all([
+        db.collection('chat_sessions').updateOne({ id: targetId, $or: ownerOr }, { $set: { pinned: nextPinned, pinnedAt } }),
+        db.collection('threads').updateOne({ threadId: targetId, $or: ownerOr }, { $set: { pinned: nextPinned, pinnedAt } })
+      ]);
+      return {
+        statusCode: 200,
+        headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ success: true, id: targetId, pinned: nextPinned, pinnedAt })
+      };
+    } catch (err) {
+      return { statusCode: 500, headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify({ error: err.message }) };
+    }
+  }
+
+  if (action === 'log-activity' && event.httpMethod === 'POST') {
+    const authHeader = event.headers?.authorization || event.headers?.Authorization || '';
+    const userToken = authHeader.replace(/^Bearer\s+/i, '').trim() || event.queryStringParameters?.token;
+    const user = verifyToken(userToken);
+    if (!user) {
+      return { statusCode: 401, headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify({ error: 'Unauthorized' }) };
+    }
+    try {
+      const payload = JSON.parse(event.body || '{}');
+      const db = await getDb();
+      const doc = {
+        id: `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        userId: user.userId || user.id || '',
+        userEmail: (user.email || '').toLowerCase(),
+        category: String(payload.category || 'export'),
+        title: String(payload.title || 'Workspace Activity').slice(0, 120),
+        subtitle: String(payload.subtitle || '').slice(0, 160),
+        status: String(payload.status || 'COMPLETED'),
+        route: String(payload.route || 'chat'),
+        timestamp: Date.now(),
+        createdAt: new Date().toISOString()
+      };
+      await db.collection('user_activities').insertOne(doc);
+      return { statusCode: 200, headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' }, body: JSON.stringify({ success: true, activity: doc }) };
+    } catch (err) {
+      return { statusCode: 500, headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify({ error: err.message }) };
+    }
+  }
+
+  if (action === 'activities' && event.httpMethod === 'GET') {
+    const authHeader = event.headers?.authorization || event.headers?.Authorization || '';
+    const userToken = authHeader.replace(/^Bearer\s+/i, '').trim() || event.queryStringParameters?.token;
+    const user = verifyToken(userToken);
+    if (!user) {
+      return { statusCode: 401, headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' }, body: JSON.stringify({ error: 'Unauthorized', activities: [] }) };
+    }
+    try {
+      const db = await getDb();
+      const uid = user.userId || user.id || '';
+      const emailLower = (user.email || '').toLowerCase();
+      const ownerOr = [
+        ...(uid ? [{ userId: uid }] : []),
+        ...(emailLower ? [{ userEmail: emailLower }, { email: emailLower }] : [])
+      ];
+      const ownerQuery = ownerOr.length > 0 ? { $or: ownerOr } : { userId: uid };
+      const limit = Math.min(80, Math.max(15, Number(event.queryStringParameters?.limit || 40)));
+
+      const [threads, chats, thumbs, stockJobs, tmplRuns, customActs, creditTxs] = await Promise.all([
+        db.collection('threads').find(ownerQuery).sort({ updatedAt: -1 }).limit(25).toArray().catch(() => []),
+        db.collection('chat_sessions').find(ownerQuery).sort({ updatedAt: -1 }).limit(25).toArray().catch(() => []),
+        db.collection('thumbnail_jobs').find(ownerQuery).sort({ createdAt: -1 }).limit(15).toArray().catch(() => []),
+        db.collection('stock_studio_jobs').find(ownerQuery).sort({ createdAt: -1 }).limit(15).toArray().catch(() => []),
+        db.collection('template_generations').find(ownerQuery).sort({ createdAt: -1 }).limit(15).toArray().catch(() => []),
+        db.collection('user_activities').find(ownerQuery).sort({ timestamp: -1 }).limit(20).toArray().catch(() => []),
+        db.collection('credit_transactions').find(ownerQuery).sort({ timestamp: -1, createdAt: -1 }).limit(15).toArray().catch(() => [])
+      ]);
+
+      const activities = [];
+      const toMs = (v) => {
+        if (!v) return 0;
+        if (typeof v === 'number') return v;
+        const d = new Date(v).getTime();
+        return Number.isFinite(d) ? d : 0;
+      };
+
+      const seenChatIds = new Set();
+      for (const s of chats) {
+        const sid = s.id || s.sessionId;
+        if (!sid) continue;
+        seenChatIds.add(sid);
+        const lastMsg = Array.isArray(s.messages) && s.messages.length > 0 ? s.messages[s.messages.length - 1] : null;
+        activities.push({
+          id: `chat-${sid}`,
+          category: s.source === 'chat_arena' ? 'arena' : 'chat',
+          title: s.title || 'Bang AI Chat',
+          subtitle: lastMsg?.content ? String(lastMsg.content).replace(/[#*`]/g, '').slice(0, 95) : `${(s.messages || []).length} messages`,
+          status: s.pinned ? 'PINNED' : 'ACTIVE',
+          pinned: Boolean(s.pinned),
+          model: s.model || 'bang-ai-auto',
+          route: `chat/${sid}`,
+          timestamp: toMs(s.updatedAt || s.createdAt)
+        });
+      }
+
+      for (const t of threads) {
+        const tid = t.threadId || t.id;
+        if (!tid) continue;
+        const isChat = t.mode === 'CHAT' || t.status === 'CHAT';
+        if (isChat && seenChatIds.has(tid)) continue;
+        activities.push({
+          id: `thread-${tid}`,
+          category: isChat ? 'chat' : 'video',
+          title: t.name || t.title || t.rawUserInput || (isChat ? 'Dashboard Chat' : 'Viral Video Generation'),
+          subtitle: isChat
+            ? `${(t.messages || []).length} messages • Dashboard Chat`
+            : `${t.language || 'English'} • ${t.visualStyleId || 'Cinematic'}${t.youtubeUrl ? ' • Uploaded to YouTube' : ''}`,
+          status: t.status || (isChat ? 'CHAT' : 'GENERATING'),
+          pinned: Boolean(t.pinned),
+          route: `dashboard/t/${tid}`,
+          timestamp: toMs(t.updatedAt || t.createdAt)
+        });
+      }
+
+      for (const th of thumbs) {
+        activities.push({
+          id: `thumb-${th.jobId || th._id}`,
+          category: 'thumbnail',
+          title: th.prompt || th.title || 'Thumbnail Generation',
+          subtitle: `Thumbnail Studio • ${th.style || 'Ultra HD'}`,
+          status: (th.status || 'COMPLETED').toUpperCase(),
+          route: 'thumbnails',
+          timestamp: toMs(th.updatedAt || th.createdAt)
+        });
+      }
+
+      for (const st of stockJobs) {
+        activities.push({
+          id: `stock-${st.jobId || st._id}`,
+          category: 'stock',
+          title: st.title || st.topic || st.prompt || 'Stock Studio Render',
+          subtitle: `Stock Video Studio • ${st.mode || 'Modal Pipeline'}`,
+          status: (st.status || 'COMPLETED').toUpperCase(),
+          route: 'basic-templates',
+          timestamp: toMs(st.updatedAt || st.createdAt)
+        });
+      }
+
+      for (const tg of tmplRuns) {
+        activities.push({
+          id: `tmpl-${tg._id || tg.jobId}`,
+          category: 'template',
+          title: tg.title || tg.templateName || tg.topic || 'AI Template 75s Run',
+          subtitle: `AI Templates • ${tg.templateId || 'Automated'}`,
+          status: (tg.status || 'COMPLETED').toUpperCase(),
+          route: 'templates',
+          timestamp: toMs(tg.updatedAt || tg.createdAt)
+        });
+      }
+
+      for (const ca of customActs) {
+        activities.push({
+          id: ca.id || `act-${ca._id}`,
+          category: ca.category || 'export',
+          title: ca.title,
+          subtitle: ca.subtitle || 'Bang AI Studio',
+          status: ca.status || 'COMPLETED',
+          route: ca.route || 'chat',
+          timestamp: toMs(ca.timestamp || ca.createdAt)
+        });
+      }
+
+      for (const tx of creditTxs) {
+        activities.push({
+          id: `tx-${tx.referenceId || tx._id}`,
+          category: 'billing',
+          title: tx.description || tx.feature || 'Credit Transaction',
+          subtitle: `${tx.type || 'DEBIT'} • ${tx.amount ?? 0} credits`,
+          status: (tx.status || 'SETTLED').toUpperCase(),
+          route: 'wallet',
+          timestamp: toMs(tx.timestamp || tx.createdAt)
+        });
+      }
+
+      const sorted = activities
+        .filter(a => a.timestamp > 0)
+        .sort((a, b) => b.timestamp - a.timestamp)
+        .slice(0, limit);
+
+      return {
+        statusCode: 200,
+        headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+        body: JSON.stringify({ success: true, activities: sorted })
+      };
+    } catch (err) {
+      return { statusCode: 500, headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify({ error: err.message, activities: [] }) };
     }
   }
 

@@ -3,6 +3,7 @@ import { Sparkles, User, Mail, Lock, CheckCircle2, ArrowRight, ShieldCheck, Aler
 import { audioEngine } from '../audio/audioEngine';
 import { registerUser, initiateGoogleAuth } from '../utils/authClient';
 import GoogleAuthButton from '../components/Auth/GoogleAuthButton';
+import { BangAILogo } from '../components/Brand/BangAILogo';
 
 function calculatePasswordStrength(pass) {
   if (!pass) return { score: 0, label: '', color: 'transparent' };
@@ -184,18 +185,8 @@ export default function RegisterPage({ onRegisterSuccess, onNavigateToLogin, onN
 
         {/* Header */}
         <div style={{ textAlign: 'center', marginBottom: '24px', marginTop: '4px' }}>
-          <div style={{
-            width: '48px',
-            height: '48px',
-            borderRadius: '16px',
-            background: 'var(--grad-primary)',
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            marginBottom: '12px',
-            boxShadow: '0 0 24px rgba(99, 102, 241, 0.45)'
-          }}>
-            <Sparkles size={24} color="#ffffff" />
+          <div style={{ marginBottom: '12px', display: 'inline-flex' }}>
+            <BangAILogo size={48} rounded={14} gradient />
           </div>
           <h1 className="font-display" style={{ fontSize: 'clamp(21px, 3.8vw, 26px)', fontWeight: 800, color: 'var(--text-primary)', marginBottom: '6px' }}>
             Create Your Bang AI Account

@@ -31,6 +31,7 @@ import { audioEngine } from '../../audio/audioEngine';
 import { detectMode } from '../../utils/detectIntent';
 import { useBreakpoint } from '../../hooks/useMediaQuery';
 import { DEFAULT_BANG_AI_MODELS } from '../../utils/chatCatalog';
+import { BangAIBoltIcon } from '../Brand/BangAILogo';
 
 const SLASH_COMMANDS = [
   {
@@ -1098,7 +1099,7 @@ export default function CanvasPromptBar(props) {
             {effectiveMode === 'CHAT' ? (
               <>
                 <div className="bang-prompt-select-wrap" title="Select Bang AI Chat Model (Synced with Bang AI Chat)">
-                  <Sparkles size={12} color="#6366f1" style={{ position: 'absolute', left: '9px', pointerEvents: 'none' }} />
+                  <BangAIBoltIcon size={12} color="#ff4f00" style={{ position: 'absolute', left: '9px', pointerEvents: 'none' }} />
                   <select
                     className="bang-prompt-select"
                     value={props.selectedChatModel || 'bang-ai-auto'}
@@ -1194,7 +1195,7 @@ export default function CanvasPromptBar(props) {
                     }}
                     title="Manage Bang AI Persistent Memory"
                   >
-                    <Sparkles size={11} />
+                    <BangAIBoltIcon size={11} />
                     <span>Memory{props.memoryFactsCount > 0 ? ` (${props.memoryFactsCount})` : ''}</span>
                   </button>
                 )}
@@ -1372,7 +1373,7 @@ export default function CanvasPromptBar(props) {
           justifyContent: 'center',
           gap: '5px'
         }}>
-          <Sparkles size={11} color="#ff4f00" />
+          <BangAIBoltIcon size={11} color="#ff4f00" />
           <span>
             Mention a visual style directly in your prompt (e.g. <em>anime style</em>, <em>documentary look</em>) to override presets · Press <strong>Enter</strong> to run
           </span>

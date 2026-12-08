@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Brain, X, Plus, Trash2, Check, Sparkles, Sliders } from 'lucide-react';
 import { getAuthToken } from '../../utils/authClient';
 import { audioEngine } from '../../audio/audioEngine';
+import { BangAILogo } from '../Brand/BangAILogo';
 
 export default function MemoryModal({ isOpen, onClose, onMemoryChanged }) {
   const [loading, setLoading] = useState(false);
@@ -174,18 +175,7 @@ export default function MemoryModal({ isOpen, onClose, onMemoryChanged }) {
           justifyContent: 'space-between'
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <div style={{
-              width: '34px',
-              height: '34px',
-              borderRadius: '10px',
-              background: 'linear-gradient(135deg, #6366f1, #a855f7)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: '#fff'
-            }}>
-              <Brain size={18} />
-            </div>
+            <BangAILogo size={34} rounded={10} />
             <div>
               <div style={{ fontSize: '15px', fontWeight: 800, color: 'var(--text-primary)' }}>Bang AI Persistent Memory</div>
               <div style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>

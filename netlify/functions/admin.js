@@ -65,7 +65,8 @@ import {
   probeProviderKeyBalance,
   discoverAndProbeProviderModels,
   executeChatTurnSync,
-  invalidateChatConfigCache
+  invalidateChatConfigCache,
+  listChatLogs
 } from './lib/chat-orchestrator.js';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'bang-ai-jwt-production-secret-9a8b7c6d5e4f3a2b1c0';
@@ -10049,6 +10050,29 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
             })
           };
         }
+      }
+
+      case 'get-chat-logs': {
+        const logs = await listChatLogs(db, {
+          limit: Number(queryParams?.limit || body.limit || 80),
+          status: queryParams?.status || body.status || 'ALL',
+          provider: queryParams?.provider || body.provider || 'ALL',
+          search: queryParams?.search || body.search || ''
+        });
+        return {
+          statusCode: 200,
+          headers: corsHeaders,
+          body: JSON.stringify({ success: true, logs })
+        };
+      }
+
+      case 'clear-chat-logs': {
+        await db.collection('chat_logs').deleteMany({}).catch(() => {});
+        return {
+          statusCode: 200,
+          headers: corsHeaders,
+          body: JSON.stringify({ success: true })
+        };
       }
 
       // ----------------------------------------------------

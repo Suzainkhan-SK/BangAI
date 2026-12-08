@@ -32,7 +32,11 @@ import {
   ThumbsUp,
   ThumbsDown,
   Trophy,
-  Columns
+  Columns,
+  Pin,
+  Activity,
+  FileText,
+  Download
 } from 'lucide-react';
 import ChatPromptBar from '../components/Chat/ChatPromptBar';
 import ChatMessageContent from '../components/Chat/ChatMessageContent';
@@ -40,6 +44,9 @@ import WebSearchSources from '../components/Chat/WebSearchSources';
 import ThinkingAccordion from '../components/Chat/ThinkingAccordion';
 import ArtifactPreviewDrawer from '../components/Chat/ArtifactPreviewDrawer';
 import MemoryModal from '../components/Chat/MemoryModal';
+import GlobalActivityDrawer from '../components/Dashboard/GlobalActivityDrawer';
+import { BangAILogo, BangAIBoltIcon } from '../components/Brand/BangAILogo';
+import { exportToPdf, exportToPptx, exportToWordDoc } from '../utils/documentBuilder';
 import { audioEngine } from '../audio/audioEngine';
 import { useBreakpoint } from '../hooks/useMediaQuery';
 import { getAuthToken, updateStoredUserBilling } from '../utils/authClient';
@@ -83,32 +90,31 @@ export const CHAT_MODELS = DEFAULT_BANG_AI_MODELS;
 const STARTER_PROMPTS = [
   {
     icon: '🎬',
-    title: 'Multi-Platform Video Screenplay',
-    desc: '5-scene high-retention script with visual camera cues & voiceover pacing for YouTube, Reels & TikTok',
+    title: 'Viral Video Screenplay',
+    desc: '5-scene retention script with camera cues & pacing',
     prompt: 'Write a high-retention 5-scene viral video screenplay about the mystery of the Bermuda Triangle with scene timings, visual camera direction, and narrative pacing across 9:16 and 16:9 formats.',
     webSearch: false
   },
   {
-    icon: '💻',
-    title: 'Interactive Web Dashboard',
-    desc: 'Complete, modern, responsive web application in HTML, CSS & JavaScript with charts and filters',
-    prompt: 'Build me a complete, modern, and beautiful developer analytics dashboard in HTML, CSS, and Vanilla JavaScript with a sleek dark mode and interactive live charts.',
+    icon: '📊',
+    title: 'Create Slides (.pptx) Deck',
+    desc: 'Structured slide presentation ready for PowerPoint & PDF',
+    prompt: 'Create a 6-slide executive PowerPoint presentation (.pptx) on AI Content Automation Strategy for Creators in 2026.',
+    webSearch: false
+  },
+  {
+    icon: '🎮',
+    title: 'Playable Live Canvas App',
+    desc: 'Interactive HTML/JS game or live visual dashboard',
+    prompt: 'Build a complete, sleek playable Neon Snake game in a single HTML file with keyboard & button controls for Live Canvas.',
     webSearch: false
   },
   {
     icon: '🌐',
-    title: 'Live Web Trend Intelligence',
-    desc: 'Real-time search for trending content formats, algorithm shifts & live web citations',
-    prompt: 'Search the live web and summarize the fastest-growing viral video trends and algorithmic patterns happening across YouTube, Instagram Reels, and TikTok right now.',
+    title: 'Live Web Intelligence',
+    desc: 'Real-time search with citations & strategy synthesis',
+    prompt: 'Search the live web and summarize the fastest-growing viral video trends across YouTube Shorts, Instagram Reels, and TikTok right now.',
     webSearch: true
-  },
-  {
-    icon: '🧠',
-    title: 'Deep Reasoning & Architecture',
-    desc: 'Tackle a complex technical architecture, algorithm, or multi-step logic problem with deep reasoning',
-    prompt: 'Solve this riddle with high reasoning effort: A farmer has 17 sheep, and all but 9 die. How many are left? Think step by step.',
-    webSearch: false,
-    reasoning: true
   }
 ];
 
@@ -137,6 +143,9 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
   const [editingMsgIdx, setEditingMsgIdx] = useState(null);
   const [editingMsgText, setEditingMsgText] = useState('');
   const [retryMenuMsgIdx, setRetryMenuMsgIdx] = useState(null);
+  const [exportMenuMsgIdx, setExportMenuMsgIdx] = useState(null);
+  const [hoveredSessionId, setHoveredSessionId] = useState(null);
+  const [activityDrawerOpen, setActivityDrawerOpen] = useState(false);
   const feedRef = useRef(null);
   const userScrolledUpRef = useRef(false);
 
@@ -149,19 +158,19 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
     }
   });
 
-  // Arena comparison models (default to 4.5 Ultra vs 4.5 Thinking)
+  // Arena comparison models (supports 2 to 6 simultaneous models!)
   const [fiestaModels, setFiestaModels] = useState(() => {
     try {
       const raw = localStorage.getItem('bangai_fiesta_models');
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length >= 2) return parsed;
+        if (Array.isArray(parsed) && parsed.length >= 2) return parsed.slice(0, 6);
       }
     } catch (e) {}
-    return ['bang-ai-ultra', 'bang-ai-thinking'];
+    return ['bang-ai-apex', 'bang-ai-ultra', 'bang-ai-thinking'];
   });
 
-  const [fiestaDropdownSlot, setFiestaDropdownSlot] = useState(null); // null | 0 | 1
+  const [fiestaDropdownSlot, setFiestaDropdownSlot] = useState(null); // null | 'arena' | 0 | 1
 
   // Model Selection state (defaults to Smart Auto-Router)
   const [selectedModelKey, setSelectedModelKey] = useState(() => {
@@ -198,6 +207,7 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
     const handleClickOutside = (e) => {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
         setModelDropdownOpen(false);
+        setFiestaDropdownSlot(null);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -318,6 +328,60 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
       localStorage.setItem('bangai_fiesta_models', JSON.stringify(updated));
     } catch (e) {}
     setFiestaDropdownSlot(null);
+  };
+
+  const handleToggleArenaModel = (modelKey) => {
+    try { audioEngine.playSfx('click'); } catch (e) {}
+    setFiestaModels((prev) => {
+      const exists = prev.includes(modelKey);
+      let next;
+      if (exists) {
+        if (prev.length <= 2) {
+          setToastMessage('Keep at least 2 models active in Arena');
+          setTimeout(() => setToastMessage(null), 1800);
+          return prev;
+        }
+        next = prev.filter((k) => k !== modelKey);
+      } else {
+        if (prev.length >= 6) {
+          setToastMessage('Maximum 6 simultaneous Arena models selected');
+          setTimeout(() => setToastMessage(null), 1800);
+          return prev;
+        }
+        next = [...prev, modelKey];
+      }
+      try { localStorage.setItem('bangai_fiesta_models', JSON.stringify(next)); } catch (e) {}
+      return next;
+    });
+  };
+
+  const handleSetArenaPreset = (keys) => {
+    try { audioEngine.playSfx('click'); } catch (e) {}
+    const valid = keys.filter((k) => chatModels.some((m) => m.key === k)).slice(0, 6);
+    const next = valid.length >= 2 ? valid : chatModels.slice(0, 3).map((m) => m.key);
+    setFiestaModels(next);
+    try { localStorage.setItem('bangai_fiesta_models', JSON.stringify(next)); } catch (e) {}
+  };
+
+  const handleTogglePinSession = (e, session) => {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    try { audioEngine.playSfx('click'); } catch (err) {}
+    const nextPinned = !session.pinned;
+    const pinnedAt = nextPinned ? Date.now() : null;
+    setSessions((prev) =>
+      prev.map((s) => (s.id === session.id ? { ...s, pinned: nextPinned, pinnedAt } : s))
+    );
+    const token = getAuthToken();
+    if (token && uid) {
+      fetch('/.netlify/functions/chat?action=pin-session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ id: session.id, pinned: nextPinned })
+      }).catch(() => {});
+    }
   };
 
   const handleSelectWinner = (msgId, modelKey) => {
@@ -1006,9 +1070,13 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
   const groupedSessions = useMemo(() => {
     const now = Date.now();
     const oneDay = 24 * 60 * 60 * 1000;
-    const groups = { today: [], yesterday: [], last7Days: [], older: [] };
+    const groups = { pinned: [], today: [], yesterday: [], last7Days: [], older: [] };
 
     filteredSessions.forEach((s) => {
+      if (s.pinned) {
+        groups.pinned.push(s);
+        return;
+      }
       const diff = now - (s.updatedAt || s.createdAt || now);
       if (diff < oneDay) groups.today.push(s);
       else if (diff < 2 * oneDay) groups.yesterday.push(s);
@@ -1017,6 +1085,7 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
     });
 
     return [
+      { key: 'pinned', title: 'Pinned', items: groups.pinned },
       { key: 'today', title: 'Today', items: groups.today },
       { key: 'yesterday', title: 'Yesterday', items: groups.yesterday },
       { key: 'last7Days', title: 'Previous 7 Days', items: groups.last7Days },
@@ -1053,28 +1122,28 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
         />
       )}
 
-      {/* ─── LEFT COLLAPSIBLE CHATGPT SIDEBAR ─── */}
+      {/* ─── SLIM COLLAPSIBLE MINIMAL CHATGPT SIDEBAR ─── */}
       <aside style={{
         position: isMobile ? 'fixed' : 'relative',
         top: isMobile ? 'var(--nav-h, 58px)' : 'auto',
         left: 0,
         bottom: 0,
-        width: sidebarOpen ? (isMobile ? 'min(290px, 86vw)' : '260px') : '0px',
-        minWidth: sidebarOpen ? (isMobile ? 'min(290px, 86vw)' : '260px') : '0px',
-        maxWidth: isMobile ? '86vw' : 'none',
+        width: sidebarOpen ? (isMobile ? 'min(276px, 84vw)' : '222px') : '0px',
+        minWidth: sidebarOpen ? (isMobile ? 'min(276px, 84vw)' : '222px') : '0px',
+        maxWidth: isMobile ? '84vw' : 'none',
         height: isMobile ? 'calc(100dvh - var(--nav-h, 58px))' : '100%',
         background: 'var(--bg-sidebar)',
         borderRight: sidebarOpen ? '1px solid var(--border-subtle)' : 'none',
         display: 'flex',
         flexDirection: 'column',
-        transition: 'width 0.22s cubic-bezier(0.16, 1, 0.3, 1), min-width 0.22s cubic-bezier(0.16, 1, 0.3, 1)',
+        transition: 'width 0.2s cubic-bezier(0.16, 1, 0.3, 1), min-width 0.2s cubic-bezier(0.16, 1, 0.3, 1)',
         overflow: 'hidden',
         zIndex: isMobile ? 250 : 100,
         boxShadow: isMobile && sidebarOpen ? '0 10px 40px rgba(0, 0, 0, 0.6)' : 'none'
       }}>
         {/* Sidebar Header & New Chat Button */}
-        <div style={{ padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <div style={{ padding: '10px 10px 8px 10px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
             <button
               type="button"
               onClick={handleNewChat}
@@ -1083,12 +1152,12 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                padding: '8px 12px',
-                borderRadius: '10px',
+                padding: '7px 10px',
+                borderRadius: '9px',
                 background: 'var(--bg-card)',
                 border: '1px solid var(--border-subtle)',
                 color: 'var(--text-primary)',
-                fontSize: '13.5px',
+                fontSize: '12.5px',
                 fontWeight: 600,
                 cursor: 'pointer',
                 transition: 'all 0.15s ease'
@@ -1096,20 +1165,19 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
               onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--bg-card-hover)')}
               onMouseLeave={(e) => (e.currentTarget.style.background = 'var(--bg-card)')}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Plus size={16} />
+              <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
+                <Plus size={14} />
                 <span>New chat</span>
               </div>
-              <span style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>⌘K</span>
+              <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>⌘K</span>
             </button>
 
             <button
               type="button"
               onClick={() => setSidebarOpen(false)}
               style={{
-                marginLeft: '8px',
-                width: '32px',
-                height: '32px',
+                width: '30px',
+                height: '30px',
                 borderRadius: '8px',
                 background: 'transparent',
                 border: 'none',
@@ -1119,9 +1187,9 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
                 alignItems: 'center',
                 justifyContent: 'center'
               }}
-              title="Close sidebar"
+              title="Collapse sidebar"
             >
-              <PanelLeft size={16} />
+              <PanelLeft size={15} />
             </button>
           </div>
 
@@ -1133,12 +1201,12 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
             background: 'var(--bg-input)',
             border: '1px solid var(--border-subtle)',
             borderRadius: '8px',
-            padding: '6px 8px'
+            padding: '5px 8px'
           }}>
-            <Search size={13} color="var(--text-muted)" />
+            <Search size={12} color="var(--text-muted)" />
             <input
               type="text"
-              placeholder="Search conversations..."
+              placeholder="Search chats..."
               value={searchFilter}
               onChange={(e) => setSearchFilter(e.target.value)}
               style={{
@@ -1146,7 +1214,7 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
                 border: 'none',
                 outline: 'none',
                 color: 'var(--text-primary)',
-                fontSize: '12px',
+                fontSize: '11.5px',
                 width: '100%'
               }}
             />
@@ -1163,53 +1231,54 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
         </div>
 
         {/* Conversation List */}
-        <div style={{ flex: 1, overflowY: 'auto', padding: '0 10px 14px 10px' }} className="thin-scroll">
+        <div style={{ flex: 1, overflowY: 'auto', padding: '0 8px 10px 8px' }} className="thin-scroll">
           {groupedSessions.length === 0 ? (
-            <div style={{ padding: '24px 12px', textAlign: 'center', fontSize: '12px', color: 'var(--text-muted)' }}>
-              No chat conversations yet.
+            <div style={{ padding: '24px 10px', textAlign: 'center', fontSize: '11.5px', color: 'var(--text-muted)' }}>
+              No conversations yet.
             </div>
           ) : (
             groupedSessions.map((group) => (
-              <div key={group.key} style={{ marginBottom: '16px' }}>
+              <div key={group.key} style={{ marginBottom: '12px' }}>
                 <div style={{
-                  fontSize: '11px',
+                  fontSize: '10px',
                   fontWeight: 700,
-                  color: 'var(--text-muted)',
-                  padding: '6px 8px 4px 8px',
+                  color: group.key === 'pinned' ? '#ff4f00' : 'var(--text-muted)',
+                  padding: '4px 6px 3px 6px',
                   textTransform: 'uppercase',
-                  letterSpacing: '0.04em'
+                  letterSpacing: '0.05em',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '4px'
                 }}>
-                  {group.title}
+                  {group.key === 'pinned' && <Pin size={10} />}
+                  <span>{group.title}</span>
                 </div>
 
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '1px' }}>
                   {group.items.map((s) => {
                     const isActive = s.id === activeSessionId;
+                    const isHovered = hoveredSessionId === s.id;
                     const isEditing = editingId === s.id;
 
                     return (
                       <div
                         key={s.id}
                         onClick={() => handleSelectSession(s.id)}
+                        onMouseEnter={() => setHoveredSessionId(s.id)}
+                        onMouseLeave={() => setHoveredSessionId(null)}
                         style={{
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'space-between',
-                          padding: '7px 8px',
+                          padding: '6px 7px',
                           borderRadius: '8px',
-                          background: isActive ? 'var(--bg-card-hover)' : 'transparent',
+                          background: isActive ? 'var(--bg-card-hover)' : (isHovered ? 'var(--bg-input)' : 'transparent'),
                           color: isActive ? 'var(--text-primary)' : 'var(--text-secondary)',
                           border: `1px solid ${isActive ? 'var(--border-medium)' : 'transparent'}`,
                           cursor: 'pointer',
-                          fontSize: '13px',
+                          fontSize: '12.5px',
                           transition: 'background 0.12s ease',
                           position: 'relative'
-                        }}
-                        onMouseEnter={(e) => {
-                          if (!isActive) e.currentTarget.style.background = 'var(--bg-card-hover)';
-                        }}
-                        onMouseLeave={(e) => {
-                          if (!isActive) e.currentTarget.style.background = 'transparent';
                         }}
                       >
                         {isEditing ? (
@@ -1258,13 +1327,31 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
                               whiteSpace: 'nowrap',
                               overflow: 'hidden',
                               textOverflow: 'ellipsis',
-                              paddingRight: '6px'
+                              paddingRight: '4px',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '5px'
                             }}>
-                              {s.title || 'Untitled conversation'}
+                              {s.pinned && <Pin size={10} color="#ff4f00" style={{ flexShrink: 0 }} />}
+                              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{s.title || 'Untitled chat'}</span>
                             </div>
 
-                            {isActive && (
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
+                            {(isActive || isHovered) && (
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '2px', flexShrink: 0 }}>
+                                <button
+                                  type="button"
+                                  onClick={(e) => handleTogglePinSession(e, s)}
+                                  style={{
+                                    background: 'transparent',
+                                    border: 'none',
+                                    color: s.pinned ? '#ff4f00' : 'var(--text-muted)',
+                                    cursor: 'pointer',
+                                    padding: '2px'
+                                  }}
+                                  title={s.pinned ? 'Unpin chat' : 'Pin chat to top'}
+                                >
+                                  <Pin size={11} />
+                                </button>
                                 <button
                                   type="button"
                                   onClick={(e) => handleStartRename(e, s)}
@@ -1277,7 +1364,7 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
                                   }}
                                   title="Rename chat"
                                 >
-                                  <Edit2 size={12} />
+                                  <Edit2 size={11} />
                                 </button>
                                 <button
                                   type="button"
@@ -1291,7 +1378,7 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
                                   }}
                                   title="Delete chat"
                                 >
-                                  <Trash2 size={12} />
+                                  <Trash2 size={11} />
                                 </button>
                               </div>
                             )}
@@ -1306,53 +1393,83 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
           )}
         </div>
 
-        {/* Sidebar Footer */}
+        {/* Minimal Compact Sidebar Footer */}
         <div style={{
-          padding: '12px 14px',
+          padding: '9px 10px',
           borderTop: '1px solid var(--border-subtle)',
           display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
+          flexDirection: 'column',
+          gap: '6px',
           fontSize: '12px',
           background: 'var(--bg-sidebar)'
         }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <div style={{
-              width: '26px',
-              height: '26px',
-              borderRadius: '50%',
-              background: 'linear-gradient(135deg, #6366f1, #a855f7)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: '11px',
-              fontWeight: 800,
-              color: '#fff'
-            }}>
-              {(user?.name || user?.email || 'B')[0].toUpperCase()}
-            </div>
-            <span style={{ fontWeight: 650, color: 'var(--text-primary)' }}>{user?.name || 'Creator'}</span>
-          </div>
-
           <button
             type="button"
-            onClick={() => {
-              if (confirm('Clear all conversation history?')) {
-                setSessions([]);
-                setActiveSessionId(null);
-              }
-            }}
+            onClick={() => setActivityDrawerOpen(true)}
             style={{
-              background: 'transparent',
-              border: 'none',
-              color: 'var(--text-muted)',
-              cursor: 'pointer',
-              fontSize: '11px'
+              width: '100%',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              padding: '6px 8px',
+              borderRadius: '8px',
+              background: 'var(--bg-input)',
+              border: '1px solid var(--border-subtle)',
+              color: 'var(--text-secondary)',
+              fontSize: '11.5px',
+              fontWeight: 650,
+              cursor: 'pointer'
             }}
-            title="Clear all chats"
           >
-            Clear
+            <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <Activity size={12} color="#ff4f00" />
+              <span>Global Activity</span>
+            </span>
+            <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>All</span>
           </button>
+
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 2px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '7px', minWidth: 0 }}>
+              <div style={{
+                width: '24px',
+                height: '24px',
+                borderRadius: '50%',
+                background: '#ff4f00',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontSize: '10.5px',
+                fontWeight: 800,
+                color: '#fff',
+                flexShrink: 0
+              }}>
+                {(user?.name || user?.email || 'B')[0].toUpperCase()}
+              </div>
+              <span style={{ fontWeight: 650, color: 'var(--text-primary)', fontSize: '11.5px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {user?.name || 'Creator'}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (confirm('Clear unpinned local conversations?')) {
+                  setSessions((prev) => prev.filter((s) => s.pinned));
+                  setActiveSessionId(null);
+                }
+              }}
+              style={{
+                background: 'transparent',
+                border: 'none',
+                color: 'var(--text-muted)',
+                cursor: 'pointer',
+                fontSize: '11px'
+              }}
+              title="Clear unpinned local chats"
+            >
+              Clear
+            </button>
+          </div>
         </div>
       </aside>
 
@@ -1624,167 +1741,112 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
                 )}
               </div>
             ) : (
-              /* Fiesta Dual Model Picker */
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }} ref={dropdownRef}>
-                {/* Slot 0 Picker */}
-                <div style={{ position: 'relative' }}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      try { audioEngine.playSfx('click'); } catch (e) {}
-                      setFiestaDropdownSlot(fiestaDropdownSlot === 0 ? null : 0);
-                    }}
+              /* Multi-Model Arena Selector (Supports 2 up to 6 Models Simultaneously!) */
+              <div style={{ position: 'relative' }} ref={dropdownRef}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    try { audioEngine.playSfx('click'); } catch (e) {}
+                    setFiestaDropdownSlot(fiestaDropdownSlot === 'arena' ? null : 'arena');
+                  }}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '7px',
+                    padding: '5px 11px',
+                    borderRadius: '10px',
+                    background: fiestaDropdownSlot === 'arena' ? 'var(--bg-card-hover)' : 'var(--bg-card)',
+                    border: `1px solid ${fiestaDropdownSlot === 'arena' ? '#ff4f00' : 'var(--border-subtle)'}`,
+                    color: 'var(--text-primary)',
+                    fontSize: '12px',
+                    fontWeight: 650,
+                    cursor: 'pointer'
+                  }}
+                  title="Select 2 to 6 AI models to compare side-by-side"
+                >
+                  <div style={{ display: 'flex', alignItems: 'center' }}>
+                    {fiestaModels.slice(0, 4).map((mk, i) => {
+                      const mc = chatModels.find((m) => m.key === mk);
+                      return (
+                        <span
+                          key={mk + i}
+                          style={{
+                            width: '8px',
+                            height: '8px',
+                            borderRadius: '50%',
+                            background: mc?.badgeColor || '#ff4f00',
+                            border: '1px solid var(--bg-card)',
+                            marginLeft: i === 0 ? 0 : '-3px'
+                          }}
+                        />
+                      );
+                    })}
+                  </div>
+                  <span>{fiestaModels.length} Models Active</span>
+                  <ChevronDown size={12} style={{ opacity: 0.7 }} />
+                </button>
+
+                {fiestaDropdownSlot === 'arena' && (
+                  <div
                     style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      padding: '5px 10px',
-                      borderRadius: '8px',
-                      background: 'var(--bg-card)',
-                      border: `1px solid ${fiestaDropdownSlot === 0 ? 'var(--accent-primary)' : 'var(--border-subtle)'}`,
-                      color: 'var(--text-primary)',
-                      fontSize: '12px',
-                      fontWeight: 650,
-                      cursor: 'pointer'
-                    }}
-                    title="Change Model 1"
-                  >
-                    <span style={{
-                      width: '8px',
-                      height: '8px',
-                      borderRadius: '50%',
-                      background: chatModels.find((m) => m.key === fiestaModels[0])?.badgeColor || '#6366f1'
-                    }} />
-                    <span>{chatModels.find((m) => m.key === fiestaModels[0])?.name || fiestaModels[0]}</span>
-                    <ChevronDown size={12} />
-                  </button>
-                  {fiestaDropdownSlot === 0 && (
-                    <div style={{
                       position: 'absolute',
-                      top: 'calc(100% + 6px)',
+                      top: 'calc(100% + 8px)',
                       left: 0,
-                      width: '260px',
-                      maxHeight: '320px',
+                      width: '310px',
+                      maxHeight: '420px',
                       overflowY: 'auto',
                       background: 'var(--bg-card)',
                       border: '1px solid var(--border-medium)',
-                      borderRadius: '12px',
+                      borderRadius: '14px',
                       boxShadow: 'var(--shadow-card)',
-                      padding: '5px',
+                      padding: '8px',
                       zIndex: 250
-                    }} className="thin-scroll">
-                      {chatModels.map((m) => (
+                    }}
+                    className="thin-scroll"
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 6px 8px 6px' }}>
+                      <span style={{ fontSize: '10.5px', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                        Arena Lineup ({fiestaModels.length}/6)
+                      </span>
+                      <div style={{ display: 'flex', gap: '4px' }}>
+                        <button type="button" onClick={() => handleSetArenaPreset(['bang-ai-apex', 'bang-ai-ultra'])} style={{ padding: '2px 6px', borderRadius: '5px', fontSize: '10px', fontWeight: 700, border: '1px solid var(--border-subtle)', background: 'var(--bg-input)', color: 'var(--text-secondary)', cursor: 'pointer' }}>2x</button>
+                        <button type="button" onClick={() => handleSetArenaPreset(['bang-ai-apex', 'bang-ai-ultra', 'bang-ai-thinking'])} style={{ padding: '2px 6px', borderRadius: '5px', fontSize: '10px', fontWeight: 700, border: '1px solid var(--border-subtle)', background: 'var(--bg-input)', color: 'var(--text-secondary)', cursor: 'pointer' }}>3x</button>
+                        <button type="button" onClick={() => handleSetArenaPreset(['bang-ai-apex', 'bang-ai-ultra', 'bang-ai-thinking', 'bang-ai-coder'])} style={{ padding: '2px 6px', borderRadius: '5px', fontSize: '10px', fontWeight: 700, border: '1px solid var(--border-subtle)', background: 'var(--bg-input)', color: 'var(--text-secondary)', cursor: 'pointer' }}>4x</button>
+                        <button type="button" onClick={() => handleSetArenaPreset(chatModels.filter(m => m.key !== 'bang-ai-auto').slice(0, 6).map(m => m.key))} style={{ padding: '2px 6px', borderRadius: '5px', fontSize: '10px', fontWeight: 700, border: '1px solid rgba(255,79,0,0.4)', background: 'rgba(255,79,0,0.12)', color: '#ff4f00', cursor: 'pointer' }}>6x Max</button>
+                      </div>
+                    </div>
+
+                    {chatModels.filter(m => m.key !== 'bang-ai-auto').map((m) => {
+                      const checked = fiestaModels.includes(m.key);
+                      return (
                         <div
                           key={m.key}
-                          onClick={() => handleUpdateFiestaModel(0, m.key)}
+                          onClick={() => handleToggleArenaModel(m.key)}
                           style={{
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'space-between',
                             padding: '7px 9px',
-                            borderRadius: '8px',
+                            borderRadius: '9px',
                             cursor: 'pointer',
-                            background: m.key === fiestaModels[0] ? 'var(--bg-input)' : 'transparent',
-                            fontSize: '12px',
-                            fontWeight: m.key === fiestaModels[0] ? 700 : 500
+                            background: checked ? 'rgba(255, 79, 0, 0.08)' : 'transparent',
+                            border: `1px solid ${checked ? 'rgba(255, 79, 0, 0.35)' : 'transparent'}`,
+                            marginBottom: '3px',
+                            fontSize: '12px'
                           }}
                         >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: m.badgeColor }} />
-                            <span>{m.name}</span>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <input type="checkbox" checked={checked} readOnly style={{ pointerEvents: 'none', accentColor: '#ff4f00' }} />
+                            <span style={{ fontWeight: checked ? 700 : 500, color: 'var(--text-primary)' }}>{m.name}</span>
                           </div>
-                          <span style={{ fontSize: '9px', fontWeight: 800, padding: '1px 5px', borderRadius: '3px', background: m.badgeColor, color: '#fff' }}>{m.badge}</span>
+                          <span style={{ fontSize: '9px', fontWeight: 800, padding: '1px 5px', borderRadius: '4px', background: m.badgeColor, color: '#fff' }}>
+                            {m.badge}
+                          </span>
                         </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                <span style={{
-                  fontSize: '9.5px',
-                  fontWeight: 850,
-                  padding: '2px 5px',
-                  borderRadius: '5px',
-                  background: 'linear-gradient(135deg, #f59e0b, #ef4444)',
-                  color: '#fff',
-                  letterSpacing: '0.04em'
-                }}>
-                  VS
-                </span>
-
-                {/* Slot 1 Picker */}
-                <div style={{ position: 'relative' }}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      try { audioEngine.playSfx('click'); } catch (e) {}
-                      setFiestaDropdownSlot(fiestaDropdownSlot === 1 ? null : 1);
-                    }}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      padding: '5px 10px',
-                      borderRadius: '8px',
-                      background: 'var(--bg-card)',
-                      border: `1px solid ${fiestaDropdownSlot === 1 ? 'var(--accent-primary)' : 'var(--border-subtle)'}`,
-                      color: 'var(--text-primary)',
-                      fontSize: '12px',
-                      fontWeight: 650,
-                      cursor: 'pointer'
-                    }}
-                    title="Change Model 2"
-                  >
-                    <span style={{
-                      width: '8px',
-                      height: '8px',
-                      borderRadius: '50%',
-                      background: chatModels.find((m) => m.key === fiestaModels[1])?.badgeColor || '#a855f7'
-                    }} />
-                    <span>{chatModels.find((m) => m.key === fiestaModels[1])?.name || fiestaModels[1]}</span>
-                    <ChevronDown size={12} />
-                  </button>
-                  {fiestaDropdownSlot === 1 && (
-                    <div style={{
-                      position: 'absolute',
-                      top: 'calc(100% + 6px)',
-                      left: 0,
-                      width: '260px',
-                      maxHeight: '320px',
-                      overflowY: 'auto',
-                      background: 'var(--bg-card)',
-                      border: '1px solid var(--border-medium)',
-                      borderRadius: '12px',
-                      boxShadow: 'var(--shadow-card)',
-                      padding: '5px',
-                      zIndex: 250
-                    }} className="thin-scroll">
-                      {chatModels.map((m) => (
-                        <div
-                          key={m.key}
-                          onClick={() => handleUpdateFiestaModel(1, m.key)}
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            padding: '7px 9px',
-                            borderRadius: '8px',
-                            cursor: 'pointer',
-                            background: m.key === fiestaModels[1] ? 'var(--bg-input)' : 'transparent',
-                            fontSize: '12px',
-                            fontWeight: m.key === fiestaModels[1] ? 700 : 500
-                          }}
-                        >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: m.badgeColor }} />
-                            <span>{m.name}</span>
-                          </div>
-                          <span style={{ fontSize: '9px', fontWeight: 800, padding: '1px 5px', borderRadius: '3px', background: m.badgeColor, color: '#fff' }}>{m.badge}</span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
 
@@ -1949,7 +2011,7 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
             zIndex: 1000,
             animation: 'fadeIn 0.2s ease'
           }}>
-            <Sparkles size={14} color="var(--accent-primary)" />
+            <BangAILogo size={16} rounded={5} shadow={false} />
             <span>{toastMessage}</span>
           </div>
         )}
@@ -1971,70 +2033,48 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
-            padding: '20px 16px 150px 16px'
+            padding: '24px 16px 195px 16px'
           }}
           className="thin-scroll"
         >
-          {/* Empty State / Welcome Screen */}
+          {/* Minimal, Serene ChatGPT/Claude Empty Welcome Screen */}
           {(!activeSession || activeSession.messages.length === 0) && (
             <div style={{
               width: '100%',
-              maxWidth: '820px',
-              margin: 'auto 0',
+              maxWidth: '680px',
+              marginTop: 'clamp(16px, 6vh, 64px)',
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'center',
               textAlign: 'center',
-              gap: '24px',
+              gap: '18px',
               position: 'relative',
-              padding: '20px 0'
+              padding: '8px 0 24px 0'
             }}>
-              {/* Radial ambient glow */}
-              <div className="chat-glow-aura" />
+              <BangAILogo size={46} rounded={14} gradient />
 
-              {/* Glowing Icon */}
-              <div style={{ position: 'relative', zIndex: 1 }}>
-                <div style={{
-                  width: '58px',
-                  height: '58px',
-                  borderRadius: '18px',
-                  background: chatMode === 'fiesta'
-                    ? 'linear-gradient(135deg, #f59e0b, #ef4444)'
-                    : 'linear-gradient(135deg, #6366f1, #8b5cf6)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  boxShadow: chatMode === 'fiesta'
-                    ? '0 8px 30px rgba(245, 158, 11, 0.4)'
-                    : '0 8px 30px rgba(99, 102, 241, 0.45)',
-                  border: '1px solid rgba(255, 255, 255, 0.2)'
-                }}>
-                  {chatMode === 'fiesta' ? <Columns size={28} color="#fff" /> : <Sparkles size={28} color="#fff" />}
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', position: 'relative', zIndex: 1 }}>
-                <h1 className="font-display" style={{ fontSize: 'clamp(24px, 3.8vw, 32px)', fontWeight: 850, letterSpacing: '-0.025em', margin: 0, color: 'var(--text-primary)' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', position: 'relative', zIndex: 1 }}>
+                <h1 className="font-display" style={{ fontSize: 'clamp(22px, 3vw, 29px)', fontWeight: 800, letterSpacing: '-0.025em', margin: 0, color: 'var(--text-primary)' }}>
                   {chatMode === 'fiesta' ? (
-                    <>Bang AI <span className="grad-text">Model Arena</span></>
+                    <>Bang AI <span className="grad-text">Arena</span> ({fiestaModels.length} Models)</>
                   ) : (
-                    <>How can Bang AI <span className="grad-text">help you create today?</span></>
+                    <>Where should we start?</>
                   )}
                 </h1>
-                <p style={{ fontSize: '14.5px', color: 'var(--text-secondary)', margin: '0 auto', maxWidth: '560px', lineHeight: 1.55 }}>
+                <p style={{ fontSize: '13.5px', color: 'var(--text-muted)', margin: '0 auto', maxWidth: '480px', lineHeight: 1.5 }}>
                   {chatMode === 'fiesta'
-                    ? 'Prompt two AI models simultaneously in real time. Compare reasoning, code accuracy, and speed side-by-side, then vote the best answer.'
-                    : 'Autonomous multi-format video creation, 1M context reasoning, and real-time intelligence.'}
+                    ? `Comparing ${fiestaModels.length} models side-by-side in real time.`
+                    : 'Fast reasoning, live web intelligence, interactive Canvas, and PPT / PDF generation.'}
                 </p>
               </div>
 
-              {/* Starter Cards Grid */}
+              {/* Minimal Compact Quick Starter Grid (No overlap with floating prompt box) */}
               <div style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
-                gap: '12px',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
+                gap: '9px',
                 width: '100%',
-                marginTop: '10px',
+                marginTop: '4px',
                 position: 'relative',
                 zIndex: 1
               }}>
@@ -2053,23 +2093,24 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
                     }}
                     style={{
                       display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'flex-start',
-                      gap: '6px',
-                      padding: '16px 18px',
-                      borderRadius: '18px',
+                      alignItems: 'center',
+                      gap: '10px',
+                      padding: '11px 14px',
+                      borderRadius: '14px',
                       background: 'var(--bg-card)',
                       border: '1px solid var(--border-subtle)',
                       color: 'var(--text-primary)',
                       cursor: 'pointer',
                       textAlign: 'left',
-                      boxShadow: 'var(--shadow-card)'
+                      transition: 'border-color 0.15s ease, transform 0.15s ease'
                     }}
                   >
-                    <div style={{ fontSize: '22px', marginBottom: '2px' }}>{starter.icon}</div>
-                    <div style={{ fontSize: '14.5px', fontWeight: 700, color: 'var(--text-primary)' }}>{starter.title}</div>
-                    <div style={{ fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.4 }}>
-                      {starter.desc}
+                    <span style={{ fontSize: '18px', flexShrink: 0 }}>{starter.icon}</span>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: '13px', fontWeight: 650, color: 'var(--text-primary)' }}>{starter.title}</div>
+                      <div style={{ fontSize: '11px', color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        {starter.desc}
+                      </div>
                     </div>
                   </button>
                 ))}
@@ -2081,7 +2122,7 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
           {activeSession && activeSession.messages.length > 0 && (
             <div style={{
               width: '100%',
-              maxWidth: (chatMode === 'fiesta' || activeSession.messages.some((m) => m.isMultiModel)) ? '1060px' : '820px',
+              maxWidth: (chatMode === 'fiesta' || activeSession.messages.some((m) => m.isMultiModel)) ? '1280px' : '760px',
               display: 'flex',
               flexDirection: 'column',
               gap: '24px',
@@ -2090,6 +2131,8 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
               {activeSession.messages.map((msg, idx) => {
                 const isUser = msg.role === 'user';
                 const isAssistant = msg.role === 'assistant';
+                const prevUserMsg = idx > 0 ? activeSession.messages[idx - 1] : null;
+                const pairedPrompt = prevUserMsg?.role === 'user' ? (prevUserMsg.rawText || prevUserMsg.content || '') : '';
 
                 return (
                   <div
@@ -2102,25 +2145,14 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
                       justifyContent: isUser ? 'flex-end' : 'flex-start'
                     }}
                   >
-                    {/* Assistant Avatar */}
+                    {/* Official Bang AI Brand Avatar */}
                     {isAssistant && (
-                      <div style={{
-                        width: '32px',
-                        height: '32px',
-                        borderRadius: '50%',
-                        background: msg.isMultiModel
-                          ? 'linear-gradient(135deg, #f59e0b, #ef4444)'
-                          : 'linear-gradient(135deg, #6366f1, #8b5cf6)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        flexShrink: 0,
-                        boxShadow: msg.isMultiModel
-                          ? '0 4px 14px rgba(245, 158, 11, 0.35)'
-                          : '0 4px 14px rgba(99, 102, 241, 0.35)'
-                      }}>
-                        {msg.isMultiModel ? <Columns size={16} color="#fff" /> : <Sparkles size={16} color="#fff" />}
-                      </div>
+                      <BangAILogo
+                        size={30}
+                        circle
+                        title={msg.isMultiModel ? 'Bang AI Model Arena' : 'Bang AI 5.0'}
+                        style={{ marginTop: '2px' }}
+                      />
                     )}
 
                     {/* Message Bubble Container */}
@@ -2172,22 +2204,18 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
                         </div>
                       )}
 
-                      {/* Routing + Speed Pill for Assistant */}
+                      {/* Subtle Minimal Model Caption */}
                       {isAssistant && (msg.routing?.isAuto || msg.routing?.latencyMs) && (
                         <div style={{
                           display: 'inline-flex',
                           alignItems: 'center',
                           gap: '6px',
-                          padding: '3px 10px',
-                          borderRadius: '99px',
-                          background: 'rgba(16, 185, 129, 0.1)',
-                          border: '1px solid rgba(16, 185, 129, 0.25)',
-                          color: '#10b981',
                           fontSize: '11px',
-                          fontWeight: 650,
+                          fontWeight: 600,
+                          color: 'var(--text-muted)',
                           marginBottom: '6px'
                         }}>
-                          <Sparkles size={11} />
+                          <BangAIBoltIcon size={11} color="#ff4f00" />
                           <span>
                             {msg.routing?.name || 'Bang AI 5.0'}
                             {msg.routing?.latencyMs ? ` • ${(msg.routing.latencyMs / 1000).toFixed(1)}s` : ''}
@@ -2196,13 +2224,17 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
                         </div>
                       )}
 
-                      {/* Message Content Bubble / Multi-Model Arena */}
+                      {/* Message Content Bubble / Multi-Model Arena (Supports 2 to 6 Models!) */}
                       {isAssistant && msg.isMultiModel ? (
                         <div style={{
                           width: '100%',
                           display: 'grid',
-                          gridTemplateColumns: isMobile ? '1fr' : 'repeat(2, minmax(0, 1fr))',
-                          gap: '14px',
+                          gridTemplateColumns: isMobile
+                            ? '1fr'
+                            : (((msg.fiestaModels || fiestaModels).length === 2 || (msg.fiestaModels || fiestaModels).length === 4)
+                              ? 'repeat(2, minmax(0, 1fr))'
+                              : 'repeat(3, minmax(0, 1fr))'),
+                          gap: '12px',
                           marginTop: '4px'
                         }}>
                           {(msg.fiestaModels || fiestaModels).map((mKey, slotIdx) => {
@@ -2314,6 +2346,7 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
                                 <div style={{ flex: 1, minHeight: '60px' }}>
                                   <ChatMessageContent
                                     content={resp.content}
+                                    userPrompt={pairedPrompt}
                                     isStreaming={resp.isStreaming}
                                     onCitationClick={(num) => setHighlightedCitation(num)}
                                     onOpenPreview={(art) => setActiveArtifact(art)}
@@ -2465,6 +2498,7 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
                             ) : (
                               <ChatMessageContent
                                 content={msg.content}
+                                userPrompt={pairedPrompt}
                                 isStreaming={msg.isStreaming}
                                 onCitationClick={(num) => setHighlightedCitation(num)}
                                 onOpenPreview={(art) => setActiveArtifact(art)}
@@ -2660,6 +2694,83 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
                                 <ThumbsDown size={13} fill={feedbackMap[msg.id] === 'dislike' ? '#ef4444' : 'none'} />
                               </button>
 
+                              {/* Export as PDF / PPTX Slides / Word */}
+                              <div style={{ position: 'relative' }}>
+                                <button
+                                  type="button"
+                                  onClick={() => setExportMenuMsgIdx(exportMenuMsgIdx === idx ? null : idx)}
+                                  style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '4px',
+                                    padding: '4px 8px',
+                                    borderRadius: '7px',
+                                    background: 'var(--bg-card)',
+                                    border: '1px solid var(--border-subtle)',
+                                    color: 'var(--text-secondary)',
+                                    fontSize: '11px',
+                                    fontWeight: 600,
+                                    cursor: 'pointer'
+                                  }}
+                                  title="Export response as PDF, PowerPoint, or Word"
+                                >
+                                  <Download size={11} />
+                                  <span>Export</span>
+                                </button>
+                                {exportMenuMsgIdx === idx && (
+                                  <div style={{
+                                    position: 'absolute',
+                                    bottom: '100%',
+                                    left: 0,
+                                    marginBottom: '6px',
+                                    width: '175px',
+                                    background: 'var(--bg-card)',
+                                    border: '1px solid var(--border-medium)',
+                                    borderRadius: '10px',
+                                    boxShadow: 'var(--shadow-card)',
+                                    padding: '4px',
+                                    zIndex: 310
+                                  }}>
+                                    <button
+                                      type="button"
+                                      onClick={async () => {
+                                        setExportMenuMsgIdx(null);
+                                        await exportToPdf({ title: pairedPrompt || activeSession.title || 'Bang AI Report', content: msg.content });
+                                        setToastMessage('PDF exported cleanly!');
+                                        setTimeout(() => setToastMessage(null), 2200);
+                                      }}
+                                      style={{ width: '100%', textAlign: 'left', padding: '6px 9px', borderRadius: '7px', border: 'none', background: 'transparent', color: 'var(--text-primary)', fontSize: '12px', cursor: 'pointer' }}
+                                    >
+                                      Download PDF (.pdf)
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={async () => {
+                                        setExportMenuMsgIdx(null);
+                                        await exportToPptx({ title: pairedPrompt || activeSession.title || 'Bang AI Slides', content: msg.content });
+                                        setToastMessage('PowerPoint (.pptx) downloaded!');
+                                        setTimeout(() => setToastMessage(null), 2200);
+                                      }}
+                                      style={{ width: '100%', textAlign: 'left', padding: '6px 9px', borderRadius: '7px', border: 'none', background: 'transparent', color: 'var(--text-primary)', fontSize: '12px', cursor: 'pointer' }}
+                                    >
+                                      Export Slides (.pptx)
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setExportMenuMsgIdx(null);
+                                        exportToWordDoc({ title: pairedPrompt || activeSession.title || 'Bang AI Document', content: msg.content });
+                                        setToastMessage('Word doc (.doc) downloaded!');
+                                        setTimeout(() => setToastMessage(null), 2200);
+                                      }}
+                                      style={{ width: '100%', textAlign: 'left', padding: '6px 9px', borderRadius: '7px', border: 'none', background: 'transparent', color: 'var(--text-primary)', fontSize: '12px', cursor: 'pointer' }}
+                                    >
+                                      Export Word (.doc)
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+
                               {/* Send to Video Studio */}
                               <button
                                 type="button"
@@ -2716,7 +2827,7 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
                                     transition: 'all 0.15s ease'
                                   }}
                                 >
-                                  <Sparkles size={11} color="#818cf8" />
+                                  <BangAIBoltIcon size={11} color="#ff4f00" />
                                   <span>{q}</span>
                                 </button>
                               ))}
@@ -2821,6 +2932,13 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
         isOpen={memoryModalOpen}
         onClose={() => setMemoryModalOpen(false)}
         onMemoryChanged={refreshMemoryCount}
+      />
+
+      <GlobalActivityDrawer
+        isOpen={activityDrawerOpen}
+        onClose={() => setActivityDrawerOpen(false)}
+        onNavigate={onNavigate}
+        localChatSessions={sessions}
       />
     </div>
   );

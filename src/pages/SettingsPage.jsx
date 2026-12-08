@@ -15,6 +15,7 @@ import {
 import { VISUAL_STYLES } from '../data/visualStyles';
 import { SUBTITLE_ANIMATIONS } from '../data/subtitleStyles';
 import { DEFAULT_MUSIC_ID, resolveMusicId } from '../data/musicTracks';
+import { BangAILogo, BangAIBoltIcon } from '../components/Brand/BangAILogo';
 import {
   WORD_SPACING_OPTIONS,
   normalizeWordSpacing,
@@ -833,7 +834,7 @@ export default function SettingsPage({
           { id: 'studio', label: 'Studio & Audio', icon: Sliders },
           { id: 'subtitles', label: 'Subtitles (Zvid)', icon: Type },
           { id: 'publishing', label: 'YouTube & Sheets', icon: Share2 },
-          { id: 'agent', label: 'Experience & AI Agent', icon: Bot },
+          { id: 'agent', label: 'Experience & AI Agent', icon: BangAIBoltIcon },
           { id: 'webhooks', label: 'Webhooks & Data', icon: Webhook }
         ].map((tab) => {
           const Icon = tab.icon;
@@ -1597,7 +1598,7 @@ export default function SettingsPage({
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
-                  <Sparkles size={16} color="#818cf8" />
+                  <BangAILogo size={20} rounded={6} shadow={false} />
                   <h2 className="font-display" style={{ margin: 0, fontSize: '17px', fontWeight: 800, color: 'var(--text-primary)' }}>
                     Connected AI Agents &amp; MCP Creator Memory
                   </h2>
