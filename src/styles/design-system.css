@@ -18,6 +18,7 @@
   --bg-input: #101728;
   --bg-sidebar: #070a12;
   --bg-elevated: #151f36;
+  --bg-popover: #111726;
   --bg-gemini-input: rgba(14, 20, 36, 0.9);
   --bg-pill: rgba(30, 41, 59, 0.7);
   --bg-pill-hover: rgba(51, 65, 85, 0.85);
@@ -60,6 +61,7 @@
   --bg-input: #f1f4f9;
   --bg-sidebar: #ffffff;
   --bg-elevated: #ffffff;
+  --bg-popover: #ffffff;
   --bg-gemini-input: rgba(255, 255, 255, 0.95);
   --bg-pill: #eef2f7;
   --bg-pill-hover: #e3e9f2;

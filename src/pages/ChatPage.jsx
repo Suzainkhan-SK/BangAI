@@ -50,7 +50,15 @@ import { exportToPdf, exportToPptx, exportToWordDoc } from '../utils/documentBui
 import { audioEngine } from '../audio/audioEngine';
 import { useBreakpoint } from '../hooks/useMediaQuery';
 import { getAuthToken, updateStoredUserBilling } from '../utils/authClient';
-import { DEFAULT_BANG_AI_MODELS, fetchPublicChatModels, executeBangAIChatStream } from '../utils/chatCatalog';
+import {
+  DEFAULT_BANG_AI_MODELS,
+  DEFAULT_THINKING_CONFIG,
+  fetchPublicChatConfig,
+  getStoredThinkingLevel,
+  saveStoredThinkingLevel,
+  executeBangAIChatStream
+} from '../utils/chatCatalog';
+import ThinkingLevelSubmenu, { formatThinkingBadge, getThinkingAccentColor } from '../components/Chat/ThinkingLevelSubmenu';
 
 function generateId() {
   return 'chat-' + Date.now() + '-' + Math.random().toString(36).substring(2, 7);
@@ -127,7 +135,10 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
   const [editingId, setEditingId] = useState(null);
   const [editingTitle, setEditingTitle] = useState('');
   const [webSearchEnabled, setWebSearchEnabled] = useState(false);
-  const [reasoningEnabled, setReasoningEnabled] = useState(false);
+  const [thinkingConfig, setThinkingConfig] = useState(DEFAULT_THINKING_CONFIG);
+  const [thinkingLevel, setThinkingLevel] = useState(() => getStoredThinkingLevel('medium'));
+  const [reasoningEnabled, setReasoningEnabled] = useState(() => getStoredThinkingLevel('medium') !== 'off');
+  const lastNonOffThinkingRef = useRef(getStoredThinkingLevel('medium') === 'off' ? 'high' : getStoredThinkingLevel('medium'));
   const [isLoading, setIsLoading] = useState(false);
   const [copiedMessageId, setCopiedMessageId] = useState(null);
   const [speakingMessageId, setSpeakingMessageId] = useState(null);
@@ -235,13 +246,49 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
       .catch(() => {});
   };
 
-  // Sync live Admin-configured models & user persistent memory on mount / login
+  // Sync live Admin-configured models, thinking presets & user persistent memory on mount / login
   useEffect(() => {
-    fetchPublicChatModels().then((list) => {
+    fetchPublicChatConfig().then(({ models: list, thinkingConfig: tc }) => {
       if (Array.isArray(list) && list.length > 0) setChatModels(list);
+      if (tc) {
+        setThinkingConfig(tc);
+        // Apply admin global default if user has never picked an explicit level yet
+        try {
+          if (!localStorage.getItem('bangai_thinking_level') && tc.defaultLevel) {
+            setThinkingLevel(tc.defaultLevel);
+            setReasoningEnabled(tc.defaultLevel !== 'off');
+          }
+        } catch (e) {}
+      }
     });
     refreshMemoryCount();
   }, [uid]);
+
+  useEffect(() => {
+    const onStorageSync = (e) => {
+      if (e.key === 'bangai_thinking_level' && e.newValue) {
+        setThinkingLevel(e.newValue);
+        setReasoningEnabled(e.newValue !== 'off');
+      } else if (e.key === 'bangai_chat_model' && e.newValue) {
+        setSelectedModelKey(e.newValue);
+      }
+    };
+    window.addEventListener('storage', onStorageSync);
+    return () => window.removeEventListener('storage', onStorageSync);
+  }, []);
+
+  const handleSelectThinkingLevel = (lvl) => {
+    const saved = saveStoredThinkingLevel(lvl);
+    if (saved !== 'off') lastNonOffThinkingRef.current = saved;
+    setThinkingLevel(saved);
+    setReasoningEnabled(saved !== 'off');
+  };
+
+  const handleToggleReasoning = (forcedState) => {
+    const wantOn = typeof forcedState === 'boolean' ? forcedState : thinkingLevel === 'off';
+    const nextLvl = wantOn ? (lastNonOffThinkingRef.current || 'high') : 'off';
+    handleSelectThinkingLevel(nextLvl);
+  };
 
   // Sync remote chat sessions from MongoDB Atlas (includes Dashboard /chat threads)
   useEffect(() => {
@@ -495,10 +542,12 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
     imageAttachments,
     webSearch,
     reasoning,
+    reqThinkingLevel = null,
     token,
     turnId,
     fiestaModelsCount = 2
   }) => {
+    const activeLvl = reqThinkingLevel || thinkingLevel || (reasoning ? 'high' : 'off');
     const requestPayload = {
       mode: 'CHAT',
       modelKey,
@@ -506,7 +555,8 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
       messages: historyPayload,
       images: imageAttachments.map((img) => img.data),
       webSearch: !!webSearch,
-      reasoning: !!reasoning,
+      reasoning: activeLvl !== 'off',
+      thinkingLevel: activeLvl,
       sessionId: currentId,
       threadId: currentId,
       source: 'chat_arena',
@@ -615,7 +665,7 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
   };
 
   // ─── MESSAGE DISPATCH ───
-  const handleSendMessage = async ({ text, attachments = [], webSearch, reasoning, overrideModelKey = null, truncateAtMsgIdx = null }) => {
+  const handleSendMessage = async ({ text, attachments = [], webSearch, reasoning, thinkingLevel: passedThinkingLevel = null, overrideModelKey = null, truncateAtMsgIdx = null }) => {
     let currentId = activeSessionId;
     let targetSession = sessions.find((s) => s.id === currentId);
     userScrolledUpRef.current = false;
@@ -749,6 +799,7 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
       setIsLoading(true);
       stopStreamingRef.current = false;
 
+      const effectiveLevel = passedThinkingLevel || thinkingLevel || (reasoning ? 'high' : 'off');
       const streamPromises = activeModels.map((mKey) =>
         streamSingleFiestaModel({
           currentId,
@@ -758,7 +809,8 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
           historyPayload,
           imageAttachments,
           webSearch,
-          reasoning,
+          reasoning: effectiveLevel !== 'off',
+          reqThinkingLevel: effectiveLevel,
           token,
           turnId,
           fiestaModelsCount: activeModels.length
@@ -834,6 +886,7 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
         ? 'bang-ai-vision'
         : requestedOrOverride;
 
+      const effectiveTurnLevel = passedThinkingLevel || thinkingLevel || (reasoning ? 'high' : 'off');
       const requestPayload = {
         mode: 'CHAT',
         modelKey: effectiveModelKey,
@@ -841,7 +894,8 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
         messages: historyPayload,
         images: imageAttachments.map((img) => img.data),
         webSearch: !!webSearch,
-        reasoning: !!reasoning,
+        reasoning: effectiveTurnLevel !== 'off',
+        thinkingLevel: effectiveTurnLevel,
         sessionId: currentId,
         threadId: currentId,
         source: 'chat',
@@ -1635,6 +1689,15 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
                     boxShadow: '0 0 8px rgba(99, 102, 241, 0.45)'
                   }} />
                   <span>{isMobile ? (currentModelConfig.shortName || currentModelConfig.name) : currentModelConfig.name}</span>
+                  {thinkingConfig?.enabled !== false && currentModelConfig.supportsThinkingLevels !== false && thinkingLevel !== 'off' && (
+                    <span style={{
+                      fontSize: '10.5px',
+                      fontWeight: 750,
+                      color: getThinkingAccentColor(thinkingLevel)
+                    }}>
+                      {formatThinkingBadge(thinkingLevel)}
+                    </span>
+                  )}
                   {!isMobile && (
                     <span style={{
                       fontSize: '9.5px',
@@ -1658,19 +1721,16 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
                       position: 'absolute',
                       top: 'calc(100% + 8px)',
                       left: 0,
-                      width: '300px',
-                      maxHeight: '380px',
-                      overflowY: 'auto',
-                      background: 'var(--bg-card)',
+                      width: '305px',
+                      background: 'var(--bg-popover, var(--bg-elevated, #111726))',
                       border: '1px solid var(--border-medium)',
                       borderRadius: '16px',
                       boxShadow: 'var(--shadow-card)',
                       padding: '6px',
-                      zIndex: 250,
-                      backdropFilter: 'blur(20px)'
+                      zIndex: 250
                     }}
-                    className="thin-scroll"
                   >
+                    <div style={{ maxHeight: '300px', overflowY: 'auto' }} className="thin-scroll">
                     <div style={{
                       padding: '6px 8px 4px 8px',
                       fontSize: '10.5px',
@@ -1739,6 +1799,17 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
                         </div>
                       );
                     })}
+                    </div>
+
+                    {thinkingConfig?.enabled !== false && currentModelConfig.supportsThinkingLevels !== false && (
+                      <ThinkingLevelSubmenu
+                        thinkingLevel={thinkingLevel}
+                        onSelectThinkingLevel={handleSelectThinkingLevel}
+                        thinkingConfig={thinkingConfig}
+                        flyoutDirection="down"
+                        onAfterSelect={() => setModelDropdownOpen(false)}
+                      />
+                    )}
                   </div>
                 )}
               </div>
@@ -2903,7 +2974,10 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
             webSearchEnabled={webSearchEnabled}
             onToggleWebSearch={() => setWebSearchEnabled(!webSearchEnabled)}
             reasoningEnabled={reasoningEnabled}
-            onToggleReasoning={() => setReasoningEnabled(!reasoningEnabled)}
+            onToggleReasoning={handleToggleReasoning}
+            thinkingLevel={thinkingLevel}
+            onSelectThinkingLevel={handleSelectThinkingLevel}
+            thinkingConfig={thinkingConfig}
             memoryEnabled={memoryEnabled}
             memoryFactsCount={memoryFactsCount}
             onOpenMemory={() => setMemoryModalOpen(true)}

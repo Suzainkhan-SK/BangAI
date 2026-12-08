@@ -23,6 +23,7 @@ import {
 import { audioEngine } from '../../audio/audioEngine';
 import { DEFAULT_BANG_AI_MODELS } from '../../utils/chatCatalog';
 import { BangAIBoltIcon } from '../Brand/BangAILogo';
+import ThinkingLevelSubmenu, { formatThinkingBadge, getThinkingAccentColor } from './ThinkingLevelSubmenu';
 
 function getIconForModelKey(key = '') {
   if (key.includes('thinking') || key.includes('reason')) return Brain;
@@ -56,6 +57,9 @@ export default function ChatPromptBar({
   onToggleWebSearch,
   reasoningEnabled = false,
   onToggleReasoning,
+  thinkingLevel = 'medium',
+  onSelectThinkingLevel = null,
+  thinkingConfig = null,
   memoryEnabled = true,
   memoryFactsCount = 0,
   onOpenMemory = null,
@@ -338,7 +342,8 @@ export default function ChatPromptBar({
       rawText: trimmed,
       attachments: [...attachments],
       webSearch: webSearchEnabled,
-      reasoning: reasoningEnabled
+      reasoning: thinkingLevel ? thinkingLevel !== 'off' : reasoningEnabled,
+      thinkingLevel: thinkingLevel || (reasoningEnabled ? 'high' : 'off')
     });
 
     setText('');
@@ -874,7 +879,7 @@ export default function ChatPromptBar({
                 <span>Model Arena</span>
               </div>
             ) : (
-              <div style={{ position: 'relative' }} ref={modelMenuRef}>
+              <div style={{ position: 'relative', zIndex: modelMenuOpen ? 260 : 'auto' }} ref={modelMenuRef}>
                 <button
                   type="button"
                   onClick={() => setModelMenuOpen(!modelMenuOpen)}
@@ -896,29 +901,36 @@ export default function ChatPromptBar({
                 >
                   <ActiveIcon size={12} color="#6366f1" />
                   <span>{currentModel.shortName}</span>
+                  {thinkingConfig?.enabled !== false && currentModel.supportsThinkingLevels !== false && thinkingLevel && thinkingLevel !== 'off' && (
+                    <span style={{
+                      fontSize: '10px',
+                      fontWeight: 750,
+                      color: getThinkingAccentColor(thinkingLevel),
+                      paddingLeft: '2px'
+                    }}>
+                      {formatThinkingBadge(thinkingLevel)}
+                    </span>
+                  )}
                   <ChevronDown size={11} style={{ transform: modelMenuOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s ease', opacity: 0.7 }} />
                 </button>
 
-              {/* Claude Desktop Floating Popover */}
+              {/* Floating Popover with Cascading Thinking Level Submenu */}
               {modelMenuOpen && (
                 <div
                   style={{
                     position: 'absolute',
                     bottom: 'calc(100% + 8px)',
                     left: 0,
-                    width: '290px',
-                    maxHeight: '360px',
-                    overflowY: 'auto',
-                    background: 'var(--bg-card)',
+                    width: '295px',
+                    background: 'var(--bg-popover, var(--bg-elevated, #111726))',
                     border: '1px solid var(--border-medium)',
-                    borderRadius: '14px',
-                    boxShadow: 'var(--shadow-lg, 0 12px 30px -5px rgba(0,0,0,0.45))',
+                    borderRadius: '15px',
+                    boxShadow: 'var(--shadow-lg, 0 12px 30px -5px rgba(0,0,0,0.55))',
                     padding: '6px',
-                    zIndex: 200,
-                    backdropFilter: 'blur(16px)'
+                    zIndex: 250
                   }}
-                  className="thin-scroll"
                 >
+                  <div style={{ maxHeight: '290px', overflowY: 'auto' }} className="thin-scroll">
                   <div style={{
                     padding: '6px 8px 4px 8px',
                     fontSize: '10px',
@@ -1012,6 +1024,18 @@ export default function ChatPromptBar({
                       </div>
                     );
                   })}
+                  </div>
+
+                  {thinkingConfig?.enabled !== false && currentModel.supportsThinkingLevels !== false && (
+                    <ThinkingLevelSubmenu
+                      thinkingLevel={thinkingLevel}
+                      onSelectThinkingLevel={onSelectThinkingLevel}
+                      thinkingConfig={thinkingConfig}
+                      flyoutDirection="up"
+                      compact
+                      onAfterSelect={() => setModelMenuOpen(false)}
+                    />
+                  )}
                 </div>
               )}
             </div>
@@ -1062,17 +1086,17 @@ export default function ChatPromptBar({
                 borderRadius: '99px',
                 background: reasoningEnabled ? 'rgba(168, 85, 247, 0.15)' : 'var(--bg-input)',
                 border: `1px solid ${reasoningEnabled ? 'rgba(168, 85, 247, 0.4)' : 'transparent'}`,
-                color: reasoningEnabled ? 'var(--accent-secondary, #9333ea)' : 'var(--text-muted)',
+                color: (thinkingLevel ? thinkingLevel !== 'off' : reasoningEnabled) ? (theme === 'light' ? '#7e22ce' : '#c084fc') : 'var(--text-muted)',
                 fontSize: '11px',
                 fontWeight: 650,
                 cursor: 'pointer',
                 transition: 'all 0.15s ease'
               }}
-              title={reasoningEnabled ? 'Deep Reasoning Effort: High (Thinking Mode Active)' : 'Deep Reasoning Effort: Off'}
+              title={`Thinking Depth: ${formatThinkingBadge(thinkingLevel || (reasoningEnabled ? 'high' : 'off'))} (Click to toggle)`}
             >
               <Brain size={11} />
-              <span>Deep Think: {reasoningEnabled ? 'High' : 'Off'}</span>
-              {reasoningEnabled && (
+              <span>Deep Think: {formatThinkingBadge(thinkingLevel || (reasoningEnabled ? 'high' : 'off'))}</span>
+              {(thinkingLevel ? thinkingLevel !== 'off' : reasoningEnabled) && (
                 <span style={{ width: '5px', height: '5px', borderRadius: '50%', background: '#9333ea', boxShadow: '0 0 5px #9333ea' }} />
               )}
             </button>

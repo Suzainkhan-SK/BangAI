@@ -52,6 +52,99 @@ export const VERIFIED_FREEMODEL_MODELS = [
   'deepseek-v4.1-flash-1017'
 ];
 
+export const VALID_THINKING_LEVELS = ['off', 'low', 'medium', 'high'];
+
+export const DEFAULT_THINKING_PRESETS = {
+  low: {
+    label: 'Low',
+    desc: 'Fast and efficient',
+    reasoningEffort: 'low',
+    budgetTokens: 1024,
+    maxTokens: 4096,
+    temperature: 0.6
+  },
+  medium: {
+    label: 'Medium',
+    desc: 'Balanced depth',
+    reasoningEffort: 'medium',
+    budgetTokens: 3072,
+    maxTokens: 8192,
+    temperature: 0.45
+  },
+  high: {
+    label: 'High',
+    desc: 'Extra thorough',
+    reasoningEffort: 'high',
+    budgetTokens: 8192,
+    maxTokens: 16384,
+    temperature: 0.3
+  }
+};
+
+export function normalizeThinkingLevel(raw, fallback = 'medium') {
+  const s = String(raw ?? '').trim().toLowerCase();
+  return VALID_THINKING_LEVELS.includes(s) ? s : fallback;
+}
+
+export function resolveThinkingProfile(config, modelConfig = null, { requestedThinkingLevel = null, legacyReasoning = false } = {}) {
+  const rs = config?.routingSettings || {};
+  const featureEnabled = rs.enableThinkingLevels !== false;
+  const presetsRaw = rs.thinkingPresets || {};
+
+  let level = 'off';
+  if (featureEnabled && modelConfig?.supportsThinkingLevels !== false) {
+    if (requestedThinkingLevel && VALID_THINKING_LEVELS.includes(String(requestedThinkingLevel).trim().toLowerCase())) {
+      level = normalizeThinkingLevel(requestedThinkingLevel);
+    } else if (legacyReasoning === true) {
+      level = 'high';
+    } else {
+      const mDef = String(modelConfig?.defaultThinkingLevel || 'inherit').trim().toLowerCase();
+      if (VALID_THINKING_LEVELS.includes(mDef)) {
+        level = mDef;
+      } else {
+        level = normalizeThinkingLevel(rs.defaultThinkingLevel, 'medium');
+      }
+    }
+  } else {
+    level = legacyReasoning ? 'high' : 'off';
+  }
+
+  if (level === 'off') {
+    const baseMax = Number(modelConfig?.maxTokens || rs.maxTokens || 4096);
+    const baseTemp = modelConfig?.temperature ?? rs.temperature ?? 0.7;
+    return {
+      level: 'off',
+      enabled: false,
+      reasoningEffort: null,
+      budgetTokens: 0,
+      maxTokens: Math.min(Math.max(baseMax, 1024), 16384),
+      temperature: baseTemp
+    };
+  }
+
+  const defPreset = DEFAULT_THINKING_PRESETS[level] || DEFAULT_THINKING_PRESETS.medium;
+  const customPreset = presetsRaw[level] || {};
+  const presetMax = Number(customPreset.maxTokens ?? defPreset.maxTokens);
+  const modelMax = Number(modelConfig?.maxTokens || rs.maxTokens || 4096);
+  const resolvedMaxTokens = Math.min(Math.max(presetMax, modelMax, 2048), 32000);
+  const resolvedBudget = Math.min(Math.max(Number(customPreset.budgetTokens ?? defPreset.budgetTokens), 512), 24000);
+  const resolvedEffort = ['low', 'medium', 'high'].includes(String(customPreset.reasoningEffort || '').toLowerCase())
+    ? String(customPreset.reasoningEffort).toLowerCase()
+    : defPreset.reasoningEffort;
+  const resolvedTemp = Number.isFinite(Number(customPreset.temperature))
+    ? Number(customPreset.temperature)
+    : defPreset.temperature;
+
+  return {
+    level,
+    enabled: true,
+    reasoningEffort: resolvedEffort,
+    budgetTokens: resolvedBudget,
+    maxTokens: resolvedMaxTokens,
+    temperature: resolvedTemp
+  };
+}
+
 export const DEFAULT_CHAT_SYSTEM_PROMPT = `You are Bang AI — an elite frontier AI assistant and creative co-producer built natively into Bang AI Studio.
 
 ## IDENTITY & WHITE-LABEL RULE
@@ -82,8 +175,8 @@ export const DEFAULT_FOLLOWUP_INSTRUCTION = `At the very end of helpful conversa
 export function createDefaultChatConfig() {
   return {
     _id: CHAT_CONFIG_DOC_ID,
-    version: 4,
-    seedMigrationVersion: 4,
+    version: 5,
+    seedMigrationVersion: 5,
     routingSettings: {
       providerRotationMode: 'priority_failover', // 'priority_failover' | 'primary_secondary' | 'round_robin_providers' | 'fastest_latency'
       primaryProviderId: 'xkiro',
@@ -94,6 +187,9 @@ export function createDefaultChatConfig() {
       defaultTimeoutMs: 18000,
       temperature: 0.7,
       maxTokens: 4096,
+      enableThinkingLevels: true,
+      defaultThinkingLevel: 'medium',
+      thinkingPresets: JSON.parse(JSON.stringify(DEFAULT_THINKING_PRESETS)),
       redactVendorBrands: true,
       followUpSuggestionsEnabled: true,
       memoryEnabled: true,
@@ -237,6 +333,8 @@ export function createDefaultChatConfig() {
         supportsVision: true,
         supportsReasoning: true,
         supportsSearch: true,
+        supportsThinkingLevels: true,
+        defaultThinkingLevel: 'medium',
         primary: { providerId: 'freemodel', modelId: 'claude-haiku-5.5' },
         fallbackChain: [
           { providerId: 'freemodel', modelId: 'deepseek-v4.1-flash-1017' },
@@ -262,6 +360,8 @@ export function createDefaultChatConfig() {
         supportsVision: true,
         supportsReasoning: true,
         supportsSearch: false,
+        supportsThinkingLevels: true,
+        defaultThinkingLevel: 'high',
         primary: { providerId: 'freemodel', modelId: 'gpt-6.2-astra' },
         fallbackChain: [
           { providerId: 'bansos', modelId: 'gpt-6.2-astra' },
@@ -287,6 +387,8 @@ export function createDefaultChatConfig() {
         supportsVision: true,
         supportsReasoning: true,
         supportsSearch: false,
+        supportsThinkingLevels: true,
+        defaultThinkingLevel: 'medium',
         primary: { providerId: 'freemodel', modelId: 'deepseek-v4.1-flash-1017' },
         fallbackChain: [
           { providerId: 'freemodel', modelId: 'claude-haiku-5.5' },
@@ -311,6 +413,8 @@ export function createDefaultChatConfig() {
         supportsVision: true,
         supportsReasoning: true,
         supportsSearch: false,
+        supportsThinkingLevels: true,
+        defaultThinkingLevel: 'high',
         primary: { providerId: 'freemodel', modelId: 'gpt-6.2-astra' },
         fallbackChain: [
           { providerId: 'freemodel', modelId: 'grok-4.7' },
@@ -335,6 +439,8 @@ export function createDefaultChatConfig() {
         supportsVision: false,
         supportsReasoning: false,
         supportsSearch: true,
+        supportsThinkingLevels: true,
+        defaultThinkingLevel: 'low',
         primary: { providerId: 'xkiro', modelId: 'qwen/qwen3.8-max:free' },
         fallbackChain: [
           { providerId: 'xkiro', modelId: 'qwen/qwen3.8-max-preview:free' },
@@ -358,6 +464,8 @@ export function createDefaultChatConfig() {
         supportsVision: true,
         supportsReasoning: false,
         supportsSearch: false,
+        supportsThinkingLevels: true,
+        defaultThinkingLevel: 'low',
         primary: { providerId: 'freemodel', modelId: 'claude-haiku-5.5' },
         fallbackChain: [
           { providerId: 'freemodel', modelId: 'deepseek-v4.1-flash-1017' },
@@ -381,6 +489,8 @@ export function createDefaultChatConfig() {
         supportsVision: true,
         supportsReasoning: true,
         supportsSearch: false,
+        supportsThinkingLevels: true,
+        defaultThinkingLevel: 'high',
         primary: { providerId: 'freemodel', modelId: 'claude-haiku-5.5' },
         fallbackChain: [
           { providerId: 'freemodel', modelId: 'gpt-6.2-astra' },
@@ -405,6 +515,8 @@ export function createDefaultChatConfig() {
         supportsVision: true,
         supportsReasoning: false,
         supportsSearch: false,
+        supportsThinkingLevels: true,
+        defaultThinkingLevel: 'medium',
         primary: { providerId: 'freemodel', modelId: 'gpt-6.2-astra' },
         fallbackChain: [
           { providerId: 'freemodel', modelId: 'claude-haiku-5.5' },
@@ -511,6 +623,8 @@ function normalizeModelRecord(raw, fallbackDef = null) {
     supportsVision: raw?.supportsVision !== undefined ? Boolean(raw.supportsVision) : Boolean(fallbackDef?.supportsVision),
     supportsReasoning: raw?.supportsReasoning !== undefined ? Boolean(raw.supportsReasoning) : Boolean(fallbackDef?.supportsReasoning),
     supportsSearch: raw?.supportsSearch !== undefined ? Boolean(raw.supportsSearch) : Boolean(fallbackDef?.supportsSearch),
+    supportsThinkingLevels: raw?.supportsThinkingLevels !== undefined ? Boolean(raw.supportsThinkingLevels) : (fallbackDef?.supportsThinkingLevels !== false),
+    defaultThinkingLevel: String(raw?.defaultThinkingLevel || fallbackDef?.defaultThinkingLevel || 'inherit').trim().toLowerCase(),
     primary: (raw?.primary && raw.primary.providerId && raw.primary.modelId)
       ? { providerId: String(raw.primary.providerId).trim(), modelId: String(raw.primary.modelId).trim() }
       : (fallbackDef?.primary || { providerId: 'xkiro', modelId: 'qwen/qwen3.8-max:free' }),
@@ -564,8 +678,8 @@ export async function loadChatConfiguration(db = null, { forceFresh = false } = 
       .filter(Boolean);
 
     let needsMigrationPersist = false;
-    if (Number(existing.seedMigrationVersion || 0) < 4) {
-      // Auto-merge newly introduced seed providers (e.g. freemodel) without overwriting admin keys
+    if (Number(existing.seedMigrationVersion || 0) < 5) {
+      // Auto-merge newly introduced seed providers & thinking defaults
       const existingIds = new Set(providers.map(p => p.id));
       for (const sp of seed.providers) {
         if (!existingIds.has(sp.id)) {
@@ -573,7 +687,6 @@ export async function loadChatConfiguration(db = null, { forceFresh = false } = 
           needsMigrationPersist = true;
         }
       }
-      // Upgrade seed model routing chains on migration v4 to activate FreeModel fast/free models
       const existingModelMap = new Map(models.map(m => [m.key, m]));
       for (const sm of seed.models) {
         const em = existingModelMap.get(sm.key);
@@ -581,24 +694,37 @@ export async function loadChatConfiguration(db = null, { forceFresh = false } = 
           models.push(sm);
           needsMigrationPersist = true;
         } else {
-          em.primary = sm.primary;
-          em.fallbackChain = sm.fallbackChain;
-          em.supportsVision = sm.supportsVision;
-          em.supportsReasoning = sm.supportsReasoning;
+          if (Number(existing.seedMigrationVersion || 0) < 4) {
+            em.primary = sm.primary;
+            em.fallbackChain = sm.fallbackChain;
+            em.supportsVision = sm.supportsVision;
+            em.supportsReasoning = sm.supportsReasoning;
+          }
+          if (em.supportsThinkingLevels === undefined) em.supportsThinkingLevels = sm.supportsThinkingLevels !== false;
+          if (!em.defaultThinkingLevel || em.defaultThinkingLevel === 'inherit') {
+            em.defaultThinkingLevel = sm.defaultThinkingLevel || 'inherit';
+          }
           needsMigrationPersist = true;
         }
       }
     }
 
+    const mergedRoutingSettings = {
+      ...seed.routingSettings,
+      ...(existing.routingSettings || {}),
+      thinkingPresets: {
+        low: { ...DEFAULT_THINKING_PRESETS.low, ...(existing.routingSettings?.thinkingPresets?.low || {}) },
+        medium: { ...DEFAULT_THINKING_PRESETS.medium, ...(existing.routingSettings?.thinkingPresets?.medium || {}) },
+        high: { ...DEFAULT_THINKING_PRESETS.high, ...(existing.routingSettings?.thinkingPresets?.high || {}) }
+      }
+    };
+
     finalDoc = {
       ...seed,
       ...existing,
-      version: Math.max(4, Number(existing.version || 4)),
-      seedMigrationVersion: Math.max(4, Number(existing.seedMigrationVersion || 0)),
-      routingSettings: {
-        ...seed.routingSettings,
-        ...(existing.routingSettings || {})
-      },
+      version: Math.max(5, Number(existing.version || 5)),
+      seedMigrationVersion: Math.max(5, Number(existing.seedMigrationVersion || 0)),
+      routingSettings: mergedRoutingSettings,
       providers,
       models
     };
@@ -607,7 +733,15 @@ export async function loadChatConfiguration(db = null, { forceFresh = false } = 
       try {
         await resolvedDb.collection('system_config').updateOne(
           { _id: CHAT_CONFIG_DOC_ID },
-          { $set: { version: finalDoc.version, seedMigrationVersion: 4, providers: finalDoc.providers, models: finalDoc.models } }
+          {
+            $set: {
+              version: finalDoc.version,
+              seedMigrationVersion: 5,
+              routingSettings: finalDoc.routingSettings,
+              providers: finalDoc.providers,
+              models: finalDoc.models
+            }
+          }
         );
       } catch (e) {}
     }
@@ -759,8 +893,25 @@ export function buildPublicModelsCatalog(config) {
     maxTokens: m.maxTokens || 4096,
     supportsVision: Boolean(m.supportsVision),
     supportsReasoning: Boolean(m.supportsReasoning),
-    supportsSearch: Boolean(m.supportsSearch)
+    supportsSearch: Boolean(m.supportsSearch),
+    supportsThinkingLevels: m.supportsThinkingLevels !== false,
+    defaultThinkingLevel: String(m.defaultThinkingLevel || 'inherit')
   }));
+}
+
+export function buildPublicThinkingConfig(config) {
+  const rs = config?.routingSettings || {};
+  const presets = rs.thinkingPresets || {};
+  return {
+    enabled: rs.enableThinkingLevels !== false,
+    defaultLevel: normalizeThinkingLevel(rs.defaultThinkingLevel, 'medium'),
+    levels: ['low', 'medium', 'high'].map(k => ({
+      key: k,
+      label: presets[k]?.label || DEFAULT_THINKING_PRESETS[k].label,
+      desc: presets[k]?.desc || DEFAULT_THINKING_PRESETS[k].desc,
+      maxTokens: Number(presets[k]?.maxTokens || DEFAULT_THINKING_PRESETS[k].maxTokens)
+    }))
+  };
 }
 
 /**
@@ -1151,7 +1302,8 @@ export function buildExecutionCandidates(config, {
   message = '',
   images = [],
   webSearch = false,
-  reasoning = false
+  reasoning = false,
+  thinkingLevel = null
 } = {}) {
   const models = config?.models || [];
   const providers = (config?.providers || []).filter(p => p.enabled !== false && p.apiKeys?.some(k => k.enabled !== false));
@@ -1320,9 +1472,18 @@ export function buildExecutionCandidates(config, {
     };
   });
 
+  const thinkingProfile = resolveThinkingProfile(config, modelDef, {
+    requestedThinkingLevel: thinkingLevel,
+    legacyReasoning: Boolean(reasoning)
+  });
+
   return {
-    routingMeta,
+    routingMeta: {
+      ...routingMeta,
+      thinkingLevel: thinkingProfile.level
+    },
     modelConfig: modelDef || null,
+    thinkingProfile,
     candidates: finalCandidates
   };
 }
@@ -1385,6 +1546,7 @@ export async function executeChatTurnSync(db, {
   images = [],
   webSearch = false,
   reasoning = false,
+  thinkingLevel = null,
   temperature = null,
   maxTokens = null,
   overrideSystemPrompt = null,
@@ -1397,12 +1559,13 @@ export async function executeChatTurnSync(db, {
 } = {}) {
   const resolvedDb = db || await getDb().catch(() => null);
   const config = await loadChatConfiguration(resolvedDb);
-  const { routingMeta, modelConfig, candidates } = buildExecutionCandidates(config, {
+  const { routingMeta, modelConfig, thinkingProfile, candidates } = buildExecutionCandidates(config, {
     requestedModelKey,
     message: userMessage,
     images,
     webSearch,
-    reasoning
+    reasoning,
+    thinkingLevel
   });
 
   const systemPrompt = overrideSystemPrompt || buildEffectiveSystemPrompt(config, userMemoryDoc, { includeFollowups: !overrideSystemPrompt });
@@ -1420,8 +1583,8 @@ export async function executeChatTurnSync(db, {
   }
 
   const rs = config.routingSettings || {};
-  const finalTemp = temperature ?? modelConfig?.temperature ?? rs.temperature ?? (reasoning ? 0.35 : 0.7);
-  const finalMaxTokens = Math.min(Number(maxTokens || modelConfig?.maxTokens || rs.maxTokens || 3500), 6000);
+  const finalTemp = temperature ?? thinkingProfile?.temperature ?? modelConfig?.temperature ?? rs.temperature ?? (reasoning ? 0.35 : 0.7);
+  const finalMaxTokens = Math.min(Number(maxTokens || thinkingProfile?.maxTokens || modelConfig?.maxTokens || rs.maxTokens || 4096), 32000);
   const overallDeadline = Date.now() + totalBudgetMs;
 
   // In fastModeOnly (e.g. Lambda strict 10s gateway ceiling), try fast providers first
@@ -1444,14 +1607,16 @@ export async function executeChatTurnSync(db, {
       const payload = {
         model: cand.modelId,
         messages: [{ role: 'system', content: systemPrompt }, ...normalizedMessages],
-        max_tokens: (isFreeModelCand || reasoning) ? Math.max(2048, finalMaxTokens) : finalMaxTokens,
+        max_tokens: (isFreeModelCand || thinkingProfile?.enabled) ? Math.max(2048, finalMaxTokens) : finalMaxTokens,
         temperature: finalTemp,
         stream: false
       };
 
-      if (reasoning) {
-        payload.reasoning_effort = 'high';
-        payload.thinking = { type: 'enabled', budget_tokens: 2048 };
+      if (thinkingProfile?.enabled) {
+        payload.reasoning_effort = thinkingProfile.reasoningEffort || 'medium';
+        if (cand.providerId === 'xkiro' || cand.dialect === 'anthropic') {
+          payload.thinking = { type: 'enabled', budget_tokens: thinkingProfile.budgetTokens || 2048 };
+        }
       }
       if (webSearch && cand.providerId === 'xkiro') {
         payload.web_search = { enable: true, count: 5 };
@@ -1533,6 +1698,7 @@ export async function executeChatTurnSync(db, {
           userEmail: userEmail || null,
           requestedTier: requestedModelKey,
           tierName: routingMeta.name,
+          thinkingLevel: thinkingProfile?.level || 'off',
           providerId: cand.providerId,
           providerName: cand.providerName,
           upstreamModelId: cand.modelId,
@@ -1841,6 +2007,7 @@ export async function recordChatLog(db, entry = {}) {
       sessionId: String(entry.sessionId || ''),
       requestedTier: String(entry.requestedTier || 'bang-ai-auto'),
       tierName: String(entry.tierName || entry.requestedTier || 'Bang AI 5.0'),
+      thinkingLevel: entry.thinkingLevel ? String(entry.thinkingLevel) : '',
       providerId: String(entry.providerId || 'unknown'),
       providerName: String(entry.providerName || entry.providerId || 'Unknown'),
       upstreamModelId: String(entry.upstreamModelId || 'unknown'),

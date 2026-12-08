@@ -21,6 +21,7 @@ import { callXkiroChat, XKIRO_DEFAULT_MODEL } from './lib/xkiro-client.js';
 import {
   loadChatConfiguration,
   buildPublicModelsCatalog,
+  buildPublicThinkingConfig,
   buildExecutionCandidates,
   buildEffectiveSystemPrompt,
   classifyAutoPrompt,
@@ -179,6 +180,7 @@ export const handler = async (event, context) => {
         body: JSON.stringify({
           success: true,
           models: buildPublicModelsCatalog(config),
+          thinkingConfig: buildPublicThinkingConfig(config),
           memoryEnabled: config?.routingSettings?.memoryEnabled !== false
         })
       };
@@ -541,20 +543,24 @@ export const handler = async (event, context) => {
           loadChatConfiguration(db),
           loadUserChatMemory(db, { userId: uid, userEmail: emailLower })
         ]);
-        const { routingMeta, modelConfig, candidates } = buildExecutionCandidates(config, {
+        const { routingMeta, modelConfig, thinkingProfile, candidates } = buildExecutionCandidates(config, {
           requestedModelKey: payload.modelKey || 'bang-ai-auto',
           message: payload.message || '',
           images: payload.images || [],
           webSearch: Boolean(payload.webSearch),
-          reasoning: Boolean(payload.reasoning)
+          reasoning: Boolean(payload.reasoning),
+          thinkingLevel: payload.thinkingLevel || null
         });
         const systemPrompt = buildEffectiveSystemPrompt(config, memDoc, { includeFollowups: true });
         const rs = config.routingSettings || {};
         runtimePlan = {
           routingMeta,
           systemPrompt,
-          maxTokens: Math.min(Number(modelConfig?.maxTokens || rs.maxTokens || 4096), 6000),
-          temperature: modelConfig?.temperature ?? rs.temperature ?? (payload.reasoning ? 0.35 : 0.7),
+          thinkingLevel: thinkingProfile.level,
+          reasoningEffort: thinkingProfile.reasoningEffort,
+          thinkingBudgetTokens: thinkingProfile.budgetTokens,
+          maxTokens: Math.min(Number(thinkingProfile?.maxTokens || modelConfig?.maxTokens || rs.maxTokens || 4096), 32000),
+          temperature: thinkingProfile?.temperature ?? modelConfig?.temperature ?? rs.temperature ?? (payload.reasoning ? 0.35 : 0.7),
           redactVendorBrands: rs.redactVendorBrands !== false,
           memoryFactsCount: Array.isArray(memDoc?.facts) ? memDoc.facts.length : 0,
           candidates
@@ -610,6 +616,7 @@ export const handler = async (event, context) => {
         sessionId: payload.sessionId || payload.threadId || '',
         requestedTier: payload.routing?.requestedKey || payload.modelKey || 'bang-ai-auto',
         tierName: payload.routing?.name || payload.modelKey || 'Bang AI 5.0',
+        thinkingLevel: payload.routing?.thinkingLevel || payload.thinkingLevel || '',
         providerId: logMeta.providerId || 'edge',
         providerName: logMeta.providerName || logMeta.providerId || 'Edge Gateway',
         upstreamModelId: logMeta.upstreamModelId || 'auto',
@@ -1250,6 +1257,7 @@ CRITICAL RULES:
         images: incomingImages,
         webSearch: requestWebSearch,
         reasoning: requestReasoning,
+        thinkingLevel: payload?.thinkingLevel || null,
         userMemoryDoc,
         totalBudgetMs: 9200,
         fastModeOnly: true,

@@ -1,6 +1,42 @@
 // Shared Bang AI Chat Catalog, SSE Stream Engine & Followup Extractor
 // Used identically by Standalone ChatPage (#/chat) and Dashboard Chat Mode (#/dashboard)
 
+export const DEFAULT_THINKING_LEVELS = [
+  { key: 'low', label: 'Low', desc: 'Fast and efficient' },
+  { key: 'medium', label: 'Medium', desc: 'Balanced depth' },
+  { key: 'high', label: 'High', desc: 'Extra thorough' }
+];
+
+export const DEFAULT_THINKING_CONFIG = {
+  enabled: true,
+  defaultLevel: 'medium',
+  levels: DEFAULT_THINKING_LEVELS
+};
+
+export function normalizeClientThinkingLevel(raw, fallback = 'medium') {
+  const v = String(raw ?? '').trim().toLowerCase();
+  return ['off', 'low', 'medium', 'high'].includes(v) ? v : fallback;
+}
+
+export function getStoredThinkingLevel(fallback = 'medium') {
+  try {
+    const saved = localStorage.getItem('bangai_thinking_level');
+    return saved ? normalizeClientThinkingLevel(saved, fallback) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveStoredThinkingLevel(level) {
+  try {
+    const norm = normalizeClientThinkingLevel(level, 'medium');
+    localStorage.setItem('bangai_thinking_level', norm);
+    return norm;
+  } catch {
+    return normalizeClientThinkingLevel(level, 'medium');
+  }
+}
+
 export const DEFAULT_BANG_AI_MODELS = [
   {
     key: 'bang-ai-auto',
@@ -11,7 +47,9 @@ export const DEFAULT_BANG_AI_MODELS = [
     badgeColor: 'linear-gradient(135deg, #10b981, #06b6d4)',
     desc: 'Smart router picks the fastest or deepest engine dynamically per prompt.',
     tier: 'free',
-    maxTokens: 4096
+    maxTokens: 4096,
+    supportsThinkingLevels: true,
+    defaultThinkingLevel: 'medium'
   },
   {
     key: 'bang-ai-apex',
@@ -22,7 +60,9 @@ export const DEFAULT_BANG_AI_MODELS = [
     badgeColor: 'linear-gradient(135deg, #f97316, #ec4899)',
     desc: 'Frontier flagship for complex architecture, long-form strategy, and maximum depth.',
     tier: 'pro',
-    maxTokens: 6000
+    maxTokens: 6000,
+    supportsThinkingLevels: true,
+    defaultThinkingLevel: 'high'
   },
   {
     key: 'bang-ai-ultra',
@@ -33,7 +73,9 @@ export const DEFAULT_BANG_AI_MODELS = [
     badgeColor: 'linear-gradient(135deg, #6366f1, #8b5cf6)',
     desc: 'High-speed flagship with 1M context, rich writing, and coding mastery.',
     tier: 'free',
-    maxTokens: 4096
+    maxTokens: 4096,
+    supportsThinkingLevels: true,
+    defaultThinkingLevel: 'medium'
   },
   {
     key: 'bang-ai-thinking',
@@ -44,7 +86,9 @@ export const DEFAULT_BANG_AI_MODELS = [
     badgeColor: 'linear-gradient(135deg, #a855f7, #ec4899)',
     desc: 'Deliberate step-by-step reasoning engine for math, logic proofs & deep audits.',
     tier: 'pro',
-    maxTokens: 4096
+    maxTokens: 4096,
+    supportsThinkingLevels: true,
+    defaultThinkingLevel: 'high'
   },
   {
     key: 'bang-ai-search',
@@ -55,7 +99,9 @@ export const DEFAULT_BANG_AI_MODELS = [
     badgeColor: 'linear-gradient(135deg, #0284c7, #38bdf8)',
     desc: 'Real-time live web browsing, breaking news & viral trend analysis.',
     tier: 'free',
-    maxTokens: 3500
+    maxTokens: 3500,
+    supportsThinkingLevels: true,
+    defaultThinkingLevel: 'low'
   },
   {
     key: 'bang-ai-flash',
@@ -66,7 +112,9 @@ export const DEFAULT_BANG_AI_MODELS = [
     badgeColor: 'linear-gradient(135deg, #f59e0b, #ef4444)',
     desc: 'Sub-second generation for instant hooks, brainstorming & rapid drafts.',
     tier: 'free',
-    maxTokens: 2048
+    maxTokens: 2048,
+    supportsThinkingLevels: true,
+    defaultThinkingLevel: 'low'
   },
   {
     key: 'bang-ai-coder',
@@ -77,7 +125,9 @@ export const DEFAULT_BANG_AI_MODELS = [
     badgeColor: 'linear-gradient(135deg, #059669, #10b981)',
     desc: 'Complete apps, interactive websites, n8n workflows & clean code.',
     tier: 'pro',
-    maxTokens: 6000
+    maxTokens: 6000,
+    supportsThinkingLevels: true,
+    defaultThinkingLevel: 'high'
   },
   {
     key: 'bang-ai-vision',
@@ -88,16 +138,19 @@ export const DEFAULT_BANG_AI_MODELS = [
     badgeColor: 'linear-gradient(135deg, #3b82f6, #6366f1)',
     desc: 'Analyze images, screenshots, thumbnails & visual compositions.',
     tier: 'pro',
-    maxTokens: 2048
+    maxTokens: 2048,
+    supportsThinkingLevels: true,
+    defaultThinkingLevel: 'medium'
   }
 ];
 
 let cachedPublicModels = null;
+let cachedPublicThinkingConfig = null;
 let cachedPublicModelsAt = 0;
 
-export async function fetchPublicChatModels() {
-  if (cachedPublicModels && Date.now() - cachedPublicModelsAt < 30000) {
-    return cachedPublicModels;
+export async function fetchPublicChatConfig() {
+  if (cachedPublicModels && cachedPublicThinkingConfig && Date.now() - cachedPublicModelsAt < 30000) {
+    return { models: cachedPublicModels, thinkingConfig: cachedPublicThinkingConfig };
   }
   try {
     const res = await fetch('/.netlify/functions/chat?action=models');
@@ -105,12 +158,18 @@ export async function fetchPublicChatModels() {
       const data = await res.json();
       if (data.success && Array.isArray(data.models) && data.models.length > 0) {
         cachedPublicModels = data.models;
+        cachedPublicThinkingConfig = data.thinkingConfig || DEFAULT_THINKING_CONFIG;
         cachedPublicModelsAt = Date.now();
-        return cachedPublicModels;
+        return { models: cachedPublicModels, thinkingConfig: cachedPublicThinkingConfig };
       }
     }
   } catch (e) {}
-  return DEFAULT_BANG_AI_MODELS;
+  return { models: DEFAULT_BANG_AI_MODELS, thinkingConfig: DEFAULT_THINKING_CONFIG };
+}
+
+export async function fetchPublicChatModels() {
+  const cfg = await fetchPublicChatConfig();
+  return cfg.models || DEFAULT_BANG_AI_MODELS;
 }
 
 export function stripFollowupFooter(text = '') {

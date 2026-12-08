@@ -153,6 +153,7 @@ export default async function handler(request, context) {
     images = [],
     webSearch = false,
     reasoning = false,
+    thinkingLevel = null,
     fiesta = false,
     fiestaModelsCount = 1,
     turnId = null,
@@ -192,7 +193,8 @@ export default async function handler(request, context) {
         message: cleanMessage,
         images,
         webSearch: Boolean(webSearch),
-        reasoning: Boolean(reasoning),
+        reasoning: Boolean(reasoning) || (thinkingLevel && thinkingLevel !== 'off'),
+        thinkingLevel: thinkingLevel || null,
         fiesta: Boolean(fiesta),
         fiestaModelsCount: Number(fiestaModelsCount || 1),
         autoRouted: !modelKey || modelKey === 'bang-ai-auto' || modelKey === 'auto',
@@ -225,12 +227,16 @@ export default async function handler(request, context) {
   }
 
   const systemPrompt = runtimePlan?.systemPrompt || 'You are Bang AI — an elite frontier AI creative co-producer in Bang AI Studio.';
-  const routingMeta = runtimePlan?.routingMeta || { isAuto: true, key: modelKey, name: 'Bang AI 5.0', reason: 'Smart routing' };
+  const routingMeta = runtimePlan?.routingMeta || { isAuto: true, key: modelKey, name: 'Bang AI 5.0', reason: 'Smart routing', thinkingLevel: thinkingLevel || 'medium' };
   const candidates = (Array.isArray(runtimePlan?.candidates) && runtimePlan.candidates.length > 0)
     ? runtimePlan.candidates
     : DEFAULT_FALLBACK_CANDIDATES;
-  const maxTokens = Number(runtimePlan?.maxTokens || 4096);
-  const temperature = runtimePlan?.temperature ?? (reasoning ? 0.35 : 0.7);
+  const effectiveThinkingLevel = runtimePlan?.thinkingLevel || (thinkingLevel || (reasoning ? 'high' : 'off'));
+  const thinkingEnabled = effectiveThinkingLevel !== 'off';
+  const reasoningEffort = runtimePlan?.reasoningEffort || (['low', 'medium', 'high'].includes(effectiveThinkingLevel) ? effectiveThinkingLevel : 'medium');
+  const thinkingBudgetTokens = Number(runtimePlan?.thinkingBudgetTokens || (reasoningEffort === 'high' ? 8192 : reasoningEffort === 'medium' ? 3072 : 1024));
+  const maxTokens = Number(runtimePlan?.maxTokens || (reasoningEffort === 'high' ? 16384 : reasoningEffort === 'medium' ? 8192 : 4096));
+  const temperature = runtimePlan?.temperature ?? (thinkingEnabled ? 0.35 : 0.7);
   const redactBrands = runtimePlan?.redactVendorBrands !== false;
   const memoryFactsCount = Number(runtimePlan?.memoryFactsCount || 0);
 
@@ -329,14 +335,16 @@ export default async function handler(request, context) {
             const payload = {
               model: cand.modelId,
               messages: [{ role: 'system', content: systemPrompt }, ...conversationHistory],
-              max_tokens: (isFreeModelCand || reasoning) ? Math.max(2048, maxTokens) : maxTokens,
+              max_tokens: (isFreeModelCand || thinkingEnabled) ? Math.max(2048, maxTokens) : maxTokens,
               temperature,
               stream: cand.streamSupported !== false
             };
 
-            if (reasoning) {
-              payload.reasoning_effort = 'high';
-              payload.thinking = { type: 'enabled', budget_tokens: 2048 };
+            if (thinkingEnabled) {
+              payload.reasoning_effort = reasoningEffort;
+              if (cand.providerId === 'xkiro' || cand.dialect === 'anthropic') {
+                payload.thinking = { type: 'enabled', budget_tokens: thinkingBudgetTokens };
+              }
             }
             if (webSearch && cand.providerId === 'xkiro') {
               payload.web_search = { enable: true, count: 5 };

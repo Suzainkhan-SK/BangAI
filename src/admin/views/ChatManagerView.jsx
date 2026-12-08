@@ -33,7 +33,7 @@ import { adminService } from '../adminService';
 const TABS = [
   { id: 'providers', label: 'Providers & API Keys', icon: Server },
   { id: 'models', label: 'Models & Hidden Fallback', icon: Layers },
-  { id: 'routing', label: 'Rotation, Persona & Memory', icon: Sliders },
+  { id: 'routing', label: 'Rotation, Thinking & Memory', icon: Sliders },
   { id: 'logs', label: 'Live Chat Logs', icon: Activity },
   { id: 'memories', label: 'User Memory Inspector', icon: Brain },
   { id: 'playground', label: 'Live AI Playground', icon: Play }
@@ -1394,6 +1394,7 @@ export default function ChatManagerView() {
                     <input
                       type="number"
                       className="admin-input"
+                      max={32000}
                       value={m.maxTokens || 4096}
                       onChange={e => updateTierModel(m.key, item => ({ ...item, maxTokens: Number(e.target.value) }))}
                     />
@@ -1409,6 +1410,32 @@ export default function ChatManagerView() {
                       value={m.temperature ?? 0.7}
                       onChange={e => updateTierModel(m.key, item => ({ ...item, temperature: Number(e.target.value) }))}
                     />
+                  </div>
+                </div>
+
+                <div className="admin-grid admin-grid-2" style={{ gap: '12px', marginBottom: '14px', padding: '10px 12px', borderRadius: '10px', background: 'rgba(139, 92, 246, 0.06)', border: '1px solid rgba(139, 92, 246, 0.2)' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12.5px', fontWeight: 700, cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={m.supportsThinkingLevels !== false}
+                      onChange={e => updateTierModel(m.key, item => ({ ...item, supportsThinkingLevels: e.target.checked }))}
+                    />
+                    <span>Enable Thinking Level Menu (`Low / Medium / High`) on this tier</span>
+                  </label>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <label className="admin-label" style={{ margin: 0, whiteSpace: 'nowrap' }}>Default Effort:</label>
+                    <select
+                      className="admin-select"
+                      style={{ padding: '5px 8px', fontSize: '12px' }}
+                      value={m.defaultThinkingLevel || 'inherit'}
+                      onChange={e => updateTierModel(m.key, item => ({ ...item, defaultThinkingLevel: e.target.value }))}
+                    >
+                      <option value="inherit">Inherit Global Default</option>
+                      <option value="off">Off (Fastest / No CoT)</option>
+                      <option value="low">Low — Fast and efficient</option>
+                      <option value="medium">Medium — Balanced depth</option>
+                      <option value="high">High — Extra thorough</option>
+                    </select>
                   </div>
                 </div>
 
@@ -1580,6 +1607,77 @@ export default function ChatManagerView() {
                   <input type="checkbox" checked={routingSettings.memoryEnabled !== false} onChange={e => updateRoutingField('memoryEnabled', e.target.checked)} />
                   <span>Enable Persistent Per-User Cross-Session Memory (`chat_memories`)</span>
                 </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', cursor: 'pointer' }}>
+                  <input type="checkbox" checked={routingSettings.enableThinkingLevels !== false} onChange={e => updateRoutingField('enableThinkingLevels', e.target.checked)} />
+                  <span>Enable Thinking Level selector (`Low / Medium / High`) in Chat & Dashboard</span>
+                </label>
+              </div>
+
+              <div style={{ marginTop: '10px', padding: '14px', borderRadius: '12px', background: 'var(--admin-bg-elevated)', border: '1px solid var(--admin-border-glass)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '8px' }}>
+                  <span style={{ fontSize: '12px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em', color: '#a855f7' }}>
+                    Thinking Level Effort Profiles (Coding & Deep Analysis)
+                  </span>
+                  <select
+                    className="admin-select"
+                    style={{ width: '175px', padding: '4px 8px', fontSize: '12px' }}
+                    value={routingSettings.defaultThinkingLevel || 'medium'}
+                    onChange={e => updateRoutingField('defaultThinkingLevel', e.target.value)}
+                  >
+                    <option value="off">Global Default: Off</option>
+                    <option value="low">Global Default: Low</option>
+                    <option value="medium">Global Default: Medium</option>
+                    <option value="high">Global Default: High</option>
+                  </select>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  {['low', 'medium', 'high'].map(lvlKey => {
+                    const presets = routingSettings.thinkingPresets || {};
+                    const fallbackDefaults = {
+                      low: { label: 'Low', desc: 'Fast and efficient', reasoningEffort: 'low', budgetTokens: 1024, maxTokens: 4096, temperature: 0.6 },
+                      medium: { label: 'Medium', desc: 'Balanced depth', reasoningEffort: 'medium', budgetTokens: 3072, maxTokens: 8192, temperature: 0.45 },
+                      high: { label: 'High', desc: 'Extra thorough', reasoningEffort: 'high', budgetTokens: 8192, maxTokens: 16384, temperature: 0.3 }
+                    };
+                    const cur = { ...fallbackDefaults[lvlKey], ...(presets[lvlKey] || {}) };
+                    const updatePreset = (field, val) => {
+                      updateRoutingField('thinkingPresets', {
+                        ...presets,
+                        [lvlKey]: { ...cur, [field]: val }
+                      });
+                    };
+                    return (
+                      <div key={lvlKey} style={{ padding: '10px', borderRadius: '8px', background: 'rgba(255,255,255,0.02)', border: '1px solid var(--admin-border-glass)' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
+                          <strong style={{ fontSize: '12.5px', textTransform: 'capitalize' }}>{cur.label || lvlKey} Level</strong>
+                          <span style={{ fontSize: '11px', color: 'var(--admin-text-sub)' }}>{cur.desc}</span>
+                        </div>
+                        <div className="admin-grid admin-grid-4" style={{ gap: '8px' }}>
+                          <div>
+                            <label className="admin-label" style={{ fontSize: '10.5px' }}>Effort Header</label>
+                            <select className="admin-select" style={{ padding: '4px 6px', fontSize: '11.5px' }} value={cur.reasoningEffort} onChange={e => updatePreset('reasoningEffort', e.target.value)}>
+                              <option value="low">low</option>
+                              <option value="medium">medium</option>
+                              <option value="high">high</option>
+                            </select>
+                          </div>
+                          <div>
+                            <label className="admin-label" style={{ fontSize: '10.5px' }}>Max Tokens</label>
+                            <input type="number" min="2048" max="32000" step="512" className="admin-input" style={{ padding: '4px 6px', fontSize: '11.5px' }} value={cur.maxTokens} onChange={e => updatePreset('maxTokens', Number(e.target.value))} />
+                          </div>
+                          <div>
+                            <label className="admin-label" style={{ fontSize: '10.5px' }}>Think Budget</label>
+                            <input type="number" min="512" max="24000" step="256" className="admin-input" style={{ padding: '4px 6px', fontSize: '11.5px' }} value={cur.budgetTokens} onChange={e => updatePreset('budgetTokens', Number(e.target.value))} />
+                          </div>
+                          <div>
+                            <label className="admin-label" style={{ fontSize: '10.5px' }}>Temp</label>
+                            <input type="number" min="0" max="1.2" step="0.05" className="admin-input" style={{ padding: '4px 6px', fontSize: '11.5px' }} value={cur.temperature} onChange={e => updatePreset('temperature', Number(e.target.value))} />
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           </div>
@@ -1703,7 +1801,12 @@ export default function ChatManagerView() {
                           <span className="admin-badge" style={{ fontSize: '10px', textTransform: 'uppercase' }}>{log.source || 'chat'}</span>
                         </td>
                         <td style={{ padding: '9px 12px', fontWeight: 650 }}>
-                          {log.tierName || log.requestedTier}
+                          <div>{log.tierName || log.requestedTier}</div>
+                          {log.thinkingLevel && log.thinkingLevel !== 'off' && (
+                            <span style={{ display: 'inline-block', marginTop: '2px', padding: '1px 6px', borderRadius: '4px', fontSize: '9.5px', fontWeight: 800, textTransform: 'uppercase', background: 'rgba(168, 85, 247, 0.16)', color: '#c084fc' }}>
+                              Think: {log.thinkingLevel}
+                            </span>
+                          )}
                         </td>
                         <td style={{ padding: '9px 12px', fontFamily: 'var(--admin-font-mono)', fontSize: '11px' }}>
                           <span style={{ color: 'var(--admin-accent-cyan)', fontWeight: 700 }}>{log.providerId}</span>

@@ -51,7 +51,14 @@ import ThinkingAccordion from '../Chat/ThinkingAccordion';
 import WebSearchSources from '../Chat/WebSearchSources';
 import MemoryModal from '../Chat/MemoryModal';
 import ArtifactPreviewDrawer from '../Chat/ArtifactPreviewDrawer';
-import { DEFAULT_BANG_AI_MODELS, fetchPublicChatModels, executeBangAIChatStream } from '../../utils/chatCatalog';
+import {
+  DEFAULT_BANG_AI_MODELS,
+  DEFAULT_THINKING_CONFIG,
+  fetchPublicChatConfig,
+  getStoredThinkingLevel,
+  saveStoredThinkingLevel,
+  executeBangAIChatStream
+} from '../../utils/chatCatalog';
 
 const SESSION_ID_KEY = 'shortsai_session_id';
 
@@ -262,7 +269,10 @@ export default function DashboardApp({
     try { return localStorage.getItem('bangai_chat_model') || 'bang-ai-auto'; } catch { return 'bang-ai-auto'; }
   });
   const [chatWebSearch, setChatWebSearch] = useState(false);
-  const [chatReasoning, setChatReasoning] = useState(false);
+  const [chatThinkingConfig, setChatThinkingConfig] = useState(DEFAULT_THINKING_CONFIG);
+  const [chatThinkingLevel, setChatThinkingLevel] = useState(() => getStoredThinkingLevel('medium'));
+  const [chatReasoning, setChatReasoning] = useState(() => getStoredThinkingLevel('medium') !== 'off');
+  const lastDashThinkRef = useRef(getStoredThinkingLevel('medium') === 'off' ? 'high' : getStoredThinkingLevel('medium'));
   const [memoryModalOpen, setMemoryModalOpen] = useState(false);
   const [memoryFactsCount, setMemoryFactsCount] = useState(0);
   const [activeArtifact, setActiveArtifact] = useState(null);
@@ -286,11 +296,40 @@ export default function DashboardApp({
   }, []);
 
   useEffect(() => {
-    fetchPublicChatModels().then(list => {
+    fetchPublicChatConfig().then(({ models: list, thinkingConfig: tc }) => {
       if (Array.isArray(list) && list.length > 0) setChatModels(list);
+      if (tc) {
+        setChatThinkingConfig(tc);
+        try {
+          if (!localStorage.getItem('bangai_thinking_level') && tc.defaultLevel) {
+            setChatThinkingLevel(tc.defaultLevel);
+            setChatReasoning(tc.defaultLevel !== 'off');
+          }
+        } catch (e) {}
+      }
     });
     refreshChatMemoryCount();
   }, [user?.id, user?.email, refreshChatMemoryCount]);
+
+  useEffect(() => {
+    const onStorageSync = (e) => {
+      if (e.key === 'bangai_thinking_level' && e.newValue) {
+        setChatThinkingLevel(e.newValue);
+        setChatReasoning(e.newValue !== 'off');
+      } else if (e.key === 'bangai_chat_model' && e.newValue) {
+        setChatModelKey(e.newValue);
+      }
+    };
+    window.addEventListener('storage', onStorageSync);
+    return () => window.removeEventListener('storage', onStorageSync);
+  }, []);
+
+  const handleSelectChatThinkingLevel = (lvl) => {
+    const saved = saveStoredThinkingLevel(lvl);
+    if (saved !== 'off') lastDashThinkRef.current = saved;
+    setChatThinkingLevel(saved);
+    setChatReasoning(saved !== 'off');
+  };
 
   // Active Thread Object
   const activeThread = pastShorts.find(t => t.id === activeThreadId || t.threadId === activeThreadId) || null;
@@ -1078,7 +1117,8 @@ export default function DashboardApp({
             message: cleanUserText,
             messages: historyPayload,
             webSearch: !!chatWebSearch,
-            reasoning: !!chatReasoning,
+            reasoning: chatThinkingLevel ? chatThinkingLevel !== 'off' : !!chatReasoning,
+            thinkingLevel: chatThinkingLevel || (chatReasoning ? 'high' : 'off'),
             sessionId: currentThreadId,
             threadId: currentThreadId,
             source: 'dashboard',
@@ -2721,7 +2761,13 @@ export default function DashboardApp({
               chatWebSearch={chatWebSearch}
               onToggleChatWebSearch={() => setChatWebSearch(!chatWebSearch)}
               chatReasoning={chatReasoning}
-              onToggleChatReasoning={() => setChatReasoning(!chatReasoning)}
+              chatThinkingLevel={chatThinkingLevel}
+              chatThinkingConfig={chatThinkingConfig}
+              onSelectChatThinkingLevel={handleSelectChatThinkingLevel}
+              onToggleChatReasoning={() => {
+                const wantOn = chatThinkingLevel === 'off';
+                handleSelectChatThinkingLevel(wantOn ? (lastDashThinkRef.current || 'high') : 'off');
+              }}
               memoryFactsCount={memoryFactsCount}
               onOpenMemory={() => setMemoryModalOpen(true)}
             />

@@ -32,6 +32,7 @@ import { detectMode } from '../../utils/detectIntent';
 import { useBreakpoint } from '../../hooks/useMediaQuery';
 import { DEFAULT_BANG_AI_MODELS } from '../../utils/chatCatalog';
 import { BangAIBoltIcon } from '../Brand/BangAILogo';
+import ThinkingLevelSubmenu, { formatThinkingBadge, getThinkingAccentColor } from '../Chat/ThinkingLevelSubmenu';
 
 const SLASH_COMMANDS = [
   {
@@ -149,8 +150,12 @@ export default function CanvasPromptBar(props) {
 
   const [showChannelDropdown, setShowChannelDropdown] = useState(false);
   const [showSheetDropdown, setShowSheetDropdown] = useState(false);
+  const [showChatModelMenu, setShowChatModelMenu] = useState(false);
+  const [chatModelMenuPos, setChatModelMenuPos] = useState({ left: 16, bottom: 90 });
   const channelDropdownRef = useRef(null);
   const sheetDropdownRef = useRef(null);
+  const chatModelMenuRef = useRef(null);
+  const chatModelBtnRef = useRef(null);
 
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -159,6 +164,9 @@ export default function CanvasPromptBar(props) {
       }
       if (sheetDropdownRef.current && !sheetDropdownRef.current.contains(e.target)) {
         setShowSheetDropdown(false);
+      }
+      if (chatModelMenuRef.current && !chatModelMenuRef.current.contains(e.target)) {
+        setShowChatModelMenu(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -1098,27 +1106,132 @@ export default function CanvasPromptBar(props) {
           >
             {effectiveMode === 'CHAT' ? (
               <>
-                <div className="bang-prompt-select-wrap" title="Select Bang AI Chat Model (Synced with Bang AI Chat)">
-                  <BangAIBoltIcon size={12} color="#ff4f00" style={{ position: 'absolute', left: '9px', pointerEvents: 'none' }} />
-                  <select
-                    className="bang-prompt-select"
-                    value={props.selectedChatModel || 'bang-ai-auto'}
-                    onChange={(e) => typeof props.onSelectChatModel === 'function' && props.onSelectChatModel(e.target.value)}
-                    aria-label="Bang AI Chat Model"
-                    style={{
-                      maxWidth: isMobile ? '130px' : '185px',
-                      paddingTop: isTouch ? '6px' : '5px',
-                      paddingBottom: isTouch ? '6px' : '5px',
-                      paddingLeft: isMobile ? '24px' : undefined,
-                      paddingRight: isMobile ? '20px' : undefined
-                    }}
-                  >
-                    {(Array.isArray(props.chatModels) && props.chatModels.length > 0 ? props.chatModels : DEFAULT_BANG_AI_MODELS).map((m) => (
-                      <option key={m.key} value={m.key}>{m.name}</option>
-                    ))}
-                  </select>
-                  <ChevronDown size={11} style={{ position: 'absolute', right: '8px', pointerEvents: 'none', color: 'var(--text-muted)' }} />
-                </div>
+                {(() => {
+                  const availChatModels = (Array.isArray(props.chatModels) && props.chatModels.length > 0 ? props.chatModels : DEFAULT_BANG_AI_MODELS);
+                  const activeChatModel = availChatModels.find(m => m.key === props.selectedChatModel) || availChatModels[0];
+                  const curThinkLvl = props.chatThinkingLevel || (props.chatReasoning ? 'high' : 'medium');
+                  const showThinkingMenu = props.chatThinkingConfig?.enabled !== false && activeChatModel?.supportsThinkingLevels !== false;
+                  return (
+                    <div ref={chatModelMenuRef} style={{ position: 'relative', flexShrink: 0 }}>
+                      <button
+                        ref={chatModelBtnRef}
+                        type="button"
+                        onClick={() => {
+                          audioEngine.playSfx('click');
+                          if (!showChatModelMenu && chatModelBtnRef.current) {
+                            const r = chatModelBtnRef.current.getBoundingClientRect();
+                            setChatModelMenuPos({
+                              left: Math.max(12, Math.min(r.left, window.innerWidth - 315)),
+                              bottom: Math.max(72, window.innerHeight - r.top + 8)
+                            });
+                          }
+                          setShowChatModelMenu(prev => !prev);
+                        }}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          padding: isTouch ? '6px 10px' : '5px 10px',
+                          borderRadius: '99px',
+                          background: showChatModelMenu ? 'var(--bg-card-hover)' : 'var(--bg-input)',
+                          border: `1px solid ${showChatModelMenu ? 'var(--accent-primary, #ff4f00)' : 'var(--border-subtle)'}`,
+                          color: 'var(--text-primary)',
+                          fontSize: '11.5px',
+                          fontWeight: 650,
+                          cursor: 'pointer',
+                          whiteSpace: 'nowrap'
+                        }}
+                        title="Select Bang AI Chat Model & Thinking Level"
+                      >
+                        <BangAIBoltIcon size={12} color="#ff4f00" />
+                        <span>{isMobile ? (activeChatModel?.shortName || activeChatModel?.name) : activeChatModel?.name}</span>
+                        {showThinkingMenu && curThinkLvl !== 'off' && (
+                          <span style={{ fontSize: '10px', fontWeight: 750, color: getThinkingAccentColor(curThinkLvl) }}>
+                            {formatThinkingBadge(curThinkLvl)}
+                          </span>
+                        )}
+                        <ChevronDown size={11} style={{ transform: showChatModelMenu ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s ease', opacity: 0.7 }} />
+                      </button>
+
+                      {showChatModelMenu && (
+                        <div
+                          style={{
+                            position: 'fixed',
+                            bottom: `${chatModelMenuPos.bottom}px`,
+                            left: isMobile ? '12px' : `${chatModelMenuPos.left}px`,
+                            width: isMobile ? 'calc(100vw - 24px)' : '295px',
+                            maxWidth: '310px',
+                            background: 'var(--bg-popover, var(--bg-elevated, #111726))',
+                            border: '1px solid var(--border-medium)',
+                            borderRadius: '15px',
+                            boxShadow: 'var(--shadow-lg, 0 14px 36px -6px rgba(0,0,0,0.55))',
+                            padding: '6px',
+                            zIndex: 9990
+                          }}
+                        >
+                          <div style={{ maxHeight: '250px', overflowY: 'auto' }} className="thin-scroll">
+                            <div style={{
+                              padding: '5px 8px 4px 8px',
+                              fontSize: '10px',
+                              fontWeight: 750,
+                              color: 'var(--text-muted)',
+                              textTransform: 'uppercase',
+                              letterSpacing: '0.05em'
+                            }}>
+                              Bang AI Models
+                            </div>
+                            {availChatModels.map((m) => {
+                              const isSel = m.key === (activeChatModel?.key || 'bang-ai-auto');
+                              return (
+                                <div
+                                  key={m.key}
+                                  onClick={() => {
+                                    audioEngine.playSfx('click');
+                                    if (typeof props.onSelectChatModel === 'function') props.onSelectChatModel(m.key);
+                                    setShowChatModelMenu(false);
+                                  }}
+                                  style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'space-between',
+                                    padding: '7px 9px',
+                                    borderRadius: '9px',
+                                    cursor: 'pointer',
+                                    background: isSel ? 'var(--bg-input)' : 'transparent',
+                                    border: `1px solid ${isSel ? 'var(--border-subtle)' : 'transparent'}`,
+                                    marginBottom: '2px'
+                                  }}
+                                  onMouseEnter={(e) => { if (!isSel) e.currentTarget.style.background = 'var(--bg-card-hover)'; }}
+                                  onMouseLeave={(e) => { if (!isSel) e.currentTarget.style.background = 'transparent'; }}
+                                >
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                                    <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: m.badgeColor || '#ff4f00', flexShrink: 0 }} />
+                                    <div style={{ minWidth: 0 }}>
+                                      <div style={{ fontSize: '12px', fontWeight: isSel ? 750 : 600, color: 'var(--text-primary)' }}>{m.name}</div>
+                                      <div style={{ fontSize: '10px', color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{m.desc}</div>
+                                    </div>
+                                  </div>
+                                  <span style={{ fontSize: '8.5px', fontWeight: 800, padding: '2px 5px', borderRadius: '4px', background: m.badgeColor || '#6366f1', color: '#fff', flexShrink: 0, marginLeft: '6px' }}>{m.badge}</span>
+                                </div>
+                              );
+                            })}
+                          </div>
+
+                          {showThinkingMenu && (
+                            <ThinkingLevelSubmenu
+                              thinkingLevel={curThinkLvl}
+                              onSelectThinkingLevel={props.onSelectChatThinkingLevel}
+                              thinkingConfig={props.chatThinkingConfig}
+                              flyoutDirection="up"
+                              compact
+                              onAfterSelect={() => setShowChatModelMenu(false)}
+                            />
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 <button
                   type="button"
@@ -1166,10 +1279,10 @@ export default function CanvasPromptBar(props) {
                     cursor: 'pointer',
                     flexShrink: 0
                   }}
-                  title="Toggle Deep Reasoning Thinking Trace"
+                  title={`Deep Thinking Depth: ${formatThinkingBadge(props.chatThinkingLevel || (props.chatReasoning ? 'high' : 'off'))}`}
                 >
                   <Brain size={11} />
-                  <span>Deep Think</span>
+                  <span>Deep Think: {formatThinkingBadge(props.chatThinkingLevel || (props.chatReasoning ? 'high' : 'off'))}</span>
                 </button>
 
                 {typeof props.onOpenMemory === 'function' && (
