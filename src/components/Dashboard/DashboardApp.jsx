@@ -279,7 +279,7 @@ export default function DashboardApp({
           setMemoryFactsCount(Array.isArray(d.memory.facts) ? d.memory.facts.length : 0);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   useEffect(() => {
@@ -1015,23 +1015,23 @@ export default function DashboardApp({
       setPastShorts(prev => prev.map(t =>
         (t.threadId === currentThreadId || t.id === currentThreadId)
           ? {
-              ...t,
-              status: 'CHAT',
-              mode: 'CHAT',
-              messages: [
-                ...(t.messages || []),
-                {
-                  id: assistantPlaceholderId,
-                  role: 'assistant',
-                  content: '',
-                  isStreaming: true,
-                  isThinking: !!chatReasoning,
-                  reasoningContent: '',
-                  routing: null,
-                  followups: []
-                }
-              ]
-            }
+            ...t,
+            status: 'CHAT',
+            mode: 'CHAT',
+            messages: [
+              ...(t.messages || []),
+              {
+                id: assistantPlaceholderId,
+                role: 'assistant',
+                content: '',
+                isStreaming: true,
+                isThinking: !!chatReasoning,
+                reasoningContent: '',
+                routing: null,
+                followups: []
+              }
+            ]
+          }
           : t
       ));
 
@@ -1059,11 +1059,11 @@ export default function DashboardApp({
             setPastShorts(prev => prev.map(t =>
               (t.threadId === currentThreadId || t.id === currentThreadId)
                 ? {
-                    ...t,
-                    messages: (t.messages || []).map(m =>
-                      m.id === assistantPlaceholderId ? { ...m, routing: rMeta } : m
-                    )
-                  }
+                  ...t,
+                  messages: (t.messages || []).map(m =>
+                    m.id === assistantPlaceholderId ? { ...m, routing: rMeta } : m
+                  )
+                }
                 : t
             ));
           },
@@ -1071,20 +1071,20 @@ export default function DashboardApp({
             setPastShorts(prev => prev.map(t =>
               (t.threadId === currentThreadId || t.id === currentThreadId)
                 ? {
-                    ...t,
-                    messages: (t.messages || []).map(m =>
-                      m.id === assistantPlaceholderId
-                        ? {
-                            ...m,
-                            content,
-                            isStreaming: true,
-                            isThinking: false,
-                            routing,
-                            reasoningContent: reasoningContent || m.reasoningContent
-                          }
-                        : m
-                    )
-                  }
+                  ...t,
+                  messages: (t.messages || []).map(m =>
+                    m.id === assistantPlaceholderId
+                      ? {
+                        ...m,
+                        content,
+                        isStreaming: true,
+                        isThinking: false,
+                        routing,
+                        reasoningContent: reasoningContent || m.reasoningContent
+                      }
+                      : m
+                  )
+                }
                 : t
             ));
           },
@@ -1094,26 +1094,26 @@ export default function DashboardApp({
             setPastShorts(prev => prev.map(t =>
               (t.threadId === currentThreadId || t.id === currentThreadId)
                 ? {
-                    ...t,
-                    status: 'CHAT',
-                    mode: 'CHAT',
-                    updatedAt: new Date().toISOString(),
-                    messages: (t.messages || []).map(m =>
-                      m.id === assistantPlaceholderId
-                        ? {
-                            ...m,
-                            content: final.content,
-                            isStreaming: false,
-                            isThinking: false,
-                            thoughtDuration: final.thoughtDuration,
-                            reasoningContent: final.reasoningContent || m.reasoningContent,
-                            webSearch: final.webSearch || null,
-                            routing: final.routing || m.routing || null,
-                            followups: Array.isArray(final.followups) ? final.followups : []
-                          }
-                        : m
-                    )
-                  }
+                  ...t,
+                  status: 'CHAT',
+                  mode: 'CHAT',
+                  updatedAt: new Date().toISOString(),
+                  messages: (t.messages || []).map(m =>
+                    m.id === assistantPlaceholderId
+                      ? {
+                        ...m,
+                        content: final.content,
+                        isStreaming: false,
+                        isThinking: false,
+                        thoughtDuration: final.thoughtDuration,
+                        reasoningContent: final.reasoningContent || m.reasoningContent,
+                        webSearch: final.webSearch || null,
+                        routing: final.routing || m.routing || null,
+                        followups: Array.isArray(final.followups) ? final.followups : []
+                      }
+                      : m
+                  )
+                }
                 : t
             ));
             refreshChatMemoryCount();
@@ -1125,14 +1125,14 @@ export default function DashboardApp({
         setPastShorts(prev => prev.map(t =>
           (t.threadId === currentThreadId || t.id === currentThreadId)
             ? {
-                ...t,
-                status: 'CHAT',
-                messages: (t.messages || []).map(m =>
-                  m.id === assistantPlaceholderId
-                    ? { ...m, content: `⚠️ ${chatErr.message || 'Chat request failed. Please retry.'}`, isStreaming: false, isThinking: false, isError: true }
-                    : m
-                )
-              }
+              ...t,
+              status: 'CHAT',
+              messages: (t.messages || []).map(m =>
+                m.id === assistantPlaceholderId
+                  ? { ...m, content: `⚠️ ${chatErr.message || 'Chat request failed. Please retry.'}`, isStreaming: false, isThinking: false, isError: true }
+                  : m
+              )
+            }
             : t
         ));
       }
@@ -2003,12 +2003,12 @@ export default function DashboardApp({
                           activeThread.status === 'CANCELLED' ? 'badge-dark' : 'badge-brand'
                   }`} style={{ fontSize: '11px' }}>
                   {activeThread.status === 'COMPLETED' ? '✓ Completed Short' :
-                   activeThread.status === 'CHAT' ? '💬 Synced Bang AI Chat' :
-                    activeThread.status === 'SCENES_READY_FOR_APPROVAL' ? `🎬 Final ${activeThread.totalScenes || activeThread.scenes?.length || 5} Scenes Review` :
-                      activeThread.status === 'READY_FOR_APPROVAL' ? '⚡ Stage 1 Story Review' :
-                        activeThread.status === 'EXECUTION_TIMEOUT' ? '⏱️ Timed Out' :
-                          activeThread.status === 'WORKFLOW_INACTIVE' ? '⚠️ Pipeline Unavailable' :
-                            activeThread.status === 'CANCELLED' ? '❌ Cancelled' : '⚡ Bang AI Pipeline'}
+                    activeThread.status === 'CHAT' ? '💬 Synced Bang AI Chat' :
+                      activeThread.status === 'SCENES_READY_FOR_APPROVAL' ? `🎬 Final ${activeThread.totalScenes || activeThread.scenes?.length || 5} Scenes Review` :
+                        activeThread.status === 'READY_FOR_APPROVAL' ? '⚡ Stage 1 Story Review' :
+                          activeThread.status === 'EXECUTION_TIMEOUT' ? '⏱️ Timed Out' :
+                            activeThread.status === 'WORKFLOW_INACTIVE' ? '⚠️ Pipeline Unavailable' :
+                              activeThread.status === 'CANCELLED' ? '❌ Cancelled' : '⚡ Bang AI Pipeline'}
                 </span>
               </div>
             </div>
@@ -2027,22 +2027,22 @@ export default function DashboardApp({
             if (timelineMessages.length === 0) return null;
 
             return (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', marginBottom: '24px' }}>
-              {timelineMessages.map((msg, idx) => {
-                const isUser = msg.role === 'user';
-                const isLastMsg = idx === timelineMessages.length - 1;
-                return (
-                  <div
-                    key={msg.id || idx}
-                    style={{
-                      display: 'flex',
-                      justifyContent: isUser ? 'flex-end' : 'flex-start',
-                      alignItems: 'flex-start',
-                      gap: '12px',
-                      animation: 'fadeSlideUp 0.25s ease'
-                    }}
-                  >
-                    {!isUser && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', marginBottom: '24px' }}>
+                {timelineMessages.map((msg, idx) => {
+                  const isUser = msg.role === 'user';
+                  const isLastMsg = idx === timelineMessages.length - 1;
+                  return (
+                    <div
+                      key={msg.id || idx}
+                      style={{
+                        display: 'flex',
+                        justifyContent: isUser ? 'flex-end' : 'flex-start',
+                        alignItems: 'flex-start',
+                        gap: '12px',
+                        animation: 'fadeSlideUp 0.25s ease'
+                      }}
+                    >
+                      {!isUser && (
                       <div style={{
                         width: '34px', height: '34px', borderRadius: '50%',
                         background: 'linear-gradient(135deg, #6366f1, #38bdf8)',
@@ -2050,8 +2050,9 @@ export default function DashboardApp({
                         flexShrink: 0, boxShadow: '0 2px 12px rgba(99,102,241,0.4)',
                         marginTop: '2px'
                       }}>
-                        {renderContent(msg.content)}
+                        <Sparkles size={15} color="#fff" />
                       </div>
+                    )}
 
                     <div style={{
                       maxWidth: isUser ? '76%' : '100%',
@@ -2218,20 +2219,20 @@ export default function DashboardApp({
                     </div>
 
                     {isUser && (
-                      <div style={{
-                        width: '32px', height: '32px', borderRadius: '50%',
-                        background: 'var(--bg-input)', border: '2px solid var(--border-subtle)',
-                        display: 'flex', alignItems: 'center', justifyContent: 'center',
-                        flexShrink: 0, fontSize: '13px', fontWeight: 700,
-                        color: 'var(--text-secondary)', marginTop: '2px'
-                      }}>
-                        {(user?.name || user?.email || 'U')[0].toUpperCase()}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
+                        <div style={{
+                          width: '32px', height: '32px', borderRadius: '50%',
+                          background: 'var(--bg-input)', border: '2px solid var(--border-subtle)',
+                          display: 'flex', alignItems: 'center', justifyContent: 'center',
+                          flexShrink: 0, fontSize: '13px', fontWeight: 700,
+                          color: 'var(--text-secondary)', marginTop: '2px'
+                        }}>
+                          {(user?.name || user?.email || 'U')[0].toUpperCase()}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             );
           })()}
 
@@ -2697,7 +2698,7 @@ export default function DashboardApp({
               selectedChatModel={chatModelKey}
               onSelectChatModel={(k) => {
                 setChatModelKey(k);
-                try { localStorage.setItem('bangai_chat_model', k); } catch (e) {}
+                try { localStorage.setItem('bangai_chat_model', k); } catch (e) { }
               }}
               chatWebSearch={chatWebSearch}
               onToggleChatWebSearch={() => setChatWebSearch(!chatWebSearch)}
