@@ -1,19 +1,19 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { 
-  Sparkles, 
-  ArrowUp, 
-  X, 
-  Zap, 
-  MessageSquare, 
-  Wand2, 
-  Film, 
-  Flame, 
-  Tag, 
-  Command, 
-  Loader2, 
-  Globe, 
-  Palette, 
-  Mic, 
+import {
+  Sparkles,
+  ArrowUp,
+  X,
+  Zap,
+  MessageSquare,
+  Wand2,
+  Film,
+  Flame,
+  Tag,
+  Command,
+  Loader2,
+  Globe,
+  Palette,
+  Mic,
   Square,
   ChevronDown,
   Check,
@@ -116,7 +116,7 @@ export default function CanvasPromptBar(props) {
   };
 
   const autoUploadToYouTube = props.autoUploadToYouTube ?? false;
-  const setAutoUploadToYouTube = props.setAutoUploadToYouTube || (() => {});
+  const setAutoUploadToYouTube = props.setAutoUploadToYouTube || (() => { });
 
   const channels = props.channels || [];
   const selectedChannelId = props.selectedChannelId || '';
@@ -133,7 +133,7 @@ export default function CanvasPromptBar(props) {
   };
 
   const autoLogToSheet = props.autoLogToSheet ?? true;
-  const setAutoLogToSheet = props.setAutoLogToSheet || (() => {});
+  const setAutoLogToSheet = props.setAutoLogToSheet || (() => { });
 
   const privacyStatus = props.privacyStatus || 'public';
   const setPrivacyValue = (val) => {
@@ -173,16 +173,16 @@ export default function CanvasPromptBar(props) {
 
   // Filter slash commands based on input
   const slashQuery = promptValue.startsWith('/') ? promptValue.toLowerCase() : '';
-  const filteredCommands = SLASH_COMMANDS.filter(c => 
+  const filteredCommands = SLASH_COMMANDS.filter(c =>
     c.cmd.startsWith(slashQuery) || c.label.toLowerCase().includes(slashQuery.replace('/', ''))
   );
 
   // Determine Effective Mode
   const effectiveMode = explicitMode || (
     promptValue.startsWith('/chat') || promptValue.startsWith('/hook') || promptValue.startsWith('/tags') ? 'CHAT' :
-    promptValue.startsWith('/refine') || promptValue.startsWith('/twist') ? 'REFINE_STORY' :
-    promptValue.startsWith('/video') ? 'VIDEO_GENERATION' :
-    detectMode(promptValue)
+      promptValue.startsWith('/refine') || promptValue.startsWith('/twist') ? 'REFINE_STORY' :
+        promptValue.startsWith('/video') ? 'VIDEO_GENERATION' :
+          detectMode(promptValue)
   );
 
   // Show/Hide Slash Menu based on typing "/"
@@ -218,7 +218,7 @@ export default function CanvasPromptBar(props) {
     if (!promptValue.trim() || isGenerating) return;
 
     audioEngine.playSfx('boom');
-    
+
     // Clean prompt of leading slash command if any
     let cleanedPrompt = promptValue;
     SLASH_COMMANDS.forEach(c => {
@@ -271,17 +271,14 @@ export default function CanvasPromptBar(props) {
     }}>
       {/* ─── 1. POPUP SLASH COMMAND AUTOCOMPLETE MENU ─────────────── */}
       {showSlashMenu && filteredCommands.length > 0 && (
-        <div className="saas-card animate-float" style={{
+        <div className="bang-prompt-popover animate-float" style={{
           position: 'absolute',
           bottom: '100%',
           left: 0,
           right: 0,
           marginBottom: '12px',
           padding: '10px',
-          borderRadius: '20px',
-          border: '1.5px solid var(--border-glow)',
-          background: 'var(--bg-card)',
-          boxShadow: 'var(--shadow-prompt)',
+          borderRadius: '18px',
           zIndex: 200,
           maxHeight: '290px',
           overflowY: 'auto'
@@ -498,7 +495,7 @@ export default function CanvasPromptBar(props) {
                 title={props.isChannelTokenExpired ? 'YouTube token expired! Click to select or reconnect.' : 'Select target YouTube Channel for upload (Change anytime)'}
               >
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="#ef4444">
-                  <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/>
+                  <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z" />
                 </svg>
                 <span style={{ maxWidth: isMobile ? '90px' : '140px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {activeChannel ? activeChannel.channelTitle : (channels.length > 0 ? channels[0].channelTitle : 'YouTube: Auto')}
@@ -512,20 +509,20 @@ export default function CanvasPromptBar(props) {
               </button>
 
               {showChannelDropdown && (
-                <div style={{
-                  position: 'absolute',
-                  bottom: 'calc(100% + 10px)',
-                  right: isMobile ? '-40px' : 0,
-                  width: isMobile ? 'min(290px, 90vw)' : '305px',
-                  background: 'var(--bg-card)',
-                  border: '1px solid var(--border-subtle)',
-                  borderRadius: '14px',
-                  padding: '12px',
-                  boxShadow: 'var(--shadow-card), 0 16px 36px -8px rgba(0, 0, 0, 0.28)',
-                  zIndex: 300,
-                  maxHeight: 'min(380px, 60vh)',
-                  overflowY: 'auto'
-                }}>
+                <div
+                  className="bang-prompt-popover"
+                  style={{
+                    position: 'absolute',
+                    bottom: 'calc(100% + 10px)',
+                    right: isMobile ? '-40px' : 0,
+                    width: isMobile ? 'min(290px, 90vw)' : '305px',
+                    borderRadius: '14px',
+                    padding: '12px',
+                    zIndex: 300,
+                    maxHeight: 'min(380px, 60vh)',
+                    overflowY: 'auto'
+                  }}
+                >
                   <div style={{ fontSize: '10.5px', fontWeight: 800, color: 'var(--text-muted)', padding: '2px 4px 8px 4px', borderBottom: '1px solid var(--border-subtle)', marginBottom: '8px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                     <span>SELECT YOUTUBE CHANNEL</span>
                     <span style={{ color: '#ef4444', fontSize: '9.5px', background: 'rgba(239, 68, 68, 0.15)', padding: '2px 6px', borderRadius: '4px' }}>LIVE UPLOAD</span>
@@ -711,20 +708,20 @@ export default function CanvasPromptBar(props) {
               </button>
 
               {showSheetDropdown && (
-                <div style={{
-                  position: 'absolute',
-                  bottom: 'calc(100% + 10px)',
-                  right: isMobile ? '-10px' : 0,
-                  width: isMobile ? 'min(290px, 90vw)' : '305px',
-                  background: 'var(--bg-card)',
-                  border: '1px solid var(--border-subtle)',
-                  borderRadius: '14px',
-                  padding: '12px',
-                  boxShadow: 'var(--shadow-card), 0 16px 36px -8px rgba(0, 0, 0, 0.28)',
-                  zIndex: 300,
-                  maxHeight: 'min(380px, 60vh)',
-                  overflowY: 'auto'
-                }}>
+                <div
+                  className="bang-prompt-popover"
+                  style={{
+                    position: 'absolute',
+                    bottom: 'calc(100% + 10px)',
+                    right: isMobile ? '-10px' : 0,
+                    width: isMobile ? 'min(290px, 90vw)' : '305px',
+                    borderRadius: '14px',
+                    padding: '12px',
+                    zIndex: 300,
+                    maxHeight: 'min(380px, 60vh)',
+                    overflowY: 'auto'
+                  }}
+                >
                   <div style={{ fontSize: '10.5px', fontWeight: 800, color: 'var(--text-muted)', padding: '2px 4px 8px 4px', borderBottom: '1px solid var(--border-subtle)', marginBottom: '8px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                     <span>SELECT GOOGLE SHEET</span>
                     <span style={{ color: '#10b981', fontSize: '9.5px', background: 'rgba(16, 185, 129, 0.15)', padding: '2px 6px', borderRadius: '4px' }}>AUTO-SYNC</span>
@@ -843,13 +840,13 @@ export default function CanvasPromptBar(props) {
             placeholder={
               isMobile
                 ? (effectiveMode === 'CHAT'
-                    ? 'Ask Bang AI anything…'
-                    : effectiveMode === 'REFINE_STORY'
-                      ? 'How should I refine the story?'
-                      : "Describe your video idea… ('/' for commands)")
+                  ? 'Ask Bang AI anything…'
+                  : effectiveMode === 'REFINE_STORY'
+                    ? 'How should I refine the story?'
+                    : "Describe your video idea… ('/' for commands)")
                 : effectiveMode === 'CHAT' ? "Ask Bang AI anything... (e.g. 'What makes a 3-second hook viral in Hindi?')" :
                   effectiveMode === 'REFINE_STORY' ? "Tell Bang AI how to refine the story... (e.g. 'Make hook more dramatic and focus on the ending')" :
-                  "Describe any video topic, mystery, or story... (Press / for commands)"
+                    "Describe any video topic, mystery, or story... (Press / for commands)"
             }
             rows={isMobile ? 1 : 2}
             style={{

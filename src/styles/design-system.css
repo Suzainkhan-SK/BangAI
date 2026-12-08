@@ -889,3 +889,16 @@ body.no-scroll {
     border: 1px solid #ddd !important;
   }
 }
+
+/* Solid opaque popovers for Dark & Light modes */
+.bang-prompt-popover {
+  background: #101625 !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  box-shadow: 0 20px 44px -10px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.05);
+}
+
+[data-theme='light'] .bang-prompt-popover {
+  background: #ffffff !important;
+  border: 1px solid #dfd9ce !important;
+  box-shadow: 0 18px 40px -12px rgba(32, 21, 21, 0.18), 0 1px 3px rgba(32, 21, 21, 0.06);
+}
