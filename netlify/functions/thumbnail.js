@@ -2109,15 +2109,59 @@ export const handler = async (event, context) => {
     }
   }
 
+  const ENHANCER_LENS_MODES = [
+    'close-up intimate portrait framing with shallow bokeh depth',
+    'dramatic low-angle perspective emphasizing monumental scale',
+    'split-frame contrast storytelling composition',
+    'clean editorial focal subject surrounded by uncluttered negative space',
+    'moody atmospheric silhouette with volumetric focal highlights',
+    'macro foreground object detail with layered storytelling depth'
+  ];
+
+  const ENHANCER_STYLE_GUIDANCE = {
+    auto: 'Adapt art direction naturally to fit the subject and genre organically.',
+    'viral-high-ctr': 'YouTube High-CTR style: bold emotional tension, razor-sharp subject separation, uncluttered visual focal point, optional crisp 1-3 word hook text if it elevates the concept.',
+    'dark-mystery': 'Investigative Dark Mystery style: atmospheric shadows, focal spotlight contrast, intriguing clues or silhouettes, moody documentary tension.',
+    'cinematic-epic': 'Cinematic IMAX film frame style: anamorphic lens depth, rich atmospheric grading, dramatic scale, zero plastic smoothness.',
+    'minimalist-clean': 'Minimalist Apple/editorial style: clean studio negative space, single iconic subject, crisp color contrast, minimal or zero text clutter.',
+    'tech-cyber': 'Futuristic Tech / Macro Studio style: sleek metallic/glass lighting, clean neon rim accents, ultra-sharp macro detail.',
+    '3d-render': 'Stylized 3D Pixar/Octane art style: appealing sculpted characters, playful expressive lighting, rich tactile shaders.',
+    'no-text-pure': 'Pure Visual Storytelling ONLY: NO text, NO words, NO typography, NO captions anywhere in the image. Convey the entire hook purely through visual drama.'
+  };
+
+  function inferVideoAspectPolicy({ body = {}, thumbConfig = null }) {
+    const enhancerCfg = thumbConfig?.aiEnhancer || {};
+    const policy = String(enhancerCfg.shortAspectPolicy || 'auto_9_16').trim();
+    const combinedText = `${body.templateId || ''} ${body.genre || ''} ${body.title || ''} ${body.youtubeUrl || ''}`;
+    const w = Number(body.videoWidth || 0);
+    const h = Number(body.videoHeight || 0);
+    const dur = Number(body.durationSec || 0);
+    const isShortVideo =
+      Boolean(body.isShort) ||
+      (h > w && h > 0) ||
+      /\/shorts\//i.test(String(body.youtubeUrl || '')) ||
+      (dur > 0 && dur <= 90) ||
+      /\b(60s|short|shorts|reels?|vertical|tiktok|9:16)\b/i.test(combinedText);
+
+    if (policy === 'force_9_16') return { isShortVideo, resolvedAspectRatio: '9:16' };
+    if (policy === 'force_16_9') return { isShortVideo, resolvedAspectRatio: '16:9' };
+    if (policy === 'follow_studio') {
+      const passed = String(body.aspectRatio || '').trim();
+      return { isShortVideo, resolvedAspectRatio: passed || (isShortVideo ? '9:16' : '16:9') };
+    }
+    return { isShortVideo, resolvedAspectRatio: isShortVideo ? '9:16' : '16:9' };
+  }
+
   // Shared Multi-Provider Prompt Architect helper used by both enhancePrompt and generateFromVideo
-  async function runThumbnailPromptArchitect({ db, auth, logType, systemPrompt, userInstruction, maxTokens = 280, timeoutMs = 8000, metadata = {} }) {
+  async function runThumbnailPromptArchitect({ db, auth, logType, systemPrompt, userInstruction, maxTokens = 360, timeoutMs = 8500, metadata = {}, adminPreviewEnhancer = null }) {
     const billingCfg = db ? await getBillingConfig(db).catch(() => null) : null;
     const configuredCredits = Math.max(0, Number(billingCfg?.features?.thumbnails?.promptEnhancerCredits ?? 0));
     const unlimited = Boolean(auth.userDoc?.unlimitedCredits);
+    const isAdminUser = ['admin', 'superadmin'].includes(String(auth.userDoc?.role || auth.role || '').toLowerCase());
     const refId = `thumb_arch_${crypto.randomBytes(8).toString('hex')}`;
     let creditReservation = null;
 
-    if (db && configuredCredits > 0 && !unlimited) {
+    if (db && configuredCredits > 0 && !unlimited && !adminPreviewEnhancer) {
       creditReservation = await atomicReserveCredits(db, {
         userId: auth.userId,
         email: auth.userEmail,
@@ -2148,8 +2192,12 @@ export const handler = async (event, context) => {
 
     const t0 = Date.now();
     try {
-      const thumbCfg = await getThumbnailConfig(false).catch(() => null);
-      const enhancerCfg = thumbCfg?.aiEnhancer || {};
+      const thumbCfg = await getThumbnailConfig(true).catch(() => null);
+      const baseEnhancerCfg = thumbCfg?.aiEnhancer || {};
+      const enhancerCfg = (isAdminUser && adminPreviewEnhancer && typeof adminPreviewEnhancer === 'object')
+        ? { ...baseEnhancerCfg, ...adminPreviewEnhancer }
+        : baseEnhancerCfg;
+
       const enhancerMode = enhancerCfg.mode || 'pinned';
       const targetProvider = String(enhancerCfg.providerId || 'freemodel').trim();
       const targetModel = String(enhancerCfg.modelId || (targetProvider === 'freemodel' ? 'claude-haiku-5.5' : '')).trim();
@@ -2159,20 +2207,42 @@ export const handler = async (event, context) => {
             ? `${targetProvider}::${targetModel}`
             : 'freemodel::claude-haiku-5.5');
 
-      const extraRules = String(enhancerCfg.customSystemPrompt || '').trim();
-      const effectiveSystemPrompt = extraRules
-        ? `${systemPrompt}\n\nAdmin Prompt Architect Directives:\n${extraRules}`
-        : systemPrompt;
+      const customRules = String(enhancerCfg.customSystemPrompt || '').trim() ||
+        (thumbCfg?.systemPromptEnabled && thumbCfg?.systemPrompt?.trim() ? thumbCfg.systemPrompt.trim() : '');
+      const customRulesMode = String(enhancerCfg.customRulesMode || 'priority_override').trim();
+
+      let effectiveSystemPrompt = systemPrompt;
+      if (customRules) {
+        if (customRulesMode === 'full_replace') {
+          effectiveSystemPrompt = `${customRules}\n\nSTRICT OUTPUT FORMAT: Output ONLY the final clean prompt text as a single cohesive paragraph. No markdown formatting, no labels like "Prompt:", and no outer quotes.`;
+        } else {
+          effectiveSystemPrompt = [
+            '## MANDATORY ADMIN POLICY (HIGHEST PRIORITY)',
+            'You MUST strictly obey every instruction in the Admin Policy below. If any default rule conflicts with the Admin Policy, the Admin Policy ALWAYS wins:',
+            customRules,
+            '',
+            '## BASE ARCHITECT GUIDELINES (Apply only where compatible with Admin Policy above)',
+            systemPrompt,
+            '',
+            'REMINDER: Double-check that your output strictly follows the Admin Policy above (especially aspect ratio, format, style, and wording rules).'
+          ].join('\n');
+        }
+      }
+
+      // Inside Netlify synchronous Functions (strict 10s gateway limit), cap heavy reasoning to 'low' (1024 tokens)
+      // so Extended Thinking never triggers a 502 gateway timeout while preserving fast structured prompt planning.
+      const requestedThink = String(enhancerCfg.thinkingLevel || 'off').toLowerCase();
+      const safeSyncThinking = requestedThink === 'off' ? 'off' : 'low';
 
       const aiRes = await executeChatTurnSync(db, {
         requestedModelKey,
         overrideSystemPrompt: effectiveSystemPrompt,
         userMessage: userInstruction,
-        maxTokens: Math.max(Number(maxTokens || 280), 650),
-        temperature: 0.72,
-        thinkingLevel: enhancerCfg.thinkingLevel || 'low',
+        maxTokens: Math.max(Number(maxTokens || 360), safeSyncThinking === 'off' ? 600 : 1400),
+        temperature: safeSyncThinking === 'off' ? 0.85 : 0.75,
+        thinkingLevel: safeSyncThinking,
         enableTools: false,
-        totalBudgetMs: Math.min(Math.max(Number(timeoutMs || 8500), 7500), 9200),
+        totalBudgetMs: 9300,
         fastModeOnly: true,
         userId: auth.userId,
         userEmail: auth.userEmail,
@@ -2259,44 +2329,55 @@ export const handler = async (event, context) => {
     }
   }
 
-  // ── ACTION 4: AI PROMPT ENHANCE (xKiro API + Admin KeyVault Rotation) ──
+  // ── ACTION 4: AI PROMPT ENHANCE (Industry-Standard Context-Aware Prompt Architect) ──
   if (action === 'enhancePrompt') {
     const db = await getDb().catch(() => null);
     const auth = await authenticateThumbnailRequest(event, db, corsHeaders, body);
     if (!auth.ok) return auth.response;
 
     const rawPrompt = String(body.prompt || '').trim();
-    const aspectRatio = String(body.aspectRatio || '16:9').trim();
     const generationMode = String(body.generationMode || 'all').trim();
-    const styleId = String(body.styleId || 'viral-high-ctr').trim();
+    const styleId = String(body.styleId || 'auto').trim();
+    const modelName = String(body.modelName || body.modelId || '').trim();
     const hasReferenceImage = Boolean(body.hasReferenceImage || generationMode === 'image-to-image');
 
-    const thumbConfig = await getThumbnailConfig(false).catch(() => null);
-    const formatHint = aspectRatio === '9:16'
-      ? 'vertical 9:16 mobile YouTube Shorts thumbnail framing'
-      : (aspectRatio === '1:1' ? '1:1 square high-impact cover framing' : `${aspectRatio} widescreen YouTube thumbnail framing`);
+    const thumbConfig = await getThumbnailConfig(true).catch(() => null);
+    const videoCheck = (body.isShort !== undefined || body.aspectRatio === '9:16')
+      ? inferVideoAspectPolicy({ body, thumbConfig })
+      : { isShortVideo: body.aspectRatio === '9:16', resolvedAspectRatio: String(body.aspectRatio || '16:9').trim() };
+    const effectiveRatio = videoCheck.resolvedAspectRatio;
+    const isShortContext = videoCheck.isShortVideo || effectiveRatio === '9:16';
+
+    const formatHint = effectiveRatio === '9:16'
+      ? 'vertical 9:16 mobile portrait framing (explicitly include 9:16 aspect orientation, vertical visual hierarchy)'
+      : (effectiveRatio === '1:1'
+        ? '1:1 square balanced composition framing (explicitly include 1:1 square orientation)'
+        : `${effectiveRatio} landscape composition framing (explicitly include ${effectiveRatio} orientation)`);
+
+    const lensChoice = ENHANCER_LENS_MODES[Math.floor(Math.random() * ENHANCER_LENS_MODES.length)];
+    const styleDirective = ENHANCER_STYLE_GUIDANCE[styleId] || ENHANCER_STYLE_GUIDANCE.auto;
 
     const systemPrompt = [
-      'You are Bang AI Thumbnail Architect, an elite YouTube High-CTR visual prompt engineer.',
-      'Transform the user topic or rough draft into one cohesive, studio-grade image generation prompt optimized for high click-through rate.',
-      'Rules:',
-      '1. Match the input language strictly: write English prompts for English input; keep Hindi/Devanagari title text ONLY when the input itself is in Hindi or Hinglish (never invent Hindi words for English topics).',
-      '2. Include shot framing, primary foreground subject expression/action, bold 2-4 word high-contrast hook typography, storytelling background depth, dramatic rim lighting, color separation, and crisp edge focus.',
+      'You are an elite AI Image Prompt Architect (similar to the prompt enhancers inside Ideogram, Midjourney, and Leonardo).',
+      rawPrompt
+        ? 'Your job is to PRESERVE the user’s core idea, subject, aesthetic vibe, and language while elevating it into a rich, vivid, production-ready visual prompt.'
+        : 'Your job is to invent a fresh, scroll-stopping, visually original image prompt tailored to the requested format and style.',
+      '',
+      'CORE PRINCIPLES (FOLLOW STRICTLY):',
+      '1. NEVER stamp every prompt into the same repetitive template. Adapt lighting, color palette, lens, texture, and setting strictly to fit THIS exact topic (avoid generic filler like golden hour, desert, or generic buzzwords unless relevant to the subject).',
+      `2. Style Direction (${styleId}): ${styleDirective}`,
+      `3. Fresh Composition Angle Suggestion (use naturally if helpful): ${lensChoice}.`,
+      `4. Target Aspect & Video Class: ${isShortContext ? 'Vertical Short (9:16)' : `Standard (${effectiveRatio})`} — ${formatHint}.${modelName ? ` Target Renderer: ${modelName}.` : ''}`,
+      '5. Match the user’s input language cleanly: write descriptive visuals clearly, and ONLY include short on-image text if text makes sense for this design (keep text 1-4 crisp words matching user language; omit text completely if style is no-text-pure or purely photographic).',
       hasReferenceImage
-        ? '3. Mode is Image-to-Image restyling: explicitly instruct the renderer to preserve the exact face, identity, and likeness of the person from the uploaded reference photo while transforming pose, lighting, background environment, and bold hook text.'
-        : '3. Mode is Text-to-Image generation: describe expressive facial emotion, prop details, and sharp foreground-to-background separation.',
-      '4. Plain text ONLY (single paragraph, 45 to 90 words, optionally ending with --no watermark, no blur). Never use markdown (** or *), bullet lists, quotation marks wrapping the whole response, or "Prompt:" labels.'
+        ? '6. Image-to-Image Identity Lock: explicitly preserve the exact facial identity and likeness of the person from the uploaded reference photo while elevating pose, expression, lighting, and setting.'
+        : '6. Specify crisp focal subject details, spatial depth, material realism/art medium, and cohesive lighting contrast.',
+      '7. Output plain text ONLY (single fluent 45-95 word paragraph). No markdown (** or *), no bullet points, no "Enhanced Prompt:" labels, and no wrapping quotes.'
     ].join('\n');
 
-    const adminDirection = (thumbConfig?.systemPromptEnabled && thumbConfig?.systemPrompt?.trim())
-      ? `\nAdmin Visual Direction: ${thumbConfig.systemPrompt.trim()}`
-      : '';
-
     const userInstruction = rawPrompt
-      ? `Enhance this thumbnail prompt/topic for ${formatHint}${adminDirection}:\n\n${rawPrompt}`
-      : (hasReferenceImage
-          ? `Create an original ultra-high-CTR viral YouTube thumbnail prompt for ${formatHint} that transforms the uploaded reference person photo into a dramatic shock/mystery reveal scene${adminDirection}.`
-          : `Create an original ultra-high-CTR viral YouTube thumbnail prompt for ${formatHint} featuring a dramatic mystery, tech, or challenge hook${adminDirection}.`);
+      ? `Target Format: ${formatHint}\nRequested Style: ${styleId}\n${isShortContext ? 'Content Type: Short Video (9:16 vertical)\n' : ''}Original Draft to Enhance & Upgrade:\n"""\n${rawPrompt}\n"""\n\nRewrite and elevate this prompt now while respecting any Admin Policy rules:`
+      : `Target Format: ${formatHint}\nRequested Style: ${styleId}\n${isShortContext ? 'Content Type: Short Video (9:16 vertical)\n' : ''}Create a completely fresh, imaginative high-CTR concept matching these specs:`;
 
     const res = await runThumbnailPromptArchitect({
       db,
@@ -2304,12 +2385,13 @@ export const handler = async (event, context) => {
       logType: 'PROMPT_ENHANCED',
       systemPrompt,
       userInstruction,
-      maxTokens: 280,
-      timeoutMs: 7500,
-      metadata: { styleId, aspectRatio, hasReferenceImage }
+      maxTokens: 360,
+      timeoutMs: 8500,
+      metadata: { styleId, aspectRatio: effectiveRatio, hasReferenceImage },
+      adminPreviewEnhancer: body.adminPreviewEnhancer || null
     });
     if (!res.ok) return res.response;
-    return { statusCode: 200, headers: corsHeaders, body: JSON.stringify(res.payload) };
+    return { statusCode: 200, headers: corsHeaders, body: JSON.stringify({ ...res.payload, aspectRatio: effectiveRatio }) };
   }
 
   // ── ACTION 5: GENERATE THUMBNAIL PROMPT FROM FULL UPLOADED VIDEO ──
@@ -2324,7 +2406,6 @@ export const handler = async (event, context) => {
     const visualStyle = String(body.visualStyle || '').trim();
     const templateId = String(body.templateId || '').trim();
     const genre = String(body.genre || body.templateName || '').trim();
-    const aspectRatio = String(body.aspectRatio || '16:9').trim();
     const scenes = Array.isArray(body.scenes) ? body.scenes.slice(0, 8) : [];
 
     if (!title && scenes.length === 0 && !description) {
@@ -2343,40 +2424,40 @@ export const handler = async (event, context) => {
     }).join('\n');
 
     const fullTextForCheck = `${templateId} ${genre} ${title} ${description} ${sceneDigest}`.toLowerCase();
-    const isSacredIslamic = /islamic|prophet|nabi|rasool|sahaba|hadith|quran|seerah|seerat|taif|ताइफ़|नबी|रसूल|पैग़ंबर|हज़रत|क़ुरआन|हदीस|इस्लाम|अल्लाह|luminous/.test(fullTextForCheck);
+    const isSacredIslamic = /islamic|prophet|nabi|rasool|sahaba|hadith|quran|seerah|seerat|taif|yusuf|ताइफ़|नबी|रसूल|पैग़ंबर|हज़रत|क़ुरआन|हदीस|इस्लाम|अल्लाह|luminous/.test(fullTextForCheck);
 
-    const thumbConfig = await getThumbnailConfig(false).catch(() => null);
-    const formatHint = aspectRatio === '9:16'
-      ? 'vertical 9:16 mobile YouTube Shorts cover'
-      : 'widescreen 16:9 YouTube high-CTR thumbnail';
+    const thumbConfig = await getThumbnailConfig(true).catch(() => null);
+    const { isShortVideo, resolvedAspectRatio } = inferVideoAspectPolicy({ body, thumbConfig });
+    const lensChoice = ENHANCER_LENS_MODES[Math.floor(Math.random() * ENHANCER_LENS_MODES.length)];
+
+    const formatHint = resolvedAspectRatio === '9:16'
+      ? 'vertical 9:16 mobile portrait frame (YouTube Short / Reel vertical stack framing — do NOT describe it as widescreen)'
+      : `${resolvedAspectRatio} horizontal widescreen landscape YouTube video frame`;
 
     const systemPrompt = [
-      'You are Bang AI Thumbnail Architect, an elite YouTube viral thumbnail director.',
-      'Read the FULL uploaded video title, complete scene-by-scene narration, and summary carefully to design ONE unforgettable, scroll-stopping, high-CTR AI image generation prompt that captures the dramatic climax or emotional essence of this exact video.',
-      'Rules:',
-      '1. Synthesize the strongest concrete visual moment across the entire story (do NOT invent unrelated objects or generic clickbait tropes).',
-      '2. Specify composition & camera angle, rich foreground subject vs storytelling background, expressive atmospheric lighting (dramatic rim light, god rays, high-contrast color separation), ultra-detailed photorealistic textures, and bold 2-4 word high-contrast hook typography suited to the video.',
-      '3. Language rule: Describe visuals clearly in English for accurate image rendering. Keep any on-screen hook text crisp (2-4 words in Latin script or Hinglish/Roman-Hindi or clean English matching the story vibe unless Devanagari is minimal, because image generators render crisp short text best).',
+      'You are an elite YouTube Visual Director crafting custom thumbnail prompts from video stories.',
+      'Carefully read the video title, scenes, visual style, and Video Format Type to invent ONE distinctive, scroll-stopping image generation prompt capturing the dramatic peak of THIS exact video.',
+      '',
+      'RULES:',
+      `1. Format & Aspect Lock: This is a ${isShortVideo ? 'SHORT VIDEO' : 'LONG VIDEO'}. Compose strictly for ${formatHint} and include "${resolvedAspectRatio}" naturally in the prompt.`,
+      `2. Creative Variety: Adopt ${lensChoice}, tailored to the video’s real Visual Style (${visualStyle || 'matching the story'}). Avoid falling back on repetitive generic formulas—let THIS video’s setting, props, palette, and tension lead every choice.`,
+      '3. Visual & Text Balance: Highlight a compelling foreground focal subject and storytelling background; include 1-4 punchy high-contrast hook words ONLY if text fits the style naturally.',
       isSacredIslamic
-        ? '4. CRITICAL SACRED RESPECT RULE: Because this story features a sacred Islamic prophet/figure, NEVER show or describe facial features of the Prophet or sacred figures. Depict sacred presence only via luminous radiant divine glow, reverent rear/distant silhouette in traditional desert robes misted in golden light, dramatic landscape architecture, and awe-inspiring atmosphere.'
-        : '4. Focus on intense emotional storytelling and crisp single-frame visual clarity at small mobile thumbnail sizes.',
-      '5. Output plain text ONLY (one rich 55-100 word prompt paragraph ending with "--no watermark, no blurry details, no cluttered text"). No markdown (** or *), no quotes, no bullet lists, and no labels.'
+        ? '4. CRITICAL SACRED RESPECT RULE: Because this story involves a sacred Islamic prophet/figure, NEVER depict facial features of prophets or sacred figures. Convey reverent sacred atmosphere through divine atmospheric light, symbolic historical environment, ancient props, or distant silhouettes.'
+        : '4. Focus on emotional clarity and instant visual readability even at small mobile thumbnail sizes.',
+      '5. Output plain text ONLY (one fluent 50-95 word prompt paragraph). Zero markdown (** or *), zero labels, and no wrapping quotes.'
     ].join('\n');
 
-    const adminDirection = (thumbConfig?.systemPromptEnabled && thumbConfig?.systemPrompt?.trim())
-      ? `\nAdmin Visual Direction: ${thumbConfig.systemPrompt.trim()}`
-      : '';
-
     const userInstruction = [
-      `Target Format: ${formatHint}`,
+      `Video Classification: ${isShortVideo ? 'Short Video / Vertical Short (60s/Reels/Shorts)' : 'Standard Long-Form Video'}`,
+      `Target Aspect Ratio: ${resolvedAspectRatio} (${formatHint})`,
       genre ? `Category / Template: ${genre}` : '',
       language ? `Language: ${language}` : '',
       visualStyle ? `Visual Style: ${visualStyle}` : '',
       title ? `Video Title: ${title}` : '',
-      sceneDigest ? `\nFull Scene-by-Scene Narration & Visuals:\n${sceneDigest}` : '',
-      description ? `\nVideo Summary / Description:\n${description.slice(0, 1200)}` : '',
-      adminDirection,
-      '\nCraft the single highest-CTR visual thumbnail prompt for this exact video:'
+      sceneDigest ? `\nScene-by-Scene Story Beats:\n${sceneDigest}` : '',
+      description ? `\nSummary:\n${description.slice(0, 1200)}` : '',
+      `\nCraft a distinctive ${resolvedAspectRatio} visual prompt for this video (strictly honoring any Admin Policy if defined):`
     ].filter(Boolean).join('\n');
 
     const res = await runThumbnailPromptArchitect({
@@ -2385,12 +2466,13 @@ export const handler = async (event, context) => {
       logType: 'VIDEO_THUMBNAIL_PROMPT',
       systemPrompt,
       userInstruction,
-      maxTokens: 320,
+      maxTokens: 380,
       timeoutMs: 9000,
-      metadata: { title: title.slice(0, 80), templateId, aspectRatio, scenesCount: scenes.length }
+      metadata: { title: title.slice(0, 80), templateId, aspectRatio: resolvedAspectRatio, isShortVideo, scenesCount: scenes.length },
+      adminPreviewEnhancer: body.adminPreviewEnhancer || null
     });
     if (!res.ok) return res.response;
-    return { statusCode: 200, headers: corsHeaders, body: JSON.stringify({ ...res.payload, aspectRatio }) };
+    return { statusCode: 200, headers: corsHeaders, body: JSON.stringify({ ...res.payload, aspectRatio: resolvedAspectRatio, isShortVideo }) };
   }
 
   // ── Helper: Extract YouTube video ID & SSRF guard for external thumbnail URLs ──

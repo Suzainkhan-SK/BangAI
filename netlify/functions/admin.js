@@ -4240,6 +4240,8 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
             modelId: configDoc?.aiEnhancer?.modelId || 'claude-haiku-5.5',
             tierKey: configDoc?.aiEnhancer?.tierKey || 'bang-ai-flash',
             thinkingLevel: configDoc?.aiEnhancer?.thinkingLevel || 'low',
+            customRulesMode: configDoc?.aiEnhancer?.customRulesMode || 'priority_override',
+            shortAspectPolicy: configDoc?.aiEnhancer?.shortAspectPolicy || 'auto_9_16',
             customSystemPrompt: configDoc?.aiEnhancer?.customSystemPrompt || ''
           },
           defaultAspectRatio: configDoc?.defaultAspectRatio || '16:9',

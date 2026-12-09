@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { adminService } from '../adminService';
+import { adminService, getAdminToken } from '../adminService';
 
 // Comprehensive Default Providers Specifications (All 14 Verified Multi-Provider Engines)
 const DEFAULT_FALLBACK_ORDER = [
@@ -378,10 +378,56 @@ export default function ThumbnailManagerView() {
     modelId: 'claude-haiku-5.5',
     tierKey: 'bang-ai-flash',
     thinkingLevel: 'low',
+    customRulesMode: 'priority_override',
+    shortAspectPolicy: 'auto_9_16',
     customSystemPrompt: ''
   });
   const [chatProviders, setChatProviders] = useState([]);
   const [chatTiers, setChatTiers] = useState([]);
+  const [enhancerTestInput, setEnhancerTestInput] = useState('A dramatic historical moment where an emperor walks into a hidden golden library');
+  const [enhancerTestMode, setEnhancerTestMode] = useState('short'); // 'short' | 'long' | 'draft'
+  const [enhancerTestResult, setEnhancerTestResult] = useState(null);
+  const [testingEnhancer, setTestingEnhancer] = useState(false);
+
+  const handleTestEnhancerLive = async () => {
+    setTestingEnhancer(true);
+    setEnhancerTestResult(null);
+    try {
+      const token = getAdminToken();
+      const action = enhancerTestMode === 'draft' ? 'enhancePrompt' : 'generateFromVideo';
+      const bodyPayload = enhancerTestMode === 'draft'
+        ? {
+            prompt: enhancerTestInput,
+            styleId: 'auto',
+            aspectRatio: '16:9',
+            adminPreviewEnhancer: aiEnhancer
+          }
+        : {
+            title: enhancerTestInput,
+            genre: enhancerTestMode === 'short' ? 'Islamic Stories 60s' : 'Deep Documentary',
+            isShort: enhancerTestMode === 'short',
+            durationSec: enhancerTestMode === 'short' ? 60 : 600,
+            aspectRatio: enhancerTestMode === 'short' ? '9:16' : '16:9',
+            scenes: [{ sceneNumber: 1, act: 'Hook', voiceoverText: enhancerTestInput }],
+            adminPreviewEnhancer: aiEnhancer
+          };
+
+      const r = await fetch(`/.netlify/functions/thumbnail?action=${action}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify(bodyPayload)
+      });
+      const data = await r.json().catch(() => ({}));
+      setEnhancerTestResult(data);
+    } catch (err) {
+      setEnhancerTestResult({ success: false, message: err.message });
+    } finally {
+      setTestingEnhancer(false);
+    }
+  };
 
   // ── Custom Providers Specifications Map ──
   const [customProviders, setCustomProviders] = useState({});
@@ -3082,13 +3128,13 @@ export default function ThumbnailManagerView() {
                 <select
                   className="admin-input"
                   style={{ width: '100%', fontSize: '13px' }}
-                  value={aiEnhancer.thinkingLevel || 'low'}
+                  value={aiEnhancer.thinkingLevel || 'off'}
                   onChange={e => setAiEnhancer(prev => ({ ...prev, thinkingLevel: e.target.value }))}
                 >
-                  <option value="off">Off (Instant Raw Prompt)</option>
-                  <option value="low">Low (Fast & Crisp — Recommended)</option>
-                  <option value="medium">Medium (Balanced Concept Planning)</option>
-                  <option value="high">High (Deep Creative Hook & Composition Design)</option>
+                  <option value="off">Off (Instant 1–2s Response — Recommended)</option>
+                  <option value="low">Low (2–4s Quick Planning)</option>
+                  <option value="medium">Medium (Safe-capped for 10s Sync Limit)</option>
+                  <option value="high">High (Safe-capped for 10s Sync Limit)</option>
                 </select>
               </div>
             </div>
@@ -3183,17 +3229,151 @@ export default function ThumbnailManagerView() {
             )}
 
             <div>
-              <label style={{ fontSize: '11px', fontWeight: 800, color: 'var(--admin-text-sub)', textTransform: 'uppercase', display: 'block', marginBottom: '6px' }}>
-                Extra AI Enhancer Style Rules (Optional)
-              </label>
+              <div className="admin-grid admin-grid-2" style={{ gap: '14px', marginBottom: '14px' }}>
+                <div>
+                  <label style={{ fontSize: '11px', fontWeight: 800, color: 'var(--admin-text-sub)', textTransform: 'uppercase', display: 'block', marginBottom: '6px' }}>
+                    Custom Rules Authority Mode
+                  </label>
+                  <select
+                    className="admin-input"
+                    style={{ width: '100%', fontSize: '13px' }}
+                    value={aiEnhancer.customRulesMode || 'priority_override'}
+                    onChange={e => setAiEnhancer(prev => ({ ...prev, customRulesMode: e.target.value }))}
+                  >
+                    <option value="priority_override">Smart Architect + Override with My Custom Rules (Highest Priority)</option>
+                    <option value="full_replace">Full Custom System Prompt (Replace Built-in Rules 100%)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label style={{ fontSize: '11px', fontWeight: 800, color: 'var(--admin-text-sub)', textTransform: 'uppercase', display: 'block', marginBottom: '6px' }}>
+                    Video-to-Thumbnail Aspect Policy (Shorts vs Long)
+                  </label>
+                  <select
+                    className="admin-input"
+                    style={{ width: '100%', fontSize: '13px' }}
+                    value={aiEnhancer.shortAspectPolicy || 'auto_9_16'}
+                    onChange={e => setAiEnhancer(prev => ({ ...prev, shortAspectPolicy: e.target.value }))}
+                  >
+                    <option value="auto_9_16">Auto-Detect: Vertical 9:16 for Shorts/Reels, 16:9 for Long Videos</option>
+                    <option value="force_16_9">Always Force 16:9 Landscape</option>
+                    <option value="force_9_16">Always Force 9:16 Vertical</option>
+                    <option value="follow_studio">Follow Manual Thumbnail Studio Selection</option>
+                  </select>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '6px' }}>
+                <label style={{ fontSize: '11px', fontWeight: 800, color: 'var(--admin-text-sub)', textTransform: 'uppercase' }}>
+                  {aiEnhancer.customRulesMode === 'full_replace'
+                    ? 'Full Replacement System Prompt (Controls 100% of AI Enhancer Output)'
+                    : 'Custom Enhancer Rules (Strictly Overrides Default Architect Rules)'}
+                </label>
+                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                  {[
+                    {
+                      label: '+ Shorts 9:16 / Long 16:9',
+                      text: 'Always use vertical 9:16 portrait framing when the video is a Short/Reel/60s video, and 16:9 widescreen framing for long-form videos.'
+                    },
+                    {
+                      label: '+ No Text Visual Only',
+                      text: 'Do NOT put any words, text labels, or typography inside the image prompt — focus 100% on visual emotion, framing, and storytelling light.'
+                    },
+                    {
+                      label: '📋 Load Editable Default Architect',
+                      replace: true,
+                      text: 'You are an elite AI Image Prompt Architect (similar to Midjourney/Ideogram enhancers).\nPreserve the creator’s topic, style, and language while crafting a vivid, non-repetitive prompt tailored to the exact aspect ratio.\nSpecify camera framing, focal subject detail, spatial depth, material realism, and lighting matched organically to the subject (no generic clichés).\nInclude 1-4 short punchy hook words ONLY when typography fits the style naturally.'
+                    }
+                  ].map((tpl, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => setAiEnhancer(prev => ({
+                        ...prev,
+                        customSystemPrompt: tpl.replace || !prev.customSystemPrompt?.trim()
+                          ? tpl.text
+                          : `${prev.customSystemPrompt.trim()}\n${tpl.text}`
+                      }))}
+                      style={{
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        padding: '3px 8px',
+                        borderRadius: '6px',
+                        background: 'rgba(168, 85, 247, 0.14)',
+                        border: '1px solid rgba(168, 85, 247, 0.3)',
+                        color: '#c084fc',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      {tpl.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
               <textarea
-                rows={3}
+                rows={4}
                 value={aiEnhancer.customSystemPrompt || ''}
                 onChange={e => setAiEnhancer(prev => ({ ...prev, customSystemPrompt: e.target.value }))}
-                placeholder="Optional: extra house rules for the AI Prompt Architect (e.g., always emphasize moody rim light and ultra-clean typography)..."
+                placeholder="Write your custom instructions here (takes effect immediately across both AI Enhance and Craft From Video once saved)..."
                 className="admin-input"
-                style={{ width: '100%', fontFamily: 'inherit', lineHeight: 1.5, fontSize: '13px' }}
+                style={{ width: '100%', fontFamily: 'inherit', lineHeight: 1.5, fontSize: '13px', marginBottom: '12px' }}
               />
+
+              {/* Live Admin Prompt Tester */}
+              <div style={{ padding: '12px', borderRadius: '10px', background: 'rgba(255,255,255,0.025)', border: '1px solid var(--admin-border-glass)' }}>
+                <div style={{ fontSize: '11px', fontWeight: 800, color: '#38bdf8', textTransform: 'uppercase', marginBottom: '8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span>🧪 Test Custom Rules Live (Tests unsaved rules above before saving)</span>
+                  {enhancerTestResult?.success && (
+                    <span style={{ color: '#10b981', fontWeight: 700 }}>
+                      {enhancerTestResult.provider} · {enhancerTestResult.modelUsed} · Ratio {enhancerTestResult.aspectRatio} · {enhancerTestResult.durationMs}ms
+                    </span>
+                  )}
+                </div>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: enhancerTestResult ? '10px' : '0' }}>
+                  <select
+                    className="admin-input"
+                    style={{ width: '190px', fontSize: '12px' }}
+                    value={enhancerTestMode}
+                    onChange={e => setEnhancerTestMode(e.target.value)}
+                  >
+                    <option value="short">Simulate 60s Short Video</option>
+                    <option value="long">Simulate Long 16:9 Video</option>
+                    <option value="draft">Simulate AI Enhance Draft</option>
+                  </select>
+                  <input
+                    type="text"
+                    className="admin-input"
+                    style={{ flex: 1, minWidth: '220px', fontSize: '12.5px' }}
+                    value={enhancerTestInput}
+                    onChange={e => setEnhancerTestInput(e.target.value)}
+                    placeholder="Enter a test topic or script hook..."
+                  />
+                  <button
+                    type="button"
+                    onClick={handleTestEnhancerLive}
+                    disabled={testingEnhancer}
+                    className="admin-btn admin-btn-primary"
+                    style={{ fontSize: '12px', fontWeight: 750, padding: '6px 14px' }}
+                  >
+                    {testingEnhancer ? 'Testing...' : '🧪 Run Live Test'}
+                  </button>
+                </div>
+                {enhancerTestResult && (
+                  <div style={{
+                    padding: '10px 12px',
+                    borderRadius: '8px',
+                    background: enhancerTestResult.success ? 'rgba(16, 185, 129, 0.08)' : 'rgba(239, 68, 68, 0.1)',
+                    border: `1px solid ${enhancerTestResult.success ? 'rgba(16, 185, 129, 0.3)' : 'rgba(239, 68, 68, 0.35)'}`,
+                    fontSize: '12.5px',
+                    lineHeight: 1.5,
+                    color: 'var(--admin-text-main)'
+                  }}>
+                    {enhancerTestResult.success
+                      ? (enhancerTestResult.enhancedPrompt || enhancerTestResult.thumbnailPrompt)
+                      : `❌ ${enhancerTestResult.message || 'Test failed'}`}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 

@@ -305,6 +305,8 @@ export default function ThumbnailStudioPage({
   // Generation execution states
   const [isGenerating, setIsGenerating] = useState(false);
   const [isEnhancingPrompt, setIsEnhancingPrompt] = useState(false);
+  const [enhanceStyle, setEnhanceStyle] = useState('auto');
+  const [lastEnhanceMeta, setLastEnhanceMeta] = useState(null);
   const [promptEnhancerCredits, setPromptEnhancerCredits] = useState(() => Number(cachedConfig?.pricingConfig?.promptEnhancerCredits || 0));
   const [youtubeAttachCredits, setYoutubeAttachCredits] = useState(() => Number(cachedConfig?.pricingConfig?.youtubeAttachCredits ?? thumbEnt.youtubeAttachCredits ?? 2));
   const [generationStep, setGenerationStep] = useState('');
@@ -462,7 +464,7 @@ export default function ThumbnailStudioPage({
     }
   };
 
-  // Enhance prompt with real Bang AI (xKiro + Admin KeyVault rotation)
+  // Enhance prompt with Multi-Provider Context-Aware Prompt Architect + Admin Rules
   const handleEnhancePrompt = async () => {
     if (isEnhancingPrompt || isGenerating) return;
     audioEngine.playSfx('click');
@@ -471,15 +473,21 @@ export default function ThumbnailStudioPage({
     try {
       const res = await enhanceThumbnailPromptWithAI({
         prompt,
-        styleId: 'viral-high-ctr',
+        styleId: enhanceStyle || 'auto',
         aspectRatio,
         generationMode,
         modelId: activeModel?.id || selectedModelId,
         modelName: activeModel?.name || '',
-        hasReferenceImage: Boolean(refImagePreview || refImageUrl || activeModel?.type === 'image-to-image')
+        hasReferenceImage: Boolean(refImagePreview || refImageUrl || activeModel?.type === 'image-to-image'),
+        isShort: videoDraftInfo?.isShort ?? (aspectRatio === '9:16')
       });
       if (res?.enhancedPrompt) {
         setPrompt(res.enhancedPrompt);
+        setLastEnhanceMeta({
+          provider: res.providerName || res.provider || 'AI',
+          model: res.modelUsed || 'auto',
+          durationMs: res.durationMs
+        });
         audioEngine.playSfx('success');
       }
       if (res?.billing) {
@@ -1446,14 +1454,38 @@ export default function ThumbnailStudioPage({
                         </button>
                       </div>
                     )}
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <label style={{ fontSize: '11px', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <label style={{ fontSize: '11px', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', whiteSpace: 'nowrap' }}>
                         Thumbnail Prompt
                       </label>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        <span style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>
-                          {prompt.length} chars
-                        </span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'nowrap' }}>
+                        <select
+                          value={enhanceStyle}
+                          onChange={e => setEnhanceStyle(e.target.value)}
+                          disabled={isEnhancingPrompt || isGenerating}
+                          title="Choose how AI Enhance transforms your prompt"
+                          style={{
+                            fontSize: '11px',
+                            fontWeight: 650,
+                            padding: '3px 6px',
+                            borderRadius: '6px',
+                            border: '1px solid var(--border-subtle)',
+                            background: 'var(--bg-card)',
+                            color: 'var(--text-secondary)',
+                            cursor: 'pointer',
+                            maxWidth: '118px',
+                            textOverflow: 'ellipsis'
+                          }}
+                        >
+                          <option value="auto">Adaptive</option>
+                          <option value="viral-high-ctr">Viral CTR</option>
+                          <option value="cinematic-epic">Cinematic</option>
+                          <option value="minimalist-clean">Minimalist</option>
+                          <option value="dark-mystery">Dark Mystery</option>
+                          <option value="tech-cyber">Tech Studio</option>
+                          <option value="3d-render">3D Render</option>
+                          <option value="no-text-pure">No Text</option>
+                        </select>
                         <button
                           type="button"
                           onClick={handleEnhancePrompt}
@@ -1517,6 +1549,13 @@ export default function ThumbnailStudioPage({
                       onFocus={e => (e.target.style.borderColor = '#ff4f00')}
                       onBlur={e => (e.target.style.borderColor = 'var(--border-subtle)')}
                     />
+                    {lastEnhanceMeta && (
+                      <div style={{ fontSize: '11px', color: '#10b981', display: 'flex', alignItems: 'center', gap: '6px', marginTop: '4px', fontWeight: 600 }}>
+                        <span>✓ Enhanced via {lastEnhanceMeta.provider}</span>
+                        <span style={{ opacity: 0.7 }}>· {lastEnhanceMeta.model}</span>
+                        {lastEnhanceMeta.durationMs ? <span style={{ opacity: 0.65 }}>({(lastEnhanceMeta.durationMs / 1000).toFixed(1)}s)</span> : null}
+                      </div>
+                    )}
 
                     {/* Quick Keyword Booster Dropdown */}
                     <div style={{ position: 'relative', marginTop: '2px' }}>

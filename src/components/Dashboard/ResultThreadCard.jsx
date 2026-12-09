@@ -514,23 +514,42 @@ export default function ResultThreadCard({
     setThumbError(null);
     setThumbCrafting(true);
     try {
+      const ytUrl = shortData.youtubeUrl || shortData.story?.youtubeUrl || '';
+      const w = Number(videoMeta?.width || shortData.width || 0);
+      const h = Number(videoMeta?.height || shortData.height || 0);
+      const dur = Number(stats.duration || shortData.duration || 0);
+      const isShortVideo =
+        (h > w && h > 0) ||
+        /\/shorts\//i.test(ytUrl) ||
+        (dur > 0 && dur <= 90) ||
+        /\b(60s|short|shorts|reels?|vertical|tiktok|9:16)\b/i.test(
+          `${resolved.templateId || ''} ${resolved.pipelineName || ''} ${shortData.genre || ''} ${shortData.title || ''}`
+        );
+
       const res = await generateThumbnailPromptFromVideo({
         title: shortData.title || shortData.name || '',
         youtubeDescription: shortData.youtubeDescription || '',
+        youtubeUrl: ytUrl,
         scenes,
         language: resolved.language || '',
         visualStyle: resolved.visualStyle || '',
         templateId: resolved.templateId || '',
         genre: shortData.genre || resolved.pipelineName || '',
-        aspectRatio: '16:9'
+        aspectRatio: isShortVideo ? '9:16' : '16:9',
+        isShort: isShortVideo,
+        durationSec: Math.round(dur),
+        videoWidth: w,
+        videoHeight: h
       });
 
       const extractedVideoId = extractYoutubeVideoId(
         shortData.videoId || shortData.story?.videoId || shortData.youtubeUrl || shortData.story?.youtubeUrl
       );
+      const finalRatio = res.aspectRatio || (isShortVideo ? '9:16' : '16:9');
       const draftPayload = {
         prompt: res.thumbnailPrompt,
-        aspectRatio: res.aspectRatio || '16:9',
+        aspectRatio: finalRatio,
+        isShort: res.isShortVideo ?? isShortVideo,
         sourceTitle: shortData.title || shortData.name || 'Generated Video',
         sourceThreadId: shortData.threadId || shortData.id || null,
         sourceVideoId: extractedVideoId,

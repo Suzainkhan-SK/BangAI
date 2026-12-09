@@ -932,15 +932,16 @@ export async function generateThumbnailWithFailover(
   throw lastError || new Error('Bang AI Vision Engine could not complete the render. Please try again.');
 }
 
-// AI-powered thumbnail prompt enhancer backed by xKiro LLM + Admin Panel KeyVault rotation
+// AI-powered thumbnail prompt enhancer backed by Multi-Provider Orchestrator + Admin Rules
 export async function enhanceThumbnailPromptWithAI({
   prompt = '',
-  styleId = 'viral-high-ctr',
+  styleId = 'auto',
   aspectRatio = '16:9',
   generationMode = 'all',
   modelId = '',
   modelName = '',
-  hasReferenceImage = false
+  hasReferenceImage = false,
+  isShort = undefined
 } = {}) {
   const token = getAuthToken();
   const res = await fetch(`${THUMBNAIL_PROXY_URL}?action=enhancePrompt`, {
@@ -956,7 +957,8 @@ export async function enhanceThumbnailPromptWithAI({
       generationMode,
       modelId,
       modelName,
-      hasReferenceImage
+      hasReferenceImage,
+      ...(isShort !== undefined ? { isShort: Boolean(isShort) } : {})
     })
   });
 
@@ -975,8 +977,11 @@ export async function enhanceThumbnailPromptWithAI({
 
   return {
     enhancedPrompt: json.enhancedPrompt,
-    provider: json.provider || 'xkiro',
+    aspectRatio: json.aspectRatio || aspectRatio,
+    provider: json.provider || 'freemodel',
+    providerName: json.providerName || json.provider || 'Bang AI',
     modelUsed: json.modelUsed || null,
+    dialect: json.dialect || null,
     durationMs: json.durationMs || null,
     creditCost: json.creditCost || 0,
     billing: json.billing || null
@@ -987,12 +992,17 @@ export async function enhanceThumbnailPromptWithAI({
 export async function generateThumbnailPromptFromVideo({
   title = '',
   youtubeDescription = '',
+  youtubeUrl = '',
   scenes = [],
   language = '',
   visualStyle = '',
   templateId = '',
   genre = '',
-  aspectRatio = '16:9'
+  aspectRatio = '16:9',
+  isShort = undefined,
+  durationSec = 0,
+  videoWidth = 0,
+  videoHeight = 0
 } = {}) {
   const token = getAuthToken();
   const res = await fetch(`${THUMBNAIL_PROXY_URL}?action=generateFromVideo`, {
@@ -1004,6 +1014,7 @@ export async function generateThumbnailPromptFromVideo({
     body: JSON.stringify({
       title,
       youtubeDescription,
+      youtubeUrl,
       scenes: Array.isArray(scenes)
         ? scenes.slice(0, 8).map(s => ({
             sceneNumber: s.sceneNumber,
@@ -1016,7 +1027,11 @@ export async function generateThumbnailPromptFromVideo({
       visualStyle,
       templateId,
       genre,
-      aspectRatio
+      aspectRatio,
+      ...(isShort !== undefined ? { isShort: Boolean(isShort) } : {}),
+      durationSec,
+      videoWidth,
+      videoHeight
     })
   });
 
@@ -1037,6 +1052,9 @@ export async function generateThumbnailPromptFromVideo({
   return {
     thumbnailPrompt: promptText,
     aspectRatio: json.aspectRatio || aspectRatio,
+    isShortVideo: Boolean(json.isShortVideo),
+    provider: json.provider || null,
+    modelUsed: json.modelUsed || null,
     creditCost: json.creditCost || 0,
     billing: json.billing || null
   };
