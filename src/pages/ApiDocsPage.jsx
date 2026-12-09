@@ -1358,7 +1358,7 @@ export default function ApiDocsPage({ user, onNavigateToDashboard, onNavigate })
                 { tier: 'Free Sandbox', rpm: '15 RPM', keys: '1 Key', caps: 'Read & Discovery (/me, /models, /templates, /voices, /music, /channels, /credits/estimate, read-only MCP)' },
                 { tier: 'Starter', rpm: '15 RPM', keys: '1 Key', caps: 'All Free + 7 Autonomous 1080p Templates, YouTube Video Upload, Media Upload & Job Polling/Cancel' },
                 { tier: 'Creator Pro', rpm: '40 RPM', keys: '2 Keys', caps: 'All Starter + 1K/2K/4K Neural Thumbnails, AI Prompt Architect, YouTube Thumbnail Attach & Interactive AI Director' },
-                { tier: 'Studio Agency', rpm: '100 RPM', keys: '5 Keys', caps: 'All Pro + Cloud Stock Studio Shorts, Bang AI 4.5 Chat Completions & Live HMAC-SHA256 Webhooks' }
+                { tier: 'Studio Agency', rpm: '100 RPM', keys: '5 Keys', caps: 'All Pro + Cloud Stock Studio Shorts, Bang AI 5.0 Chat Completions & Live HMAC-SHA256 Webhooks' }
               ].map(row => (
                 <tr key={row.tier} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
                   <td style={{ padding: '10px 12px', fontWeight: 800 }}>{row.tier}</td>

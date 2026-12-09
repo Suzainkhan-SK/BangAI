@@ -37,15 +37,15 @@ export const BANG_AI_PLATFORM_GUIDE = {
     },
     {
       name: 'High-CTR Thumbnail Studio & 1-Click YouTube Attach',
-      endpoint: 'POST /api/v1/thumbnails/generate + POST /api/v1/thumbnails/attach',
-      mcpTool: 'generate_thumbnail / attach_thumbnail_to_youtube',
-      summary: 'Optimize prompts via AI Architect, generate 1K/2K/4K images across 590+ white-label Vision models, or attach thumbnails directly onto uploaded YouTube videos.'
+      endpoint: 'POST /api/v1/thumbnails/enhance-prompt + POST /api/v1/thumbnails/craft-from-video + POST /api/v1/thumbnails/generate + POST /api/v1/thumbnails/attach',
+      mcpTool: 'enhance_thumbnail_prompt / craft_thumbnail_from_video / generate_thumbnail / attach_thumbnail_to_youtube',
+      summary: 'Expand ideas with the context-aware AI Prompt Architect (8 adaptive styles + auto Shorts 9:16 composition), craft thumbnail concepts straight from video metadata, generate 1K/2K/4K images across 590+ white-label Vision models, or attach thumbnails directly onto uploaded YouTube videos.'
     },
     {
-      name: 'Direct YouTube OAuth Publishing & Bang AI 4.5 Chat',
-      endpoint: 'POST /api/v1/videos/upload + POST /api/v1/chat/completions',
-      mcpTool: 'upload_youtube_video / bang_ai_chat',
-      summary: 'Publish completed videos directly to user-connected YouTube channels (with Standard BGM or Shorts Remix Ready mode) or brainstorm viral scripts via Bang AI 4.5.'
+      name: 'Direct YouTube OAuth Publishing & Bang AI 5.0 Chat',
+      endpoint: 'POST /api/v1/videos/upload + POST /api/v1/chat/completions + GET/POST/DELETE /api/v1/chat/memory',
+      mcpTool: 'upload_youtube_video / bang_ai_chat / get_chat_memory / manage_chat_memory',
+      summary: 'Publish completed videos directly to user-connected YouTube channels or run Bang AI 5.0 Chat Completions with Thinking Levels (off|low|medium|high), live web search, agentic tools, vision inspection, and persistent cross-session memory.'
     },
     {
       name: 'Design Studio Audio & Kinetic Subtitle Catalogs',
@@ -99,11 +99,39 @@ export const DOC_KNOWLEDGE_INDEX = [
     summary: 'Build custom multi-scene videos with specific voices, styles, subtitles, BGM, and interactive stage approval or cancellation refunds.'
   },
   {
+    slug: 'thumbnails-enhance',
+    url: 'https://bangai.netlify.app/docs/thumbnails-enhance',
+    markdownUrl: 'https://bangai.netlify.app/docs/thumbnails-enhance.md',
+    title: 'Context-Aware AI Thumbnail Prompt Architect (POST /thumbnails/enhance-prompt)',
+    summary: 'Expand rough video ideas into visual art-directed prompts across 8 adaptive presets, reference-image awareness, and automatic Shorts 9:16 framing.'
+  },
+  {
+    slug: 'thumbnails-craft-video',
+    url: 'https://bangai.netlify.app/docs/thumbnails-craft-video',
+    markdownUrl: 'https://bangai.netlify.app/docs/thumbnails-craft-video.md',
+    title: 'Craft Thumbnail Concept From Video (POST /thumbnails/craft-from-video)',
+    summary: 'Synthesize a complete high-CTR thumbnail prompt directly from generated video metadata, scenes, or YouTube Shorts metadata.'
+  },
+  {
     slug: 'thumbnails-generate',
     url: 'https://bangai.netlify.app/docs/thumbnails-generate',
     markdownUrl: 'https://bangai.netlify.app/docs/thumbnails-generate.md',
     title: 'Generate 1K–4K Thumbnails & Attach to YouTube',
     summary: 'Use AI Prompt Architect, choose a bang/... Vision model with verified supportedResolutions, generate T2I/I2I thumbnails, and attach to YouTube videos.'
+  },
+  {
+    slug: 'chat-completions',
+    url: 'https://bangai.netlify.app/docs/chat-completions',
+    markdownUrl: 'https://bangai.netlify.app/docs/chat-completions.md',
+    title: 'Bang AI 5.0 Chat Completions & Thinking Levels (POST /chat/completions)',
+    summary: 'Run Bang AI 5.0 flagship reasoning, coding, search, and vision models with selectable Thinking Levels (off|low|medium|high), live webSearch, and session memory.'
+  },
+  {
+    slug: 'chat-memory',
+    url: 'https://bangai.netlify.app/docs/chat-memory',
+    markdownUrl: 'https://bangai.netlify.app/docs/chat-memory.md',
+    title: 'Persistent Chat Memory & Cross-Session Recaps (GET/POST/DELETE /chat/memory)',
+    summary: 'Manage custom instructions, persistent creator memory facts, and cross-session conversation recaps synchronized across Web Chat and API.'
   },
   {
     slug: 'webhooks-hmac',

@@ -352,18 +352,52 @@ export const MCP_TOOLS = [
   {
     name: 'enhance_thumbnail_prompt',
     title: 'Enhance Thumbnail Prompt (AI Architect)',
-    description: 'Expands a short topic into a high-CTR YouTube thumbnail generation prompt.',
+    description: 'Context-aware AI thumbnail prompt architect supporting adaptive visual styles, YouTube Shorts (9:16) composition, reference-image subject awareness, and Admin override directives.',
     requiredScope: 'thumbnails',
     inputSchema: {
       type: 'object',
       required: ['prompt'],
       properties: {
-        prompt: { type: 'string' },
+        prompt: { type: 'string', description: 'Short video idea, title, or rough thumbnail concept to expand.' },
         aspectRatio: { type: 'string', enum: ['16:9', '9:16', '1:1'], default: '16:9' },
-        hasReferenceImage: { type: 'boolean', default: false }
+        styleId: {
+          type: 'string',
+          enum: ['auto', 'viral-high-ctr', 'cinematic-epic', 'minimalist-clean', 'dark-mystery', 'tech-cyber', '3d-render', 'no-text-pure'],
+          default: 'auto',
+          description: 'Adaptive art direction preset (auto adapts organically to topic).'
+        },
+        generationMode: { type: 'string', enum: ['all', 'text-to-image', 'image-to-image'], default: 'all' },
+        hasReferenceImage: { type: 'boolean', default: false },
+        isShort: { type: 'boolean', default: false, description: 'If true, applies Shorts 9:16 framing when Admin policy permits.' },
+        modelName: { type: 'string', description: 'Optional friendly image model name (e.g. Bang AI Fast, Pro, or Ultra).' }
       }
     },
     route: { method: 'POST', path: '/thumbnails/enhance-prompt' }
+  },
+  {
+    name: 'craft_thumbnail_from_video',
+    title: 'Craft Thumbnail Concept From Video',
+    description: 'Synthesizes a complete high-CTR thumbnail prompt directly from generated video metadata (title, description, scenes, template, visualStyle, Shorts 9:16 or widescreen 16:9).',
+    requiredScope: 'thumbnails',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: 'Generated or planned video title (required unless scenes or youtubeDescription are provided).' },
+        youtubeDescription: { type: 'string', description: 'Video hook, caption, or description summary.' },
+        scenes: { type: 'array', items: { type: 'object' }, description: 'Optional array of video scene objects or narrations.' },
+        youtubeUrl: { type: 'string', description: 'Optional uploaded YouTube video URL.' },
+        language: { type: 'string' },
+        visualStyle: { type: 'string' },
+        templateId: { type: 'string' },
+        genre: { type: 'string' },
+        aspectRatio: { type: 'string', enum: ['16:9', '9:16', '1:1'], default: '16:9' },
+        isShort: { type: 'boolean', default: false },
+        durationSec: { type: 'number' },
+        videoWidth: { type: 'integer' },
+        videoHeight: { type: 'integer' }
+      }
+    },
+    route: { method: 'POST', path: '/thumbnails/craft-from-video' }
   },
   {
     name: 'generate_thumbnail',
@@ -423,18 +457,53 @@ export const MCP_TOOLS = [
   },
   {
     name: 'bang_ai_chat',
-    title: 'Run Bang AI 4.5 Chat Completion',
-    description: 'Queries Bang AI 4.5 models (auto, ultra, thinking, search, vision, coder) for viral scripts, hooks, or coding help.',
+    title: 'Run Bang AI 5.0 Chat Completion',
+    description: 'Queries Bang AI 5.0 models (auto, apex, thinking, coder, vision, fast, flash, arena) with selectable Thinking Levels, live webSearch, agentic tool calling, image analysis, and optional cross-session memory continuity.',
     requiredScope: 'chat',
     inputSchema: {
       type: 'object',
       required: ['message'],
       properties: {
-        message: { type: 'string' },
-        model: { type: 'string', default: 'bang-ai-auto' }
+        message: { type: 'string', description: 'User prompt or coding/creator request.' },
+        model: { type: 'string', default: 'bang-ai-auto', description: 'Bang AI 5.0 model id from GET /api/v1/models (e.g. bang-ai-auto, bang-ai-5-apex, bang-ai-5-thinking, bang-ai-5-coder, bang-ai-5-vision, bang-ai-5-fast, bang-ai-5-flash).' },
+        thinkingLevel: { type: 'string', enum: ['off', 'low', 'medium', 'high'], default: 'off', description: 'Adaptive reasoning depth for Thinking Level-capable models.' },
+        webSearch: { type: 'boolean', default: false, description: 'Enable live web search & webpage citation.' },
+        reasoning: { type: 'boolean', default: false, description: 'Legacy boolean flag to request deeper reasoning (maps to thinkingLevel when omitted).' },
+        images: { type: 'array', items: { type: 'string' }, description: 'Optional public HTTPS image URLs or data URIs for vision inspection.' },
+        sessionId: { type: 'string', description: 'Optional session/thread ID for multi-turn continuity and cross-session memory recall.' },
+        maxTokens: { type: 'integer', minimum: 64, maximum: 16384 },
+        temperature: { type: 'number', minimum: 0, maximum: 2 }
       }
     },
     route: { method: 'POST', path: '/chat/completions' }
+  },
+  {
+    name: 'get_chat_memory',
+    title: 'Get Persistent Chat Memory',
+    description: 'Reads the user\'s saved custom instructions, persistent memory facts, and cross-session conversation recaps.',
+    requiredScope: 'read',
+    inputSchema: { type: 'object', properties: {} },
+    route: { method: 'GET', path: '/chat/memory' }
+  },
+  {
+    name: 'manage_chat_memory',
+    title: 'Manage Persistent Chat Memory',
+    description: 'Updates custom instructions, adds or edits a persistent memory fact, deletes a single fact or conversation recap, or clears saved memory.',
+    requiredScope: 'read',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['add', 'update', 'set_instructions', 'delete_fact', 'delete_recap', 'clear_all'], description: 'Operation to perform on persistent chat memory.' },
+        enabled: { type: 'boolean', description: 'Enable or pause automatic memory injection & extraction.' },
+        customInstructions: { type: 'string', description: 'Global persona/formatting instructions (max 1200 chars).' },
+        text: { type: 'string', description: 'Persistent memory fact text (for action=add or action=update).' },
+        fact: { type: 'string', description: 'Alias for text when adding a memory fact.' },
+        factId: { type: 'string', description: 'Fact ID to edit or delete.' },
+        recapId: { type: 'string', description: 'Conversation recap threadId to delete (for action=delete_recap).' },
+        category: { type: 'string', enum: ['identity', 'channel', 'niche', 'preference', 'workflow', 'general'], default: 'general' }
+      }
+    },
+    route: { method: 'POST', path: '/chat/memory' }
   },
   {
     name: 'get_latest_assets',
@@ -563,6 +632,12 @@ export const MCP_RESOURCES = [
     mimeType: 'application/json'
   },
   {
+    uri: 'bangai://user/chat-memory',
+    name: 'Persistent Cross-Session Chat Memory & Recaps',
+    description: 'Live snapshot of custom instructions, saved persistent memory facts, and cross-session conversation recaps.',
+    mimeType: 'application/json'
+  },
+  {
     uri: 'bangai://catalog/subtitles',
     name: 'Bang AI Kinetic Subtitle Presets Catalog',
     description: 'All verified kinetic subtitle presets, 12 animation modes, 12 fonts, and 9 screen positions.',
@@ -644,13 +719,14 @@ async function handleSingleMcpMessage(msg, ctx) {
       serverInfo: {
         name: 'Bang AI MCP Server',
         title: 'Bang AI Studio & Video Automation MCP',
-        version: '1.3.0'
+        version: '1.4.0'
       },
       instructions: [
-        'Welcome to Bang AI MCP Server — an end-to-end AI Shorts, Interactive Video Director, Design Studio (23,800+ tiered voices, curated + BYOM music + CC0 audio, 16+ verified kinetic subtitle presets), 4K Neural Thumbnail, Daily Autopilot, n8n Automation, and YouTube Publishing platform.',
+        'Welcome to Bang AI MCP Server — an end-to-end AI Shorts, Interactive Video Director, Design Studio (23,800+ tiered voices, curated + BYOM music + CC0 audio, 16+ verified kinetic subtitle presets), 4K Neural Thumbnail Studio (with context-aware AI Prompt Architect & Video-to-Thumbnail crafting), Bang AI 5.0 Chat (Thinking Levels, live web search, agentic tools, persistent cross-session memory), Daily Autopilot, n8n Automation, and YouTube Publishing platform.',
         'IMPORTANT: MCP has NO artificial API-tier or scope barriers — users have full workspace access limited ONLY by their Bang AI subscription tier entitlements and Bang Credits.',
         'Use list_voices + preview_voice, list_music_tracks + upload_custom_music, and list_subtitle_presets + preview_subtitle before triggering renders when customizing Design Studio styles or Remix Ready mode.',
         'When users ask about ANY previously generated video, Short, thumbnail, MP4 link, or YouTube upload (including items created on the Bang AI Web Studio dashboard, Templates UI, AI Director, Thumbnail Studio, or Autopilot), call get_latest_assets or list_jobs — both return unified Web + API + MCP + Autopilot creations!',
+        'For conversational AI workflows, check get_chat_memory / bangai://user/chat-memory for creator context and use bang_ai_chat with thinkingLevel (off|low|medium|high) and webSearch when needed.',
         'Use get_job_status to retrieve full details, MP4 videoUrl, youtubeUrl, and complete scene-by-scene narration/prompts for any jobId/threadId/thumb_id.',
         'Use list_uploaded_youtube_videos to find YouTube videoIds for 1-click attach_thumbnail_to_youtube, and list_autopilot_schedules to inspect daily schedules.',
         'When onboarding a user or explaining Bang AI: call get_platform_guide, briefly explain what Bang AI does, tailor help to their saved preferences, and ask what they want to create or automate.'
@@ -804,6 +880,12 @@ async function handleSingleMcpMessage(msg, ctx) {
         contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(auth?.userDoc?.mcpPreferences || {}, null, 2) }]
       });
     }
+    if (uri === 'bangai://user/chat-memory') {
+      const memRes = await invokeRoute({ method: 'GET', route: '/chat/memory', query: {}, body: {}, auth });
+      return jsonRpcOk(msg.id, {
+        contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(memRes?.parsed || {}, null, 2) }]
+      });
+    }
     if (uri === 'bangai://docs/llms') {
       return jsonRpcOk(msg.id, {
         contents: [{ uri, mimeType: 'text/markdown', text: generateLlmsTxt(origin, { mcpTools: MCP_TOOLS }) }]
@@ -822,7 +904,7 @@ async function handleSingleMcpMessage(msg, ctx) {
     }
     if (uri === 'bangai://catalog/models') {
       return jsonRpcOk(msg.id, {
-        contents: [{ uri, mimeType: 'application/json', text: JSON.stringify({ visionModels: snap.visionModels, chatModels: snap.chatModels }, null, 2) }]
+        contents: [{ uri, mimeType: 'application/json', text: JSON.stringify({ visionModels: snap.visionModels, chatModels: snap.chatModels, thinkingConfig: snap.thinkingConfig || null }, null, 2) }]
       });
     }
     if (uri === 'bangai://catalog/voices') {

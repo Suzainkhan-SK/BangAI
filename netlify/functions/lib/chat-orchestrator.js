@@ -1910,22 +1910,26 @@ export async function loadUserChatMemory(db, { userId, userEmail }) {
 
 export function extractMemoryFactsDeterministic(userText = '') {
   const text = String(userText || '').trim();
-  if (!text || text.length < 4 || text.length > 1200) return [];
+  if (!text || text.length < 4 || text.length > 1600) return [];
   const extracted = [];
 
   const patterns = [
     { re: /\b(?:my name is|i am called|call me)\s+([A-Z][a-zA-Z0-9_-]{1,28})\b/i, cat: 'profile', fmt: (m) => `User's name is ${m[1]}` },
     { re: /\b(?:remember(?: that)?|don'?t forget|please note)\s+(?:that\s+)?([^.!?\n]{8,140})/i, cat: 'instruction', fmt: (m) => m[1].trim() },
     { re: /\b(?:my (?:youtube )?channel(?: is|'s| name)?|i run a(?:n)?|i have a)\s+([^.!?\n]{6,110})/i, cat: 'channel', fmt: (m) => `Creator channel/project: ${m[1].trim()}` },
-    { re: /\b(?:i prefer|always reply in|always use|i want (?:my|you to) use|my preferred style is)\s+([^.!?\n]{5,110})/i, cat: 'preference', fmt: (m) => `Preference: ${m[1].trim()}` },
-    { re: /\b(?:my tech stack is|i code in|i'm building|i am building)\s+([^.!?\n]{6,110})/i, cat: 'project', fmt: (m) => `Active project/stack: ${m[1].trim()}` }
+    { re: /\b(?:i prefer|always reply in|always respond in|always use|i want (?:my|you to) use|my preferred style is|write in)\s+([^.!?\n]{5,110})/i, cat: 'preference', fmt: (m) => `Preference: ${m[1].trim()}` },
+    { re: /\b(?:keep (?:answers|replies|responses)\s+(?:very\s+)?(?:short|concise|brief|detailed|step-by-step)|reply with bullet points)\b/i, cat: 'preference', fmt: (m) => `Response style: ${m[0].trim()}` },
+    { re: /\b(?:my tech stack is|i code in|i'm building|i am building|i'm working on|i am working on)\s+([^.!?\n]{6,110})/i, cat: 'project', fmt: (m) => `Active project/stack: ${m[1].trim()}` }
   ];
 
+  const seen = new Set();
   for (const p of patterns) {
     const match = text.match(p.re);
     if (match) {
-      const factText = p.fmt(match);
-      if (factText.length >= 8 && factText.length <= 160) {
+      const factText = p.fmt(match).replace(/\s+/g, ' ').trim();
+      const key = factText.toLowerCase();
+      if (factText.length >= 8 && factText.length <= 180 && !seen.has(key)) {
+        seen.add(key);
         extracted.push({ text: factText, category: p.cat });
       }
     }

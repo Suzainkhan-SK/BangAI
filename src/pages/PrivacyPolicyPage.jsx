@@ -88,7 +88,7 @@ export default function PrivacyPolicyPage({ onNavigateToLanding, onNavigateToDas
           <p style={{ margin: 0 }}>
             BangAI (&quot;we,&quot; &quot;our,&quot; or &quot;us&quot;) operates the BangAI web platform and Developer REST API at{' '}
             <a href="https://bangai.netlify.app" style={{ color: '#60a5fa' }}>https://bangai.netlify.app</a>. This Privacy Policy explains how we
-            collect, use, safeguard, and delete personal information across our Autonomous AI Templates, AI Director, Bang AI 4.5 Chat,
+            collect, use, safeguard, and delete personal information across our Autonomous AI Templates, AI Director, Bang AI 5.0 Chat,
             Stock Studio, Design Studio, 4K Thumbnail Studio, 24h Autopilot, Credit Wallet, and Developer API v1 services.
           </p>
         </section>

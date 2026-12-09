@@ -40,9 +40,9 @@ export default function AboutPage({ onNavigateToLanding, onNavigateToDashboard, 
     {
       icon: Sparkles,
       color: '#ff4f00',
-      title: 'AI Director & Bang AI 4.5 Chat',
+      title: 'AI Director & Bang AI 5.0 Chat',
       description:
-        'Write bespoke 5-act video screenplays with interactive Script Doctor revisions before final rendering, or collaborate inside Bang AI 4.5 Chat and multi-perspective Arena powered by Bang AI proprietary neural pipelines.'
+        'Write bespoke 5-act video screenplays with interactive Script Doctor revisions before final rendering, or collaborate inside Bang AI 5.0 Chat (with selectable Thinking Levels and persistent cross-session memory) and multi-perspective Arena powered by Bang AI proprietary neural pipelines.'
     },
     {
       icon: Cpu,

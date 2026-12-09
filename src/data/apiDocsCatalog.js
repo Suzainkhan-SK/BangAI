@@ -11,7 +11,7 @@ export const API_SCOPE_DEFS = [
   { id: 'thumbnails', label: 'thumbnails', tier: 'Creator Pro+', desc: 'Generate 1K/2K/4K thumbnails, enhance prompts, and attach covers to YouTube videos.' },
   { id: 'video_director', label: 'video_director', tier: 'Creator Pro+', desc: 'Launch custom 5-scene AI Director videos and interactively refine or approve stages.' },
   { id: 'stock_studio', label: 'stock_studio', tier: 'Studio Agency', desc: 'Dispatch rapid Cloud Stock Studio Shorts via API.' },
-  { id: 'chat', label: 'chat', tier: 'Studio Agency', desc: 'Run Bang AI 4.5 completions across flagship reasoning, search, vision, and coding models.' }
+  { id: 'chat', label: 'chat', tier: 'Studio Agency', desc: 'Run Bang AI 5.0 completions across flagship reasoning, Thinking Level, web search, vision, and coding models.' }
 ];
 
 export const VISION_FAMILIES_GUIDE = [
@@ -291,7 +291,7 @@ export const DOC_PAGES = [
             ['Free Sandbox', '15 RPM', '1 Key', 'Browse templates, Vision models, voices, music, connected channels, credit estimates, usage & read-only MCP.'],
             ['Starter', '15 RPM', '1 Key', 'Everything in Free + Autonomous 1080p Templates, direct YouTube uploads, media uploads & job polling.'],
             ['Creator Pro', '40 RPM', '2 Keys', 'Everything in Starter + 1K/2K/4K Neural Thumbnails, AI Prompt Architect, YouTube Thumbnail Attach & AI Video Director.'],
-            ['Studio Agency', '100 RPM', '5 Keys', 'Full platform including Cloud Stock Studio, Bang AI 4.5 Chat Completions & live HMAC-SHA256 webhooks.']
+            ['Studio Agency', '100 RPM', '5 Keys', 'Full platform including Cloud Stock Studio, Bang AI 5.0 Chat Completions (Thinking Levels + Persistent Memory) & live HMAC-SHA256 webhooks.']
           ]
         }
       },
@@ -510,9 +510,9 @@ export const DOC_PAGES = [
     guideBlocks: [
       {
         id: 'tools-list',
-        title: 'All Native Bang AI MCP Tools (29 Tools · No Artificial MCP Limits)',
+        title: 'All Native Bang AI MCP Tools (35 Tools · No Artificial MCP Limits)',
         paragraphs: [
-          'Every Bang AI MCP connection (Claude.ai, Google Gemini, ChatGPT, Cursor, Windsurf, Claude Code) has full access to all generated Web Studio videos, Director storyboards, 4K thumbnails, YouTube uploads, and Autopilot schedules — governed strictly by your subscription tier entitlements and Bang Credits.'
+          'Every Bang AI MCP connection (Claude.ai, Google Gemini, ChatGPT, Cursor, Windsurf, Claude Code) has full access to all generated Web Studio videos, Director storyboards, 4K thumbnails, YouTube uploads, persistent Chat Memory, and Autopilot schedules — governed strictly by your subscription tier entitlements and Bang Credits.'
         ],
         table: {
           headers: ['Tool Name', 'Policy', 'What It Does'],
@@ -521,6 +521,7 @@ export const DOC_PAGES = [
             ['get_latest_assets', 'Full Access', 'Fast 1-call snapshot of your latest Web/API Short (with scenes), thumbnail, schedules & channels.'],
             ['search_bang_ai_docs', 'Full Access', 'Searches guides, endpoints, n8n patterns & templates inside MCP.'],
             ['get_creator_preferences / save_creator_preferences', 'Full Access', 'Reads and persists your niche, voice, subtitle style, music track, Remix Ready uploadMode, resolution & channel defaults.'],
+            ['get_chat_memory / manage_chat_memory', 'Full Access', 'Reads, updates custom instructions, adds/edits/deletes persistent memory facts, and manages cross-session conversation recaps.'],
             ['build_n8n_workflow', 'Full Access', 'Generates ready-to-import n8n Workflow JSONs tailored to your goal.'],
             ['get_account_status / get_usage_summary', 'Full Access', 'Checks credits, subscription entitlements & recent ledger activity.'],
             ['list_templates / list_vision_models / list_voices / list_music_tracks / list_subtitle_presets / list_youtube_channels', 'Full Access', 'Explores live catalogs, 590+ vision models, 23,800+ tiered voices, BYOM/Openverse music, 16+ verified kinetic subtitle presets (12 animations, 12 fonts) & channels.'],
@@ -531,9 +532,9 @@ export const DOC_PAGES = [
             ['generate_template_short', 'Plan + Credits', 'Creates a full 1080p vertical Short with optional YouTube auto-publish.'],
             ['create_director_video / approve_director_video', 'Plan + Credits', 'Launches & interactively approves or refines 5-scene custom AI videos.'],
             ['generate_stock_short', 'Plan + Credits', 'Generates rapid Cloud Stock Studio Shorts.'],
-            ['enhance_thumbnail_prompt / generate_thumbnail / attach_thumbnail_to_youtube', 'Plan + Credits', 'Enhances prompts, renders 1K–4K images & attaches them to YouTube videos.'],
+            ['enhance_thumbnail_prompt / craft_thumbnail_from_video / generate_thumbnail / attach_thumbnail_to_youtube', 'Plan + Credits', 'Context-aware AI Prompt Architect, video-to-thumbnail synthesis, 1K–4K rendering & YouTube cover attachment.'],
             ['upload_youtube_video', 'Plan + Credits', 'Uploads rendered MP4 videos to connected YouTube channels.'],
-            ['bang_ai_chat', 'Plan + Credits', 'Runs Bang AI 4.5 completions.'],
+            ['bang_ai_chat', 'Plan + Credits', 'Runs Bang AI 5.0 completions with selectable Thinking Levels, live web search, and session memory continuity.'],
             ['list_jobs / get_job_status / cancel_job', 'Full Access', 'Lists & inspects ALL Web Studio + API/MCP videos, scenes, thumbnails & cancellations.']
           ]
         }
@@ -765,9 +766,9 @@ export const DOC_PAGES = [
     group: 'Thumbnails & Vision',
     title: 'Bang AI Vision & Chat Models',
     badge: '590+ Models',
-    summary: 'Discover Bang AI Vision models with verified supportedResolutions (1K, 2K, 4K), Text-to-Image vs Image-to-Image modes, and exact resolution pricing.',
+    summary: 'Discover Bang AI Vision models (1K/2K/4K resolution & mode pricing) alongside live Bang AI 5.0 Chat models and supported Thinking Levels.',
     method: 'GET',
-    endpoint: '/models?type=vision&limit=10',
+    endpoint: '/models?type=all&limit=10',
     scope: 'read',
     tier: 'All Plans',
     responseExample: {
@@ -776,7 +777,12 @@ export const DOC_PAGES = [
       visionModels: [
         { id: 'bang/gpt-image-2.6-ext', name: 'GPT Image 2.6 Ext', family: 'Bang GPT Vision', mode: 'text-to-image', supportedResolutions: ['1K'], credits: 4, creditsByResolution: { '1K': 4 } },
         { id: 'bang/nano-banana-2', name: 'Nano Banana 2', family: 'Bang Nano Banana', mode: 'text-to-image', supportedResolutions: ['1K', '2K', '4K'], credits: 5, creditsByResolution: { '1K': 5, '2K': 8, '4K': 11 } }
-      ]
+      ],
+      chatModels: [
+        { id: 'bang-ai-auto', name: 'Bang AI 5.0 Auto', supportsThinkingLevels: true, defaultThinkingLevel: 'off', webSearch: true },
+        { id: 'bang-ai-5-apex', name: 'Bang AI 5.0 Apex', supportsThinkingLevels: true, defaultThinkingLevel: 'medium', webSearch: true }
+      ],
+      thinkingConfig: { enabled: true, levels: ['off', 'low', 'medium', 'high'] }
     },
     guideBlocks: [
       {
@@ -827,25 +833,65 @@ export const DOC_PAGES = [
     slug: 'thumbnails-enhance',
     group: 'Thumbnails & Vision',
     title: 'AI Thumbnail Prompt Architect',
-    summary: 'Expand any short title or concept into a click-optimized visual prompt with rim lighting, framing, emotion, and bold title placement.',
+    summary: 'Context-aware AI prompt architect that expands short titles or concepts across 8 adaptive presets, reference-image awareness, and automatic YouTube Shorts (9:16) framing.',
     method: 'POST',
     endpoint: '/thumbnails/enhance-prompt',
     scope: 'thumbnails',
     tier: 'Creator Pro+',
     params: [
-      { name: 'prompt', type: 'string', required: false, desc: 'Short title or rough concept.' },
+      { name: 'prompt', type: 'string', required: false, desc: 'Short title or rough thumbnail concept (optional if reference image is supplied).' },
       { name: 'aspectRatio', type: 'string', required: false, desc: '16:9, 9:16, or 1:1.' },
-      { name: 'hasReferenceImage', type: 'boolean', required: false, desc: 'Preserve identity & likeness when restyling an uploaded photo.' }
+      { name: 'styleId', type: 'string', required: false, desc: 'auto | viral-high-ctr | cinematic-epic | minimalist-clean | dark-mystery | tech-cyber | 3d-render | no-text-pure' },
+      { name: 'generationMode', type: 'string', required: false, desc: 'all | text-to-image | image-to-image' },
+      { name: 'hasReferenceImage', type: 'boolean', required: false, desc: 'Preserve subject likeness & composition when restyling a reference image.' },
+      { name: 'isShort', type: 'boolean', required: false, desc: 'Set true to engage automatic 9:16 Shorts composition.' },
+      { name: 'modelName', type: 'string', required: false, desc: 'Optional image model hint (e.g. Bang AI Pro).' }
     ],
     sampleBody: {
       prompt: 'How I automated my entire YouTube channel using n8n',
       aspectRatio: '16:9',
+      styleId: 'viral-high-ctr',
       hasReferenceImage: false
     },
     responseExample: {
       success: true,
       enhancedPrompt: 'High-contrast 16:9 viral YouTube thumbnail of an amazed creator beside glowing automation nodes and bold 3D gold title AUTOPILOT...',
+      aspectRatio: '16:9',
+      styleId: 'viral-high-ctr',
       durationMs: 650,
+      creditCost: 0
+    }
+  },
+  {
+    slug: 'thumbnails-craft-video',
+    group: 'Thumbnails & Vision',
+    title: 'Craft Thumbnail From Video',
+    summary: 'Automatically synthesize a high-CTR thumbnail visual prompt straight from a finished Short or long-form video title, scenes, and YouTube metadata.',
+    method: 'POST',
+    endpoint: '/thumbnails/craft-from-video',
+    scope: 'thumbnails',
+    tier: 'Creator Pro+',
+    params: [
+      { name: 'title', type: 'string', required: false, desc: 'Video title (required unless scenes or youtubeDescription are provided).' },
+      { name: 'youtubeDescription', type: 'string', required: false, desc: 'Video caption, hook, or description summary.' },
+      { name: 'scenes', type: 'array', required: false, desc: 'Optional array of scene narration or visual objects from a generated video.' },
+      { name: 'aspectRatio', type: 'string', required: false, desc: '16:9, 9:16, or 1:1 (auto-defaults to 9:16 when isShort is true).' },
+      { name: 'isShort', type: 'boolean', required: false, desc: 'True for vertical YouTube Shorts.' },
+      { name: 'templateId', type: 'string', required: false, desc: 'Source template slug (e.g. world-mysteries, islamic-stories-60s).' },
+      { name: 'visualStyle', type: 'string', required: false, desc: 'Source video visual aesthetic hint.' }
+    ],
+    sampleBody: {
+      title: 'Ancient Desert Well Mystery — Part 2',
+      youtubeDescription: 'From deep darkness to golden-hour bazaar reveal #Shorts',
+      isShort: true,
+      aspectRatio: '9:16'
+    },
+    responseExample: {
+      success: true,
+      thumbnailPrompt: 'Vertical 9:16 cinematic key-art poster of an ancient stone desert well at golden hour with dramatic caravan silhouette...',
+      aspectRatio: '9:16',
+      isShortVideo: true,
+      durationMs: 920,
       creditCost: 0
     }
   },
@@ -1111,24 +1157,73 @@ export const DOC_PAGES = [
   {
     slug: 'chat-completions',
     group: 'Studio Catalog & Chat',
-    title: 'Bang AI 4.5 Chat Completions',
-    summary: 'Generate hooks, scripts, visual ideas, and code across Bang AI 4.5 models (auto, ultra, thinking, search, vision, coder).',
+    title: 'Bang AI 5.0 Chat Completions',
+    summary: 'Generate scripts, deep reasoning, live web-searched answers, code, and vision critiques across Bang AI 5.0 models with selectable Thinking Levels and synced memory.',
     method: 'POST',
     endpoint: '/chat/completions',
     scope: 'chat',
     tier: 'Studio Agency',
     params: [
       { name: 'message', type: 'string', required: true, desc: 'Prompt message (or pass OpenAI-style messages array).' },
-      { name: 'model', type: 'string', required: false, desc: 'bang-ai-auto | bang-ai-ultra | bang-ai-thinking | bang-ai-search | bang-ai-flash | bang-ai-coder' }
+      { name: 'model', type: 'string', required: false, desc: 'Any live model ID from GET /api/v1/models (e.g. bang-ai-auto, bang-ai-5-apex, bang-ai-5-thinking, bang-ai-5-coder, bang-ai-5-vision, bang-ai-5-fast, bang-ai-5-flash).' },
+      { name: 'thinkingLevel', type: 'string', required: false, desc: 'Reasoning depth for supported models: off | low | medium | high.' },
+      { name: 'webSearch', type: 'boolean', required: false, desc: 'Enable live web search and webpage citation during generation.' },
+      { name: 'reasoning', type: 'boolean', required: false, desc: 'Optional legacy boolean hint to engage reasoning mode.' },
+      { name: 'images', type: 'array', required: false, desc: 'Array of HTTPS image URLs or data URIs for multimodal analysis.' },
+      { name: 'sessionId', type: 'string', required: false, desc: 'Persistent session/thread ID for multi-turn memory continuity.' },
+      { name: 'maxTokens', type: 'number', required: false, desc: 'Optional output token ceiling (64–16384).' },
+      { name: 'temperature', type: 'number', required: false, desc: 'Sampling temperature (0–2).' }
     ],
     sampleBody: {
       model: 'bang-ai-auto',
-      message: 'Write 3 punchy 5-word hooks for a Short about rogue ocean waves.'
+      message: 'Write 3 punchy 5-word hooks for a Short about rogue ocean waves and cite one real NOAA fact.',
+      thinkingLevel: 'low',
+      webSearch: true,
+      sessionId: 'creator_hook_session_1'
     },
     responseExample: {
       success: true,
-      reply: '1. Walls of Water Ten Stories Tall\n2. Ships That Vanished Without a Trace\n3. Why Scientists Feared the 100-Foot Wave',
-      model: 'bang-ai-auto'
+      reply: '1. Walls of Water Ten Stories Tall\n2. Ships That Vanished Without a Trace\n3. Why NOAA Measured a 100-Foot Rogue Wave',
+      model: 'bang-ai-auto',
+      sessionId: 'creator_hook_session_1',
+      thinkingLevel: 'low',
+      reasoningContent: 'Selected oceanic hook patterns calibrated for 3-second retention...',
+      toolsUsed: ['web_search'],
+      webSearch: true,
+      creditCost: 1
+    }
+  },
+  {
+    slug: 'chat-memory',
+    group: 'Studio Catalog & Chat',
+    title: 'Persistent Chat Memory & Recaps',
+    summary: 'Inspect, update custom instructions, manage persistent creator memory facts, and prune cross-session conversation recaps.',
+    method: 'GET',
+    endpoint: '/chat/memory',
+    scope: 'read',
+    tier: 'All Plans',
+    params: [
+      { name: 'action', type: 'string', required: false, desc: 'On POST: add | update | set_instructions | delete_fact | delete_recap | clear_all.' },
+      { name: 'enabled', type: 'boolean', required: false, desc: 'Pause or resume automatic memory extraction & recall.' },
+      { name: 'customInstructions', type: 'string', required: false, desc: 'Persistent custom instructions injected into Bang AI 5.0 conversations (up to 1200 chars).' },
+      { name: 'text', type: 'string', required: false, desc: 'Fact text when adding (action=add) or editing (action=update).' },
+      { name: 'factId', type: 'string', required: false, desc: 'Target fact identifier for edit or delete.' },
+      { name: 'category', type: 'string', required: false, desc: 'identity | channel | niche | preference | workflow | general' },
+      { name: 'recapId', type: 'string', required: false, desc: 'Cross-session recap threadId to remove (on DELETE ?recapId= or POST delete_recap).' }
+    ],
+    sampleBody: {
+      action: 'add',
+      text: 'Prefer tight 45-second Hinglish YouTube Shorts scripts with crisp camera cues.',
+      category: 'preference'
+    },
+    responseExample: {
+      success: true,
+      memory: {
+        enabled: true,
+        customInstructions: 'Always format hooks in a numbered punchlist.',
+        facts: [{ id: 'mem_8f2a1c', text: 'Prefer tight 45-second Hinglish YouTube Shorts scripts...', category: 'preference' }],
+        recentThreadSummaries: []
+      }
     }
   },
 
@@ -1311,7 +1406,8 @@ export function exportDocPageToMarkdown(page, origin = 'https://bangai.netlify.a
   if (Array.isArray(page.params) && page.params.length > 0) {
     lines.push('## Parameters', '', '| Parameter | Type | Required | Description |', '| :--- | :--- | :--- | :--- |');
     for (const p of page.params) {
-      lines.push(`| \`${p.name}\` | \`${p.type}\` | ${p.required ? 'Yes' : 'No'} | ${p.desc} |`);
+      const safeDesc = String(p.desc || '').replace(/\|/g, '\\|');
+      lines.push(`| \`${p.name}\` | \`${p.type}\` | ${p.required ? 'Yes' : 'No'} | ${safeDesc} |`);
     }
     lines.push('');
   }

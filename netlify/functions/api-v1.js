@@ -41,6 +41,12 @@ import { handler as uploadYoutubeHandler } from './upload-youtube.js';
 import { handler as thumbnailHandler, getThumbnailConfig } from './thumbnail.js';
 import { handler as stockStudioHandler } from './stock-studio-automation.js';
 import { handler as chatHandler, BANG_AI_MODELS } from './chat.js';
+import {
+  loadChatConfiguration,
+  buildPublicModelsCatalog,
+  buildPublicThinkingConfig,
+  loadUserChatMemory
+} from './lib/chat-orchestrator.js';
 import { handler as listVoicesHandler } from './list-voices.js';
 import { handler as searchMusicHandler } from './search-music.js';
 import { handler as uploadMusicHandler } from './upload-music.js';
@@ -104,10 +110,12 @@ const STATIC_ROUTES = {
   '/stock-studio/generate': { methods: ['POST'], requiredScope: 'stock_studio' },
   '/thumbnails/generate': { methods: ['POST'], requiredScope: 'thumbnails' },
   '/thumbnails/enhance-prompt': { methods: ['POST'], requiredScope: 'thumbnails' },
+  '/thumbnails/craft-from-video': { methods: ['POST'], requiredScope: 'thumbnails' },
   '/thumbnails/attach': { methods: ['POST'], requiredScope: 'thumbnails' },
   '/media/upload': { methods: ['POST'], requiredScope: ['templates', 'thumbnails', 'video_director', 'stock_studio'] },
   '/music/upload': { methods: ['POST'], requiredScope: ['templates', 'video_director', 'stock_studio'] },
   '/chat/completions': { methods: ['POST'], requiredScope: 'chat' },
+  '/chat/memory': { methods: ['GET', 'POST', 'DELETE'], requiredScope: 'read' },
   '/jobs': { methods: ['GET'], requiredScope: 'read' },
   '/webhooks/logs': { methods: ['GET'], requiredScope: 'read' },
   '/webhooks/test': { methods: ['POST'], requiredScope: 'read' }
@@ -163,7 +171,10 @@ async function delegateToHandler(fnHandler, { method = 'POST', query = {}, heade
   return { statusCode: res?.statusCode || 500, parsed };
 }
 
-function getSanitizedChatModels() {
+let cachedChatCatalogBuild = null;
+let lastChatCatalogBuildAt = 0;
+
+function getFallbackStaticChatModels() {
   const seen = new Set();
   const list = [];
   for (const [alias, meta] of Object.entries(BANG_AI_MODELS || {})) {
@@ -174,10 +185,57 @@ function getSanitizedChatModels() {
       name: sanitizeVendorBrand(meta.name || alias),
       tag: sanitizeVendorBrand(meta.tag || ''),
       description: sanitizeVendorBrand(meta.desc || ''),
-      maxTokens: Number(meta.maxTokens || 3000)
+      maxTokens: Number(meta.maxTokens || 4096),
+      supportsThinkingLevels: true,
+      defaultThinkingLevel: alias === 'bang-ai-flash' ? 'low' : 'medium'
     });
   }
   return list;
+}
+
+async function getSanitizedChatCatalog(db = null) {
+  const now = Date.now();
+  if (cachedChatCatalogBuild && (now - lastChatCatalogBuildAt < CATALOG_CACHE_TTL_MS)) {
+    return cachedChatCatalogBuild;
+  }
+  try {
+    const resolvedDb = db || await getDb().catch(() => null);
+    const chatCfg = await loadChatConfiguration(resolvedDb);
+    const dynamicModels = buildPublicModelsCatalog(chatCfg).map(m => ({
+      id: m.key,
+      name: sanitizeVendorBrand(m.name || m.key),
+      shortName: sanitizeVendorBrand(m.shortName || m.name || m.key),
+      tag: sanitizeVendorBrand(m.tag || ''),
+      badge: m.badge || '5.0',
+      description: sanitizeVendorBrand(m.desc || ''),
+      tier: m.tier || 'free',
+      maxTokens: Number(m.maxTokens || 4096),
+      supportsVision: Boolean(m.supportsVision),
+      supportsReasoning: Boolean(m.supportsReasoning),
+      supportsSearch: Boolean(m.supportsSearch),
+      supportsThinkingLevels: m.supportsThinkingLevels !== false,
+      defaultThinkingLevel: m.defaultThinkingLevel || 'medium'
+    }));
+    const thinkingConfig = buildPublicThinkingConfig(chatCfg);
+    if (dynamicModels.length > 0) {
+      cachedChatCatalogBuild = { chatModels: dynamicModels, thinkingConfig };
+      lastChatCatalogBuildAt = now;
+      return cachedChatCatalogBuild;
+    }
+  } catch (e) {}
+
+  return {
+    chatModels: getFallbackStaticChatModels(),
+    thinkingConfig: {
+      enabled: true,
+      defaultLevel: 'medium',
+      levels: [
+        { key: 'low', label: 'Low', desc: 'Fast and efficient', maxTokens: 4096 },
+        { key: 'medium', label: 'Medium', desc: 'Balanced depth', maxTokens: 8192 },
+        { key: 'high', label: 'High', desc: 'Extra thorough', maxTokens: 16384 }
+      ]
+    }
+  };
 }
 
 // High-speed warm caches (survive across serverless requests to eliminate redundant DB/HTTP latency)
@@ -233,7 +291,8 @@ async function getCatalogSnapshot(auth = null, { includeVoices = false } = {}) {
   const planMeta = auth?.planMeta || getPlanMeta(billingCfg, 'free');
   const userDoc = auth?.userDoc || { planId: 'free' };
   const templates = sanitizeTemplatesForApi(billingCfg, planMeta, userDoc, PLAN_ORDER);
-  const chatModels = getSanitizedChatModels();
+  const chatCat = await getSanitizedChatCatalog(auth?.db || null);
+  const chatModels = chatCat.chatModels;
 
   const now = Date.now();
   const billingStamp = `${billingCfg?.updatedAt || ''}:${billingCfg?.globalPromoMultiplier ?? 1}`;
@@ -266,6 +325,7 @@ async function getCatalogSnapshot(auth = null, { includeVoices = false } = {}) {
     templates,
     visionModels: visionEntry.visionModels,
     chatModels,
+    thinkingConfig: chatCat.thinkingConfig,
     voices,
     subtitlePresets,
     internalToPublic: visionEntry.internalToPublic
@@ -767,7 +827,7 @@ async function executeAuthenticatedRoute({
       parsed: {
         success: true,
         ...(typeFilter !== 'chat' ? { totalVisionModels: visionModels.length, visionModels: visionModels.slice(0, limit) } : {}),
-        ...(typeFilter !== 'vision' ? { totalChatModels: chatModels.length, chatModels } : {})
+        ...(typeFilter !== 'vision' ? { totalChatModels: chatModels.length, chatModels, thinkingConfig: snap.thinkingConfig } : {})
       }
     };
   }
@@ -1598,8 +1658,10 @@ async function executeAuthenticatedRoute({
         prompt,
         aspectRatio: body.aspectRatio || '16:9',
         generationMode: body.generationMode || 'all',
-        styleId: body.styleId || 'viral-high-ctr',
-        hasReferenceImage: Boolean(body.hasReferenceImage)
+        styleId: body.styleId || 'auto',
+        modelName: body.modelName || body.model || '',
+        hasReferenceImage: Boolean(body.hasReferenceImage),
+        ...(body.isShort !== undefined ? { isShort: Boolean(body.isShort) } : {})
       }
     });
 
@@ -1613,6 +1675,57 @@ async function executeAuthenticatedRoute({
       parsed: {
         success: true,
         enhancedPrompt: out.parsed.enhancedPrompt || out.parsed.thumbnailPrompt || '',
+        aspectRatio: out.parsed.aspectRatio || body.aspectRatio || '16:9',
+        styleId: body.styleId || 'auto',
+        durationMs: out.parsed.durationMs || 0,
+        creditCost: out.parsed.creditCost ?? 0,
+        billing: out.parsed.billing || null
+      }
+    };
+  }
+
+  // ── 15B) POST /api/v1/thumbnails/craft-from-video ────────────────────────
+  if (method === 'POST' && route === '/thumbnails/craft-from-video') {
+    const title = String(body.title || '').trim();
+    const scenes = Array.isArray(body.scenes) ? body.scenes : [];
+    const youtubeDescription = String(body.youtubeDescription || body.description || '').trim();
+    if (!title && scenes.length === 0 && !youtubeDescription) {
+      return errResp(400, { error: 'MISSING_VIDEO_CONTEXT', message: 'Provide video "title", "scenes", or "description".' });
+    }
+
+    const out = await delegateToHandler(thumbnailHandler, {
+      method: 'POST',
+      query: { action: 'generateFromVideo' },
+      token: auth.internalToken,
+      body: {
+        title,
+        youtubeDescription,
+        youtubeUrl: body.youtubeUrl || '',
+        scenes,
+        language: body.language || '',
+        visualStyle: body.visualStyle || '',
+        templateId: body.templateId || '',
+        genre: body.genre || '',
+        aspectRatio: body.aspectRatio || (body.isShort ? '9:16' : '16:9'),
+        ...(body.isShort !== undefined ? { isShort: Boolean(body.isShort) } : {}),
+        durationSec: Number(body.durationSec || 0),
+        videoWidth: Number(body.videoWidth || 0),
+        videoHeight: Number(body.videoHeight || 0)
+      }
+    });
+
+    if (out.statusCode >= 400 || !out.parsed.success) {
+      return errResp(out.statusCode, out.parsed, out.statusCode >= 500);
+    }
+
+    return {
+      statusCode: 200,
+      headers: rateHeaders,
+      parsed: {
+        success: true,
+        thumbnailPrompt: out.parsed.thumbnailPrompt || out.parsed.enhancedPrompt || '',
+        aspectRatio: out.parsed.aspectRatio || '16:9',
+        isShortVideo: Boolean(out.parsed.isShortVideo),
         durationMs: out.parsed.durationMs || 0,
         creditCost: out.parsed.creditCost ?? 0,
         billing: out.parsed.billing || null
@@ -1723,20 +1836,30 @@ async function executeAuthenticatedRoute({
   // ── 18) POST /api/v1/chat/completions ────────────────────────────────────
   if (method === 'POST' && route === '/chat/completions') {
     const msgText = String(body.message || (Array.isArray(body.messages) ? body.messages[body.messages.length - 1]?.content : '') || '').trim();
-    if (!msgText) {
-      return errResp(400, { error: 'MISSING_MESSAGE', message: 'Field "message" or "messages" is required.' });
+    const hasImages = Array.isArray(body.images) && body.images.length > 0;
+    if (!msgText && !hasImages) {
+      return errResp(400, { error: 'MISSING_MESSAGE', message: 'Field "message", "messages", or "images" is required.' });
     }
 
+    const reqThreadId = body.threadId || body.sessionId || `api_chat_${crypto.randomBytes(6).toString('hex')}`;
     const out = await delegateToHandler(chatHandler, {
       method: 'POST',
       token: auth.internalToken,
       body: {
         mode: 'CHAT',
-        message: msgText,
+        message: msgText || 'Analyze the attached image(s) carefully.',
         messages: body.messages,
+        images: body.images,
         model: body.model || 'bang-ai-auto',
         modelId: body.modelId || body.model || 'bang-ai-auto',
-        threadId: body.threadId || `api_chat_${crypto.randomBytes(6).toString('hex')}`,
+        thinkingLevel: body.thinkingLevel || null,
+        reasoning: Boolean(body.reasoning),
+        webSearch: Boolean(body.webSearch),
+        maxTokens: body.maxTokens ? Number(body.maxTokens) : undefined,
+        temperature: body.temperature !== undefined && body.temperature !== null ? Number(body.temperature) : undefined,
+        responseFormat: body.responseFormat || body.response_format || undefined,
+        sessionId: body.sessionId || reqThreadId,
+        threadId: reqThreadId,
         turnId: body.turnId || `turn_${crypto.randomBytes(6).toString('hex')}`,
         source: 'api_v1'
       }
@@ -1746,16 +1869,84 @@ async function executeAuthenticatedRoute({
       return errResp(out.statusCode, out.parsed, out.statusCode >= 500);
     }
 
+    const r = out.parsed.routing || {};
+    const sanitizedRouting = {
+      key: r.key || body.model || 'bang-ai-auto',
+      name: sanitizeVendorBrand(r.name || 'Bang AI 5.0'),
+      thinkingLevel: r.thinkingLevel || body.thinkingLevel || 'medium',
+      latencyMs: Number(r.latencyMs || 0),
+      fallbackUsed: Boolean(r.fallbackUsed),
+      reason: sanitizeVendorBrand(r.reason || '')
+    };
+
     return {
       statusCode: 200,
       headers: rateHeaders,
       parsed: {
         success: true,
         reply: out.parsed.message || out.parsed.reply || out.parsed.response || out.parsed.content || '',
-        model: body.model || out.parsed.model || 'bang-ai-auto',
+        reasoningContent: out.parsed.reasoningContent || null,
+        webSearch: out.parsed.webSearch || null,
+        toolsUsed: Array.isArray(out.parsed.toolsUsed) ? out.parsed.toolsUsed : [],
+        launchCards: Array.isArray(out.parsed.launchCards) ? out.parsed.launchCards : [],
+        followups: Array.isArray(out.parsed.followups) ? out.parsed.followups : [],
+        model: sanitizedRouting.key,
+        sessionId: out.parsed.sessionId || reqThreadId,
+        memoryFactsCount: Number(out.parsed.memoryFactsCount || 0),
+        routing: sanitizedRouting,
         billing: out.parsed.billing || null
       }
     };
+  }
+
+  // ── 18A) GET / POST / DELETE /api/v1/chat/memory ──────────────────────────
+  if (route === '/chat/memory') {
+    const reqAction = String(body.action || '').trim().toLowerCase();
+    if (method === 'GET') {
+      const mem = await loadUserChatMemory(db, { userId: auth.userId, userEmail: auth.userEmail });
+      return {
+        statusCode: 200,
+        headers: rateHeaders,
+        parsed: { success: true, memory: mem }
+      };
+    }
+
+    if (method === 'DELETE' || ['delete_fact', 'delete_recap', 'clear_all'].includes(reqAction)) {
+      const delQuery = { action: 'memories' };
+      if (reqAction === 'clear_all' || query.clear === 'all' || body.clear === 'all') delQuery.clear = 'all';
+      else if (reqAction === 'delete_recap' || query.recapId || body.recapId || body.recapThreadId) delQuery.recapId = String(query.recapId || body.recapId || body.recapThreadId || body.threadId || '');
+      else if (query.id || body.factId) delQuery.id = String(query.id || body.factId || '');
+      else return errResp(400, { error: 'MISSING_MEMORY_TARGET', message: 'Provide factId, recapThreadId, or clear: "all".' });
+
+      const out = await delegateToHandler(chatHandler, {
+        method: 'DELETE',
+        query: delQuery,
+        token: auth.internalToken
+      });
+      if (out.statusCode >= 400 || !out.parsed.success) {
+        return errResp(out.statusCode, out.parsed, out.statusCode >= 500);
+      }
+      return { statusCode: 200, headers: rateHeaders, parsed: out.parsed };
+    }
+
+    if (method === 'POST') {
+      const out = await delegateToHandler(chatHandler, {
+        method: 'POST',
+        query: { action: 'memories' },
+        token: auth.internalToken,
+        body: {
+          ...(body.factId ? { factId: body.factId } : {}),
+          ...((body.text || body.fact) ? { text: body.text || body.fact } : {}),
+          ...(body.category ? { category: body.category } : {}),
+          ...(body.enabled !== undefined ? { enabled: Boolean(body.enabled) } : {}),
+          ...(body.customInstructions !== undefined ? { customInstructions: body.customInstructions } : {})
+        }
+      });
+      if (out.statusCode >= 400 || !out.parsed.success) {
+        return errResp(out.statusCode, out.parsed, out.statusCode >= 500);
+      }
+      return { statusCode: 200, headers: rateHeaders, parsed: out.parsed };
+    }
   }
 
   // ── 18B) GET /api/v1/assets/latest (Instant Full-Account Snapshot) ───────

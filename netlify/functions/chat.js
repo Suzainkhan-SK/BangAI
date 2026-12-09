@@ -233,16 +233,32 @@ export const handler = async (event, context) => {
       if (event.httpMethod === 'POST') {
         const body = JSON.parse(event.body || '{}');
         const current = await loadUserChatMemory(db, { userId: resolvedUserId, userEmail: resolvedEmail }) || {};
-        const nextFacts = Array.isArray(current.facts) ? [...current.facts] : [];
+        let nextFacts = Array.isArray(current.facts) ? [...current.facts] : [];
 
-        if (body.text && String(body.text).trim()) {
-          nextFacts.unshift({
-            id: `mem-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-            text: String(body.text).trim().slice(0, 240),
-            category: String(body.category || 'manual'),
-            source: 'manual',
-            createdAt: new Date().toISOString()
-          });
+        if (body.factId && body.text && String(body.text).trim()) {
+          const cleanUpdated = String(body.text).trim().slice(0, 240);
+          nextFacts = nextFacts.map(f =>
+            f.id === body.factId
+              ? {
+                  ...f,
+                  text: cleanUpdated,
+                  category: body.category ? String(body.category) : (f.category || 'manual'),
+                  updatedAt: new Date().toISOString()
+                }
+              : f
+          );
+        } else if (body.text && String(body.text).trim()) {
+          const cleanNew = String(body.text).trim().slice(0, 240);
+          const alreadyExists = nextFacts.some(f => String(f.text || '').trim().toLowerCase() === cleanNew.toLowerCase());
+          if (!alreadyExists) {
+            nextFacts.unshift({
+              id: `mem-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              text: cleanNew,
+              category: String(body.category || 'manual'),
+              source: 'manual',
+              createdAt: new Date().toISOString()
+            });
+          }
         }
 
         const updateFields = {
@@ -252,7 +268,7 @@ export const handler = async (event, context) => {
           updatedAt: new Date().toISOString()
         };
         if (body.enabled !== undefined) updateFields.enabled = Boolean(body.enabled);
-        if (body.customInstructions !== undefined) updateFields.customInstructions = String(body.customInstructions || '').slice(0, 1000);
+        if (body.customInstructions !== undefined) updateFields.customInstructions = String(body.customInstructions || '').slice(0, 1200);
 
         await db.collection('chat_memories').updateOne(
           memFilter,
@@ -268,11 +284,17 @@ export const handler = async (event, context) => {
       }
       if (event.httpMethod === 'DELETE') {
         const factId = event.queryStringParameters?.id || '';
+        const recapId = event.queryStringParameters?.recapId || '';
         const clearAll = event.queryStringParameters?.clear === 'all';
         if (clearAll) {
           await db.collection('chat_memories').updateOne(
             memFilter,
             { $set: { facts: [], recentThreadSummaries: [], updatedAt: new Date().toISOString() } }
+          );
+        } else if (recapId) {
+          await db.collection('chat_memories').updateOne(
+            memFilter,
+            { $pull: { recentThreadSummaries: { threadId: recapId } }, $set: { updatedAt: new Date().toISOString() } }
           );
         } else if (factId) {
           await db.collection('chat_memories').updateOne(
@@ -1327,6 +1349,9 @@ CRITICAL RULES:
         webSearch: requestWebSearch,
         reasoning: requestReasoning,
         thinkingLevel: payload?.thinkingLevel || null,
+        maxTokens: payload?.maxTokens ? Number(payload.maxTokens) : null,
+        temperature: payload?.temperature !== undefined && payload?.temperature !== null ? Number(payload.temperature) : null,
+        responseFormat: payload?.responseFormat || payload?.response_format || null,
         userMemoryDoc,
         totalBudgetMs: 9200,
         fastModeOnly: true,

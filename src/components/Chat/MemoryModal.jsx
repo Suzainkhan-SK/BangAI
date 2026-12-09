@@ -1,8 +1,25 @@
 import React, { useState, useEffect } from 'react';
-import { Brain, X, Plus, Trash2, Check, Sparkles, Sliders } from 'lucide-react';
+import { Brain, X, Plus, Trash2, Check, Sparkles, Sliders, Edit2, MessageSquare } from 'lucide-react';
 import { getAuthToken } from '../../utils/authClient';
 import { audioEngine } from '../../audio/audioEngine';
 import { BangAILogo } from '../Brand/BangAILogo';
+
+const INSTRUCTION_STARTERS = [
+  { label: 'Shorts Script Format', text: 'Format video scripts with Hook (0-3s), Body beats, and ending CTA.' },
+  { label: 'B-Roll & Visual Cues', text: 'Include bracketed [Visual / Camera Cue] directions beside every voiceover line.' },
+  { label: 'Concise & Direct', text: 'Keep answers tight, practical, and free of filler intros.' },
+  { label: 'Hinglish Creator Style', text: 'Write energetic natural Hinglish narration suited for Indian YouTube audiences.' }
+];
+
+const MEMORY_CATEGORIES = [
+  { value: 'preference', label: 'Preference' },
+  { value: 'channel', label: 'Channel' },
+  { value: 'niche', label: 'Niche' },
+  { value: 'project', label: 'Project' },
+  { value: 'workflow', label: 'Workflow' },
+  { value: 'profile', label: 'Profile' },
+  { value: 'instruction', label: 'Rule' }
+];
 
 export default function MemoryModal({ isOpen, onClose, onMemoryChanged }) {
   const [loading, setLoading] = useState(false);
@@ -15,6 +32,9 @@ export default function MemoryModal({ isOpen, onClose, onMemoryChanged }) {
   });
   const [newFactText, setNewFactText] = useState('');
   const [newFactCat, setNewFactCat] = useState('preference');
+  const [editingFactId, setEditingFactId] = useState(null);
+  const [editingFactText, setEditingFactText] = useState('');
+  const [editingFactCat, setEditingFactCat] = useState('preference');
   const [savedNotice, setSavedNotice] = useState('');
 
   const loadMemory = async () => {
@@ -98,7 +118,9 @@ export default function MemoryModal({ isOpen, onClose, onMemoryChanged }) {
       });
       if (res.ok) {
         const data = await res.json();
-        if (data.memory) setMemory(prev => ({ ...prev, ...data.memory }));
+        if (data.memory) {
+          setMemory(prev => ({ ...data.memory, customInstructions: prev.customInstructions, enabled: prev.enabled }));
+        }
         setNewFactText('');
         notifySaved('Memory fact added');
       }
@@ -117,9 +139,74 @@ export default function MemoryModal({ isOpen, onClose, onMemoryChanged }) {
     });
     if (res.ok) {
       const data = await res.json();
-      if (data.memory) setMemory(prev => ({ ...prev, ...data.memory }));
+      if (data.memory) {
+        setMemory(prev => ({ ...data.memory, customInstructions: prev.customInstructions, enabled: prev.enabled }));
+      }
+      if (editingFactId === factId) setEditingFactId(null);
       notifySaved('Removed memory item');
     }
+  };
+
+  const handleStartEditFact = (fact) => {
+    setEditingFactId(fact.id);
+    setEditingFactText(fact.text || '');
+    setEditingFactCat(fact.category || 'preference');
+  };
+
+  const handleSaveEditFact = async (factId) => {
+    const trimmed = editingFactText.trim();
+    const token = getAuthToken();
+    if (!trimmed || !token) return;
+    try { audioEngine.playSfx('click'); } catch (err) {}
+    setSaving(true);
+    try {
+      const res = await fetch('/.netlify/functions/chat?action=memories', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ factId, text: trimmed, category: editingFactCat })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.memory) {
+          setMemory(prev => ({ ...data.memory, customInstructions: prev.customInstructions, enabled: prev.enabled }));
+        }
+        setEditingFactId(null);
+        setEditingFactText('');
+        notifySaved('Memory fact updated');
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteRecap = async (threadId) => {
+    const token = getAuthToken();
+    if (!token || !threadId) return;
+    try { audioEngine.playSfx('click'); } catch (err) {}
+    const res = await fetch(`/.netlify/functions/chat?action=memories&recapId=${encodeURIComponent(threadId)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.memory) {
+        setMemory(prev => ({ ...data.memory, customInstructions: prev.customInstructions, enabled: prev.enabled }));
+      }
+      notifySaved('Removed conversation recap');
+    }
+  };
+
+  const handleApplyStarterInstruction = (snippet) => {
+    try { audioEngine.playSfx('click'); } catch (err) {}
+    setMemory(prev => {
+      const existing = String(prev.customInstructions || '').trim();
+      if (existing.toLowerCase().includes(snippet.toLowerCase())) return prev;
+      const combined = existing ? `${existing}\n${snippet}` : snippet;
+      return { ...prev, customInstructions: combined.slice(0, 1200) };
+    });
   };
 
   const handleClearAll = async () => {
@@ -232,12 +319,18 @@ export default function MemoryModal({ isOpen, onClose, onMemoryChanged }) {
             </label>
 
             <div>
-              <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '5px', display: 'flex', alignItems: 'center', gap: '5px' }}>
-                <Sliders size={12} />
-                <span>Custom Instructions (applied to every new reply)</span>
+              <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '6px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                <span style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                  <Sliders size={12} />
+                  <span>Custom Instructions (applied to every new reply)</span>
+                </span>
+                <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 600 }}>
+                  {(memory.customInstructions || '').length}/1200
+                </span>
               </div>
               <textarea
                 rows={3}
+                maxLength={1200}
                 value={memory.customInstructions}
                 onChange={e => setMemory(prev => ({ ...prev, customInstructions: e.target.value }))}
                 placeholder="e.g. Always structure scripts with visual B-roll notes. My target niche is Indian business documentaries..."
@@ -253,6 +346,28 @@ export default function MemoryModal({ isOpen, onClose, onMemoryChanged }) {
                   boxSizing: 'border-box'
                 }}
               />
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '8px' }}>
+                {INSTRUCTION_STARTERS.map((chip) => (
+                  <button
+                    key={chip.label}
+                    type="button"
+                    onClick={() => handleApplyStarterInstruction(chip.text)}
+                    style={{
+                      padding: '4px 9px',
+                      borderRadius: '999px',
+                      background: 'var(--bg-card)',
+                      border: '1px solid var(--border-subtle)',
+                      color: 'var(--text-secondary)',
+                      fontSize: '11px',
+                      fontWeight: 650,
+                      cursor: 'pointer'
+                    }}
+                    title={chip.text}
+                  >
+                    + {chip.label}
+                  </button>
+                ))}
+              </div>
             </div>
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
               <button type="button" onClick={handleSavePrefs} disabled={saving} className="btn-glow" style={{ padding: '6px 14px', fontSize: '12px' }}>
@@ -275,11 +390,9 @@ export default function MemoryModal({ isOpen, onClose, onMemoryChanged }) {
                 fontSize: '12px'
               }}
             >
-              <option value="preference">Preference</option>
-              <option value="channel">Channel</option>
-              <option value="project">Project</option>
-              <option value="profile">Profile</option>
-              <option value="instruction">Rule</option>
+              {MEMORY_CATEGORIES.map((c) => (
+                <option key={c.value} value={c.value}>{c.label}</option>
+              ))}
             </select>
             <input
               value={newFactText}
@@ -323,38 +436,165 @@ export default function MemoryModal({ isOpen, onClose, onMemoryChanged }) {
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                {memory.facts.map((f) => (
-                  <div key={f.id} style={{
+                {memory.facts.map((f) => {
+                  const isEditing = editingFactId === f.id;
+                  return (
+                    <div key={f.id} style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '10px',
+                      padding: '8px 12px',
+                      borderRadius: '10px',
+                      background: 'var(--bg-input)',
+                      border: isEditing ? '1px solid rgba(99,102,241,0.55)' : '1px solid var(--border-subtle)',
+                      fontSize: '12.5px'
+                    }}>
+                      {isEditing ? (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flex: 1, flexWrap: 'wrap' }}>
+                          <select
+                            value={editingFactCat}
+                            onChange={e => setEditingFactCat(e.target.value)}
+                            style={{
+                              padding: '4px 7px',
+                              borderRadius: '7px',
+                              background: 'var(--bg-card)',
+                              border: '1px solid var(--border-subtle)',
+                              color: 'var(--text-primary)',
+                              fontSize: '11.5px'
+                            }}
+                          >
+                            {MEMORY_CATEGORIES.map((c) => (
+                              <option key={c.value} value={c.value}>{c.label}</option>
+                            ))}
+                          </select>
+                          <input
+                            value={editingFactText}
+                            onChange={e => setEditingFactText(e.target.value)}
+                            onKeyDown={e => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                handleSaveEditFact(f.id);
+                              } else if (e.key === 'Escape') {
+                                setEditingFactId(null);
+                              }
+                            }}
+                            style={{
+                              flex: 1,
+                              minWidth: '160px',
+                              padding: '5px 8px',
+                              borderRadius: '7px',
+                              background: 'var(--bg-card)',
+                              border: '1px solid var(--border-subtle)',
+                              color: 'var(--text-primary)',
+                              fontSize: '12.5px'
+                            }}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleSaveEditFact(f.id)}
+                            disabled={saving || !editingFactText.trim()}
+                            style={{ background: 'rgba(16,185,129,0.16)', border: '1px solid rgba(16,185,129,0.4)', borderRadius: '7px', color: '#10b981', cursor: 'pointer', padding: '4px 6px', display: 'inline-flex', alignItems: 'center' }}
+                            title="Save edit"
+                          >
+                            <Check size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingFactId(null)}
+                            style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '4px' }}
+                            title="Cancel"
+                          >
+                            <X size={13} />
+                          </button>
+                        </div>
+                      ) : (
+                        <>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flex: 1 }}>
+                            <span style={{
+                              fontSize: '10px',
+                              fontWeight: 800,
+                              textTransform: 'uppercase',
+                              padding: '2px 6px',
+                              borderRadius: '6px',
+                              background: 'rgba(99,102,241,0.14)',
+                              color: '#818cf8',
+                              flexShrink: 0
+                            }}>{f.category || 'note'}</span>
+                            <span style={{ color: 'var(--text-primary)', wordBreak: 'break-word' }}>{f.text}</span>
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
+                            <button
+                              type="button"
+                              onClick={() => handleStartEditFact(f)}
+                              style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '3px' }}
+                              title="Edit this item"
+                            >
+                              <Edit2 size={13} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteFact(f.id)}
+                              style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '3px' }}
+                              title="Forget this item"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Cross-Session Conversation Recaps */}
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+              <span style={{ fontSize: '11.5px', fontWeight: 750, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                <MessageSquare size={12} />
+                <span>Cross-Session Conversation Recaps ({memory.recentThreadSummaries.length})</span>
+              </span>
+            </div>
+
+            {memory.recentThreadSummaries.length === 0 ? (
+              <div style={{ fontSize: '12px', color: 'var(--text-muted)', padding: '12px 14px', borderRadius: '10px', border: '1px dashed var(--border-subtle)' }}>
+                No conversation recaps saved yet. Recent chats automatically summarize here for cross-session continuity.
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                {memory.recentThreadSummaries.map((recap, idx) => (
+                  <div key={recap.threadId || idx} style={{
                     display: 'flex',
-                    alignItems: 'center',
+                    alignItems: 'flex-start',
                     justifyContent: 'space-between',
                     gap: '10px',
-                    padding: '8px 12px',
+                    padding: '9px 12px',
                     borderRadius: '10px',
                     background: 'var(--bg-input)',
                     border: '1px solid var(--border-subtle)',
-                    fontSize: '12.5px'
+                    fontSize: '12px'
                   }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
-                      <span style={{
-                        fontSize: '10px',
-                        fontWeight: 800,
-                        textTransform: 'uppercase',
-                        padding: '2px 6px',
-                        borderRadius: '6px',
-                        background: 'rgba(99,102,241,0.14)',
-                        color: '#818cf8'
-                      }}>{f.category || 'note'}</span>
-                      <span style={{ color: 'var(--text-primary)' }}>{f.text}</span>
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div style={{ fontWeight: 700, color: 'var(--text-primary)', marginBottom: '2px' }}>
+                        {recap.title || recap.threadId || 'Conversation'}
+                      </div>
+                      <div style={{ color: 'var(--text-secondary)', lineHeight: 1.45, wordBreak: 'break-word' }}>
+                        {recap.summary || 'Recent conversation context recorded.'}
+                      </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteFact(f.id)}
-                      style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '2px' }}
-                      title="Forget this item"
-                    >
-                      <Trash2 size={13} />
-                    </button>
+                    {recap.threadId && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteRecap(recap.threadId)}
+                        style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '3px', flexShrink: 0 }}
+                        title="Delete this conversation recap"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    )}
                   </div>
                 ))}
               </div>

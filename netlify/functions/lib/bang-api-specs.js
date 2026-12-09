@@ -28,13 +28,13 @@ Connect using **1-Click OAuth 2.1** (Claude.ai, Google Gemini, ChatGPT Connector
 - **Free Sandbox (15 RPM, 1 key, \`read\` scope):** Inspect \`/me\`, \`/usage\`, \`/models\`, \`/templates\`, \`/voices\`, \`/music\`, \`/channels\`, \`/jobs\`, and \`POST /credits/estimate\`.
 - **Starter (15 RPM, 1 key, \`templates\`, \`jobs\`, \`read\`):** All Free endpoints + autonomous 1080p Templates, direct YouTube upload, media upload, and async job cancellation.
 - **Creator Pro (40 RPM, 2 keys, +\`thumbnails\`, \`video_director\`):** Adds Neural Thumbnail Studio (1K/2K/4K), AI Prompt Architect, 1-click YouTube thumbnail attach, and interactive 2-stage AI Video Director (\`/videos/generate\` + \`/videos/approve\`).
-- **Studio Agency (100 RPM, 5 keys, +\`stock_studio\`, \`chat\`, Webhooks):** Full suite including Cloud Stock Studio Shorts, Bang AI 4.5 Chat Completions, and HMAC-SHA256 signed event webhooks (\`job.completed\`, \`job.failed\`, \`job.awaiting_approval\`).
+- **Studio Agency (100 RPM, 5 keys, +\`stock_studio\`, \`chat\`, Webhooks):** Full suite including Cloud Stock Studio Shorts, Bang AI 5.0 Chat Completions (Thinking Levels + live Web Search + Persistent Memory), and HMAC-SHA256 signed event webhooks (\`job.completed\`, \`job.failed\`, \`job.awaiting_approval\`).
 
 ## Core Endpoints
 - \`GET ${base}/api/v1/health\` — Public API health check (no auth required)
 - \`GET ${base}/api/v1/me\` — Account tier, credit buckets, allowed scopes, RPM limits
 - \`GET ${base}/api/v1/usage\` — Monthly credit consumption, refunds, quotas, and recent ledger entries
-- \`GET ${base}/api/v1/models\` — Sanitized Bang AI Vision (\`bang/...\`) and Bang AI 4.5 Chat models with resolution pricing
+- \`GET ${base}/api/v1/models\` — Sanitized Bang AI Vision (\`bang/...\`) and Bang AI 5.0 Chat models (\`thinkingConfig\` + resolution pricing)
 - \`GET ${base}/api/v1/templates\` — All 7 autonomous 1080p video templates & pricing
 - \`GET ${base}/api/v1/voices\` — Unified 23,800+ Neural & Studio voices (\`?language=\`, \`?provider=\`, \`?tier=\`, \`?q=\`, \`?all=true\`)
 - \`POST ${base}/api/v1/voices/preview\` & \`GET ${base}/api/v1/voices/:voiceId/preview\` — Audition / synthesize live spoken audio samples for any voice
@@ -50,10 +50,12 @@ Connect using **1-Click OAuth 2.1** (Claude.ai, Google Gemini, ChatGPT Connector
 - \`POST ${base}/api/v1/videos/upload\` — Publish completed Short to a connected YouTube channel
 - \`POST ${base}/api/v1/stock-studio/generate\` — Dispatch Cloud Stock Studio Short
 - \`POST ${base}/api/v1/thumbnails/generate\` — Generate 1K/2K/4K thumbnail with automatic multi-engine failover & resolution protection
-- \`POST ${base}/api/v1/thumbnails/enhance-prompt\` — AI high-CTR prompt architect
+- \`POST ${base}/api/v1/thumbnails/enhance-prompt\` — Context-aware AI thumbnail prompt architect (8 adaptive styles + Shorts 9:16 composition + reference image awareness)
+- \`POST ${base}/api/v1/thumbnails/craft-from-video\` — Craft high-CTR thumbnail prompt directly from generated video metadata, scenes, or Shorts
 - \`POST ${base}/api/v1/thumbnails/attach\` — 1-click attach generated image to a YouTube video
 - \`POST ${base}/api/v1/media/upload\` — Upload base64 reference image for Image-to-Image workflows
-- \`POST ${base}/api/v1/chat/completions\` — Chat completions with \`bang-ai-auto\`, \`bang-ai-ultra\`, \`bang-ai-thinking\`, \`bang-ai-search\`, \`bang-ai-coder\`, etc.
+- \`POST ${base}/api/v1/chat/completions\` — Bang AI 5.0 Chat completions (\`bang-ai-auto\`, \`bang-ai-5-apex\`, \`bang-ai-5-thinking\`, \`bang-ai-5-coder\`, \`bang-ai-5-vision\`, etc.) with Thinking Levels (\`off|low|medium|high\`), live \`webSearch\`, vision \`images\`, and session continuity
+- \`GET/POST/DELETE ${base}/api/v1/chat/memory\` — Inspect, update, or clear persistent cross-session creator memory facts, custom instructions, and conversation recaps
 - \`GET ${base}/api/v1/jobs\` — List ALL videos, thumbnails, director threads, Stock Studio runs & API jobs across Web + API + Autopilot (\`?status=\`, \`?type=\`, \`?source=\`, \`?q=\`, \`?limit=\`)
 - \`GET ${base}/api/v1/assets/latest\` — Fast single-call snapshot of latest video (with scenes), latest thumbnail, active schedules & channels
 - \`GET ${base}/api/v1/youtube/videos\` — List videos uploaded through Bang AI to YouTube (for 1-click thumbnail attach)
@@ -92,8 +94,8 @@ export function generateOpenApiSpec(origin = 'https://bangai.netlify.app', { tem
     openapi: '3.1.0',
     info: {
       title: 'Bang AI Developer REST API v1 & MCP',
-      version: '1.1.0',
-      description: 'Autonomous AI Shorts, Interactive AI Director, Stock Studio, Neural Thumbnails (1K/2K/4K), YouTube Auto-Publishing, Bang AI Chat, and Model Context Protocol (MCP).'
+      version: '1.2.0',
+      description: 'Autonomous AI Shorts, Interactive AI Director, Stock Studio, Neural Thumbnails (1K/2K/4K + Context-Aware Architect), YouTube Auto-Publishing, Bang AI 5.0 Chat (Thinking Levels + Persistent Memory), and Model Context Protocol (MCP).'
     },
     servers: [{ url: `${base}/api/v1`, description: 'Bang AI Production API v1' }],
     security: sec,
@@ -499,7 +501,7 @@ export function generateOpenApiSpec(origin = 'https://bangai.netlify.app', { tem
       '/thumbnails/enhance-prompt': {
         post: {
           tags: ['Thumbnail Studio & Media'],
-          summary: 'AI High-CTR Thumbnail Prompt Architect',
+          summary: 'Context-Aware AI Thumbnail Prompt Architect',
           requestBody: {
             required: true,
             content: {
@@ -508,15 +510,54 @@ export function generateOpenApiSpec(origin = 'https://bangai.netlify.app', { tem
                   type: 'object',
                   properties: {
                     prompt: { type: 'string' },
-                    aspectRatio: { type: 'string', default: '16:9' },
-                    generationMode: { type: 'string', enum: ['all', 'text-to-image', 'image-to-image'] },
-                    hasReferenceImage: { type: 'boolean' }
+                    aspectRatio: { type: 'string', enum: ['16:9', '9:16', '1:1'], default: '16:9' },
+                    styleId: {
+                      type: 'string',
+                      enum: ['auto', 'viral-high-ctr', 'cinematic-epic', 'minimalist-clean', 'dark-mystery', 'tech-cyber', '3d-render', 'no-text-pure'],
+                      default: 'auto'
+                    },
+                    generationMode: { type: 'string', enum: ['all', 'text-to-image', 'image-to-image'], default: 'all' },
+                    hasReferenceImage: { type: 'boolean', default: false },
+                    isShort: { type: 'boolean', default: false },
+                    modelName: { type: 'string' }
                   }
                 }
               }
             }
           },
-          responses: { 200: { description: 'Enhanced prompt' }, ...standardErrors }
+          responses: { 200: { description: 'Enhanced thumbnail prompt with resolved aspectRatio & styleId' }, ...standardErrors }
+        }
+      },
+      '/thumbnails/craft-from-video': {
+        post: {
+          tags: ['Thumbnail Studio & Media'],
+          summary: 'Craft Thumbnail Prompt Directly From Video Metadata',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    title: { type: 'string' },
+                    youtubeDescription: { type: 'string' },
+                    youtubeUrl: { type: 'string' },
+                    scenes: { type: 'array', items: { type: 'object' } },
+                    language: { type: 'string' },
+                    visualStyle: { type: 'string' },
+                    templateId: { type: 'string' },
+                    genre: { type: 'string' },
+                    aspectRatio: { type: 'string', enum: ['16:9', '9:16', '1:1'], default: '16:9' },
+                    isShort: { type: 'boolean', default: false },
+                    durationSec: { type: 'number' },
+                    videoWidth: { type: 'integer' },
+                    videoHeight: { type: 'integer' }
+                  }
+                }
+              }
+            }
+          },
+          responses: { 200: { description: 'Synthesized thumbnailPrompt + detected Shorts aspectRatio' }, ...standardErrors }
         }
       },
       '/thumbnails/attach': {
@@ -568,7 +609,7 @@ export function generateOpenApiSpec(origin = 'https://bangai.netlify.app', { tem
       '/chat/completions': {
         post: {
           tags: ['Intelligence'],
-          summary: 'Bang AI 4.5 Conversational Completion',
+          summary: 'Bang AI 5.0 Conversational Completion',
           requestBody: {
             required: true,
             content: {
@@ -578,13 +619,63 @@ export function generateOpenApiSpec(origin = 'https://bangai.netlify.app', { tem
                   properties: {
                     model: { type: 'string', default: 'bang-ai-auto' },
                     message: { type: 'string' },
-                    messages: { type: 'array', items: { type: 'object' } }
+                    messages: { type: 'array', items: { type: 'object' } },
+                    thinkingLevel: { type: 'string', enum: ['off', 'low', 'medium', 'high'], default: 'off' },
+                    webSearch: { type: 'boolean', default: false },
+                    reasoning: { type: 'boolean', default: false },
+                    images: { type: 'array', items: { type: 'string' } },
+                    sessionId: { type: 'string' },
+                    threadId: { type: 'string' },
+                    maxTokens: { type: 'integer' },
+                    temperature: { type: 'number' },
+                    responseFormat: { type: 'object' }
                   }
                 }
               }
             }
           },
-          responses: { 200: { description: 'Assistant reply' }, ...standardErrors }
+          responses: { 200: { description: 'Bang AI 5.0 assistant reply with white-label routing metadata, reasoningContent, and tool citations' }, ...standardErrors }
+        }
+      },
+      '/chat/memory': {
+        get: {
+          tags: ['Intelligence'],
+          summary: 'Get Persistent Cross-Session Chat Memory & Recaps',
+          responses: { 200: { description: 'User customInstructions, facts, and recentThreadSummaries' }, ...standardErrors }
+        },
+        post: {
+          tags: ['Intelligence'],
+          summary: 'Add or Edit Persistent Memory Facts & Custom Instructions',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    action: { type: 'string', enum: ['add', 'update', 'set_instructions', 'delete_fact', 'delete_recap', 'clear_all'] },
+                    enabled: { type: 'boolean' },
+                    customInstructions: { type: 'string' },
+                    text: { type: 'string' },
+                    factId: { type: 'string' },
+                    recapId: { type: 'string' },
+                    category: { type: 'string', enum: ['identity', 'channel', 'niche', 'preference', 'workflow', 'general'] }
+                  }
+                }
+              }
+            }
+          },
+          responses: { 200: { description: 'Updated chat memory store' }, ...standardErrors }
+        },
+        delete: {
+          tags: ['Intelligence'],
+          summary: 'Delete Memory Fact, Conversation Recap, or Clear All Memory',
+          parameters: [
+            { name: 'id', in: 'query', schema: { type: 'string' }, description: 'Memory fact ID to remove' },
+            { name: 'recapId', in: 'query', schema: { type: 'string' }, description: 'Conversation recap threadId to remove' },
+            { name: 'clear', in: 'query', schema: { type: 'string', enum: ['all'] }, description: 'Set to "all" to wipe saved facts and recaps' }
+          ],
+          responses: { 200: { description: 'Memory item deleted' }, ...standardErrors }
         }
       },
       '/assets/latest': {
@@ -659,7 +750,7 @@ Pass your secret key (\`bg_live_...\`) using either:
 - **Free Sandbox (15 RPM, 1 key, \`read\`):** Read \`/me\`, \`/usage\`, \`/models\`, \`/templates\`, \`/voices\`, \`/music\`, \`/channels\`, \`/jobs\`, and \`POST /credits/estimate\`.
 - **Starter (15 RPM, 1 key, \`templates\`, \`jobs\`):** Trigger autonomous 1080p templates, media uploads, direct YouTube uploads, and job polling.
 - **Creator Pro (40 RPM, 2 keys, +\`thumbnails\`, \`video_director\`):** Adds Neural Thumbnail Studio (1K/2K/4K), AI Prompt Architect, YouTube thumbnail attachment, and Interactive AI Director.
-- **Studio Agency (100 RPM, 5 keys, +\`stock_studio\`, \`chat\`, Webhooks):** Full Cloud Stock Studio Shorts, Bang AI 4.5 Chat Completions, and HMAC-SHA256 webhooks.
+- **Studio Agency (100 RPM, 5 keys, +\`stock_studio\`, \`chat\`, Webhooks):** Full Cloud Stock Studio Shorts, Bang AI 5.0 Chat Completions, and HMAC-SHA256 webhooks.
 
 ## 3. Quick cURL Example
 \`\`\`bash
