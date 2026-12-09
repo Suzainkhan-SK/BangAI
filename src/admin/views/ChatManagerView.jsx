@@ -1612,10 +1612,23 @@ export default function ChatManagerView() {
                   <input type="checkbox" checked={routingSettings.enableThinkingLevels !== false} onChange={e => updateRoutingField('enableThinkingLevels', e.target.checked)} />
                   <span>Enable Thinking Level selector (`Low / Medium / High`) in Chat & Dashboard</span>
                 </label>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', cursor: 'pointer' }}>
-                  <input type="checkbox" checked={routingSettings.enableToolCalling !== false} onChange={e => updateRoutingField('enableToolCalling', e.target.checked)} />
-                  <span>Enable Native Agentic Tool Calling (`web_search`, `fetch_webpage`, `get_user_studio_context`, `prepare_studio_launch`)</span>
-                </label>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', cursor: 'pointer' }}>
+                    <input type="checkbox" checked={routingSettings.enableToolCalling !== false} onChange={e => updateRoutingField('enableToolCalling', e.target.checked)} />
+                    <span>Enable Native In-Process Bang AI MCP & Agentic Tools (Web, Workspace, Shorts, Director, Thumbnails, Memory, YouTube, n8n)</span>
+                  </label>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: 'var(--admin-text-sub)' }}>
+                    <span>Max Tool Steps:</span>
+                    <select
+                      className="admin-select"
+                      style={{ width: '78px', padding: '3px 6px', fontSize: '12px' }}
+                      value={Number(routingSettings.maxToolSteps || 4)}
+                      onChange={e => updateRoutingField('maxToolSteps', Number(e.target.value))}
+                    >
+                      {[2, 3, 4, 5, 6].map(n => <option key={n} value={n}>{n}</option>)}
+                    </select>
+                  </div>
+                </div>
               </div>
 
               <div style={{ marginTop: '10px', padding: '14px', borderRadius: '12px', background: 'var(--admin-bg-elevated)', border: '1px solid var(--admin-border-glass)' }}>

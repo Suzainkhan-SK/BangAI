@@ -12,6 +12,8 @@ import {
 } from './lib/protocol-adapters.js';
 import {
   AGENTIC_TOOL_DEFS,
+  selectToolsForTurn,
+  isHeavyBridgeTool,
   executeWebSearch,
   executeFetchWebpage,
   buildStudioLaunchResult,
@@ -209,6 +211,14 @@ export default async function handler(request, context) {
       body: JSON.stringify({
         modelKey: modelKey || 'bang-ai-auto',
         message: cleanMessage,
+        messages: Array.isArray(messages)
+          ? messages.slice(-6).map(m => ({
+              role: m?.role,
+              content: typeof m?.content === 'string'
+                ? m.content.slice(0, 260)
+                : (Array.isArray(m?.content) ? String(m.content.find(c => c?.type === 'text')?.text || '').slice(0, 260) : '')
+            }))
+          : [],
         images,
         webSearch: Boolean(webSearch),
         reasoning: Boolean(reasoning) || (thinkingLevel && thinkingLevel !== 'off'),
@@ -258,9 +268,11 @@ export default async function handler(request, context) {
   const redactBrands = runtimePlan?.redactVendorBrands !== false;
   const memoryFactsCount = Number(runtimePlan?.memoryFactsCount || 0);
   const enableToolCalling = runtimePlan?.enableToolCalling !== false;
-  const maxToolSteps = enableToolCalling ? Math.max(1, Math.min(3, Number(runtimePlan?.maxToolSteps || 3))) : 0;
+  const maxToolSteps = enableToolCalling ? Math.max(1, Math.min(6, Number(runtimePlan?.maxToolSteps || 4))) : 0;
   const activeToolDefs = enableToolCalling
-    ? (Array.isArray(runtimePlan?.toolDefs) && runtimePlan.toolDefs.length > 0 ? runtimePlan.toolDefs : AGENTIC_TOOL_DEFS)
+    ? (Array.isArray(runtimePlan?.toolDefs) && runtimePlan.toolDefs.length > 0
+        ? runtimePlan.toolDefs
+        : selectToolsForTurn({ message: cleanMessage, messages, webSearch: Boolean(webSearch), hasImages: Array.isArray(images) && images.length > 0 }))
     : [];
 
   // Build normalized canonical text conversation history (images attached cleanly per dialect in protocol-adapters)
@@ -334,41 +346,90 @@ export default async function handler(request, context) {
         });
       };
 
-      const runEdgeTool = async (name, args = {}) => {
-        if (name === 'web_search') {
-          const data = await executeWebSearch(args.query || '', args.max_results || 5, 4500);
-          return {
-            ok: true,
-            data,
-            webSearch: data.results?.length ? { query: data.query, results: data.results } : null
-          };
-        }
-        if (name === 'fetch_webpage') {
-          const data = await executeFetchWebpage(args.url || '', 4500);
-          return { ok: Boolean(data.ok), data };
-        }
-        if (name === 'prepare_studio_launch') {
-          const data = buildStudioLaunchResult(args);
-          return { ok: true, data, launchCard: data.launchCard };
-        }
-        // Database/user-scoped tools (get_user_studio_context) invoke signed Lambda bridge
-        try {
-          const toolUrl = new URL('/.netlify/functions/chat?action=run-tool', request.url);
-          const r = await fetch(toolUrl.toString(), {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': `Bearer ${bearerToken}`,
-              'x-bangai-edge-bridge': bridgeSig
-            },
-            body: JSON.stringify({ name, args }),
-            signal: AbortSignal.timeout(5500)
+      const runEdgeToolBatch = async (parsedToolCalls = []) => {
+        const items = parsedToolCalls.map((tc) => {
+          let args = {};
+          try { args = JSON.parse(tc.argumentsStr || '{}'); } catch {}
+          const summary = summarizeToolArgs(tc.name, args);
+          sendSseJson({ bangai_tool: { status: 'running', name: tc.name, summary } });
+          return { tc, args, summary };
+        });
+
+        const results = new Array(items.length);
+        const bridgeEntries = [];
+        const localPromises = [];
+
+        items.forEach((item, idx) => {
+          const { tc, args } = item;
+          if (tc.name === 'web_search') {
+            localPromises.push(
+              executeWebSearch(args.query || '', args.max_results || 5, 4500)
+                .then(data => {
+                  results[idx] = { ok: true, data, webSearch: data.results?.length ? { query: data.query, results: data.results } : null };
+                })
+                .catch(e => { results[idx] = { ok: false, data: { error: e?.message || 'Search failed' } }; })
+            );
+          } else if (tc.name === 'fetch_webpage') {
+            localPromises.push(
+              executeFetchWebpage(args.url || '', 4500)
+                .then(data => { results[idx] = { ok: Boolean(data.ok), data }; })
+                .catch(e => { results[idx] = { ok: false, data: { error: e?.message || 'Fetch failed' } }; })
+            );
+          } else if (tc.name === 'prepare_studio_launch') {
+            const data = buildStudioLaunchResult(args);
+            results[idx] = { ok: true, data, launchCard: data.launchCard };
+          } else {
+            bridgeEntries.push({ idx, name: tc.name, args });
+          }
+        });
+
+        const bridgePromise = bridgeEntries.length === 0
+          ? Promise.resolve()
+          : (async () => {
+              const hasHeavy = bridgeEntries.some(e => isHeavyBridgeTool(e.name));
+              const bridgeTimeoutMs = hasHeavy ? 24000 : 12000;
+              try {
+                const toolUrl = new URL('/.netlify/functions/chat?action=run-tool', request.url);
+                const r = await fetch(toolUrl.toString(), {
+                  method: 'POST',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${bearerToken}`,
+                    'x-bangai-edge-bridge': bridgeSig
+                  },
+                  body: JSON.stringify({ calls: bridgeEntries.map(e => ({ name: e.name, args: e.args })) }),
+                  signal: AbortSignal.timeout(bridgeTimeoutMs)
+                });
+                const j = await r.json().catch(() => ({ ok: false }));
+                if (Array.isArray(j?.results)) {
+                  bridgeEntries.forEach((entry, bIdx) => {
+                    results[entry.idx] = j.results[bIdx] || { ok: false, data: { error: 'Missing bridge tool result' } };
+                  });
+                } else {
+                  const errOut = { ok: false, data: { error: j?.data?.error || j?.error || 'Studio bridge error' } };
+                  bridgeEntries.forEach(entry => { results[entry.idx] = errOut; });
+                }
+              } catch (err) {
+                const errOut = { ok: false, data: { error: err?.name === 'TimeoutError' ? `Bridge timeout (${bridgeTimeoutMs}ms)` : (err?.message || 'Studio bridge error') } };
+                bridgeEntries.forEach(entry => { results[entry.idx] = errOut; });
+              }
+            })();
+
+        await Promise.all([...localPromises, bridgePromise]);
+
+        return items.map((item, idx) => {
+          const out = results[idx] || { ok: false, data: { error: 'No result' } };
+          sendSseJson({
+            bangai_tool: {
+              status: 'done',
+              name: item.tc.name,
+              summary: item.summary,
+              ok: Boolean(out?.ok),
+              count: out?.webSearch?.results?.length || 0
+            }
           });
-          const j = await r.json().catch(() => ({ ok: false, data: { error: 'Bridge decode failed' } }));
-          return j;
-        } catch (err) {
-          return { ok: false, data: { error: err?.message || 'Studio bridge error' } };
-        }
+          return { tc: item.tc, summary: item.summary, out };
+        });
       };
 
       // Keep Netlify Edge HTTP 200 stream alive immediately while frontier models think
@@ -382,7 +443,7 @@ export default async function handler(request, context) {
       }, 1800);
 
       try {
-        const preTokenBudgetMs = 58000;
+        const preTokenBudgetMs = 74000;
         outerLoop:
         for (const cand of candidates) {
           if (!fullText && (Date.now() - startedAt) > preTokenBudgetMs) break;
@@ -491,23 +552,7 @@ export default async function handler(request, context) {
                         thinkingBlocks: parsed.thinkingBlocks || [],
                         toolCalls: parsed.toolCalls
                       });
-                      const executed = await Promise.all(parsed.toolCalls.map(async (tc) => {
-                        let args = {};
-                        try { args = JSON.parse(tc.argumentsStr || '{}'); } catch {}
-                        const summary = summarizeToolArgs(tc.name, args);
-                        sendSseJson({ bangai_tool: { status: 'running', name: tc.name, summary } });
-                        const out = await runEdgeTool(tc.name, args);
-                        sendSseJson({
-                          bangai_tool: {
-                            status: 'done',
-                            name: tc.name,
-                            summary,
-                            ok: Boolean(out?.ok),
-                            count: out?.webSearch?.results?.length || 0
-                          }
-                        });
-                        return { tc, summary, out };
-                      }));
+                      const executed = await runEdgeToolBatch(parsed.toolCalls);
 
                       for (const { tc, summary, out } of executed) {
                         candToolsUsed.push({ name: tc.name, summary, ok: Boolean(out?.ok) });
@@ -625,23 +670,7 @@ export default async function handler(request, context) {
                       thinkingBlocks: acc.thinkingBlocks || [],
                       toolCalls: acc.toolCalls
                     });
-                    const executed = await Promise.all(acc.toolCalls.map(async (tc) => {
-                      let args = {};
-                      try { args = JSON.parse(tc.argumentsStr || '{}'); } catch {}
-                      const summary = summarizeToolArgs(tc.name, args);
-                      sendSseJson({ bangai_tool: { status: 'running', name: tc.name, summary } });
-                      const out = await runEdgeTool(tc.name, args);
-                      sendSseJson({
-                        bangai_tool: {
-                          status: 'done',
-                          name: tc.name,
-                          summary,
-                          ok: Boolean(out?.ok),
-                          count: out?.webSearch?.results?.length || 0
-                        }
-                      });
-                      return { tc, summary, out };
-                    }));
+                    const executed = await runEdgeToolBatch(acc.toolCalls);
 
                     for (const { tc, summary, out } of executed) {
                       candToolsUsed.push({ name: tc.name, summary, ok: Boolean(out?.ok) });
@@ -792,6 +821,7 @@ export default async function handler(request, context) {
               reasoningContent: reasoningText.trim() || null,
               webSearch: webSearchResult,
               toolsUsed,
+              launchCards,
               routing: finalRouting,
               logMeta: {
                 providerId: succeededCandidate?.providerId || 'unknown',

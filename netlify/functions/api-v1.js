@@ -33,19 +33,21 @@ import {
   buildCleanModelSlug
 } from './lib/bang-api-brand.js';
 import { generateLlmsTxt, generateOpenApiSpec, generateDocsMarkdown } from './lib/bang-api-specs.js';
-import { MCP_TOOLS, handleMcpHttpRequest } from './lib/mcp-server.js';
+import { MCP_TOOLS, executeMcpToolCall, handleMcpHttpRequest } from './lib/mcp-server.js';
 import { handler as generateTemplateHandler } from './generate-template.js';
 import { handler as generateStoryHandler } from './generate-story.js';
 import { handler as approveStoryHandler } from './approve-story.js';
 import { handler as uploadYoutubeHandler } from './upload-youtube.js';
 import { handler as thumbnailHandler, getThumbnailConfig } from './thumbnail.js';
 import { handler as stockStudioHandler } from './stock-studio-automation.js';
-import { handler as chatHandler, BANG_AI_MODELS } from './chat.js';
 import {
+  BANG_AI_MODELS,
   loadChatConfiguration,
   buildPublicModelsCatalog,
   buildPublicThinkingConfig,
-  loadUserChatMemory
+  loadUserChatMemory,
+  mutateUserChatMemory,
+  runSyncChatRequest
 } from './lib/chat-orchestrator.js';
 import { handler as listVoicesHandler } from './list-voices.js';
 import { handler as searchMusicHandler } from './search-music.js';
@@ -1842,11 +1844,13 @@ async function executeAuthenticatedRoute({
     }
 
     const reqThreadId = body.threadId || body.sessionId || `api_chat_${crypto.randomBytes(6).toString('hex')}`;
-    const out = await delegateToHandler(chatHandler, {
-      method: 'POST',
-      token: auth.internalToken,
+    const out = await runSyncChatRequest(db, {
+      userId: auth.userId,
+      userEmail: auth.userEmail,
+      defaultSource: 'api_v1',
+      totalBudgetMs: 18000,
+      mcpInvoker: (tName, tArgs) => invokeMcpToolDirectly({ db, auth, origin, toolName: tName, args: tArgs }),
       body: {
-        mode: 'CHAT',
         message: msgText || 'Analyze the attached image(s) carefully.',
         messages: body.messages,
         images: body.images,
@@ -1918,22 +1922,22 @@ async function executeAuthenticatedRoute({
       else if (query.id || body.factId) delQuery.id = String(query.id || body.factId || '');
       else return errResp(400, { error: 'MISSING_MEMORY_TARGET', message: 'Provide factId, recapThreadId, or clear: "all".' });
 
-      const out = await delegateToHandler(chatHandler, {
+      const memOut = await mutateUserChatMemory(db, {
+        userId: auth.userId,
+        userEmail: auth.userEmail,
         method: 'DELETE',
         query: delQuery,
-        token: auth.internalToken
+        body
       });
-      if (out.statusCode >= 400 || !out.parsed.success) {
-        return errResp(out.statusCode, out.parsed, out.statusCode >= 500);
-      }
-      return { statusCode: 200, headers: rateHeaders, parsed: out.parsed };
+      return { statusCode: 200, headers: rateHeaders, parsed: { success: true, memory: memOut.memory } };
     }
 
     if (method === 'POST') {
-      const out = await delegateToHandler(chatHandler, {
+      const memOut = await mutateUserChatMemory(db, {
+        userId: auth.userId,
+        userEmail: auth.userEmail,
         method: 'POST',
-        query: { action: 'memories' },
-        token: auth.internalToken,
+        query,
         body: {
           ...(body.factId ? { factId: body.factId } : {}),
           ...((body.text || body.fact) ? { text: body.text || body.fact } : {}),
@@ -1942,10 +1946,7 @@ async function executeAuthenticatedRoute({
           ...(body.customInstructions !== undefined ? { customInstructions: body.customInstructions } : {})
         }
       });
-      if (out.statusCode >= 400 || !out.parsed.success) {
-        return errResp(out.statusCode, out.parsed, out.statusCode >= 500);
-      }
-      return { statusCode: 200, headers: rateHeaders, parsed: out.parsed };
+      return { statusCode: 200, headers: rateHeaders, parsed: { success: true, memory: memOut.memory } };
     }
   }
 
@@ -2970,3 +2971,99 @@ export const handler = async (event) => {
     };
   }
 };
+
+/**
+ * In-process direct MCP executor used by Chat Mode & Edge Tool Bridge (zero HTTP loopback latency).
+ */
+export async function invokeMcpToolDirectly({
+  db = null,
+  auth = null,
+  rawToken = '',
+  origin = 'https://bangai.netlify.app',
+  toolName,
+  args = {}
+} = {}) {
+  const cleanName = String(toolName || '').trim();
+  if (cleanName === 'bang_ai_chat') {
+    return { found: true, ok: false, statusCode: 400, payload: { success: false, error: 'RECURSIVE_CHAT_DISALLOWED', message: 'Already inside Bang AI Chat.' } };
+  }
+  const requestId = `chatmcp_${crypto.randomBytes(6).toString('hex')}`;
+  const resolvedDb = db || await getDb().catch(() => null);
+  let resolvedAuth = auth;
+  if (!resolvedAuth) {
+    if (!resolvedDb || !rawToken) {
+      return { found: false, ok: false, statusCode: 401, payload: { success: false, error: 'UNAUTHORIZED', message: 'Authentication required to execute platform actions.' } };
+    }
+    resolvedAuth = await verifyApiPrincipal(resolvedDb, {
+      rawToken,
+      verifyJwtFn: verifyToken,
+      requiredScope: 'read',
+      consumeRateLimit: false,
+      allowFreeReadOnly: true,
+      mcpMode: true
+    });
+    if (!resolvedAuth?.ok) {
+      return { found: false, ok: false, statusCode: resolvedAuth?.statusCode || 401, payload: resolvedAuth || { success: false, error: 'UNAUTHORIZED' } };
+    }
+  }
+
+  const rateHeaders = { 'Content-Type': 'application/json' };
+  const invokeRoute = async ({ method, route: subRoute, query: subQuery = {}, body: subBody = {} }) => {
+    const subSpec = matchRouteSpec(subRoute, method);
+    if (!subSpec) {
+      return { statusCode: 404, parsed: { success: false, error: 'ENDPOINT_NOT_FOUND', message: `Unsupported route ${method} ${subRoute}` } };
+    }
+    return executeAuthenticatedRoute({
+      db: resolvedDb,
+      auth: resolvedAuth,
+      method,
+      route: subRoute,
+      routeSpec: subSpec,
+      query: subQuery,
+      body: subBody,
+      headers: { 'x-bangai-source': 'chat_mcp' },
+      origin,
+      requestId,
+      rateHeaders
+    });
+  };
+
+  return executeMcpToolCall({
+    toolName: cleanName,
+    args,
+    auth: resolvedAuth,
+    origin,
+    getCatalogSnapshot: (opts) => getCatalogSnapshot(resolvedAuth, opts),
+    invokeRoute
+  });
+}
+
+export function createMcpTurnInvoker({ db = null, rawToken = '', origin = 'https://bangai.netlify.app', auth = null } = {}) {
+  let cachedAuthPromise = auth ? Promise.resolve(auth) : null;
+  const getAuth = async () => {
+    if (cachedAuthPromise) return cachedAuthPromise;
+    const resolvedDb = db || await getDb().catch(() => null);
+    if (!resolvedDb || !rawToken) return null;
+    cachedAuthPromise = verifyApiPrincipal(resolvedDb, {
+      rawToken,
+      verifyJwtFn: verifyToken,
+      requiredScope: 'read',
+      consumeRateLimit: false,
+      allowFreeReadOnly: true,
+      mcpMode: true
+    }).catch(() => null);
+    return cachedAuthPromise;
+  };
+
+  return async (toolName, args = {}) => {
+    const resolvedAuth = await getAuth();
+    return invokeMcpToolDirectly({
+      db,
+      auth: resolvedAuth && resolvedAuth.ok ? resolvedAuth : null,
+      rawToken,
+      origin,
+      toolName,
+      args
+    });
+  };
+}

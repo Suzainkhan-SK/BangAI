@@ -688,6 +688,96 @@ function jsonRpcErr(id, code, message, data = undefined) {
 /**
  * Executes a single JSON-RPC 2.0 MCP message using the injected REST executor & catalog loader.
  */
+export async function executeMcpToolCall({
+  toolName,
+  args = {},
+  auth = {},
+  origin = 'https://bangai.netlify.app',
+  getCatalogSnapshot,
+  invokeRoute
+}) {
+  const cleanName = String(toolName || '').trim();
+  const safeArgs = args && typeof args === 'object' ? args : {};
+  const toolDef = MCP_TOOLS.find(t => t.name === cleanName);
+  if (!toolDef) {
+    return { found: false, ok: false, statusCode: 404, payload: { success: false, error: 'UNKNOWN_MCP_TOOL', message: `Unknown MCP tool: ${cleanName}` } };
+  }
+
+  if (toolDef.directAction === 'platform_guide') {
+    const prefs = auth?.userDoc?.mcpPreferences || {};
+    const u = auth?.userDoc || {};
+    const outPayload = {
+      success: true,
+      platform: BANG_AI_PLATFORM_GUIDE,
+      savedCreatorPreferences: prefs,
+      accountOverview: {
+        planId: auth?.planId || 'free',
+        planName: auth?.planMeta?.name || 'Free Sandbox',
+        credits: u.creditsRemaining ?? u.credits ?? ((Number(u.subscriptionCredits) || 0) + (Number(u.topupCredits) || 0)),
+        unlimitedCredits: Boolean(u.unlimitedCredits),
+        connectedChannelsCount: Array.isArray(u.youtubeChannels) ? u.youtubeChannels.length : 0,
+        mcpAccessPolicy: 'Full workspace access (limited only by subscription entitlements and Bang Credits)'
+      }
+    };
+    return { found: true, ok: true, statusCode: 200, payload: outPayload };
+  }
+  if (toolDef.directAction === 'search_docs') {
+    return { found: true, ok: true, statusCode: 200, payload: searchBangAiKnowledge(safeArgs.query || '') };
+  }
+  if (toolDef.directAction === 'build_n8n_workflow') {
+    return { found: true, ok: true, statusCode: 200, payload: buildN8nWorkflowBlueprint(safeArgs) };
+  }
+  if (toolDef.directAction === 'preview_voice') {
+    const hasJobId = Boolean(safeArgs.jobId || safeArgs.project);
+    const res = hasJobId
+      ? await invokeRoute({ method: 'GET', route: '/voices/preview', query: { project: String(safeArgs.jobId || safeArgs.project) }, body: {}, auth })
+      : await invokeRoute({ method: 'POST', route: '/voices/preview', query: {}, body: safeArgs, auth });
+    const payload = res?.parsed || {};
+    const statusCode = res?.statusCode || 500;
+    const failed = statusCode >= 400 || payload.success === false;
+    return { found: true, ok: !failed, statusCode, payload };
+  }
+  if (toolDef.directAction === 'preview_subtitle') {
+    const hasJobId = Boolean(safeArgs.jobId || safeArgs.project);
+    const res = hasJobId
+      ? await invokeRoute({ method: 'GET', route: '/subtitles/preview', query: { jobId: String(safeArgs.jobId || safeArgs.project) }, body: {}, auth })
+      : await invokeRoute({ method: 'POST', route: '/subtitles/preview', query: {}, body: safeArgs, auth });
+    const payload = res?.parsed || {};
+    const statusCode = res?.statusCode || 500;
+    const failed = statusCode >= 400 || payload.success === false;
+    return { found: true, ok: !failed, statusCode, payload };
+  }
+
+  let targetPath = toolDef.route.path || '';
+  if (toolDef.route.pathTemplate) {
+    targetPath = toolDef.route.pathTemplate.replace(/\{\{(\w+)\}\}/g, (_, k) => encodeURIComponent(String(safeArgs[k] || '')));
+  }
+  const query = {};
+  if (toolDef.route.queryFromArgs) {
+    for (const [k, v] of Object.entries(safeArgs)) {
+      if (v !== undefined && v !== null && v !== '') {
+        query[k === 'query' ? 'q' : k] = String(v);
+      }
+    }
+  }
+
+  const res = await invokeRoute({
+    method: toolDef.route.method,
+    route: targetPath,
+    query,
+    body: toolDef.route.method === 'POST' ? safeArgs : {},
+    auth
+  });
+
+  const payload = res?.parsed || {};
+  const statusCode = res?.statusCode || 500;
+  const failed = statusCode >= 400 || payload.success === false;
+  return { found: true, ok: !failed, statusCode, payload };
+}
+
+/**
+ * Handles a single JSON-RPC 2.0 MCP message cleanly.
+ */
 async function handleSingleMcpMessage(msg, ctx) {
   const { auth, origin, invokeRoute, getCatalogSnapshot } = ctx;
   if (!msg || typeof msg !== 'object' || msg.jsonrpc !== '2.0' || !msg.method) {
@@ -748,108 +838,19 @@ async function handleSingleMcpMessage(msg, ctx) {
   if (method === 'tools/call') {
     const toolName = String(params.name || '').trim();
     const args = params.arguments && typeof params.arguments === 'object' ? params.arguments : {};
-    const toolDef = MCP_TOOLS.find(t => t.name === toolName);
-    if (!toolDef) {
+    const exec = await executeMcpToolCall({ toolName, args, auth, origin, getCatalogSnapshot, invokeRoute });
+    if (!exec.found) {
       return jsonRpcErr(msg.id, -32602, `Unknown MCP tool: ${toolName}`);
     }
-
-    if (toolDef.directAction === 'platform_guide') {
-      const prefs = auth?.userDoc?.mcpPreferences || {};
-      const u = auth?.userDoc || {};
-      const outPayload = {
-        success: true,
-        platform: BANG_AI_PLATFORM_GUIDE,
-        savedCreatorPreferences: prefs,
-        accountOverview: {
-          planId: auth?.planId || 'free',
-          planName: auth?.planMeta?.name || 'Free Sandbox',
-          credits: u.creditsRemaining ?? u.credits ?? ((Number(u.subscriptionCredits) || 0) + (Number(u.topupCredits) || 0)),
-          unlimitedCredits: Boolean(u.unlimitedCredits),
-          connectedChannelsCount: Array.isArray(u.youtubeChannels) ? u.youtubeChannels.length : 0,
-          mcpAccessPolicy: 'Full workspace access (limited only by subscription entitlements and Bang Credits)'
-        }
-      };
-      return jsonRpcOk(msg.id, {
-        content: [{ type: 'text', text: JSON.stringify(outPayload, null, 2) }],
-        structuredContent: outPayload,
-        isError: false
-      });
-    }
-    if (toolDef.directAction === 'search_docs') {
-      const resPayload = searchBangAiKnowledge(args.query || '');
-      return jsonRpcOk(msg.id, {
-        content: [{ type: 'text', text: JSON.stringify(resPayload, null, 2) }],
-        structuredContent: resPayload,
-        isError: false
-      });
-    }
-    if (toolDef.directAction === 'build_n8n_workflow') {
-      const n8nPayload = buildN8nWorkflowBlueprint(args);
-      return jsonRpcOk(msg.id, {
-        content: [{ type: 'text', text: JSON.stringify(n8nPayload, null, 2) }],
-        structuredContent: n8nPayload,
-        isError: false
-      });
-    }
-    if (toolDef.directAction === 'preview_voice') {
-      const hasJobId = Boolean(args.jobId || args.project);
-      const res = hasJobId
-        ? await invokeRoute({ method: 'GET', route: '/voices/preview', query: { project: String(args.jobId || args.project) }, body: {}, auth })
-        : await invokeRoute({ method: 'POST', route: '/voices/preview', query: {}, body: args, auth });
-      const payload = res?.parsed || {};
-      const failed = (res?.statusCode || 500) >= 400 || payload.success === false;
-      return jsonRpcOk(msg.id, {
-        content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
-        structuredContent: payload,
-        isError: failed
-      });
-    }
-    if (toolDef.directAction === 'preview_subtitle') {
-      const hasJobId = Boolean(args.jobId || args.project);
-      const res = hasJobId
-        ? await invokeRoute({ method: 'GET', route: '/subtitles/preview', query: { jobId: String(args.jobId || args.project) }, body: {}, auth })
-        : await invokeRoute({ method: 'POST', route: '/subtitles/preview', query: {}, body: args, auth });
-      const payload = res?.parsed || {};
-      const failed = (res?.statusCode || 500) >= 400 || payload.success === false;
-      return jsonRpcOk(msg.id, {
-        content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
-        structuredContent: payload,
-        isError: failed
-      });
-    }
-
-    let targetPath = toolDef.route.path || '';
-    if (toolDef.route.pathTemplate) {
-      targetPath = toolDef.route.pathTemplate.replace(/\{\{(\w+)\}\}/g, (_, k) => encodeURIComponent(String(args[k] || '')));
-    }
-    const query = {};
-    if (toolDef.route.queryFromArgs) {
-      for (const [k, v] of Object.entries(args)) {
-        if (v !== undefined && v !== null && v !== '') {
-          query[k === 'query' ? 'q' : k] = String(v);
-        }
-      }
-    }
-
-    const res = await invokeRoute({
-      method: toolDef.route.method,
-      route: targetPath,
-      query,
-      body: toolDef.route.method === 'POST' ? args : {},
-      auth
-    });
-
-    const payload = res?.parsed || {};
-    const failed = (res?.statusCode || 500) >= 400 || payload.success === false;
     return jsonRpcOk(msg.id, {
       content: [
         {
           type: 'text',
-          text: JSON.stringify(payload, null, 2)
+          text: JSON.stringify(exec.payload, null, 2)
         }
       ],
-      structuredContent: payload,
-      isError: failed
+      structuredContent: exec.payload,
+      isError: !exec.ok
     });
   }
 

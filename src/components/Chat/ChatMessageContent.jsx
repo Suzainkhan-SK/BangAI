@@ -573,14 +573,47 @@ function renderInlineFormatting(rawText, onCitationClick) {
   });
 }
 
+const TOOL_UI_META = {
+  web_search: { icon: '🔍', label: 'Searching live web', doneLabel: 'Searched web' },
+  fetch_webpage: { icon: '🌐', label: 'Reading webpage', doneLabel: 'Read webpage' },
+  bangai_workspace: { icon: '⚡', label: 'Checking Bang AI workspace', doneLabel: 'Checked workspace' },
+  get_user_studio_context: { icon: '⚡', label: 'Checking Bang AI workspace', doneLabel: 'Checked workspace' },
+  bangai_memory: { icon: '🧠', label: 'Updating persistent memory', doneLabel: 'Synced memory' },
+  get_chat_memory: { icon: '🧠', label: 'Reading memory profile', doneLabel: 'Loaded memory' },
+  manage_chat_memory: { icon: '🧠', label: 'Updating persistent memory', doneLabel: 'Updated memory' },
+  bangai_estimate_credits: { icon: '🧮', label: 'Estimating Bang Credits', doneLabel: 'Estimated credits' },
+  estimate_credits: { icon: '🧮', label: 'Estimating Bang Credits', doneLabel: 'Estimated credits' },
+  bangai_create_short: { icon: '🎬', label: 'Creating 1080p AI Short', doneLabel: 'Queued AI Short' },
+  generate_template_short: { icon: '🎬', label: 'Creating 1080p Template Short', doneLabel: 'Queued Template Short' },
+  generate_stock_short: { icon: '🎬', label: 'Creating Stock Studio Short', doneLabel: 'Queued Stock Short' },
+  bangai_director_video: { icon: '🎥', label: 'Running AI Video Director', doneLabel: 'AI Director action' },
+  create_director_video: { icon: '🎥', label: 'Starting AI Video Director', doneLabel: 'Started AI Director' },
+  approve_director_video: { icon: '✅', label: 'Updating AI Director stage', doneLabel: 'Updated Director stage' },
+  bangai_thumbnail: { icon: '🖼️', label: 'Running Thumbnail Studio', doneLabel: 'Thumbnail Studio' },
+  enhance_thumbnail_prompt: { icon: '✨', label: 'Architecting thumbnail prompt', doneLabel: 'Enhanced prompt' },
+  craft_thumbnail_from_video: { icon: '🖼️', label: 'Crafting video thumbnail concept', doneLabel: 'Crafted thumbnail concept' },
+  generate_thumbnail: { icon: '🖼️', label: 'Generating neural thumbnail', doneLabel: 'Generated thumbnail' },
+  attach_thumbnail_to_youtube: { icon: '📌', label: 'Attaching thumbnail to YouTube', doneLabel: 'Attached thumbnail' },
+  bangai_audio_preview: { icon: '🎙️', label: 'Synthesizing voice / subtitles', doneLabel: 'Audio / Subtitle preview' },
+  preview_voice: { icon: '🎙️', label: 'Synthesizing voice preview', doneLabel: 'Voice preview' },
+  preview_subtitle: { icon: '💬', label: 'Rendering subtitle preview', doneLabel: 'Subtitle preview' },
+  bangai_publish_and_jobs: { icon: '⚙️', label: 'Executing Bang AI workflow', doneLabel: 'Executed workflow' },
+  upload_youtube_video: { icon: '📺', label: 'Publishing video to YouTube', doneLabel: 'Published to YouTube' },
+  cancel_job: { icon: '🛑', label: 'Cancelling active job', doneLabel: 'Cancelled job' },
+  save_creator_preferences: { icon: '💾', label: 'Saving creator defaults', doneLabel: 'Saved defaults' },
+  build_n8n_workflow: { icon: '🔌', label: 'Building n8n workflow JSON', doneLabel: 'Built n8n workflow' },
+  prepare_studio_launch: { icon: '🚀', label: 'Preparing Studio Launch', doneLabel: 'Prepared Studio Launch' }
+};
+
 function formatToolPhaseLabel(ev) {
   if (!ev) return 'Running tool';
   const sum = ev.summary ? `: ${ev.summary.slice(0, 48)}` : '';
-  if (ev.name === 'web_search') return `Searching live web${sum}`;
-  if (ev.name === 'fetch_webpage') return `Reading webpage${sum}`;
-  if (ev.name === 'get_user_studio_context') return 'Checking Bang AI workspace';
-  if (ev.name === 'prepare_studio_launch') return `Preparing Studio Launch${sum}`;
-  return `Running ${ev.name}`;
+  const meta = TOOL_UI_META[ev.name];
+  if (meta) {
+    const base = ev.status === 'running' ? meta.label : (meta.doneLabel || meta.label);
+    return `${base}${sum}`;
+  }
+  return `Running ${ev.name}${sum}`;
 }
 
 function ResponseGeneratingIndicator({ webSearch = false, reasoning = false, toolEvents = [], compactSkeletonOnly = false }) {
@@ -655,28 +688,33 @@ export default function ChatMessageContent({
     <div className="chat-markdown-content" style={{ fontSize: '14.8px', color: 'var(--text-primary)', wordBreak: 'break-word', lineHeight: 1.68 }}>
       {hasTools && (blocks.length > 0 || !isStreaming) && (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '10px' }}>
-          {toolEvents.map((t, ti) => (
-            <span
-              key={`${t.name}-${ti}`}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '5px',
-                fontSize: '11px',
-                fontWeight: 600,
-                padding: '3px 9px',
-                borderRadius: '99px',
-                background: t.status === 'running' ? 'rgba(99, 102, 241, 0.14)' : 'var(--bg-elevated)',
-                border: `1px solid ${t.status === 'running' ? 'rgba(99, 102, 241, 0.4)' : 'var(--border-subtle)'}`,
-                color: t.status === 'running' ? '#818cf8' : 'var(--text-secondary)'
-              }}
-              title={t.summary || t.name}
-            >
-              <span>{t.name === 'web_search' ? '🔍' : t.name === 'fetch_webpage' ? '🌐' : t.name === 'get_user_studio_context' ? '⚡' : '🚀'}</span>
-              <span>{formatToolPhaseLabel(t)}</span>
-              {t.count > 0 && <span style={{ opacity: 0.75 }}>({t.count})</span>}
-            </span>
-          ))}
+          {toolEvents.map((t, ti) => {
+            const meta = TOOL_UI_META[t.name];
+            const icon = meta?.icon || '⚙️';
+            const isErr = t.status !== 'running' && t.ok === false;
+            return (
+              <span
+                key={`${t.name}-${ti}`}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  fontSize: '11px',
+                  fontWeight: 600,
+                  padding: '3px 9px',
+                  borderRadius: '99px',
+                  background: isErr ? 'rgba(239, 68, 68, 0.12)' : (t.status === 'running' ? 'rgba(99, 102, 241, 0.14)' : 'var(--bg-elevated)'),
+                  border: `1px solid ${isErr ? 'rgba(239, 68, 68, 0.35)' : (t.status === 'running' ? 'rgba(99, 102, 241, 0.4)' : 'var(--border-subtle)')}`,
+                  color: isErr ? '#f87171' : (t.status === 'running' ? '#818cf8' : 'var(--text-secondary)')
+                }}
+                title={t.summary || t.name}
+              >
+                <span>{icon}</span>
+                <span>{formatToolPhaseLabel(t)}</span>
+                {t.count > 0 && <span style={{ opacity: 0.75 }}>({t.count})</span>}
+              </span>
+            );
+          })}
         </div>
       )}
       {blocks.map((block, idx) => {
@@ -724,52 +762,119 @@ export default function ChatMessageContent({
 
       {!isStreaming && Array.isArray(launchCards) && launchCards.length > 0 && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '12px' }}>
-          {launchCards.map((lc, lci) => (
-            <div
-              key={`${lc.target}-${lci}`}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '12px',
-                padding: '10px 14px',
-                borderRadius: '12px',
-                background: 'var(--bg-elevated)',
-                border: '1px solid var(--border-subtle)'
-              }}
-            >
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--text-primary)' }}>
-                  🚀 {lc.title || 'Ready to Launch'}
-                </div>
-                <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '420px' }}>
-                  {lc.prompt}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  try {
-                    sessionStorage.setItem('bangai_prefill_prompt', lc.prompt || '');
-                  } catch {}
-                  window.location.hash = lc.route || '#/dashboard';
-                }}
+          {launchCards.map((lc, lci) => {
+            const hasMediaPreview = Boolean(lc.imageUrl);
+            const idBadge = lc.jobId || lc.threadId || '';
+            return (
+              <div
+                key={`${lc.target || 'card'}-${lci}`}
                 style={{
-                  padding: '6px 12px',
-                  borderRadius: '8px',
-                  border: 'none',
-                  background: 'linear-gradient(135deg, #ff5100, #ea580c)',
-                  color: '#fff',
-                  fontSize: '11.5px',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  flexShrink: 0
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '12px',
+                  flexWrap: 'wrap',
+                  padding: '10px 14px',
+                  borderRadius: '12px',
+                  background: 'var(--bg-elevated)',
+                  border: '1px solid var(--border-subtle)'
                 }}
               >
-                Open Studio →
-              </button>
-            </div>
-          ))}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: '1 1 240px' }}>
+                  {hasMediaPreview && (
+                    <a href={lc.imageUrl} target="_blank" rel="noopener noreferrer" style={{ flexShrink: 0, display: 'block', borderRadius: '8px', overflow: 'hidden', border: '1px solid var(--border-subtle)' }}>
+                      <img src={lc.imageUrl} alt={lc.title || 'Generated thumbnail'} style={{ width: '68px', height: '42px', objectFit: 'cover', display: 'block' }} />
+                    </a>
+                  )}
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', fontSize: '12.5px', fontWeight: 700, color: 'var(--text-primary)' }}>
+                      <span>{hasMediaPreview ? '🖼️' : lc.videoUrl ? '🎬' : lc.audioUrl ? '🎙️' : lc.youtubeUrl ? '📺' : '🚀'} {lc.title || 'Bang AI Studio Action'}</span>
+                      {lc.status && (
+                        <span style={{ fontSize: '10px', fontWeight: 800, padding: '1px 6px', borderRadius: '99px', background: 'rgba(16, 185, 129, 0.14)', color: '#10b981' }}>
+                          {lc.status}
+                        </span>
+                      )}
+                      {lc.creditCost !== null && lc.creditCost !== undefined && (
+                        <span style={{ fontSize: '10px', fontWeight: 700, padding: '1px 6px', borderRadius: '99px', background: 'rgba(245, 158, 11, 0.14)', color: '#f59e0b' }}>
+                          {lc.creditCost} credits
+                        </span>
+                      )}
+                    </div>
+                    {(lc.prompt || idBadge) && (
+                      <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '460px', marginTop: '2px' }}>
+                        {lc.prompt || `ID: ${idBadge}`}
+                      </div>
+                    )}
+                  </div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0, flexWrap: 'wrap' }}>
+                  {lc.youtubeUrl && (
+                    <a
+                      href={lc.youtubeUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ padding: '6px 10px', borderRadius: '8px', background: 'rgba(239, 68, 68, 0.15)', border: '1px solid rgba(239, 68, 68, 0.35)', color: '#ef4444', fontSize: '11.5px', fontWeight: 700, textDecoration: 'none' }}
+                    >
+                      YouTube ↗
+                    </a>
+                  )}
+                  {lc.videoUrl && (
+                    <a
+                      href={lc.videoUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ padding: '6px 10px', borderRadius: '8px', background: 'rgba(99, 102, 241, 0.16)', border: '1px solid rgba(99, 102, 241, 0.35)', color: '#818cf8', fontSize: '11.5px', fontWeight: 700, textDecoration: 'none' }}
+                    >
+                      Open Video ↗
+                    </a>
+                  )}
+                  {lc.audioUrl && (
+                    <a
+                      href={lc.audioUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ padding: '6px 10px', borderRadius: '8px', background: 'rgba(14, 165, 233, 0.16)', border: '1px solid rgba(14, 165, 233, 0.35)', color: '#38bdf8', fontSize: '11.5px', fontWeight: 700, textDecoration: 'none' }}
+                    >
+                      Listen ↗
+                    </a>
+                  )}
+                  {lc.imageUrl && !lc.videoUrl && (
+                    <a
+                      href={lc.imageUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ padding: '6px 10px', borderRadius: '8px', background: 'rgba(245, 158, 11, 0.14)', border: '1px solid rgba(245, 158, 11, 0.35)', color: '#f59e0b', fontSize: '11.5px', fontWeight: 700, textDecoration: 'none' }}
+                    >
+                      Open Image ↗
+                    </a>
+                  )}
+                  {lc.route && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        try {
+                          if (lc.prompt) sessionStorage.setItem('bangai_prefill_prompt', lc.prompt);
+                        } catch {}
+                        window.location.hash = lc.route || '#/dashboard';
+                      }}
+                      style={{
+                        padding: '6px 12px',
+                        borderRadius: '8px',
+                        border: 'none',
+                        background: 'linear-gradient(135deg, #ff5100, #ea580c)',
+                        color: '#fff',
+                        fontSize: '11.5px',
+                        fontWeight: 700,
+                        cursor: 'pointer'
+                      }}
+                    >
+                      Open Studio →
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
 
