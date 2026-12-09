@@ -40,9 +40,10 @@ const TABS = [
 ];
 
 const DIALECT_OPTIONS = [
+  { value: 'auto_smart', label: 'Auto Smart Multi-Protocol (Anthropic + Responses + Chat)' },
   { value: 'openai', label: 'OpenAI Compatible (/chat/completions)' },
-  { value: 'openai_responses', label: 'OpenAI Responses API' },
-  { value: 'anthropic', label: 'Anthropic Messages Compatible' }
+  { value: 'openai_responses', label: 'OpenAI Responses API (/responses)' },
+  { value: 'anthropic', label: 'Anthropic Messages API (/messages)' }
 ];
 
 const BALANCE_TYPE_OPTIONS = [
@@ -106,7 +107,7 @@ export default function ChatManagerView() {
     name: '',
     id: '',
     baseUrl: 'https://',
-    dialect: 'openai',
+    dialect: 'auto_smart',
     priority: 3,
     timeoutMs: 18000,
     apiKey: '',
@@ -1611,6 +1612,10 @@ export default function ChatManagerView() {
                   <input type="checkbox" checked={routingSettings.enableThinkingLevels !== false} onChange={e => updateRoutingField('enableThinkingLevels', e.target.checked)} />
                   <span>Enable Thinking Level selector (`Low / Medium / High`) in Chat & Dashboard</span>
                 </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', cursor: 'pointer' }}>
+                  <input type="checkbox" checked={routingSettings.enableToolCalling !== false} onChange={e => updateRoutingField('enableToolCalling', e.target.checked)} />
+                  <span>Enable Native Agentic Tool Calling (`web_search`, `fetch_webpage`, `get_user_studio_context`, `prepare_studio_launch`)</span>
+                </label>
               </div>
 
               <div style={{ marginTop: '10px', padding: '14px', borderRadius: '12px', background: 'var(--admin-bg-elevated)', border: '1px solid var(--admin-border-glass)' }}>
@@ -1812,7 +1817,19 @@ export default function ChatManagerView() {
                           <span style={{ color: 'var(--admin-accent-cyan)', fontWeight: 700 }}>{log.providerId}</span>
                           <span style={{ color: 'var(--admin-text-sub)' }}> :: </span>
                           <span>{log.upstreamModelId}</span>
-                          {log.keyLabel ? <div style={{ fontSize: '10px', color: 'var(--admin-text-sub)' }}>Key: {log.keyLabel}</div> : null}
+                          <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', marginTop: '3px' }}>
+                            {log.dialect ? (
+                              <span style={{ fontSize: '9.5px', fontWeight: 800, padding: '1px 5px', borderRadius: '4px', background: 'rgba(56, 189, 248, 0.14)', color: '#38bdf8', textTransform: 'uppercase' }}>
+                                {log.dialect}
+                              </span>
+                            ) : null}
+                            {Array.isArray(log.toolsUsed) && log.toolsUsed.map((tn, idx) => (
+                              <span key={`${tn}-${idx}`} style={{ fontSize: '9.5px', fontWeight: 700, padding: '1px 5px', borderRadius: '4px', background: 'rgba(16, 185, 129, 0.15)', color: '#10b981' }}>
+                                🔧 {tn}
+                              </span>
+                            ))}
+                          </div>
+                          {log.keyLabel ? <div style={{ fontSize: '10px', color: 'var(--admin-text-sub)', marginTop: '2px' }}>Key: {log.keyLabel}</div> : null}
                         </td>
                         <td style={{ padding: '9px 12px', whiteSpace: 'nowrap' }}>
                           <span style={{ padding: '2px 8px', borderRadius: '99px', fontSize: '10px', fontWeight: 800, background: `${stColor}20`, color: stColor, border: `1px solid ${stColor}55` }}>

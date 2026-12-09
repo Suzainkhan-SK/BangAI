@@ -4234,6 +4234,14 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
           systemPrompt: configDoc?.systemPrompt || '',
           systemPromptEnabled: Boolean(configDoc?.systemPromptEnabled),
           negativePrompt: configDoc?.negativePrompt || '--no watermark, no blur, no low resolution, no deformed faces',
+          aiEnhancer: {
+            mode: configDoc?.aiEnhancer?.mode || 'pinned',
+            providerId: configDoc?.aiEnhancer?.providerId || 'freemodel',
+            modelId: configDoc?.aiEnhancer?.modelId || 'claude-haiku-5.5',
+            tierKey: configDoc?.aiEnhancer?.tierKey || 'bang-ai-flash',
+            thinkingLevel: configDoc?.aiEnhancer?.thinkingLevel || 'low',
+            customSystemPrompt: configDoc?.aiEnhancer?.customSystemPrompt || ''
+          },
           defaultAspectRatio: configDoc?.defaultAspectRatio || '16:9',
           defaultResolution: configDoc?.defaultResolution || '2K',
           customProviders: configDoc?.customProviders || {},
@@ -4281,6 +4289,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
                   systemPrompt: config.systemPrompt || '',
                   systemPromptEnabled: Boolean(config.systemPromptEnabled),
                   negativePrompt: config.negativePrompt || '',
+                  aiEnhancer: config.aiEnhancer || null,
                   modelsCount: (config.models || []).length,
                   updatedAt: new Date().toISOString()
                 }

@@ -571,7 +571,32 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
         payload: requestPayload,
         stopRef: stopStreamingRef,
         onBilling: updateStoredUserBilling,
-        onToken: ({ content, reasoningContent, routing }) => {
+        onToolEvent: (toolEvents) => {
+          setSessions((prev) =>
+            prev.map((s) =>
+              s.id === currentId
+                ? {
+                    ...s,
+                    messages: s.messages.map((m) =>
+                      m.id === assistantMsgId && m.responses?.[modelKey]
+                        ? {
+                            ...m,
+                            responses: {
+                              ...m.responses,
+                              [modelKey]: {
+                                ...m.responses[modelKey],
+                                toolEvents
+                              }
+                            }
+                          }
+                        : m
+                    )
+                  }
+                : s
+            )
+          );
+        },
+        onToken: ({ content, reasoningContent, routing, toolEvents }) => {
           setSessions((prev) =>
             prev.map((s) =>
               s.id === currentId
@@ -589,6 +614,7 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
                                 isStreaming: true,
                                 isThinking: Boolean(!content && (reasoningContent || m.responses[modelKey].reasoningContent)),
                                 routing,
+                                toolEvents: Array.isArray(toolEvents) ? toolEvents : m.responses[modelKey].toolEvents,
                                 reasoningContent: reasoningContent || m.responses[modelKey].reasoningContent
                               }
                             }
@@ -620,6 +646,8 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
                                 thoughtDuration: final.thoughtDuration,
                                 reasoningContent: final.reasoningContent || m.responses[modelKey].reasoningContent,
                                 webSearch: final.webSearch || null,
+                                toolEvents: final.toolEvents || m.responses[modelKey].toolEvents || [],
+                                launchCards: final.launchCards || [],
                                 routing: final.routing || null,
                                 followups: final.followups || []
                               }
@@ -909,6 +937,20 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
         payload: requestPayload,
         stopRef: stopStreamingRef,
         onBilling: updateStoredUserBilling,
+        onToolEvent: (toolEvents) => {
+          setSessions((prev) =>
+            prev.map((s) =>
+              s.id === currentId
+                ? {
+                    ...s,
+                    messages: s.messages.map((m) =>
+                      m.id === assistantMsgId ? { ...m, toolEvents } : m
+                    )
+                  }
+                : s
+            )
+          );
+        },
         onRouting: (rMeta) => {
           setSessions((prev) =>
             prev.map((s) =>
@@ -923,7 +965,7 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
             )
           );
         },
-        onToken: ({ content, reasoningContent, routing }) => {
+        onToken: ({ content, reasoningContent, routing, toolEvents }) => {
           if (content && thinkingInterval) {
             clearInterval(thinkingInterval);
             thinkingInterval = null;
@@ -941,6 +983,7 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
                             isStreaming: true,
                             isThinking: Boolean(!content && (reasoningContent || m.reasoningContent)),
                             routing,
+                            toolEvents: Array.isArray(toolEvents) ? toolEvents : m.toolEvents,
                             reasoningContent: reasoningContent || m.reasoningContent
                           }
                         : m
@@ -971,6 +1014,8 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
                             thoughtDuration: final.thoughtDuration,
                             reasoningContent: final.reasoningContent || m.reasoningContent,
                             webSearch: final.webSearch || null,
+                            toolEvents: final.toolEvents || m.toolEvents || [],
+                            launchCards: final.launchCards || [],
                             routing: final.routing || m.routing || null,
                             followups: Array.isArray(final.followups) ? final.followups : []
                           }
@@ -2423,6 +2468,8 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
                                     isStreaming={resp.isStreaming}
                                     webSearch={Boolean(resp.webSearch || webSearchEnabled)}
                                     reasoning={Boolean(resp.isThinking || reasoningEnabled)}
+                                    toolEvents={resp.toolEvents || []}
+                                    launchCards={resp.launchCards || []}
                                     compactSkeletonOnly={Boolean(resp.isThinking && resp.reasoningContent)}
                                     onCitationClick={(num) => setHighlightedCitation(num)}
                                     onOpenPreview={(art) => setActiveArtifact(art)}
@@ -2578,6 +2625,8 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
                                 isStreaming={msg.isStreaming}
                                 webSearch={Boolean(msg.webSearch || msg.webSearchRequested || (msg.isStreaming && webSearchEnabled))}
                                 reasoning={Boolean(msg.reasoning || msg.isThinking)}
+                                toolEvents={msg.toolEvents || []}
+                                launchCards={msg.launchCards || []}
                                 compactSkeletonOnly={Boolean(msg.isThinking && msg.reasoningContent)}
                                 onCitationClick={(num) => setHighlightedCitation(num)}
                                 onOpenPreview={(art) => setActiveArtifact(art)}

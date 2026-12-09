@@ -206,6 +206,7 @@ export async function executeBangAIChatStream({
   stopRef = null,
   onRouting = null,
   onBilling = null,
+  onToolEvent = null,
   onToken = null,
   onDone = null
 }) {
@@ -217,6 +218,8 @@ export async function executeBangAIChatStream({
   let emittedReasonLen = 0;
   let routingMeta = null;
   let webSearchMeta = null;
+  let toolEvents = [];
+  let launchCards = [];
   let followups = [];
   let sessionIdOut = payload?.sessionId || payload?.threadId || '';
 
@@ -227,7 +230,8 @@ export async function executeBangAIChatStream({
     onToken({
       content: cleanText,
       reasoningContent: targetReasoning.slice(0, emittedReasonLen),
-      routing: routingMeta
+      routing: routingMeta,
+      toolEvents: [...toolEvents]
     });
   };
 
@@ -347,12 +351,30 @@ export async function executeBangAIChatStream({
               streamErrMessage = json.error.message;
               continue;
             }
+            if (json.bangai_tool) {
+              const bt = json.bangai_tool;
+              const matchIdx = toolEvents.findIndex(
+                t => t.name === bt.name && t.summary === bt.summary
+              );
+              if (matchIdx >= 0) {
+                toolEvents = toolEvents.map((t, i) => (i === matchIdx ? { ...t, ...bt } : t));
+              } else {
+                toolEvents = [...toolEvents, bt];
+              }
+              if (typeof onToolEvent === 'function') onToolEvent([...toolEvents]);
+              emitProgressNow();
+              continue;
+            }
             if (json.bangai_done) {
               const bd = json.bangai_done;
               if (bd.cleanContent) targetText = bd.cleanContent;
               if (Array.isArray(bd.followups)) followups = bd.followups;
               if (bd.routing) routingMeta = bd.routing;
               if (bd.webSearch) webSearchMeta = bd.webSearch;
+              if (Array.isArray(bd.toolsUsed) && bd.toolsUsed.length > 0) {
+                toolEvents = bd.toolsUsed.map(t => ({ status: 'done', ...t }));
+              }
+              if (Array.isArray(bd.launchCards)) launchCards = bd.launchCards;
               if (bd.sessionId) sessionIdOut = bd.sessionId;
               continue;
             }
@@ -380,6 +402,8 @@ export async function executeBangAIChatStream({
           followups: finalFollowups,
           routing: routingMeta,
           webSearch: webSearchMeta,
+          toolEvents: [...toolEvents],
+          launchCards: [...launchCards],
           sessionId: sessionIdOut,
           thoughtDuration: `${Math.max(1, Math.round((Date.now() - startTime) / 1000))}s`
         };
@@ -463,6 +487,8 @@ export async function executeBangAIChatStream({
     followups: Array.isArray(data.followups) && data.followups.length > 0 ? data.followups : parsedFallback.followups,
     routing: routingMeta,
     webSearch: data.webSearch || null,
+    toolEvents: Array.isArray(data.toolsUsed) ? data.toolsUsed.map(t => ({ status: 'done', ...t })) : [],
+    launchCards: Array.isArray(data.launchCards) ? data.launchCards : [],
     sessionId: data.sessionId || sessionIdOut,
     thoughtDuration: `${Math.max(1, Math.round((Date.now() - startTime) / 1000))}s`
   };

@@ -2,6 +2,22 @@
 // Runs at Edge locations globally with SSE keepalives, Admin-configured provider/key rotation,
 // hidden model fallback chains, non-stream-to-SSE rescue, and automatic MongoDB memory persistence.
 
+import {
+  resolveEffectiveDialect,
+  normalizeEndpointUrl,
+  buildAuthHeaders,
+  buildUpstreamPayload,
+  parseSyncUpstreamResponse,
+  createUpstreamStreamParser
+} from './lib/protocol-adapters.js';
+import {
+  AGENTIC_TOOL_DEFS,
+  executeWebSearch,
+  executeFetchWebpage,
+  buildStudioLaunchResult,
+  summarizeToolArgs
+} from './lib/web-tools.js';
+
 const FALLBACK_SECRET = 'bang-ai-jwt-production-secret-9a8b7c6d5e4f3a2b1c0';
 
 const DEFAULT_FALLBACK_CANDIDATES = [
@@ -9,6 +25,7 @@ const DEFAULT_FALLBACK_CANDIDATES = [
     providerId: 'freemodel',
     providerName: 'FreeModel AI Hub',
     baseUrl: 'https://freemodel.in/v1',
+    dialect: 'auto_smart',
     timeoutMs: 16000,
     streamSupported: true,
     modelId: 'gpt-6.2-astra',
@@ -178,8 +195,9 @@ export default async function handler(request, context) {
   // Authorize user + fetch dynamic Admin chat_configuration & User Memory via Edge Bridge
   let billingMeta = null;
   let runtimePlan = null;
+  let bridgeSig = '';
   try {
-    const bridgeSig = await createEdgeBridgeToken(bearerToken);
+    bridgeSig = await createEdgeBridgeToken(bearerToken);
     const authzUrl = new URL('/.netlify/functions/chat?action=authorize-chat', request.url);
     const authzRes = await fetch(authzUrl.toString(), {
       method: 'POST',
@@ -239,15 +257,24 @@ export default async function handler(request, context) {
   const temperature = runtimePlan?.temperature ?? (thinkingEnabled ? 0.35 : 0.7);
   const redactBrands = runtimePlan?.redactVendorBrands !== false;
   const memoryFactsCount = Number(runtimePlan?.memoryFactsCount || 0);
+  const enableToolCalling = runtimePlan?.enableToolCalling !== false;
+  const maxToolSteps = enableToolCalling ? Math.max(1, Math.min(3, Number(runtimePlan?.maxToolSteps || 3))) : 0;
+  const activeToolDefs = enableToolCalling
+    ? (Array.isArray(runtimePlan?.toolDefs) && runtimePlan.toolDefs.length > 0 ? runtimePlan.toolDefs : AGENTIC_TOOL_DEFS)
+    : [];
 
-  // Build normalized conversation history
+  // Build normalized canonical text conversation history (images attached cleanly per dialect in protocol-adapters)
+  const incomingImages = Array.isArray(images) ? images.map(img => (typeof img === 'string' ? img : (img?.url || img?.data))).filter(Boolean) : [];
   const conversationHistory = [];
   if (Array.isArray(messages) && messages.length > 0) {
     for (const msg of messages) {
       if (msg && (msg.role === 'user' || msg.role === 'assistant')) {
+        const plainText = Array.isArray(msg.content)
+          ? (msg.content.find(c => c.type === 'text')?.text || '')
+          : String(msg.content || '');
         conversationHistory.push({
           role: msg.role === 'user' ? 'user' : 'assistant',
-          content: Array.isArray(msg.content) ? msg.content : String(msg.content || '')
+          content: plainText
         });
       }
     }
@@ -256,24 +283,16 @@ export default async function handler(request, context) {
     conversationHistory.shift();
   }
 
-  const incomingImages = Array.isArray(images) ? images : [];
-  if (incomingImages.length > 0) {
-    const visionContent = [
-      { type: 'text', text: cleanMessage || 'Analyze this image in detail.' },
-      ...incomingImages.map(img => ({
-        type: 'image_url',
-        image_url: { url: typeof img === 'string' ? img : (img.url || img.data) }
-      }))
-    ];
-    if (conversationHistory.length > 0 && conversationHistory[conversationHistory.length - 1].role === 'user') {
-      conversationHistory[conversationHistory.length - 1].content = visionContent;
-    } else {
-      conversationHistory.push({ role: 'user', content: visionContent });
-    }
-  } else if (conversationHistory.length === 0 && cleanMessage) {
-    conversationHistory.push({ role: 'user', content: cleanMessage });
+  if (conversationHistory.length === 0) {
+    conversationHistory.push({ role: 'user', content: cleanMessage || (incomingImages.length > 0 ? 'Analyze this image in detail.' : '') });
   } else if (cleanMessage && conversationHistory[conversationHistory.length - 1]?.role !== 'user') {
     conversationHistory.push({ role: 'user', content: cleanMessage });
+  }
+  if (incomingImages.length > 0 && conversationHistory.length > 0) {
+    const lastIdx = conversationHistory.length - 1;
+    if (conversationHistory[lastIdx].role === 'user') {
+      conversationHistory[lastIdx].images = incomingImages;
+    }
   }
 
   const effectiveSessionId = sessionId || threadId || `chat-${Date.now()}`;
@@ -287,7 +306,10 @@ export default async function handler(request, context) {
       let reasoningText = '';
       let succeededCandidate = null;
       let succeededKeyObj = null;
+      let succeededDialect = 'openai';
       let webSearchResult = null;
+      let toolsUsed = [];
+      let launchCards = [];
       let lastErrorMsg = 'All AI gateways busy';
       let attemptCount = 0;
 
@@ -312,6 +334,43 @@ export default async function handler(request, context) {
         });
       };
 
+      const runEdgeTool = async (name, args = {}) => {
+        if (name === 'web_search') {
+          const data = await executeWebSearch(args.query || '', args.max_results || 5, 4500);
+          return {
+            ok: true,
+            data,
+            webSearch: data.results?.length ? { query: data.query, results: data.results } : null
+          };
+        }
+        if (name === 'fetch_webpage') {
+          const data = await executeFetchWebpage(args.url || '', 4500);
+          return { ok: Boolean(data.ok), data };
+        }
+        if (name === 'prepare_studio_launch') {
+          const data = buildStudioLaunchResult(args);
+          return { ok: true, data, launchCard: data.launchCard };
+        }
+        // Database/user-scoped tools (get_user_studio_context) invoke signed Lambda bridge
+        try {
+          const toolUrl = new URL('/.netlify/functions/chat?action=run-tool', request.url);
+          const r = await fetch(toolUrl.toString(), {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${bearerToken}`,
+              'x-bangai-edge-bridge': bridgeSig
+            },
+            body: JSON.stringify({ name, args }),
+            signal: AbortSignal.timeout(5500)
+          });
+          const j = await r.json().catch(() => ({ ok: false, data: { error: 'Bridge decode failed' } }));
+          return j;
+        } catch (err) {
+          return { ok: false, data: { error: err?.message || 'Studio bridge error' } };
+        }
+      };
+
       // Keep Netlify Edge HTTP 200 stream alive immediately while frontier models think
       controller.enqueue(encoder.encode(': connected\n\n'));
       const keepaliveTimer = setInterval(() => {
@@ -331,207 +390,298 @@ export default async function handler(request, context) {
           for (const keyObj of keys) {
             if (!fullText && (Date.now() - startedAt) > preTokenBudgetMs) break outerLoop;
             attemptCount++;
-            const isFreeModelCand = cand.providerId === 'freemodel' || String(cand.baseUrl || '').includes('freemodel.in');
-            const payload = {
-              model: cand.modelId,
-              messages: [{ role: 'system', content: systemPrompt }, ...conversationHistory],
-              max_tokens: (isFreeModelCand || thinkingEnabled) ? Math.max(2048, maxTokens) : maxTokens,
-              temperature,
-              stream: cand.streamSupported !== false
-            };
+            const effectiveDialect = resolveEffectiveDialect(cand.dialect || 'auto_smart', cand.modelId, cand.providerId, {
+              images: incomingImages
+            });
+            const endpointUrl = normalizeEndpointUrl(cand.baseUrl, effectiveDialect);
+            const headers = buildAuthHeaders(effectiveDialect, keyObj.key, cand.customHeaders || {});
 
-            if (thinkingEnabled) {
-              payload.reasoning_effort = reasoningEffort;
-              if (cand.providerId === 'xkiro' || cand.dialect === 'anthropic') {
-                payload.thinking = { type: 'enabled', budget_tokens: thinkingBudgetTokens };
-              }
-            }
-            if (webSearch && cand.providerId === 'xkiro') {
-              payload.web_search = { enable: true, count: 5 };
-            }
-
-            // Try primary mode (SSE streaming) with hard pre-token deadline (immune to : ping keepalives)
-            // Once the first content/reasoning token arrives, allow full-power unlimited stream completion!
+            // Multi-round dialect + tool execution loop (up to maxToolSteps tool rounds + 1 grounded synthesis)
             const tryCall = async (useStream) => {
               const reqTimeout = Number(cand.timeoutMs || 18000);
               const firstByteLimitMs = useStream
                 ? (cand.providerId === 'bansos' ? 18000 : Math.min(18000, Math.max(13000, reqTimeout)))
                 : Math.min(24000, Math.max(reqTimeout, 18000));
-              const attemptStarted = Date.now();
-              const preTokenDeadline = attemptStarted + firstByteLimitMs;
-              const ac = new AbortController();
-              let preTokenAbortTimer = setTimeout(() => ac.abort(), firstByteLimitMs);
-              const disarmPreTokenTimer = () => {
-                if (preTokenAbortTimer) {
-                  clearTimeout(preTokenAbortTimer);
-                  preTokenAbortTimer = null;
-                }
-              };
-              try {
-                const res = await fetch(`${cand.baseUrl}/chat/completions`, {
-                  method: 'POST',
-                  headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${keyObj.key}`,
-                    ...(cand.customHeaders || {})
+              const turns = conversationHistory.map(m => ({ ...m }));
+              const candToolsUsed = [];
+              const candLaunchCards = [];
+              let anyOutputThisCand = false;
+
+              for (let step = 0; step <= maxToolSteps; step++) {
+                const attemptStarted = Date.now();
+                const preTokenDeadline = attemptStarted + firstByteLimitMs;
+                const ac = new AbortController();
+                let preTokenAbortTimer = setTimeout(() => ac.abort(), firstByteLimitMs);
+                const disarmPreTokenTimer = () => {
+                  if (preTokenAbortTimer) {
+                    clearTimeout(preTokenAbortTimer);
+                    preTokenAbortTimer = null;
+                  }
+                };
+
+                const toolsForStep = (enableToolCalling && activeToolDefs.length > 0 && step < maxToolSteps)
+                  ? activeToolDefs
+                  : [];
+
+                const payload = buildUpstreamPayload({
+                  dialect: effectiveDialect,
+                  modelId: cand.modelId,
+                  providerId: cand.providerId,
+                  systemPrompt,
+                  conversationTurns: turns,
+                  images: incomingImages,
+                  maxTokens: (cand.providerId === 'freemodel' || thinkingEnabled) ? Math.max(2048, maxTokens) : maxTokens,
+                  temperature,
+                  thinkingProfile: {
+                    enabled: thinkingEnabled,
+                    level: effectiveThinkingLevel,
+                    reasoningEffort,
+                    budgetTokens: thinkingBudgetTokens
                   },
-                  body: JSON.stringify({ ...payload, stream: useStream }),
-                  signal: ac.signal
+                  tools: toolsForStep,
+                  toolChoice: 'auto',
+                  webSearchRequested: Boolean(webSearch),
+                  stream: useStream
                 });
 
-                if (!res.ok) {
-                  disarmPreTokenTimer();
-                  const errTxt = await res.text().catch(() => '');
-                  return { ok: false, status: res.status, error: `HTTP ${res.status}: ${errTxt.slice(0, 100)}` };
-                }
-
-                if (!useStream) {
-                  disarmPreTokenTimer();
-                  const rawTxt = await res.text().catch(() => '');
-                  const cleanJsonStr = rawTxt.replace(/^\s*:[^\r\n]*(\r?\n|$)/gm, '').trim();
-                  let j = {};
-                  try { j = JSON.parse(cleanJsonStr || '{}'); } catch {}
-                  if (j?.error?.message) {
-                    return { ok: false, status: 502, error: String(j.error.message).slice(0, 100) };
-                  }
-                  const msg = j.choices?.[0]?.message || {};
-                  const txt = String(msg.content || '').trim();
-                  const rsn = String(msg.reasoning_content || msg.reasoning || '').trim();
-                  if (!txt && !rsn) return { ok: false, status: 502, error: 'Empty completion' };
-                  webSearchResult = msg.web_search || j.web_search || webSearchResult;
-                  if (rsn) {
-                    reasoningText += rsn;
-                    sendDeltaChunk('', rsn);
-                  }
-                  if (txt) {
-                    fullText += txt;
-                    // Emit in crisp conversational bursts so non-stream fallback renders fluidly
-                    const step = 48;
-                    for (let idx = 0; idx < txt.length; idx += step) {
-                      sendDeltaChunk(txt.slice(idx, idx + step), '');
-                    }
-                  }
-                  return { ok: true };
-                }
-
-                // Parse SSE stream live
-                if (!res.body) return { ok: false, status: 502, error: 'Missing stream body' };
-                const reader = res.body.getReader();
-                let buf = '';
-                let gotAnyToken = false;
-                let insideThink = false;
-
-                let streamFatalError = null;
-                // Strictly bound time waiting for the FIRST real token (so empty : ping comments can never stall 280s!)
-                // Once tokens begin flowing, grant generous 45s per-chunk patience for massive full-power outputs.
-                while (true) {
-                  if (!gotAnyToken) {
-                    const leftForFirstToken = preTokenDeadline - Date.now();
-                    if (leftForFirstToken <= 0) {
-                      ac.abort();
-                      await reader.cancel().catch(() => {});
-                      throw new Error(`No content received within ${firstByteLimitMs}ms`);
-                    }
-                  }
-                  const readTimeoutMs = gotAnyToken
-                    ? 45000
-                    : Math.max(500, Math.min(firstByteLimitMs, preTokenDeadline - Date.now()));
-                  let chunkTimer = null;
-                  const readPromise = reader.read();
-                  const timeoutPromise = new Promise((_, rej) => {
-                    chunkTimer = setTimeout(() => rej(new Error(gotAnyToken ? 'Mid-stream idle timeout' : `Pre-token timeout (${firstByteLimitMs}ms)`)), readTimeoutMs);
+                try {
+                  const res = await fetch(endpointUrl, {
+                    method: 'POST',
+                    headers,
+                    body: JSON.stringify(payload),
+                    signal: ac.signal
                   });
-                  let chunkRes;
-                  try {
-                    chunkRes = await Promise.race([readPromise, timeoutPromise]);
-                  } finally {
-                    if (chunkTimer) clearTimeout(chunkTimer);
+
+                  if (!res.ok) {
+                    disarmPreTokenTimer();
+                    const errTxt = await res.text().catch(() => '');
+                    return { ok: false, status: res.status, error: `HTTP ${res.status}: ${errTxt.slice(0, 100)}` };
                   }
-                  const { done, value } = chunkRes;
-                  if (done) break;
 
-                  buf += decoder.decode(value, { stream: true });
-                  const lines = buf.split('\n');
-                  buf = lines.pop() || '';
+                  if (!useStream) {
+                    disarmPreTokenTimer();
+                    const rawTxt = await res.text().catch(() => '');
+                    const parsed = parseSyncUpstreamResponse(effectiveDialect, rawTxt);
+                    if (!parsed.ok) return { ok: false, status: 502, error: parsed.error || 'Empty completion' };
+                    if (parsed.webSearch) webSearchResult = parsed.webSearch;
 
-                  for (const line of lines) {
-                    const trimmed = line.trim();
-                    if (!trimmed || trimmed.startsWith(':')) continue;
-                    if (trimmed === 'data: [DONE]') continue;
-                    if (!trimmed.startsWith('data: ')) continue;
+                    if (parsed.reasoningContent) {
+                      anyOutputThisCand = true;
+                      reasoningText += parsed.reasoningContent;
+                      sendDeltaChunk('', parsed.reasoningContent);
+                    }
+                    if (parsed.content) {
+                      anyOutputThisCand = true;
+                      if (fullText && !/\n$/.test(fullText)) {
+                        fullText += '\n\n';
+                        sendDeltaChunk('\n\n', '');
+                      }
+                      fullText += parsed.content;
+                      const chunkSize = 48;
+                      for (let idx = 0; idx < parsed.content.length; idx += chunkSize) {
+                        sendDeltaChunk(parsed.content.slice(idx, idx + chunkSize), '');
+                      }
+                    }
+
+                    if (parsed.toolCalls?.length && step < maxToolSteps) {
+                      anyOutputThisCand = true;
+                      turns.push({
+                        role: 'assistant_tool_calls',
+                        content: parsed.content || '',
+                        thinkingBlocks: parsed.thinkingBlocks || [],
+                        toolCalls: parsed.toolCalls
+                      });
+                      const executed = await Promise.all(parsed.toolCalls.map(async (tc) => {
+                        let args = {};
+                        try { args = JSON.parse(tc.argumentsStr || '{}'); } catch {}
+                        const summary = summarizeToolArgs(tc.name, args);
+                        sendSseJson({ bangai_tool: { status: 'running', name: tc.name, summary } });
+                        const out = await runEdgeTool(tc.name, args);
+                        sendSseJson({
+                          bangai_tool: {
+                            status: 'done',
+                            name: tc.name,
+                            summary,
+                            ok: Boolean(out?.ok),
+                            count: out?.webSearch?.results?.length || 0
+                          }
+                        });
+                        return { tc, summary, out };
+                      }));
+
+                      for (const { tc, summary, out } of executed) {
+                        candToolsUsed.push({ name: tc.name, summary, ok: Boolean(out?.ok) });
+                        if (out?.webSearch?.results?.length) {
+                          const prev = Array.isArray(webSearchResult?.results) ? webSearchResult.results : [];
+                          const seen = new Set(prev.map(r => r.url));
+                          const merged = [...prev];
+                          for (const r of out.webSearch.results) {
+                            if (r?.url && !seen.has(r.url)) { seen.add(r.url); merged.push(r); }
+                          }
+                          webSearchResult = { query: out.webSearch.query || webSearchResult?.query || '', results: merged };
+                        }
+                        if (out?.launchCard) candLaunchCards.push(out.launchCard);
+                        turns.push({ role: 'tool_result', toolCallId: tc.id, name: tc.name, content: JSON.stringify(out?.data || {}) });
+                      }
+                      continue;
+                    }
+
+                    toolsUsed = candToolsUsed;
+                    launchCards = candLaunchCards;
+                    succeededDialect = effectiveDialect;
+                    return { ok: true };
+                  }
+
+                  // Parse SSE stream live with unified dialect parser
+                  if (!res.body) return { ok: false, status: 502, error: 'Missing stream body' };
+                  const reader = res.body.getReader();
+                  const parser = createUpstreamStreamParser(effectiveDialect);
+                  let buf = '';
+                  let gotRoundActivity = false;
+                  let roundText = '';
+                  let roundReason = '';
+                  let streamFatalError = null;
+                  const needSpacingBeforeRoundText = fullText.length > 0 && !/\n$/.test(fullText);
+                  let spacedThisRound = false;
+
+                  while (true) {
+                    if (!gotRoundActivity) {
+                      const leftForFirstToken = preTokenDeadline - Date.now();
+                      if (leftForFirstToken <= 0) {
+                        ac.abort();
+                        await reader.cancel().catch(() => {});
+                        throw new Error(`No content received within ${firstByteLimitMs}ms`);
+                      }
+                    }
+                    const readTimeoutMs = gotRoundActivity
+                      ? 45000
+                      : Math.max(500, Math.min(firstByteLimitMs, preTokenDeadline - Date.now()));
+                    let chunkTimer = null;
+                    const readPromise = reader.read();
+                    const timeoutPromise = new Promise((_, rej) => {
+                      chunkTimer = setTimeout(() => rej(new Error(gotRoundActivity ? 'Mid-stream idle timeout' : `Pre-token timeout (${firstByteLimitMs}ms)`)), readTimeoutMs);
+                    });
+                    let chunkRes;
                     try {
-                      const json = JSON.parse(trimmed.slice(6));
-                      if (json.error?.message) {
-                        streamFatalError = json.error.message;
+                      chunkRes = await Promise.race([readPromise, timeoutPromise]);
+                    } finally {
+                      if (chunkTimer) clearTimeout(chunkTimer);
+                    }
+                    const { done, value } = chunkRes;
+                    if (done) break;
+
+                    buf += decoder.decode(value, { stream: true });
+                    const lines = buf.split('\n');
+                    buf = lines.pop() || '';
+
+                    for (const line of lines) {
+                      const evt = parser.feedLine(line);
+                      if (evt.error) {
+                        streamFatalError = evt.error;
                         continue;
                       }
-                      if (json.web_search) webSearchResult = json.web_search;
-                      const choice = json.choices?.[0] || {};
-                      const delta = choice.delta || {};
-                      let c = delta.content || '';
-                      let r = delta.reasoning_content || delta.reasoning || '';
-
-                      // Extract inline <think>...</think> blocks seamlessly into Reasoning Accordion
-                      if (c) {
-                        if (c.includes('<think>')) {
-                          const parts = c.split('<think>');
-                          if (parts[0]) {
-                            gotAnyToken = true;
-                            disarmPreTokenTimer();
-                            fullText += parts[0];
-                            sendDeltaChunk(parts[0], '');
-                          }
-                          insideThink = true;
-                          c = parts.slice(1).join('<think>');
-                        }
-                        if (insideThink) {
-                          if (c.includes('</think>')) {
-                            const endParts = c.split('</think>');
-                            if (endParts[0]) {
-                              gotAnyToken = true;
-                              disarmPreTokenTimer();
-                              reasoningText += endParts[0];
-                              sendDeltaChunk('', endParts[0]);
-                            }
-                            insideThink = false;
-                            c = endParts.slice(1).join('</think>');
-                          } else {
-                            if (c) {
-                              gotAnyToken = true;
-                              disarmPreTokenTimer();
-                              reasoningText += c;
-                              sendDeltaChunk('', c);
-                            }
-                            c = '';
-                          }
-                        }
-                      }
-
-                      if (r || c) {
-                        gotAnyToken = true;
+                      if (evt.webSearch) webSearchResult = evt.webSearch;
+                      if (evt.textDelta || evt.reasoningDelta) {
+                        gotRoundActivity = true;
+                        anyOutputThisCand = true;
                         disarmPreTokenTimer();
-                        if (r) reasoningText += r;
-                        if (c) fullText += c;
-                        sendDeltaChunk(c, r);
+                        if (evt.reasoningDelta) {
+                          roundReason += evt.reasoningDelta;
+                          reasoningText += evt.reasoningDelta;
+                        }
+                        let cOut = evt.textDelta || '';
+                        if (cOut && needSpacingBeforeRoundText && !spacedThisRound) {
+                          spacedThisRound = true;
+                          cOut = `\n\n${cOut}`;
+                        }
+                        if (cOut) {
+                          roundText += cOut;
+                          fullText += cOut;
+                        }
+                        sendDeltaChunk(cOut, evt.reasoningDelta || '');
+                      } else if (
+                        line.includes('tool_calls') ||
+                        line.includes('tool_use') ||
+                        line.includes('function_call') ||
+                        line.includes('input_json_delta')
+                      ) {
+                        gotRoundActivity = true;
+                        disarmPreTokenTimer();
                       }
-                    } catch (parseErr) {}
+                    }
                   }
-                }
 
-                disarmPreTokenTimer();
-                if (streamFatalError && !gotAnyToken) {
-                  return { ok: false, status: 502, error: String(streamFatalError).slice(0, 100) };
-                }
+                  disarmPreTokenTimer();
+                  if (streamFatalError && !gotRoundActivity) {
+                    return { ok: false, status: 502, error: String(streamFatalError).slice(0, 100) };
+                  }
 
-                if (!gotAnyToken || (!fullText.trim() && !reasoningText.trim())) {
-                  return { ok: false, status: 502, error: 'Stream closed before emitting content' };
+                  const acc = parser.getAccumulated();
+                  if (acc.toolCalls?.length && step < maxToolSteps) {
+                    anyOutputThisCand = true;
+                    turns.push({
+                      role: 'assistant_tool_calls',
+                      content: acc.content || roundText || '',
+                      thinkingBlocks: acc.thinkingBlocks || [],
+                      toolCalls: acc.toolCalls
+                    });
+                    const executed = await Promise.all(acc.toolCalls.map(async (tc) => {
+                      let args = {};
+                      try { args = JSON.parse(tc.argumentsStr || '{}'); } catch {}
+                      const summary = summarizeToolArgs(tc.name, args);
+                      sendSseJson({ bangai_tool: { status: 'running', name: tc.name, summary } });
+                      const out = await runEdgeTool(tc.name, args);
+                      sendSseJson({
+                        bangai_tool: {
+                          status: 'done',
+                          name: tc.name,
+                          summary,
+                          ok: Boolean(out?.ok),
+                          count: out?.webSearch?.results?.length || 0
+                        }
+                      });
+                      return { tc, summary, out };
+                    }));
+
+                    for (const { tc, summary, out } of executed) {
+                      candToolsUsed.push({ name: tc.name, summary, ok: Boolean(out?.ok) });
+                      if (out?.webSearch?.results?.length) {
+                        const prev = Array.isArray(webSearchResult?.results) ? webSearchResult.results : [];
+                        const seen = new Set(prev.map(r => r.url));
+                        const merged = [...prev];
+                        for (const r of out.webSearch.results) {
+                          if (r?.url && !seen.has(r.url)) { seen.add(r.url); merged.push(r); }
+                        }
+                        webSearchResult = { query: out.webSearch.query || webSearchResult?.query || '', results: merged };
+                      }
+                      if (out?.launchCard) candLaunchCards.push(out.launchCard);
+                      turns.push({ role: 'tool_result', toolCallId: tc.id, name: tc.name, content: JSON.stringify(out?.data || {}) });
+                    }
+                    continue;
+                  }
+
+                  if (!anyOutputThisCand || (!fullText.trim() && !reasoningText.trim())) {
+                    return { ok: false, status: 502, error: 'Stream closed before emitting content' };
+                  }
+
+                  toolsUsed = candToolsUsed;
+                  launchCards = candLaunchCards;
+                  succeededDialect = effectiveDialect;
+                  return { ok: true };
+                } catch (err) {
+                  disarmPreTokenTimer();
+                  const msg = err?.name === 'AbortError' ? `Timeout(${firstByteLimitMs}ms)` : (err?.message || 'Upstream failed');
+                  return { ok: false, status: 0, error: msg };
                 }
-                return { ok: true };
-              } catch (err) {
-                disarmPreTokenTimer();
-                const msg = err?.name === 'AbortError' ? `Timeout(${firstByteLimitMs}ms)` : (err?.message || 'Upstream failed');
-                return { ok: false, status: 0, error: msg };
               }
+
+              if (anyOutputThisCand && (fullText.trim() || reasoningText.trim())) {
+                toolsUsed = candToolsUsed;
+                launchCards = candLaunchCards;
+                succeededDialect = effectiveDialect;
+                return { ok: true };
+              }
+              return { ok: false, status: 502, error: 'Exhausted tool steps without text response' };
             };
 
             let resAttempt = await tryCall(cand.streamSupported !== false);
@@ -614,6 +764,7 @@ export default async function handler(request, context) {
 
       const finalRouting = {
         ...routingMeta,
+        dialect: succeededDialect,
         requestedKey: modelKey,
         fallbackUsed: !succeededCandidate?.isPrimary,
         latencyMs: Date.now() - startedAt,
@@ -640,11 +791,14 @@ export default async function handler(request, context) {
               assistantMessage: finalAnswer,
               reasoningContent: reasoningText.trim() || null,
               webSearch: webSearchResult,
+              toolsUsed,
               routing: finalRouting,
               logMeta: {
                 providerId: succeededCandidate?.providerId || 'unknown',
                 providerName: succeededCandidate?.providerName || succeededCandidate?.providerId || 'Gateway',
                 upstreamModelId: succeededCandidate?.modelId || 'auto',
+                dialect: succeededDialect,
+                toolsUsed: toolsUsed.map(t => t.name),
                 keyLabel: succeededKeyObj?.label || '',
                 attempts: attemptCount,
                 latencyMs: Date.now() - startedAt
@@ -669,6 +823,8 @@ export default async function handler(request, context) {
           followups,
           routing: finalRouting,
           webSearch: webSearchResult,
+          toolsUsed,
+          launchCards,
           sessionId: effectiveSessionId
         }
       });

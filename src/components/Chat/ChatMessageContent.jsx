@@ -573,7 +573,17 @@ function renderInlineFormatting(rawText, onCitationClick) {
   });
 }
 
-function ResponseGeneratingIndicator({ webSearch = false, reasoning = false, compactSkeletonOnly = false }) {
+function formatToolPhaseLabel(ev) {
+  if (!ev) return 'Running tool';
+  const sum = ev.summary ? `: ${ev.summary.slice(0, 48)}` : '';
+  if (ev.name === 'web_search') return `Searching live web${sum}`;
+  if (ev.name === 'fetch_webpage') return `Reading webpage${sum}`;
+  if (ev.name === 'get_user_studio_context') return 'Checking Bang AI workspace';
+  if (ev.name === 'prepare_studio_launch') return `Preparing Studio Launch${sum}`;
+  return `Running ${ev.name}`;
+}
+
+function ResponseGeneratingIndicator({ webSearch = false, reasoning = false, toolEvents = [], compactSkeletonOnly = false }) {
   const [elapsedMs, setElapsedMs] = useState(0);
 
   useEffect(() => {
@@ -584,9 +594,17 @@ function ResponseGeneratingIndicator({ webSearch = false, reasoning = false, com
     return () => clearInterval(timer);
   }, []);
 
+  const runningTool = Array.isArray(toolEvents)
+    ? [...toolEvents].reverse().find(t => t.status === 'running') || toolEvents[toolEvents.length - 1]
+    : null;
+
   const sec = elapsedMs / 1000;
   let phaseLabel = 'Thinking';
-  if (webSearch) {
+  if (runningTool) {
+    phaseLabel = runningTool.status === 'running'
+      ? formatToolPhaseLabel(runningTool)
+      : 'Synthesizing tool results';
+  } else if (webSearch) {
     phaseLabel = sec < 1.8 ? 'Searching live web sources' : 'Synthesizing citations & insights';
   } else if (reasoning) {
     phaseLabel = sec < 1.6 ? 'Analyzing your prompt' : sec < 4.5 ? 'Reasoning step by step' : 'Structuring deep answer';
@@ -612,10 +630,22 @@ function ResponseGeneratingIndicator({ webSearch = false, reasoning = false, com
   );
 }
 
-export default function ChatMessageContent({ content, userPrompt = '', onCitationClick, onOpenPreview = null, isStreaming = false, webSearch = false, reasoning = false, compactSkeletonOnly = false }) {
+export default function ChatMessageContent({
+  content,
+  userPrompt = '',
+  onCitationClick,
+  onOpenPreview = null,
+  isStreaming = false,
+  webSearch = false,
+  reasoning = false,
+  toolEvents = [],
+  launchCards = [],
+  compactSkeletonOnly = false
+}) {
   const { cleanText } = stripFollowupFooter(content || '');
   const [exportBusy, setExportBusy] = useState('');
-  if (!cleanText && !isStreaming) return null;
+  const hasTools = Array.isArray(toolEvents) && toolEvents.length > 0;
+  if (!cleanText && !isStreaming && !hasTools) return null;
 
   const blocks = parseMarkdown(cleanText, isStreaming);
   const hasExplicitSlidesBlock = blocks.some(b => b.type === 'code' && ['slides', 'pptx', 'deck'].includes(String(b.language || '').toLowerCase()));
@@ -623,6 +653,32 @@ export default function ChatMessageContent({ content, userPrompt = '', onCitatio
 
   return (
     <div className="chat-markdown-content" style={{ fontSize: '14.8px', color: 'var(--text-primary)', wordBreak: 'break-word', lineHeight: 1.68 }}>
+      {hasTools && (blocks.length > 0 || !isStreaming) && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '10px' }}>
+          {toolEvents.map((t, ti) => (
+            <span
+              key={`${t.name}-${ti}`}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+                fontSize: '11px',
+                fontWeight: 600,
+                padding: '3px 9px',
+                borderRadius: '99px',
+                background: t.status === 'running' ? 'rgba(99, 102, 241, 0.14)' : 'var(--bg-elevated)',
+                border: `1px solid ${t.status === 'running' ? 'rgba(99, 102, 241, 0.4)' : 'var(--border-subtle)'}`,
+                color: t.status === 'running' ? '#818cf8' : 'var(--text-secondary)'
+              }}
+              title={t.summary || t.name}
+            >
+              <span>{t.name === 'web_search' ? '🔍' : t.name === 'fetch_webpage' ? '🌐' : t.name === 'get_user_studio_context' ? '⚡' : '🚀'}</span>
+              <span>{formatToolPhaseLabel(t)}</span>
+              {t.count > 0 && <span style={{ opacity: 0.75 }}>({t.count})</span>}
+            </span>
+          ))}
+        </div>
+      )}
       {blocks.map((block, idx) => {
         const isLastBlock = idx === blocks.length - 1;
         if (block.type === 'code') {
@@ -658,7 +714,63 @@ export default function ChatMessageContent({ content, userPrompt = '', onCitatio
         );
       })}
       {isStreaming && blocks.length === 0 && (
-        <ResponseGeneratingIndicator webSearch={webSearch} reasoning={reasoning} compactSkeletonOnly={compactSkeletonOnly} />
+        <ResponseGeneratingIndicator
+          webSearch={webSearch}
+          reasoning={reasoning}
+          toolEvents={toolEvents}
+          compactSkeletonOnly={compactSkeletonOnly}
+        />
+      )}
+
+      {!isStreaming && Array.isArray(launchCards) && launchCards.length > 0 && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '12px' }}>
+          {launchCards.map((lc, lci) => (
+            <div
+              key={`${lc.target}-${lci}`}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '12px',
+                padding: '10px 14px',
+                borderRadius: '12px',
+                background: 'var(--bg-elevated)',
+                border: '1px solid var(--border-subtle)'
+              }}
+            >
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--text-primary)' }}>
+                  🚀 {lc.title || 'Ready to Launch'}
+                </div>
+                <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '420px' }}>
+                  {lc.prompt}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  try {
+                    sessionStorage.setItem('bangai_prefill_prompt', lc.prompt || '');
+                  } catch {}
+                  window.location.hash = lc.route || '#/dashboard';
+                }}
+                style={{
+                  padding: '6px 12px',
+                  borderRadius: '8px',
+                  border: 'none',
+                  background: 'linear-gradient(135deg, #ff5100, #ea580c)',
+                  color: '#fff',
+                  fontSize: '11.5px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  flexShrink: 0
+                }}
+              >
+                Open Studio →
+              </button>
+            </div>
+          ))}
+        </div>
       )}
 
       {/* Auto-detected Document & Deliverable Download Strip (.PDF / .PPTX / .DOC / .CSV) */}

@@ -17,7 +17,6 @@ import {
   findUserByIdentity,
   assertUserActive
 } from './lib/billing-engine.js';
-import { callXkiroChat, XKIRO_DEFAULT_MODEL } from './lib/xkiro-client.js';
 import {
   loadChatConfiguration,
   buildPublicModelsCatalog,
@@ -31,6 +30,10 @@ import {
   redactVendorLeaks,
   recordChatLog
 } from './lib/chat-orchestrator.js';
+import {
+  filterEnabledToolDefs,
+  executeServerTool
+} from './lib/chat-tools.js';
 
 const N8N_WEBHOOK_URL = process.env.N8N_WEBHOOK_URL || 'https://cmpunktg36.app.n8n.cloud/webhook/viral-shorts-ai';
 const CHAT_JWT_SECRET = process.env.JWT_SECRET || 'bang-ai-jwt-production-secret-9a8b7c6d5e4f3a2b1c0';
@@ -141,11 +144,19 @@ export function autoRouteModel({ message, images = [], webSearch = false, reason
 }
 
 async function callBangAI(systemPrompt, conversationHistory, options = {}) {
-  return callXkiroChat({
-    systemPrompt,
+  const res = await executeChatTurnSync(null, {
+    requestedModelKey: options.model || 'bang-ai-flash',
+    overrideSystemPrompt: systemPrompt,
     messages: conversationHistory,
-    ...options
+    maxTokens: options.maxTokens || 3500,
+    temperature: options.temperature ?? 0.65,
+    responseFormat: options.jsonMode ? { type: 'json_object' } : null,
+    enableTools: Boolean(options.enableTools),
+    totalBudgetMs: 9200,
+    fastModeOnly: true,
+    source: 'internal_helper'
   });
+  return { content: res.content, reasoningContent: res.reasoningContent, routing: res.routing };
 }
 
 
@@ -551,8 +562,12 @@ export const handler = async (event, context) => {
           reasoning: Boolean(payload.reasoning),
           thinkingLevel: payload.thinkingLevel || null
         });
-        const systemPrompt = buildEffectiveSystemPrompt(config, memDoc, { includeFollowups: true });
+        const baseSystemPrompt = buildEffectiveSystemPrompt(config, memDoc, { includeFollowups: true });
+        const systemPrompt = payload.webSearch
+          ? `${baseSystemPrompt}\n\nLIVE WEB SEARCH ACTIVE: Call web_search tool for recent facts, versions, or real-world events and cite verified URLs.`
+          : baseSystemPrompt;
         const rs = config.routingSettings || {};
+        const enableToolsFlag = rs.enableToolCalling !== false;
         runtimePlan = {
           routingMeta,
           systemPrompt,
@@ -561,6 +576,9 @@ export const handler = async (event, context) => {
           thinkingBudgetTokens: thinkingProfile.budgetTokens,
           maxTokens: Math.min(Number(thinkingProfile?.maxTokens || modelConfig?.maxTokens || rs.maxTokens || 4096), 32000),
           temperature: thinkingProfile?.temperature ?? modelConfig?.temperature ?? rs.temperature ?? (payload.reasoning ? 0.35 : 0.7),
+          enableToolCalling: enableToolsFlag,
+          maxToolSteps: Math.max(1, Math.min(3, Number(rs.maxToolSteps || 3))),
+          toolDefs: enableToolsFlag ? filterEnabledToolDefs(rs.enabledTools) : [],
           redactVendorBrands: rs.redactVendorBrands !== false,
           memoryFactsCount: Array.isArray(memDoc?.facts) ? memDoc.facts.length : 0,
           candidates
@@ -617,6 +635,10 @@ export const handler = async (event, context) => {
         requestedTier: payload.routing?.requestedKey || payload.modelKey || 'bang-ai-auto',
         tierName: payload.routing?.name || payload.modelKey || 'Bang AI 5.0',
         thinkingLevel: payload.routing?.thinkingLevel || payload.thinkingLevel || '',
+        dialect: logMeta.dialect || payload.routing?.dialect || '',
+        toolsUsed: Array.isArray(payload.toolsUsed)
+          ? payload.toolsUsed.map(t => (typeof t === 'string' ? t : t?.name)).filter(Boolean)
+          : (Array.isArray(logMeta.toolsUsed) ? logMeta.toolsUsed : []),
         providerId: logMeta.providerId || 'edge',
         providerName: logMeta.providerName || logMeta.providerId || 'Edge Gateway',
         upstreamModelId: logMeta.upstreamModelId || 'auto',
@@ -666,6 +688,44 @@ export const handler = async (event, context) => {
         statusCode: 500,
         headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
         body: JSON.stringify({ ok: false, error: err.message })
+      };
+    }
+  }
+
+  // ─── Edge Bridge Tool Runner (MongoDB studio context & server tools) ────
+  if (action === 'run-tool' && event.httpMethod === 'POST') {
+    const authHeader = event.headers?.authorization || event.headers?.Authorization || '';
+    const userToken = authHeader.replace(/^Bearer\s+/i, '').trim() || event.queryStringParameters?.token;
+    const user = verifyToken(userToken);
+    if (!user || !verifyEdgeBridgeToken(event.headers, userToken)) {
+      return {
+        statusCode: 401,
+        headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ok: false, error: 'UNAUTHORIZED_BRIDGE' })
+      };
+    }
+    try {
+      const payload = JSON.parse(event.body || '{}');
+      const db = await getDb();
+      const uid = user.userId || user.id || '';
+      const emailLower = (user.email || '').toLowerCase();
+      const result = await executeServerTool({
+        db,
+        userId: uid,
+        userEmail: emailLower,
+        name: payload.name,
+        args: payload.args || {}
+      });
+      return {
+        statusCode: 200,
+        headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
+        body: JSON.stringify(result)
+      };
+    } catch (err) {
+      return {
+        statusCode: 500,
+        headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ok: false, data: { error: err.message } })
       };
     }
   }
@@ -1067,10 +1127,19 @@ CRITICAL RULES:
 
       let parsed = null;
       try {
-        const aiRes = await callBangAI(systemPrompt, [{ role: 'user', content: `Refine this story according to: ${message.trim()}` }], {
-          maxTokens: 1500,
-          jsonMode: true,
-          webSearch: false
+        const aiRes = await executeChatTurnSync(db, {
+          requestedModelKey: 'bang-ai-flash',
+          overrideSystemPrompt: systemPrompt,
+          userMessage: `Refine this story according to: ${message.trim()}`,
+          maxTokens: 1600,
+          temperature: 0.45,
+          responseFormat: { type: 'json_object' },
+          enableTools: false,
+          totalBudgetMs: 9000,
+          fastModeOnly: true,
+          userId: resolvedUserId,
+          userEmail: resolvedEmail,
+          source: 'refine_story'
         });
         const cleanJson = aiRes.content.replace(/```json/g, '').replace(/```/g, '').trim();
         parsed = JSON.parse(cleanJson);
@@ -1308,6 +1377,8 @@ CRITICAL RULES:
           message: aiReplyText,
           reasoningContent: aiResult.reasoningContent || null,
           webSearch: aiResult.webSearch,
+          toolsUsed: aiResult.toolsUsed || [],
+          launchCards: aiResult.launchCards || [],
           routing: routingInfo,
           followups,
           memoryFactsCount: Array.isArray(userMemoryDoc?.facts) ? userMemoryDoc.facts.length : 0,

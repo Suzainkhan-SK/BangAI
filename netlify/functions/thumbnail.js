@@ -20,7 +20,7 @@ import {
   resolveUserPlanId,
   getUserCreditBuckets
 } from './lib/billing-engine.js';
-import { callXkiroChat, XKIRO_FAST_MODEL } from './lib/xkiro-client.js';
+import { executeChatTurnSync } from './lib/chat-orchestrator.js';
 
 function hashApiKey(key) {
   return crypto.createHash('sha256').update(String(key || '')).digest('hex').slice(0, 12);
@@ -2109,7 +2109,7 @@ export const handler = async (event, context) => {
     }
   }
 
-  // Shared xKiro Prompt Architect helper used by both enhancePrompt and generateFromVideo
+  // Shared Multi-Provider Prompt Architect helper used by both enhancePrompt and generateFromVideo
   async function runThumbnailPromptArchitect({ db, auth, logType, systemPrompt, userInstruction, maxTokens = 280, timeoutMs = 8000, metadata = {} }) {
     const billingCfg = db ? await getBillingConfig(db).catch(() => null) : null;
     const configuredCredits = Math.max(0, Number(billingCfg?.features?.thumbnails?.promptEnhancerCredits ?? 0));
@@ -2148,14 +2148,35 @@ export const handler = async (event, context) => {
 
     const t0 = Date.now();
     try {
-      const aiRes = await callXkiroChat({
-        db,
-        systemPrompt,
-        messages: [{ role: 'user', content: userInstruction }],
-        model: XKIRO_FAST_MODEL,
-        maxTokens,
+      const thumbCfg = await getThumbnailConfig(false).catch(() => null);
+      const enhancerCfg = thumbCfg?.aiEnhancer || {};
+      const enhancerMode = enhancerCfg.mode || 'pinned';
+      const targetProvider = String(enhancerCfg.providerId || 'freemodel').trim();
+      const targetModel = String(enhancerCfg.modelId || (targetProvider === 'freemodel' ? 'claude-haiku-5.5' : '')).trim();
+      const requestedModelKey = enhancerMode === 'bang_ai_tier'
+        ? (enhancerCfg.tierKey || 'bang-ai-flash')
+        : (targetProvider && targetProvider !== 'auto'
+            ? `${targetProvider}::${targetModel}`
+            : 'freemodel::claude-haiku-5.5');
+
+      const extraRules = String(enhancerCfg.customSystemPrompt || '').trim();
+      const effectiveSystemPrompt = extraRules
+        ? `${systemPrompt}\n\nAdmin Prompt Architect Directives:\n${extraRules}`
+        : systemPrompt;
+
+      const aiRes = await executeChatTurnSync(db, {
+        requestedModelKey,
+        overrideSystemPrompt: effectiveSystemPrompt,
+        userMessage: userInstruction,
+        maxTokens: Math.max(Number(maxTokens || 280), 650),
         temperature: 0.72,
-        timeoutMs
+        thinkingLevel: enhancerCfg.thinkingLevel || 'low',
+        enableTools: false,
+        totalBudgetMs: Math.min(Math.max(Number(timeoutMs || 8500), 7500), 9200),
+        fastModeOnly: true,
+        userId: auth.userId,
+        userEmail: auth.userEmail,
+        source: logType === 'VIDEO_THUMBNAIL_PROMPT' ? 'thumbnail_video_prompt' : 'thumbnail_enhancer'
       });
 
       let enhancedPrompt = String(aiRes.content || '')
@@ -2176,12 +2197,16 @@ export const handler = async (event, context) => {
         throw new Error('AI returned an empty thumbnail prompt.');
       }
 
+      const usedProvider = aiRes.internalMeta?.providerId || targetProvider || 'freemodel';
+      const usedModel = aiRes.internalMeta?.modelId || targetModel || 'claude-haiku-5.5';
+      const usedKeyMasked = aiRes.internalMeta?.keyMasked || '';
       const durationMs = Date.now() - t0;
+
       await logThumbnailActivity({
         type: logType,
-        provider: 'xkiro',
-        model: aiRes.modelUsed,
-        keyMasked: aiRes.keyMasked,
+        provider: usedProvider,
+        model: usedModel,
+        keyMasked: usedKeyMasked,
         durationMs,
         promptSnippet: enhancedPrompt.slice(0, 120)
       });
@@ -2194,10 +2219,12 @@ export const handler = async (event, context) => {
           success: true,
           enhancedPrompt,
           thumbnailPrompt: enhancedPrompt,
-          provider: 'xkiro',
-          modelUsed: aiRes.modelUsed,
-          keySlot: aiRes.keySlot,
-          keySource: aiRes.keySource,
+          provider: usedProvider,
+          providerName: aiRes.internalMeta?.providerName || usedProvider,
+          modelUsed: usedModel,
+          dialect: aiRes.internalMeta?.dialect || 'openai',
+          fallbackUsed: Boolean(aiRes.routing?.fallbackUsed),
+          keyMasked: usedKeyMasked,
           durationMs,
           creditCost: creditReservation?.charged || 0,
           billing

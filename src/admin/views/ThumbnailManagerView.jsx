@@ -372,6 +372,16 @@ export default function ThumbnailManagerView() {
   const [negativePrompt, setNegativePrompt] = useState('--no watermark, no blur, no low resolution, no deformed faces');
   const [defaultAspectRatio, setDefaultAspectRatio] = useState('16:9');
   const [defaultResolution, setDefaultResolution] = useState('2K');
+  const [aiEnhancer, setAiEnhancer] = useState({
+    mode: 'pinned',
+    providerId: 'freemodel',
+    modelId: 'claude-haiku-5.5',
+    tierKey: 'bang-ai-flash',
+    thinkingLevel: 'low',
+    customSystemPrompt: ''
+  });
+  const [chatProviders, setChatProviders] = useState([]);
+  const [chatTiers, setChatTiers] = useState([]);
 
   // ── Custom Providers Specifications Map ──
   const [customProviders, setCustomProviders] = useState({});
@@ -540,6 +550,12 @@ export default function ThumbnailManagerView() {
         setNegativePrompt(c.negativePrompt || '');
         setDefaultAspectRatio(c.defaultAspectRatio || '16:9');
         setDefaultResolution(c.defaultResolution || '2K');
+        if (c.aiEnhancer) {
+          setAiEnhancer(prev => ({
+            ...prev,
+            ...c.aiEnhancer
+          }));
+        }
         setModels(c.models || []);
         setPresets(c.presets || []);
         setStyles(c.styles || []);
@@ -594,6 +610,16 @@ export default function ThumbnailManagerView() {
       if (res.success && res.keys?.providers) {
         setKeysByProvider(res.keys.providers);
       }
+
+      // Also load live Chat Mode providers/models for the AI Prompt Enhancer selector
+      try {
+        const chatCfgRes = await adminService.getChatManagerConfig();
+        const chatCfg = chatCfgRes?.data || chatCfgRes?.config;
+        if (chatCfgRes?.success && chatCfg) {
+          setChatProviders(Array.isArray(chatCfg.providers) ? chatCfg.providers : []);
+          setChatTiers(Array.isArray(chatCfg.models) ? chatCfg.models : []);
+        }
+      } catch {}
     } catch (err) {
       console.error('Failed to load thumbnail config:', err);
     } finally {
@@ -788,6 +814,7 @@ export default function ThumbnailManagerView() {
         systemPrompt,
         systemPromptEnabled,
         negativePrompt,
+        aiEnhancer,
         defaultAspectRatio,
         defaultResolution,
         customProviders,
@@ -1513,7 +1540,7 @@ export default function ThumbnailManagerView() {
             { id: 'providers', label: '🌐 Providers & Endpoints', count: providersList.length },
             { id: 'balances', label: '🔑 API Keys Vault', count: totalKeysCount },
             { id: 'models', label: '🤖 Vision Models & Credits', count: models.length },
-            { id: 'system_prompt', label: '🧠 System Prompt' },
+            { id: 'system_prompt', label: '🧠 Prompt & AI Enhancer' },
             { id: 'presets', label: '🎨 Viral Presets', count: presets.length },
             { id: 'diagnostics', label: '⚡ Live Test Engine' },
             { id: 'logs', label: '📋 Telemetry Logs', count: logs.length },
@@ -3003,10 +3030,173 @@ export default function ThumbnailManagerView() {
       )}
 
       {/* ════════════════════════════════════════════════════════════
-          TAB 4: SYSTEM PROMPT & RULES
+          TAB 4: AI PROMPT ENHANCER PROVIDER SELECTOR & SYSTEM PROMPT
       ════════════════════════════════════════════════════════════ */}
       {activeTab === 'system_prompt' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+          {/* AI Prompt Enhancer Provider Selector */}
+          <div className="admin-card" style={{ borderColor: 'rgba(168, 85, 247, 0.35)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px', marginBottom: '16px' }}>
+              <div>
+                <h3 style={{ fontSize: '16px', fontWeight: 800, margin: '0 0 4px 0', color: 'var(--admin-text-main)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <span>⚡ AI Prompt Enhancer Engine (Prompt Architect)</span>
+                  <span style={{ fontSize: '10.5px', fontWeight: 800, padding: '2px 8px', borderRadius: '99px', background: 'rgba(16, 185, 129, 0.16)', color: '#10b981', border: '1px solid rgba(16, 185, 129, 0.35)' }}>
+                    MULTI-PROVIDER FAILOVER
+                  </span>
+                </h3>
+                <p style={{ fontSize: '12.5px', color: 'var(--admin-text-sub)', margin: 0 }}>
+                  Choose which Chat AI provider and model powers <strong>AI Enhance Prompt</strong> & <strong>Generate From Video</strong> in Thumbnail Studio. Automatic cross-provider failover stays active if the chosen upstream rate-limits.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleSaveAll}
+                disabled={saving}
+                className="admin-btn admin-btn-primary"
+                style={{ fontWeight: 800, fontSize: '12px', padding: '7px 14px' }}
+              >
+                {saving ? 'Saving...' : '💾 Save Enhancer Config'}
+              </button>
+            </div>
+
+            <div className="admin-grid admin-grid-2" style={{ gap: '14px', marginBottom: '14px' }}>
+              <div>
+                <label style={{ fontSize: '11px', fontWeight: 800, color: 'var(--admin-text-sub)', textTransform: 'uppercase', display: 'block', marginBottom: '6px' }}>
+                  Routing Strategy
+                </label>
+                <select
+                  className="admin-input"
+                  style={{ width: '100%', fontSize: '13px' }}
+                  value={aiEnhancer.mode || 'pinned'}
+                  onChange={e => setAiEnhancer(prev => ({ ...prev, mode: e.target.value }))}
+                >
+                  <option value="pinned">Pin Specific Provider & Model (with Auto Failover)</option>
+                  <option value="bang_ai_tier">Use Bang AI 5.0 Tier Router (Chat Orchestrator)</option>
+                </select>
+              </div>
+
+              <div>
+                <label style={{ fontSize: '11px', fontWeight: 800, color: 'var(--admin-text-sub)', textTransform: 'uppercase', display: 'block', marginBottom: '6px' }}>
+                  Thinking Level Effort
+                </label>
+                <select
+                  className="admin-input"
+                  style={{ width: '100%', fontSize: '13px' }}
+                  value={aiEnhancer.thinkingLevel || 'low'}
+                  onChange={e => setAiEnhancer(prev => ({ ...prev, thinkingLevel: e.target.value }))}
+                >
+                  <option value="off">Off (Instant Raw Prompt)</option>
+                  <option value="low">Low (Fast & Crisp — Recommended)</option>
+                  <option value="medium">Medium (Balanced Concept Planning)</option>
+                  <option value="high">High (Deep Creative Hook & Composition Design)</option>
+                </select>
+              </div>
+            </div>
+
+            {(aiEnhancer.mode || 'pinned') === 'pinned' ? (
+              <div className="admin-grid admin-grid-2" style={{ gap: '14px', marginBottom: '14px' }}>
+                <div>
+                  <label style={{ fontSize: '11px', fontWeight: 800, color: 'var(--admin-text-sub)', textTransform: 'uppercase', display: 'block', marginBottom: '6px' }}>
+                    Primary AI Provider (from Chat Providers)
+                  </label>
+                  <select
+                    className="admin-input"
+                    style={{ width: '100%', fontSize: '13px' }}
+                    value={aiEnhancer.providerId || 'freemodel'}
+                    onChange={e => {
+                      const nextPid = e.target.value;
+                      const foundProv = chatProviders.find(p => p.id === nextPid);
+                      const firstModel = foundProv?.availableModels?.[0] || (nextPid === 'freemodel' ? 'claude-haiku-5.5' : '');
+                      setAiEnhancer(prev => ({ ...prev, providerId: nextPid, modelId: firstModel }));
+                    }}
+                  >
+                    {(chatProviders.length > 0 ? chatProviders : [
+                      { id: 'freemodel', name: 'FreeModel AI Hub', enabled: true },
+                      { id: 'xkiro', name: 'xKiro High-Speed Gateway', enabled: true },
+                      { id: 'bansos', name: 'Bansos Frontier AI', enabled: true }
+                    ]).map(p => (
+                      <option key={p.id} value={p.id}>
+                        {p.name || p.id} ({p.enabled === false ? 'Disabled' : 'Active'})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label style={{ fontSize: '11px', fontWeight: 800, color: 'var(--admin-text-sub)', textTransform: 'uppercase', display: 'block', marginBottom: '6px' }}>
+                    Enhancer Model ID
+                  </label>
+                  {(() => {
+                    const activeProv = chatProviders.find(p => p.id === (aiEnhancer.providerId || 'freemodel'));
+                    const modelList = activeProv?.availableModels || (
+                      (aiEnhancer.providerId || 'freemodel') === 'freemodel'
+                        ? ['claude-haiku-5.5', 'gpt-6.2-astra', 'deepseek-v4.1-flash-1017', 'grok-4.7', 'glm-5.3-flash']
+                        : []
+                    );
+                    if (modelList.length > 0) {
+                      return (
+                        <select
+                          className="admin-input"
+                          style={{ width: '100%', fontSize: '13px' }}
+                          value={modelList.includes(aiEnhancer.modelId) ? aiEnhancer.modelId : modelList[0]}
+                          onChange={e => setAiEnhancer(prev => ({ ...prev, modelId: e.target.value }))}
+                        >
+                          {modelList.map(m => (
+                            <option key={m} value={m}>{m}</option>
+                          ))}
+                        </select>
+                      );
+                    }
+                    return (
+                      <input
+                        type="text"
+                        className="admin-input"
+                        style={{ width: '100%', fontSize: '13px' }}
+                        value={aiEnhancer.modelId || ''}
+                        onChange={e => setAiEnhancer(prev => ({ ...prev, modelId: e.target.value }))}
+                        placeholder="e.g. claude-haiku-5.5 or gpt-6.2-astra"
+                      />
+                    );
+                  })()}
+                </div>
+              </div>
+            ) : (
+              <div style={{ marginBottom: '14px' }}>
+                <label style={{ fontSize: '11px', fontWeight: 800, color: 'var(--admin-text-sub)', textTransform: 'uppercase', display: 'block', marginBottom: '6px' }}>
+                  Bang AI Tier Key
+                </label>
+                <select
+                  className="admin-input"
+                  style={{ width: '100%', fontSize: '13px' }}
+                  value={aiEnhancer.tierKey || 'bang-ai-flash'}
+                  onChange={e => setAiEnhancer(prev => ({ ...prev, tierKey: e.target.value }))}
+                >
+                  {(chatTiers.length > 0 ? chatTiers : [
+                    { key: 'bang-ai-flash', name: 'Bang AI 5.0 Flash (Fastest FreeModel)' },
+                    { key: 'bang-ai-ultra', name: 'Bang AI 5.0 Ultra' },
+                    { key: 'bang-ai-apex', name: 'Bang AI 5.0 Apex' }
+                  ]).map(t => (
+                    <option key={t.key} value={t.key}>{t.name || t.key}</option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div>
+              <label style={{ fontSize: '11px', fontWeight: 800, color: 'var(--admin-text-sub)', textTransform: 'uppercase', display: 'block', marginBottom: '6px' }}>
+                Extra AI Enhancer Style Rules (Optional)
+              </label>
+              <textarea
+                rows={3}
+                value={aiEnhancer.customSystemPrompt || ''}
+                onChange={e => setAiEnhancer(prev => ({ ...prev, customSystemPrompt: e.target.value }))}
+                placeholder="Optional: extra house rules for the AI Prompt Architect (e.g., always emphasize moody rim light and ultra-clean typography)..."
+                className="admin-input"
+                style={{ width: '100%', fontFamily: 'inherit', lineHeight: 1.5, fontSize: '13px' }}
+              />
+            </div>
+          </div>
+
           <div className="admin-card">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
               <div>

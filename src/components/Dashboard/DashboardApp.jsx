@@ -155,7 +155,17 @@ export default function DashboardApp({
   const privacyStatus = videoSettings.privacyStatus;
   const setPrivacyStatus = (p) => updateVideoSettings({ privacyStatus: p });
 
-  const [prompt, setPrompt] = useState(initialPrompt || '');
+  const [prompt, setPrompt] = useState(() => {
+    if (initialPrompt) return initialPrompt;
+    try {
+      const prefill = sessionStorage.getItem('bangai_prefill_prompt');
+      if (prefill) {
+        sessionStorage.removeItem('bangai_prefill_prompt');
+        return prefill;
+      }
+    } catch {}
+    return '';
+  });
   const [autoUploadToYouTube, setAutoUploadToYouTube] = useState(false);
   const [channels, setChannels] = useState([]);
   const [selectedChannelId, setSelectedChannelId] = useState('');
@@ -1137,7 +1147,19 @@ export default function DashboardApp({
                 : t
             ));
           },
-          onToken: ({ content, reasoningContent, routing }) => {
+          onToolEvent: (toolEvents) => {
+            setPastShorts(prev => prev.map(t =>
+              (t.threadId === currentThreadId || t.id === currentThreadId)
+                ? {
+                  ...t,
+                  messages: (t.messages || []).map(m =>
+                    m.id === assistantPlaceholderId ? { ...m, toolEvents } : m
+                  )
+                }
+                : t
+            ));
+          },
+          onToken: ({ content, reasoningContent, routing, toolEvents }) => {
             setPastShorts(prev => prev.map(t =>
               (t.threadId === currentThreadId || t.id === currentThreadId)
                 ? {
@@ -1150,6 +1172,7 @@ export default function DashboardApp({
                         isStreaming: true,
                         isThinking: Boolean(!content && (reasoningContent || m.reasoningContent)),
                         routing,
+                        toolEvents: Array.isArray(toolEvents) ? toolEvents : m.toolEvents,
                         reasoningContent: reasoningContent || m.reasoningContent
                       }
                       : m
@@ -1178,6 +1201,8 @@ export default function DashboardApp({
                         thoughtDuration: final.thoughtDuration,
                         reasoningContent: final.reasoningContent || m.reasoningContent,
                         webSearch: final.webSearch || null,
+                        toolEvents: final.toolEvents || m.toolEvents || [],
+                        launchCards: final.launchCards || [],
                         routing: final.routing || m.routing || null,
                         followups: Array.isArray(final.followups) ? final.followups : []
                       }
@@ -2175,6 +2200,8 @@ export default function DashboardApp({
                             isStreaming={Boolean(msg.isStreaming)}
                             webSearch={Boolean(msg.webSearch || chatWebSearch)}
                             reasoning={Boolean(msg.isThinking || chatReasoning)}
+                            toolEvents={msg.toolEvents || []}
+                            launchCards={msg.launchCards || []}
                             compactSkeletonOnly={Boolean(msg.isThinking && msg.reasoningContent)}
                             onOpenPreview={(art) => setActiveArtifact(art)}
                           />

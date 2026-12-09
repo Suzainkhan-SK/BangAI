@@ -12,6 +12,18 @@
 
 import { getDb } from '../db.js';
 import { maskXkiroKey, clearXkiroPoolCache } from './xkiro-client.js';
+import {
+  resolveEffectiveDialect,
+  normalizeEndpointUrl,
+  buildAuthHeaders,
+  buildUpstreamPayload,
+  parseSyncUpstreamResponse
+} from '../../edge-functions/lib/protocol-adapters.js';
+import {
+  filterEnabledToolDefs,
+  executeServerTool,
+  summarizeToolArgs
+} from './chat-tools.js';
 
 export const CHAT_CONFIG_DOC_ID = 'chat_configuration';
 
@@ -175,8 +187,8 @@ export const DEFAULT_FOLLOWUP_INSTRUCTION = `At the very end of helpful conversa
 export function createDefaultChatConfig() {
   return {
     _id: CHAT_CONFIG_DOC_ID,
-    version: 6,
-    seedMigrationVersion: 6,
+    version: 7,
+    seedMigrationVersion: 7,
     routingSettings: {
       providerRotationMode: 'priority_failover', // 'priority_failover' | 'primary_secondary' | 'round_robin_providers' | 'fastest_latency'
       primaryProviderId: 'xkiro',
@@ -190,6 +202,9 @@ export function createDefaultChatConfig() {
       enableThinkingLevels: true,
       defaultThinkingLevel: 'medium',
       thinkingPresets: JSON.parse(JSON.stringify(DEFAULT_THINKING_PRESETS)),
+      enableToolCalling: true,
+      maxToolSteps: 3,
+      enabledTools: ['web_search', 'fetch_webpage', 'get_user_studio_context', 'prepare_studio_launch'],
       redactVendorBrands: true,
       followUpSuggestionsEnabled: true,
       memoryEnabled: true,
@@ -253,7 +268,7 @@ export function createDefaultChatConfig() {
         id: 'bansos',
         name: 'Bansos Frontier AI',
         baseUrl: (process.env.BANSOS_BASE_URL || 'https://bansos.gratis/v1').replace(/\/+$/, ''),
-        dialect: 'openai',
+        dialect: 'auto_smart',
         enabled: true,
         priority: 2,
         weight: 40,
@@ -287,7 +302,7 @@ export function createDefaultChatConfig() {
         id: 'freemodel',
         name: 'FreeModel AI Hub',
         baseUrl: (process.env.FREEMODEL_BASE_URL || 'https://freemodel.in/v1').replace(/\/+$/, ''),
-        dialect: 'openai',
+        dialect: 'auto_smart',
         enabled: true,
         priority: 2,
         weight: 50,
@@ -678,13 +693,22 @@ export async function loadChatConfiguration(db = null, { forceFresh = false } = 
       .filter(Boolean);
 
     let needsMigrationPersist = false;
-    if (Number(existing.seedMigrationVersion || 0) < 6) {
-      // Auto-merge newly introduced seed providers & thinking/coder routing fixes
+    const prevMigrationVer = Number(existing.seedMigrationVersion || 0);
+    if (prevMigrationVer < 7) {
+      // Auto-merge newly introduced seed providers, multi-dialect auto_smart upgrade & thinking/coder routing fixes
       const existingIds = new Set(providers.map(p => p.id));
       for (const sp of seed.providers) {
         if (!existingIds.has(sp.id)) {
           providers.push(normalizeProviderRecord(sp, sp));
           needsMigrationPersist = true;
+        }
+      }
+      if (prevMigrationVer < 7) {
+        for (const p of providers) {
+          if ((p.id === 'freemodel' || p.id === 'bansos') && p.dialect === 'openai') {
+            p.dialect = 'auto_smart';
+            needsMigrationPersist = true;
+          }
         }
       }
       const existingModelMap = new Map(models.map(m => [m.key, m]));
@@ -694,14 +718,14 @@ export async function loadChatConfiguration(db = null, { forceFresh = false } = 
           models.push(sm);
           needsMigrationPersist = true;
         } else {
-          if (Number(existing.seedMigrationVersion || 0) < 4) {
+          if (prevMigrationVer < 4) {
             em.primary = sm.primary;
             em.fallbackChain = sm.fallbackChain;
             em.supportsVision = sm.supportsVision;
             em.supportsReasoning = sm.supportsReasoning;
           }
           // Migration v6: prioritize gpt-6.2-astra -> qwen3.8-max on bang-ai-coder (fast TTFT on long full-power prompts)
-          if (Number(existing.seedMigrationVersion || 0) < 6 && sm.key === 'bang-ai-coder') {
+          if (prevMigrationVer < 6 && sm.key === 'bang-ai-coder') {
             em.primary = sm.primary;
             em.fallbackChain = sm.fallbackChain;
           }
@@ -727,8 +751,8 @@ export async function loadChatConfiguration(db = null, { forceFresh = false } = 
     finalDoc = {
       ...seed,
       ...existing,
-      version: Math.max(6, Number(existing.version || 6)),
-      seedMigrationVersion: Math.max(6, Number(existing.seedMigrationVersion || 0)),
+      version: Math.max(7, Number(existing.version || 7)),
+      seedMigrationVersion: Math.max(7, Number(existing.seedMigrationVersion || 0)),
       routingSettings: mergedRoutingSettings,
       providers,
       models
@@ -741,7 +765,7 @@ export async function loadChatConfiguration(db = null, { forceFresh = false } = 
           {
             $set: {
               version: finalDoc.version,
-              seedMigrationVersion: 6,
+              seedMigrationVersion: 7,
               routingSettings: finalDoc.routingSettings,
               providers: finalDoc.providers,
               models: finalDoc.models
@@ -1369,8 +1393,11 @@ export function buildExecutionCandidates(config, {
 
   if (requestedModelKey && requestedModelKey.includes('::')) {
     const [pId, mId] = requestedModelKey.split('::');
-    if (provMap.has(pId) && mId) {
-      rawTargets.push({ provider: provMap.get(pId), modelId: mId, isPrimary: true });
+    const prov = provMap.get(pId);
+    const chosenModel = mId || (prov?.availableModels || []).find(m => !isModelDisabledOnProvider(prov, m)) || prov?.availableModels?.[0] || '';
+    if (prov && chosenModel) {
+      seenTarget.add(`${pId}::${chosenModel}`);
+      rawTargets.push({ provider: prov, modelId: chosenModel, isPrimary: true });
     }
   } else if (modelDef) {
     pushTarget(modelDef.primary?.providerId, modelDef.primary?.modelId, true);
@@ -1555,6 +1582,9 @@ export async function executeChatTurnSync(db, {
   temperature = null,
   maxTokens = null,
   overrideSystemPrompt = null,
+  responseFormat = null,
+  enableTools = true,
+  toolsList = null,
   userMemoryDoc = null,
   totalBudgetMs = 24000,
   fastModeOnly = false,
@@ -1573,17 +1603,26 @@ export async function executeChatTurnSync(db, {
     thinkingLevel
   });
 
-  const systemPrompt = overrideSystemPrompt || buildEffectiveSystemPrompt(config, userMemoryDoc, { includeFollowups: !overrideSystemPrompt });
+  const baseSystemPrompt = overrideSystemPrompt || buildEffectiveSystemPrompt(config, userMemoryDoc, { includeFollowups: !overrideSystemPrompt });
+  const systemPrompt = webSearch && !overrideSystemPrompt
+    ? `${baseSystemPrompt}\n\nLIVE WEB SEARCH ACTIVE: Call web_search for current news, versions, or real-world facts when verification improves accuracy.`
+    : baseSystemPrompt;
+
   const normalizedMessages = [];
   for (const m of (Array.isArray(messages) ? messages : [])) {
     if (!m || !m.role) continue;
     const role = m.role === 'user' || m.role === 'system' ? m.role : 'assistant';
-    normalizedMessages.push({ role, content: Array.isArray(m.content) ? m.content : String(m.content || '') });
+    normalizedMessages.push({
+      role,
+      content: Array.isArray(m.content) ? (m.content.find(c => c.type === 'text')?.text || '') : String(m.content || '')
+    });
   }
   while (normalizedMessages.length > 0 && normalizedMessages[0].role !== 'user') {
     normalizedMessages.shift();
   }
   if (normalizedMessages.length === 0 && userMessage) {
+    normalizedMessages.push({ role: 'user', content: userMessage });
+  } else if (userMessage && normalizedMessages[normalizedMessages.length - 1]?.role !== 'user') {
     normalizedMessages.push({ role: 'user', content: userMessage });
   }
 
@@ -1592,9 +1631,17 @@ export async function executeChatTurnSync(db, {
   const finalMaxTokens = Math.min(Number(maxTokens || thinkingProfile?.maxTokens || modelConfig?.maxTokens || rs.maxTokens || 4096), 32000);
   const overallDeadline = Date.now() + totalBudgetMs;
 
-  // In fastModeOnly (e.g. Lambda strict 10s gateway ceiling), try fast providers first
+  const allowToolLoop = Boolean(enableTools) && rs.enableToolCalling !== false && !responseFormat;
+  const activeTools = allowToolLoop ? filterEnabledToolDefs(toolsList || rs.enabledTools) : [];
+  const maxToolSteps = allowToolLoop && activeTools.length > 0 ? Math.max(1, Math.min(3, Number(rs.maxToolSteps || 3))) : 0;
+
+  // In fastModeOnly (e.g. Lambda strict 10s gateway ceiling), keep pinned primary first (or try fastest providers first otherwise)
+  const isPinnedRequest = Boolean(requestedModelKey && String(requestedModelKey).includes('::'));
   const orderedCandidates = fastModeOnly
-    ? [...candidates].sort((a, b) => (a.timeoutMs || 15000) - (b.timeoutMs || 15000))
+    ? [...candidates].sort((a, b) => {
+        if (isPinnedRequest && a.isPrimary !== b.isPrimary) return a.isPrimary ? -1 : 1;
+        return (a.timeoutMs || 15000) - (b.timeoutMs || 15000);
+      })
     : candidates;
 
   const trace = [];
@@ -1607,144 +1654,214 @@ export async function executeChatTurnSync(db, {
       const remainingMs = overallDeadline - Date.now();
       if (remainingMs < 1200) break;
       const attemptTimeout = fastModeOnly && orderedCandidates.length > 1
-        ? Math.min(cand.timeoutMs || 12000, 4800, remainingMs - 200)
-        : Math.min(cand.timeoutMs || 16000, remainingMs - 200);
+        ? Math.min(cand.timeoutMs || 12000, trace.length === 0 ? 6500 : 4500, remainingMs - 200)
+        : Math.min(cand.timeoutMs || 18000, remainingMs - 200);
 
-      const isFreeModelCand = cand.providerId === 'freemodel' || String(cand.baseUrl || '').includes('freemodel.in');
-      const payload = {
-        model: cand.modelId,
-        messages: [{ role: 'system', content: systemPrompt }, ...normalizedMessages],
-        max_tokens: (isFreeModelCand || thinkingProfile?.enabled) ? Math.max(2048, finalMaxTokens) : finalMaxTokens,
-        temperature: finalTemp,
-        stream: false
-      };
-
-      if (thinkingProfile?.enabled) {
-        payload.reasoning_effort = thinkingProfile.reasoningEffort || 'medium';
-        if (cand.providerId === 'xkiro' || cand.dialect === 'anthropic') {
-          payload.thinking = { type: 'enabled', budget_tokens: thinkingProfile.budgetTokens || 2048 };
-        }
-      }
-      if (webSearch && cand.providerId === 'xkiro') {
-        payload.web_search = { enable: true, count: 5 };
-      }
+      const effectiveDialect = resolveEffectiveDialect(cand.dialect || 'auto_smart', cand.modelId, cand.providerId, {
+        images,
+        responseFormat
+      });
+      const endpointUrl = normalizeEndpointUrl(cand.baseUrl, effectiveDialect);
+      const headers = buildAuthHeaders(effectiveDialect, keyObj.key, cand.customHeaders || {});
 
       const started = Date.now();
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), attemptTimeout);
-      try {
-        const res = await fetch(`${cand.baseUrl}/chat/completions`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${keyObj.key}`,
-            ...(cand.customHeaders || {})
-          },
-          body: JSON.stringify(payload),
-          signal: controller.signal
+      const turns = normalizedMessages.map(m => ({ ...m }));
+      const toolsUsed = [];
+      const collectedLaunchCards = [];
+      let mergedWebSearch = null;
+      let stepError = null;
+      let finalParsed = null;
+
+      for (let step = 0; step <= maxToolSteps; step++) {
+        const remainingStepMs = overallDeadline - Date.now();
+        if (remainingStepMs < 1000) {
+          stepError = 'Time budget exhausted';
+          break;
+        }
+        const perStepTimeout = Math.min(attemptTimeout, remainingStepMs - 150);
+        const toolsForThisStep = (allowToolLoop && step < maxToolSteps) ? activeTools : [];
+
+        const payload = buildUpstreamPayload({
+          dialect: effectiveDialect,
+          modelId: cand.modelId,
+          providerId: cand.providerId,
+          systemPrompt,
+          conversationTurns: turns,
+          images,
+          maxTokens: (cand.providerId === 'freemodel' || thinkingProfile?.enabled) ? Math.max(2048, finalMaxTokens) : finalMaxTokens,
+          temperature: finalTemp,
+          thinkingProfile,
+          responseFormat,
+          tools: toolsForThisStep,
+          toolChoice: 'auto',
+          webSearchRequested: Boolean(webSearch),
+          stream: false
         });
-        clearTimeout(timer);
-        const latencyMs = Date.now() - started;
 
-        if (!res.ok) {
-          const errText = await res.text().catch(() => '');
-          lastError = new Error(`HTTP ${res.status}: ${errText.slice(0, 120)}`);
-          trace.push({ providerId: cand.providerId, modelId: cand.modelId, keyMasked: maskXkiroKey(keyObj.key), status: res.status, latencyMs, ok: false, error: errText.slice(0, 90) });
-          if ([401, 402, 403, 429, 500, 502, 503].includes(res.status)) {
-            runtimeKeyCooldowns.set(keyObj.key, Date.now() + 45000);
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), perStepTimeout);
+        try {
+          const res = await fetch(endpointUrl, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(payload),
+            signal: controller.signal
+          });
+          clearTimeout(timer);
+
+          if (!res.ok) {
+            const errText = await res.text().catch(() => '');
+            stepError = `HTTP ${res.status}: ${errText.slice(0, 120)}`;
+            if ([401, 402, 403, 429, 500, 502, 503].includes(res.status)) {
+              runtimeKeyCooldowns.set(keyObj.key, Date.now() + 45000);
+            }
+            trace.push({ providerId: cand.providerId, modelId: cand.modelId, dialect: effectiveDialect, keyMasked: maskXkiroKey(keyObj.key), status: res.status, latencyMs: Date.now() - started, ok: false, error: errText.slice(0, 90) });
+            if (res.status === 404) stepError = `404_MODEL_MISSING:${stepError}`;
+            break;
           }
-          if (res.status === 404) break; // model absent on provider -> move to next candidate
-          continue;
-        }
 
-        const rawBodyText = await res.text().catch(() => '');
-        const sanitizedBodyJson = rawBodyText.replace(/^\s*:[^\r\n]*(\r?\n|$)/gm, '').trim();
-        let json = {};
-        try { json = JSON.parse(sanitizedBodyJson || '{}'); } catch {}
+          const rawBodyText = await res.text().catch(() => '');
+          const parsed = parseSyncUpstreamResponse(effectiveDialect, rawBodyText);
+          if (!parsed.ok) {
+            stepError = parsed.error || 'Empty completion';
+            trace.push({ providerId: cand.providerId, modelId: cand.modelId, dialect: effectiveDialect, keyMasked: maskXkiroKey(keyObj.key), status: 502, latencyMs: Date.now() - started, ok: false, error: String(stepError).slice(0, 90) });
+            break;
+          }
 
-        if (json?.error?.message || json?.error?.code === 'empty_answer') {
-          const upstreamErrMsg = String(json?.error?.message || json?.error?.code || 'Upstream returned error payload');
-          lastError = new Error(upstreamErrMsg);
-          trace.push({ providerId: cand.providerId, modelId: cand.modelId, keyMasked: maskXkiroKey(keyObj.key), status: 502, latencyMs, ok: false, error: upstreamErrMsg.slice(0, 90) });
-          continue;
-        }
+          if (parsed.webSearch) {
+            mergedWebSearch = parsed.webSearch;
+          }
 
-        const msg = json.choices?.[0]?.message || {};
-        const rawContent = String(msg.content || '').trim();
-        const reasoningContent = String(msg.reasoning_content || msg.reasoning || '').trim() || null;
+          if (Array.isArray(parsed.toolCalls) && parsed.toolCalls.length > 0 && step < maxToolSteps) {
+            turns.push({
+              role: 'assistant_tool_calls',
+              content: parsed.content || '',
+              thinkingBlocks: parsed.thinkingBlocks || [],
+              toolCalls: parsed.toolCalls
+            });
 
-        if (!rawContent && !reasoningContent) {
-          lastError = new Error('Empty completion returned');
-          trace.push({ providerId: cand.providerId, modelId: cand.modelId, keyMasked: maskXkiroKey(keyObj.key), status: 200, latencyMs, ok: false, error: 'Empty content' });
-          continue;
-        }
+            const toolExecs = await Promise.all(parsed.toolCalls.map(async (tc) => {
+              let args = {};
+              try { args = JSON.parse(tc.argumentsStr || '{}'); } catch {}
+              const out = await executeServerTool({ db: resolvedDb, userId, userEmail, name: tc.name, args });
+              return { tc, args, out };
+            }));
 
-        runtimeKeyCooldowns.delete(keyObj.key);
-        const sanitized = redactVendorLeaks(rawContent || reasoningContent, rs.redactVendorBrands !== false);
-
-        // Rotate cursor asynchronously
-        if (resolvedDb && typeof resolvedDb.collection === 'function') {
-          resolvedDb.collection('system_config').updateOne(
-            { _id: CHAT_CONFIG_DOC_ID },
-            {
-              $set: {
-                providerCursor: ((config.providerCursor || 0) + 1) % Math.max(1, config.providers.length),
-                'providers.$[p].keyCursor': ((cand.keys?.findIndex(k => k.id === keyObj.id) || 0) + 1) % Math.max(1, cand.keys.length),
-                'providers.$[p].avgLatencyMs': latencyMs
+            for (const { tc, args, out } of toolExecs) {
+              toolsUsed.push({
+                name: tc.name,
+                summary: summarizeToolArgs(tc.name, args),
+                ok: Boolean(out?.ok)
+              });
+              if (out?.webSearch?.results?.length) {
+                const prevResults = Array.isArray(mergedWebSearch?.results) ? mergedWebSearch.results : [];
+                const seen = new Set(prevResults.map(r => r.url));
+                const next = [...prevResults];
+                for (const r of out.webSearch.results) {
+                  if (r?.url && !seen.has(r.url)) {
+                    seen.add(r.url);
+                    next.push(r);
+                  }
+                }
+                mergedWebSearch = { query: out.webSearch.query || mergedWebSearch?.query || '', results: next };
               }
-            },
-            { arrayFilters: [{ 'p.id': cand.providerId }] }
-          ).catch(() => {});
+              if (out?.launchCard) {
+                collectedLaunchCards.push(out.launchCard);
+              }
+              turns.push({
+                role: 'tool_result',
+                toolCallId: tc.id,
+                name: tc.name,
+                content: JSON.stringify(out?.data || {})
+              });
+            }
+            continue;
+          }
+
+          finalParsed = parsed;
+          break;
+        } catch (err) {
+          clearTimeout(timer);
+          const msg = err?.name === 'AbortError' ? `Timeout(${perStepTimeout}ms)` : (err?.message || 'Request failed');
+          stepError = msg;
+          trace.push({ providerId: cand.providerId, modelId: cand.modelId, dialect: effectiveDialect, keyMasked: maskXkiroKey(keyObj.key), status: 0, latencyMs: Date.now() - started, ok: false, error: msg });
+          break;
         }
+      }
 
-        trace.push({ providerId: cand.providerId, modelId: cand.modelId, keyMasked: maskXkiroKey(keyObj.key), status: 200, latencyMs, ok: true });
+      if (stepError || !finalParsed) {
+        lastError = new Error(String(stepError || 'No response generated'));
+        if (String(stepError || '').startsWith('404_MODEL_MISSING:')) break;
+        continue;
+      }
 
-        recordChatLog(resolvedDb, {
-          source: String(source || 'sync'),
-          userId: userId || null,
-          userEmail: userEmail || null,
-          requestedTier: requestedModelKey,
-          tierName: routingMeta.name,
-          thinkingLevel: thinkingProfile?.level || 'off',
+      const latencyMs = Date.now() - started;
+      const rawContent = finalParsed.content || '';
+      const reasoningContent = finalParsed.reasoningContent || null;
+      const sanitized = redactVendorLeaks(rawContent || reasoningContent, rs.redactVendorBrands !== false);
+
+      runtimeKeyCooldowns.delete(keyObj.key);
+      if (resolvedDb && typeof resolvedDb.collection === 'function') {
+        resolvedDb.collection('system_config').updateOne(
+          { _id: CHAT_CONFIG_DOC_ID },
+          {
+            $set: {
+              providerCursor: ((config.providerCursor || 0) + 1) % Math.max(1, config.providers.length),
+              'providers.$[p].keyCursor': ((cand.keys?.findIndex(k => k.id === keyObj.id) || 0) + 1) % Math.max(1, cand.keys.length),
+              'providers.$[p].avgLatencyMs': latencyMs
+            }
+          },
+          { arrayFilters: [{ 'p.id': cand.providerId }] }
+        ).catch(() => {});
+      }
+
+      trace.push({ providerId: cand.providerId, modelId: cand.modelId, dialect: effectiveDialect, keyMasked: maskXkiroKey(keyObj.key), status: 200, latencyMs, ok: true });
+
+      recordChatLog(resolvedDb, {
+        source: String(source || 'sync'),
+        userId: userId || null,
+        userEmail: userEmail || null,
+        requestedTier: requestedModelKey,
+        tierName: routingMeta.name,
+        thinkingLevel: thinkingProfile?.level || 'off',
+        dialect: effectiveDialect,
+        toolsUsed: toolsUsed.map(t => t.name),
+        providerId: cand.providerId,
+        providerName: cand.providerName,
+        upstreamModelId: cand.modelId,
+        keyLabel: keyObj.label || maskXkiroKey(keyObj.key),
+        status: (!cand.isPrimary || trace.some(t => !t.ok)) ? 'failover' : 'success',
+        fallbackUsed: !cand.isPrimary || trace.some(t => !t.ok),
+        attempts: trace.length,
+        latencyMs,
+        promptPreview: userMessage,
+        responseChars: sanitized.length
+      });
+
+      return {
+        content: sanitized,
+        reasoningContent,
+        webSearch: mergedWebSearch,
+        toolsUsed,
+        launchCards: collectedLaunchCards,
+        usage: finalParsed.usage || null,
+        routing: {
+          ...routingMeta,
+          dialect: effectiveDialect,
+          fallbackUsed: !cand.isPrimary || trace.some(t => !t.ok),
+          latencyMs,
+          attempts: trace.length
+        },
+        internalMeta: {
           providerId: cand.providerId,
           providerName: cand.providerName,
-          upstreamModelId: cand.modelId,
-          keyLabel: keyObj.label || maskXkiroKey(keyObj.key),
-          status: (!cand.isPrimary || trace.some(t => !t.ok)) ? 'failover' : 'success',
-          fallbackUsed: !cand.isPrimary || trace.some(t => !t.ok),
-          attempts: trace.length,
+          modelId: cand.modelId,
+          dialect: effectiveDialect,
+          keyMasked: maskXkiroKey(keyObj.key),
           latencyMs,
-          promptPreview: userMessage,
-          responseChars: sanitized.length
-        });
-
-        return {
-          content: sanitized,
-          reasoningContent,
-          webSearch: msg.web_search || json.web_search || null,
-          usage: json.usage || null,
-          routing: {
-            ...routingMeta,
-            fallbackUsed: !cand.isPrimary || trace.some(t => !t.ok),
-            latencyMs,
-            attempts: trace.length
-          },
-          internalMeta: {
-            providerId: cand.providerId,
-            providerName: cand.providerName,
-            modelId: cand.modelId,
-            keyMasked: maskXkiroKey(keyObj.key),
-            latencyMs,
-            trace
-          }
-        };
-      } catch (err) {
-        clearTimeout(timer);
-        const latencyMs = Date.now() - started;
-        const msg = err?.name === 'AbortError' ? `Timeout(${attemptTimeout}ms)` : (err?.message || 'Request failed');
-        lastError = new Error(msg);
-        trace.push({ providerId: cand.providerId, modelId: cand.modelId, keyMasked: maskXkiroKey(keyObj.key), status: 0, latencyMs, ok: false, error: msg });
-      }
+          trace
+        }
+      };
     }
   }
 
@@ -1754,6 +1871,7 @@ export async function executeChatTurnSync(db, {
     userEmail: userEmail || null,
     requestedTier: requestedModelKey,
     tierName: routingMeta.name,
+    dialect: orderedCandidates[0]?.dialect || 'openai',
     providerId: orderedCandidates[0]?.providerId || 'none',
     upstreamModelId: orderedCandidates[0]?.modelId || 'none',
     status: 'error',
@@ -2015,6 +2133,8 @@ export async function recordChatLog(db, entry = {}) {
       requestedTier: String(entry.requestedTier || 'bang-ai-auto'),
       tierName: String(entry.tierName || entry.requestedTier || 'Bang AI 5.0'),
       thinkingLevel: entry.thinkingLevel ? String(entry.thinkingLevel) : '',
+      dialect: entry.dialect ? String(entry.dialect) : '',
+      toolsUsed: Array.isArray(entry.toolsUsed) ? entry.toolsUsed.map(String) : [],
       providerId: String(entry.providerId || 'unknown'),
       providerName: String(entry.providerName || entry.providerId || 'Unknown'),
       upstreamModelId: String(entry.upstreamModelId || 'unknown'),

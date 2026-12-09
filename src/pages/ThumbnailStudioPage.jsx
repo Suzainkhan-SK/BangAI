@@ -198,7 +198,17 @@ export default function ThumbnailStudioPage({
     return TEXT_TO_IMAGE_MODELS[0].id;
   });
   const [selectedPresetId, setSelectedPresetId] = useState('');
-  const [prompt, setPrompt] = useState(() => initialVideoDraft?.prompt || TEXT_TO_IMAGE_MODELS[0].defaultPrompt);
+  const [prompt, setPrompt] = useState(() => {
+    if (initialVideoDraft?.prompt) return initialVideoDraft.prompt;
+    try {
+      const prefill = sessionStorage.getItem('bangai_prefill_prompt');
+      if (prefill) {
+        sessionStorage.removeItem('bangai_prefill_prompt');
+        return prefill;
+      }
+    } catch {}
+    return TEXT_TO_IMAGE_MODELS[0].defaultPrompt;
+  });
   const [aspectRatio, setAspectRatio] = useState(() => initialVideoDraft?.aspectRatio || '16:9');
   const [resolution, setResolution] = useState(() => (RES_ORDER.indexOf('2K') <= maxAllowedIdx ? '2K' : maxAllowedRes));
 
