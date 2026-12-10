@@ -224,10 +224,10 @@ export default function Showcase({ onSelectPreset }) {
   return (
     <section id="showcase" className="landing-section">
       <div className="container" style={{ maxWidth: '1200px' }}>
-        {/* Part 1 Header: All 7 Flagship Templates */}
+        {/* Part 1 Header: All 8 Flagship Templates */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '16px', marginBottom: '32px' }}>
           <div>
-            <div className="landing-eyebrow">[04] // ALL 7 FLAGSHIP TEMPLATES</div>
+            <div className="landing-eyebrow">[04] // ALL 8 FLAGSHIP TEMPLATES</div>
             <h2 className="font-display" style={{ fontSize: 'clamp(28px, 4.5vw, 42px)', fontWeight: 900, letterSpacing: '-0.03em', margin: '0 0 8px', color: 'var(--text-primary)' }}>
               Built-In Viral Formats Ready to Launch
             </h2>
@@ -238,7 +238,7 @@ export default function Showcase({ onSelectPreset }) {
 
           <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
             {[
-              { id: 'all', label: 'All Formats (7)' },
+              { id: 'all', label: 'All Formats (8)' },
               { id: 'mysteries', label: 'Mysteries & Sacred' },
               { id: 'stories', label: 'Stories & Drama' },
               { id: 'horror', label: 'Horror' }
@@ -264,7 +264,7 @@ export default function Showcase({ onSelectPreset }) {
           </div>
         </div>
 
-        {/* 7 Template Spatial Spotlight Cards */}
+        {/* 8 Template Spatial Spotlight Cards */}
         <div style={{
           display: 'grid',
           gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fill, minmax(310px, 1fr))',

@@ -30,13 +30,13 @@ export default function CompliancePage({ onNavigateToLanding, onNavigateToDashbo
 
   const licenses = [
     {
-      title: 'Autonomous AI Templates (7 Live Pipelines)',
+      title: 'Autonomous AI Templates (8 Live Pipelines)',
       provider: 'De Novo 4-Scene & 5-Scene Narrative Architecture',
       icon: Layers,
       color: '#8b5cf6',
       badge: 'YPP Monetization Safe',
       description:
-        'All 7 live workflows—World Mysteries, Last 24 Hours, 3-AM Horror, Time Travel Influencer, Ghar Ki Kahani [Hindi], Islamic Stories [Hindi] (75s), and Islamic Stories 60s [Hindi]—construct original transformative scripts with anti-repeat story tracking and Sacred Guard source validation.'
+        'All 8 live workflows—World Mysteries, What Actually Happens [3D Simulation] (45s English), Last 24 Hours, 3-AM Horror, Time Travel Influencer, Ghar Ki Kahani [Hindi], Islamic Stories [Hindi] (75s), and Islamic Stories 60s [Hindi]—construct original transformative scripts with anti-repeat story tracking and Sacred Guard source validation.'
     },
     {
       title: 'AI Director & 4K Thumbnail Vision',

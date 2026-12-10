@@ -64,7 +64,7 @@ export default function CallToAction({ onStartCreation }) {
             </form>
 
             <div style={{ display: 'flex', justifyContent: 'center', gap: '20px', flexWrap: 'wrap', fontSize: '12.5px', color: 'var(--text-muted)' }}>
-              {['90 Welcome Credits', '7 Active AI Templates', 'Auto-Refund Protection', 'OAuth 2.1 MCP'].map((t, i) => (
+              {['90 Welcome Credits', '8 Active AI Templates', 'Auto-Refund Protection', 'OAuth 2.1 MCP'].map((t, i) => (
                 <span key={i} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                   <Check size={13} color="#10b981" />
                   <span>{t}</span>

@@ -1140,15 +1140,19 @@ export const handler = async (event) => {
       try {
         const parsedResp = JSON.parse(respText);
         const rawMsg = parsedResp?.message || parsedResp?.errorMessage || parsedResp?.error || '';
-        if (rawMsg && /no unused stories left/i.test(String(rawMsg))) {
-          readableErr = 'No unused stories left for this selection.';
+        if (rawMsg && /no unused (?:stories|simulation topics) left/i.test(String(rawMsg))) {
+          readableErr = /simulation topics/i.test(String(rawMsg))
+            ? 'No unused simulation topics left in library for this selection.'
+            : 'No unused stories left for this selection.';
           rawErrCode = 'NO_UNUSED_STORIES';
         } else if (rawMsg) {
           readableErr = String(rawMsg);
         }
       } catch (_) {
-        if (/no unused stories left/i.test(respText)) {
-          readableErr = 'No unused stories left for this selection.';
+        if (/no unused (?:stories|simulation topics) left/i.test(respText)) {
+          readableErr = /simulation topics/i.test(respText)
+            ? 'No unused simulation topics left in library for this selection.'
+            : 'No unused stories left for this selection.';
           rawErrCode = 'NO_UNUSED_STORIES';
         }
       }

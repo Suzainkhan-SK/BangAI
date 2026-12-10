@@ -117,7 +117,7 @@ export const PLATFORM_ACTION_TOOL_DEFS = [
         pipeline: { type: 'string', enum: ['template', 'stock_studio'], default: 'template' },
         templateId: { type: 'string', description: 'Required for template pipeline e.g. world-mysteries, what-actually-happens (English 45s 3D Simulation; random or custom only), last-24-hours, 3am-horror, time-travel-influencer, family-micro-drama, islamic-stories-hindi, islamic-stories-60s.' },
         storyMode: { type: 'string', enum: ['random', 'custom'], description: 'Mode selector (what-actually-happens uses random library or custom topic; no series mode).' },
-        topic: { type: 'string', description: 'Video topic or story concept (optional when storyMode is "random").' },
+        topic: { type: 'string', description: 'Video topic or story concept (required for custom/standard modes; optional when storyMode is "random" on random-library templates).' },
         voiceId: { type: 'string', description: 'Verified voiceId from bangai_workspace.' },
         voiceSpeed: { type: 'number', description: '0.50 to 4.00.' },
         subtitleStyle: { type: 'string', description: 'Preset slug from bangai_workspace subtitles.' },
@@ -127,7 +127,7 @@ export const PLATFORM_ACTION_TOOL_DEFS = [
         selectedChannelId: { type: 'string' },
         youtubePrivacy: { type: 'string', enum: ['public', 'unlisted', 'private'] }
       },
-      required: ['topic']
+      required: []
     }
   },
   {

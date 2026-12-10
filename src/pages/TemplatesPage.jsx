@@ -1397,7 +1397,7 @@ export default function TemplatesPage({
             audioEngine.playSfx('warning');
 
             const combinedErr = `${data.errorMessage || ''} ${data.detailedError || ''}`;
-            const isNoUnused = /no unused stories left/i.test(combinedErr);
+            const isNoUnused = /no unused (?:stories|simulation topics) left/i.test(combinedErr);
             const canRetryAt = isNoUnused
               ? null
               : (data.canRetryAt || new Date(Date.now() + (data.retryCooldownSeconds || 300) * 1000).toISOString());
@@ -1406,7 +1406,9 @@ export default function TemplatesPage({
               templateId: generatingTemplateId,
               isNoUnused,
               errorMessage: isNoUnused
-                ? 'No unused stories left for this selection.'
+                ? (generatingTemplateId === 'what-actually-happens'
+                  ? 'No unused simulation topics left in library for this selection.'
+                  : 'No unused stories left for this selection.')
                 : (data.errorMessage || 'Our AI rendering engine encountered an unexpected hiccup. Your credit has been preserved.'),
               detailedError: data.detailedError || null,
               failedNode: data.failedNode || null,
@@ -1784,13 +1786,15 @@ export default function TemplatesPage({
       }
       if (!res.ok || !data.success) {
         const errText = data.message || data.errorMessage || data.error || 'Failed to dispatch template workflow';
-        if (/no unused stories left/i.test(errText)) {
+        if (/no unused (?:stories|simulation topics) left/i.test(errText)) {
           audioEngine.playSfx('warning');
           setFailedExecutionInfo({
             threadId: newThreadId,
             templateId,
             isNoUnused: true,
-            errorMessage: 'No unused stories left for this selection.',
+            errorMessage: templateId === 'what-actually-happens'
+              ? 'No unused simulation topics left in library for this selection.'
+              : 'No unused stories left for this selection.',
             detailedError: errText,
             canRetryAt: null,
             retryCooldownSeconds: 0,
@@ -1916,7 +1920,9 @@ export default function TemplatesPage({
       sub: `Selecting fresh story & writing ${tplSceneText.toLowerCase()} high-retention hooks`,
       logLines: [
         `Engine: ${generatingTpl.aiBrain}`,
-        'Topic: ' + ((customTopics[generatingTpl.id] || '').trim() || `${generatingTpl.label} (Autonomous Selection)`),
+        'Topic: ' + ((generatingTpl.id === 'what-actually-happens' && wahStoryMode === 'custom' && wahCustomTopic.trim())
+          ? wahCustomTopic.trim()
+          : ((customTopics[generatingTpl.id] || '').trim() || `${generatingTpl.label} (Autonomous Selection)`)),
         'Verifying narrative accuracy & hook retention'
       ]
     },
@@ -2031,7 +2037,7 @@ export default function TemplatesPage({
                     fontSize: '10.5px', fontWeight: 700, color: 'var(--text-secondary)'
                   }}>
                     <Sparkles size={11} color="var(--accent-primary, #ff4f00)" />
-                    75s+ AI Pipelines
+                    45s–75s+ AI Pipelines
                   </span>
                   <span style={{ fontSize: '10.5px', fontWeight: 600, color: '#10b981', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
                     <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#10b981' }} />
@@ -4675,7 +4681,7 @@ export default function TemplatesPage({
                     background: `${previewTemplate.color}18`, padding: '2px 8px', borderRadius: '6px',
                     display: 'inline-block', marginBottom: '6px'
                   }}>
-                    {previewTemplate.label} · 75s+ Short Arc
+                    {previewTemplate.label} · {previewTemplate.duration || '75s+'} Short Arc
                   </span>
                   <p style={{ fontSize: '13px', color: 'var(--text-secondary)', lineHeight: 1.55, margin: 0 }}>
                     {previewTemplate.desc}
@@ -4687,7 +4693,7 @@ export default function TemplatesPage({
                   borderRadius: '10px', padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: '6px'
                 }}>
                   <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                    <strong>Screenplay:</strong> 5 acts, cinematic pacing (Hook → Build → Climax)
+                    <strong>Screenplay:</strong> {previewTemplate.scenes || '5 Scenes'}, cinematic pacing (Hook → Build → Climax)
                   </div>
                   <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
                     <strong>AI Engine:</strong> {previewTemplate.aiBrain}
@@ -4695,8 +4701,8 @@ export default function TemplatesPage({
                   <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
                     <strong>Format:</strong> 1080×1920 (9:16) with Dynamic Captions
                   </div>
-                  <div style={{ fontSize: '11px', color: '#f59e0b', fontWeight: 600 }}>
-                    <strong>Language:</strong> 🇮🇳 Hindi language videos only
+                  <div style={{ fontSize: '11px', color: previewTemplate.language === 'English' ? '#06b6d4' : '#f59e0b', fontWeight: 600 }}>
+                    <strong>Language:</strong> {previewTemplate.language === 'English' ? '🇺🇸 English language videos only' : '🇮🇳 Hindi language videos only'}
                   </div>
                 </div>
 

@@ -25,6 +25,7 @@ function YoutubeIcon({ size = 16, color = 'currentColor' }) {
 const TEMPLATE_NAME_MAP = {
   'islamic-stories-60s': 'Islamic Stories 60s [Hindi]',
   'islamic-stories-hindi': 'Islamic Stories [Hindi]',
+  'what-actually-happens': 'What Actually Happens [3D Simulation]',
   'world-mysteries': 'World Mysteries & Paranormal',
   'last-24-hours': 'Last 24 Hours [True Stories]',
   '3am-horror': '3-AM Horror & Paranormal',

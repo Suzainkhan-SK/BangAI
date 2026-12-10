@@ -78,7 +78,7 @@ export default function LandingPage({
         {/* Chapter 4: Zero-Login Design Studio Sandbox (Voices 0.5x-4x + Kinetic Captions + Music) */}
         <InteractiveMiniStudio />
 
-        {/* Chapter 5 (#showcase): 7 Flagship Templates Deck + 4K Vision Face-Lock Arena */}
+        {/* Chapter 5 (#showcase): 8 Flagship Templates Deck + 4K Vision Face-Lock Arena */}
         <Showcase onSelectPreset={onSelectPreset} />
 
         {/* Chapter 6 & 7 (#platforms): Stock Studio/Fiesta + Cobe 3D Globe & API/MCP Hub */}
