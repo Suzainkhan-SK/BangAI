@@ -551,6 +551,8 @@ export default function TemplatesPage({
     }
   };
 
+  const userIdentityKey = user ? String(user.id || user._id || user.userId || user.email || '') : '';
+
   useEffect(() => {
     fetchQuotaStatus();
     fetchIslamic60sMeta(false);
@@ -561,7 +563,7 @@ export default function TemplatesPage({
       if (typeof cat.globalPromoMultiplier === 'number') setPromoMultiplier(cat.globalPromoMultiplier);
     }).catch(() => { });
     return () => { cancelled = true; };
-  }, [user]);
+  }, [userIdentityKey]);
 
   // Connect to shared video settings + per-template override resolvers
   const {
@@ -688,7 +690,7 @@ export default function TemplatesPage({
       }
     };
     fetchChannels();
-  }, [user]);
+  }, [userIdentityKey]);
 
   const channelsById = React.useMemo(() => {
     const map = new Map();
@@ -730,17 +732,19 @@ export default function TemplatesPage({
 
   const buildDraftAutomation = (tplId = 'world-mysteries', overrides = {}) => {
     const tplObj = ACTIVE_TEMPLATES.find(t => t.id === tplId);
-    const tplEff = resolveEffectiveTemplateSettings(videoSettings, tplId);
+    const tplEff = getTplEffective(tplId);
     const effVoice = resolveVoiceMeta(tplEff);
     const defaultVoice = tplEff.voiceId || 'adam';
     const defaultElVoice = effVoice.activeVoiceObj?.elevenLabsId || tplEff.elevenLabsVoiceId || '';
     const defaultMusicId = tplEff.uploadMode === 'remix_ready' ? 'none' : (tplEff.musicId || 'none');
     const defaultMusicVol = defaultMusicId === 'none' ? 0 : (tplEff.musicVolume ?? 0.08);
     const tplChannelInfo = getEffectiveChannelForTemplate(tplId);
+    const baseName = overrides.name || tplObj?.title || 'Daily Autopilot';
+    const slotCount = Array.isArray(automationsListRef.current) ? automationsListRef.current.length : 0;
+    const defaultName = (!overrides.name && slotCount > 0) ? `${baseName} #${slotCount + 1}` : baseName;
+    const { id: _ignoredId, _id: _ignoredMongoId, ...safeOverrides } = overrides || {};
     return {
-      id: null,
-      _id: null,
-      name: overrides.name || tplObj?.title || 'Daily Autopilot',
+      name: defaultName,
       status: 'PAUSED',
       templateId: tplId,
       totalDays: 7,
@@ -761,7 +765,7 @@ export default function TemplatesPage({
       musicVolume: defaultMusicVol,
       uploadMode: tplEff.uploadMode || 'standard',
       privacyStatus: tplEff.privacyStatus || 'public',
-      selectedChannelId: overrides.selectedChannelId || tplChannelInfo.channelId || selectedChannel?.channelId || '',
+      selectedChannelId: safeOverrides.selectedChannelId || tplChannelInfo.channelId || selectedChannel?.channelId || '',
       autoUploadToYouTube: true,
       // Islamic Stories
       islamicStoryMode: 'random',
@@ -792,57 +796,36 @@ export default function TemplatesPage({
       nextRunAt: null,
       lastRunAt: null,
       topicsHistory: [],
-      ...overrides
+      ...safeOverrides,
+      id: null,
+      _id: null
     };
   };
 
   const hydrateAutomationItem = (raw) => {
     const tplId = raw.templateId || 'world-mysteries';
     const tplEff = getTplEffective(tplId);
-    const tplRawOverride = (tplId && videoSettings?.templateOverrides?.[tplId]) || null;
-    const rawTs = raw?.updatedAt ? new Date(raw.updatedAt).getTime() : 0;
-    const ovTs = tplRawOverride?.updatedAt ? new Date(tplRawOverride.updatedAt).getTime() : 0;
-    const useNewerOv = Boolean(tplRawOverride && ovTs > 0 && (!rawTs || ovTs > rawTs));
-    const hasField = (obj, k) => Boolean(obj && Object.prototype.hasOwnProperty.call(obj, k));
 
-    const resolvedVoiceId = (useNewerOv && hasField(tplRawOverride, 'voiceId'))
-      ? (tplEff.voiceId || 'adam')
-      : (raw.voiceId || tplEff.voiceId || 'adam');
-    const resolvedElVoiceId = (useNewerOv && hasField(tplRawOverride, 'voiceId'))
-      ? (tplEff.elevenLabsVoiceId || '')
-      : (raw.voiceId ? (raw.elevenLabsVoiceId || '') : (tplEff.elevenLabsVoiceId || raw.elevenLabsVoiceId || ''));
-    const resolvedVoiceName = (useNewerOv && hasField(tplRawOverride, 'voiceId'))
-      ? (tplEff.voiceName || raw.voiceName || '')
-      : (raw.voiceName || tplEff.voiceName || '');
-    const resolvedVoiceSpeed = (useNewerOv && hasField(tplRawOverride, 'voiceSpeed'))
-      ? Number(tplEff.voiceSpeed ?? 1.20)
-      : (raw.voiceSpeed !== undefined ? Number(raw.voiceSpeed) : (tplEff.voiceSpeed ?? 1.20));
-    const resolvedSubSettings = (useNewerOv && hasField(tplRawOverride, 'subtitleSettings'))
-      ? (tplEff.subtitleSettings || null)
-      : (raw.subtitleSettings || tplEff.subtitleSettings || null);
-    const resolvedSubStyle = resolvedSubSettings?.presetId || raw.subtitleStyle || tplEff.subtitleSettings?.presetId || 'mrbeast-viral';
-    const resolvedUploadMode = (useNewerOv && hasField(tplRawOverride, 'uploadMode'))
-      ? (tplEff.uploadMode || 'standard')
-      : (raw.uploadMode || tplEff.uploadMode || 'standard');
-    const resolvedMusicId = (useNewerOv && (hasField(tplRawOverride, 'musicId') || hasField(tplRawOverride, 'uploadMode')))
-      ? (resolvedUploadMode === 'remix_ready' ? 'none' : (tplEff.musicId || 'none'))
-      : (raw.musicId !== undefined ? raw.musicId : (resolvedUploadMode === 'remix_ready' ? 'none' : (tplEff.musicId || 'none')));
+    // Each saved automation slot keeps its own explicit channel & studio choices;
+    // templateOverrides / global Studio act strictly as fallbacks for unset fields.
+    const resolvedVoiceId = raw.voiceId || tplEff.voiceId || 'adam';
+    const resolvedElVoiceId = raw.voiceId
+      ? (raw.elevenLabsVoiceId || '')
+      : (tplEff.elevenLabsVoiceId || raw.elevenLabsVoiceId || '');
+    const resolvedVoiceName = raw.voiceName || tplEff.voiceName || '';
+    const resolvedVoiceSpeed = raw.voiceSpeed !== undefined ? Number(raw.voiceSpeed) : (tplEff.voiceSpeed ?? 1.20);
+    const resolvedSubSettings = raw.subtitleSettings || tplEff.subtitleSettings || null;
+    const resolvedSubStyle = raw.subtitleStyle || resolvedSubSettings?.presetId || tplEff.subtitleSettings?.presetId || 'mrbeast-viral';
+    const resolvedUploadMode = raw.uploadMode || tplEff.uploadMode || 'standard';
+    const resolvedMusicId = raw.musicId !== undefined ? raw.musicId : (resolvedUploadMode === 'remix_ready' ? 'none' : (tplEff.musicId || 'none'));
     const resolvedMusicVol = resolvedMusicId === 'none'
       ? 0
-      : ((useNewerOv && hasField(tplRawOverride, 'musicVolume'))
-        ? Number(tplEff.musicVolume ?? 0.08)
-        : (raw.musicVolume !== undefined ? Number(raw.musicVolume) : (tplEff.musicVolume ?? 0.08)));
+      : (raw.musicVolume !== undefined ? Number(raw.musicVolume) : (tplEff.musicVolume ?? 0.08));
     const resolvedMusicUrl = resolvedMusicId === 'none'
       ? ''
-      : ((useNewerOv && hasField(tplRawOverride, 'musicTrackUrl'))
-        ? (tplEff.musicTrackUrl || '')
-        : (raw.musicTrackUrl ?? tplEff.musicTrackUrl ?? ''));
-    const resolvedPrivacy = (useNewerOv && hasField(tplRawOverride, 'privacyStatus'))
-      ? (tplEff.privacyStatus || 'public')
-      : (raw.privacyStatus || tplEff.privacyStatus || 'public');
-    const resolvedChannelId = (useNewerOv && hasField(tplRawOverride, 'selectedChannelId') && tplEff.selectedChannelId)
-      ? tplEff.selectedChannelId
-      : (raw.selectedChannelId || (tplEff.overrideGroups?.channel ? tplEff.selectedChannelId : '') || selectedChannel?.channelId || '');
+      : (raw.musicTrackUrl ?? tplEff.musicTrackUrl ?? '');
+    const resolvedPrivacy = raw.privacyStatus || tplEff.privacyStatus || 'public';
+    const resolvedChannelId = raw.selectedChannelId || (tplEff.overrideGroups?.channel ? tplEff.selectedChannelId : '') || selectedChannel?.channelId || '';
 
     const tplObj = ACTIVE_TEMPLATES.find(t => t.id === tplId);
     return {
@@ -894,6 +877,17 @@ export default function TemplatesPage({
   const [showAutomateModal, setShowAutomateModal] = useState(false);
   const [automationsList, setAutomationsList] = useState([]);
   const [activeAutomationId, setActiveAutomationId] = useState(null);
+  const activeAutomationIdRef = useRef(null);
+  const automationFetchSeqRef = useRef(0);
+  const draftChannelTouchedRef = useRef(false);
+  const setActiveAutomationSlot = (nextId) => {
+    activeAutomationIdRef.current = nextId;
+    setActiveAutomationId(nextId);
+  };
+  const computeAutoPollSig = (hydratedList, activeSlotsUsed, quota) => (
+    (hydratedList || []).map(a => `${a.id}:${a.status}:${a.updatedAt}:${a.selectedChannelId || ''}:${a.completedDays}:${a.nextRunAt}:${a.topicsHistory?.length || 0}:${a.quotaSync?.status || ''}`).join('|')
+    + `::${activeSlotsUsed ?? ''}:${quota?.usedToday ?? ''}:${quota?.isLimitReached ? 1 : 0}:${quota?.maintenanceMode ? 1 : 0}`
+  );
   const [automationPlanMeta, setAutomationPlanMeta] = useState({
     maxActiveSlots: 1,
     activeSlotsUsed: 0,
@@ -911,7 +905,9 @@ export default function TemplatesPage({
   // Fetch all user automations & reconcile recent upload/failure statuses
   const fetchAutomationConfig = async (preferId = null) => {
     if (!user) return;
-    if (preferId !== '__keep__') setLoadingAutomation(true);
+    const isKeepPoll = preferId === '__keep__';
+    const reqSeq = isKeepPoll ? automationFetchSeqRef.current : ++automationFetchSeqRef.current;
+    if (!isKeepPoll) setLoadingAutomation(true);
     try {
       const token = getAuthToken() || '';
       const res = await fetch('/.netlify/functions/template-automation', {
@@ -923,9 +919,8 @@ export default function TemplatesPage({
           ? data.automations
           : (data.automation && (data.automation._id || data.automation.id) ? [data.automation] : []);
         const hydratedList = rawList.map(hydrateAutomationItem);
-        const pollSig = hydratedList.map(a => `${a.id}:${a.status}:${a.updatedAt}:${a.completedDays}:${a.nextRunAt}:${a.topicsHistory?.length || 0}:${a.quotaSync?.status || ''}`).join('|')
-          + `::${data.activeSlotsUsed ?? ''}:${data.quota?.usedToday ?? ''}:${data.quota?.isLimitReached ? 1 : 0}:${data.quota?.maintenanceMode ? 1 : 0}`;
-        if (preferId === '__keep__' && pollSig === lastAutoPollSigRef.current) {
+        const pollSig = computeAutoPollSig(hydratedList, data.activeSlotsUsed, data.quota);
+        if (isKeepPoll && pollSig === lastAutoPollSigRef.current) {
           return;
         }
         lastAutoPollSigRef.current = pollSig;
@@ -939,29 +934,32 @@ export default function TemplatesPage({
           planName: data.planName || ''
         });
 
-        if (preferId === '__keep__') {
-          // Silently sync live quotaSync, topicsHistory, nextRunAt without overriding modal form edits
-          setAutomationConfig(prev => {
-            const curId = String(prev.id || prev._id || '');
-            const liveItem = curId ? hydratedList.find(a => String(a.id || a._id) === curId) : null;
-            if (!liveItem) return prev;
-            return {
-              ...prev,
-              nextRunAt: liveItem.nextRunAt,
-              lastRunAt: liveItem.lastRunAt,
-              completedDays: liveItem.completedDays,
-              topicsHistory: liveItem.topicsHistory,
-              quotaDeferred: liveItem.quotaDeferred,
-              maintenanceDeferred: liveItem.maintenanceDeferred,
-              quotaSync: liveItem.quotaSync
-            };
-          });
-        } else if (preferId !== '__new__') {
-          const targetId = preferId || activeAutomationId;
+        const liveActiveId = activeAutomationIdRef.current;
+        if (isKeepPoll) {
+          // Silently sync live quotaSync, topicsHistory, nextRunAt without overriding modal form edits or New Draft
+          if (liveActiveId !== '__new__') {
+            setAutomationConfig(prev => {
+              const curId = String(prev.id || prev._id || '');
+              const liveItem = curId ? hydratedList.find(a => String(a.id || a._id) === curId) : null;
+              if (!liveItem) return prev;
+              return {
+                ...prev,
+                nextRunAt: liveItem.nextRunAt,
+                lastRunAt: liveItem.lastRunAt,
+                completedDays: liveItem.completedDays,
+                topicsHistory: liveItem.topicsHistory,
+                quotaDeferred: liveItem.quotaDeferred,
+                maintenanceDeferred: liveItem.maintenanceDeferred,
+                quotaSync: liveItem.quotaSync
+              };
+            });
+          }
+        } else if (reqSeq === automationFetchSeqRef.current && preferId !== '__new__' && liveActiveId !== '__new__') {
+          const targetId = preferId || liveActiveId;
           const matched = (targetId && hydratedList.find(a => String(a.id || a._id) === String(targetId)))
             || hydratedList[0]
             || (data.automation ? hydrateAutomationItem(data.automation) : buildDraftAutomation());
-          setActiveAutomationId(matched?.id || null);
+          setActiveAutomationSlot(matched?.id || null);
           setAutomationConfig(matched);
         }
 
@@ -976,7 +974,7 @@ export default function TemplatesPage({
     } catch (e) {
       console.warn('[TemplatesPage] fetchAutomation error:', e);
     } finally {
-      if (preferId !== '__keep__') setLoadingAutomation(false);
+      if (!isKeepPoll) setLoadingAutomation(false);
     }
   };
 
@@ -984,44 +982,56 @@ export default function TemplatesPage({
     if (user) {
       fetchAutomationConfig();
     }
-  }, [user]);
+  }, [userIdentityKey]);
 
   const handleSelectAutomationSlot = (item) => {
     audioEngine.playSfx('click');
     setAutoStatusMessage('');
+    automationFetchSeqRef.current += 1;
+    draftChannelTouchedRef.current = false;
     const h = hydrateAutomationItem(item);
-    setActiveAutomationId(h.id || null);
+    setActiveAutomationSlot(h.id || null);
     setAutomationConfig(h);
   };
 
   const handleStartNewAutomation = (tplId = 'world-mysteries', overrides = {}) => {
     audioEngine.playSfx('click');
     setAutoStatusMessage('');
-    setActiveAutomationId('__new__');
+    automationFetchSeqRef.current += 1;
+    draftChannelTouchedRef.current = Boolean(overrides?.selectedChannelId);
+    setActiveAutomationSlot('__new__');
     setAutomationConfig(buildDraftAutomation(tplId, overrides));
   };
 
   const openAutomateModalForTemplate = (tplId = null, cardOverrides = {}) => {
     audioEngine.playSfx('click');
     setAutoStatusMessage('');
+    automationFetchSeqRef.current += 1;
+    draftChannelTouchedRef.current = false;
     if (tplId) {
-      const existingForTpl = automationsList.find(a => a.templateId === tplId);
+      const tplChan = getEffectiveChannelForTemplate(tplId);
+      const existingForTpl = (
+        (tplChan.isCustomChannel && tplChan.channelId
+          ? automationsList.find(a => a.templateId === tplId && a.selectedChannelId === tplChan.channelId)
+          : null)
+        || automationsList.find(a => a.templateId === tplId)
+      );
       if (existingForTpl) {
-        const tplChan = getEffectiveChannelForTemplate(tplId);
-        const chanPatch = tplChan.isCustomChannel && tplChan.channelId ? { selectedChannelId: tplChan.channelId } : {};
-        const merged = hydrateAutomationItem({ ...existingForTpl, ...chanPatch, ...cardOverrides });
-        setActiveAutomationId(merged.id || null);
+        const { name: _omitCardName, selectedChannelId: _omitCardChan, ...cardContentOverrides } = cardOverrides || {};
+        const merged = hydrateAutomationItem({ ...existingForTpl, ...cardContentOverrides });
+        setActiveAutomationSlot(merged.id || null);
         setAutomationConfig(merged);
         setShowAutomateModal(true);
         fetchAutomationConfig(merged.id || null);
         return;
       } else {
-        setActiveAutomationId('__new__');
+        setActiveAutomationSlot('__new__');
         setAutomationConfig(buildDraftAutomation(tplId, cardOverrides));
       }
     }
     setShowAutomateModal(true);
-    fetchAutomationConfig(tplId ? '__new__' : null);
+    const keepNew = tplId || activeAutomationIdRef.current === '__new__';
+    fetchAutomationConfig(keepNew ? '__new__' : (activeAutomationIdRef.current || null));
   };
 
   const automationsListRef = useRef([]);
@@ -1076,7 +1086,7 @@ export default function TemplatesPage({
       clearInterval(interval);
       window.removeEventListener('focus', onFocus);
     };
-  }, [user, showAutomateModal]);
+  }, [userIdentityKey, showAutomateModal]);
 
   const handleSaveAutomation = async (overrides = {}) => {
     setSavingAutomation(true);
@@ -1096,9 +1106,16 @@ export default function TemplatesPage({
       const chosenSubSettings = overrides.subtitleSettings || automationConfig.subtitleSettings || tplEff.subtitleSettings || null;
       const chosenSubStyle = overrides.subtitleStyle || chosenSubSettings?.presetId || automationConfig.subtitleStyle || 'mrbeast-viral';
       const slotId = automationConfig.id || automationConfig._id || null;
-      const isNewDraft = activeAutomationId === '__new__' || !slotId;
+      const isNewDraft = activeAutomationIdRef.current === '__new__' || activeAutomationId === '__new__' || !slotId;
 
-      const { nextRunAt: _omitNextRun, lastRunAt: _omitLastRun, topicsHistory: _omitHist, ...safeAutoConfig } = automationConfig;
+      const {
+        id: _omitId,
+        _id: _omitMongoId,
+        nextRunAt: _omitNextRun,
+        lastRunAt: _omitLastRun,
+        topicsHistory: _omitHist,
+        ...safeAutoConfig
+      } = automationConfig;
 
       const payload = {
         action: 'save',
@@ -1130,13 +1147,17 @@ export default function TemplatesPage({
       });
       const data = await res.json();
       if (data.success) {
+        automationFetchSeqRef.current += 1;
+        draftChannelTouchedRef.current = false;
         const saved = hydrateAutomationItem(data.automation || { ...automationConfig, ...payload });
         setAutomationConfig(saved);
-        setActiveAutomationId(saved.id || null);
+        setActiveAutomationSlot(saved.id || null);
         if (Array.isArray(data.automations)) {
-          setAutomationsList(data.automations.map(hydrateAutomationItem));
+          const nextHydrated = data.automations.map(hydrateAutomationItem);
+          setAutomationsList(nextHydrated);
+          lastAutoPollSigRef.current = computeAutoPollSig(nextHydrated, data.activeSlotsUsed, data.quota || quotaStatus);
         } else {
-          fetchAutomationConfig(saved.id);
+          fetchAutomationConfig(saved.id || null);
         }
         if (typeof data.activeSlotsUsed === 'number' || typeof data.maxActiveSlots === 'number') {
           setAutomationPlanMeta(prev => ({
@@ -1221,13 +1242,16 @@ export default function TemplatesPage({
       });
       const data = await res.json();
       if (data.success) {
+        automationFetchSeqRef.current += 1;
+        draftChannelTouchedRef.current = false;
         const nextList = Array.isArray(data.automations) ? data.automations.map(hydrateAutomationItem) : [];
         setAutomationsList(nextList);
+        lastAutoPollSigRef.current = computeAutoPollSig(nextList, data.activeSlotsUsed, quotaStatus);
         if (nextList.length > 0) {
-          setActiveAutomationId(nextList[0].id);
+          setActiveAutomationSlot(nextList[0].id);
           setAutomationConfig(nextList[0]);
         } else {
-          setActiveAutomationId('__new__');
+          setActiveAutomationSlot('__new__');
           setAutomationConfig(buildDraftAutomation());
         }
         if (typeof data.activeSlotsUsed === 'number') {
@@ -1370,14 +1394,17 @@ export default function TemplatesPage({
         setAutoStatusMessage(data.message || `🚀 Video dispatched! Rendering in progress.`);
         audioEngine.playSfx('success');
         if (data.automation) {
+          automationFetchSeqRef.current += 1;
           const updated = hydrateAutomationItem(data.automation);
           setAutomationConfig(updated);
-          setActiveAutomationId(updated.id || null);
+          setActiveAutomationSlot(updated.id || null);
         }
         if (Array.isArray(data.automations)) {
-          setAutomationsList(data.automations.map(hydrateAutomationItem));
+          const nextHydrated = data.automations.map(hydrateAutomationItem);
+          setAutomationsList(nextHydrated);
+          lastAutoPollSigRef.current = computeAutoPollSig(nextHydrated, automationPlanMeta.activeSlotsUsed, quotaStatus);
         } else {
-          fetchAutomationConfig();
+          fetchAutomationConfig('__keep__');
         }
         fetchQuotaStatus();
       } else {
@@ -1515,18 +1542,16 @@ export default function TemplatesPage({
     }
     audioEngine.playSfx('click');
     if (newVal === '__inherit__') {
-      if (typeof resetTemplateSettings === 'function') {
-        resetTemplateSettings(tplId, ['voice']);
-      }
-      const gVoiceMeta = resolveVoiceMeta(videoSettings);
-      const gVoiceObj = gVoiceMeta.activeVoiceObj;
-      const gIsAzure = gVoiceObj?.provider === 'azure' || /^[a-z]{2,3}-[A-Z]{2,}-.*Neural$/i.test(gVoiceMeta.voiceId || '');
-      const gElId = gIsAzure ? '' : (gVoiceObj?.elevenLabsId || videoSettings?.elevenLabsVoiceId || gVoiceMeta.voiceId);
+      const tplEff = getTplEffective(tplId);
+      const tMeta = resolveVoiceMeta(tplEff);
+      const tObj = tMeta.activeVoiceObj;
+      const tIsAz = tObj?.provider === 'azure' || /^[a-z]{2,3}-[A-Z]{2,}-.*Neural$/i.test(tMeta.voiceId || '');
+      const tElId = tIsAz ? '' : (tObj?.elevenLabsId || tplEff.elevenLabsVoiceId || tMeta.voiceId);
       setAutomationConfig(prev => ({
         ...prev,
-        voiceId: gVoiceMeta.voiceId || 'adam',
-        elevenLabsVoiceId: gElId,
-        voiceName: gVoiceMeta.activeVoiceDisplayName || ''
+        voiceId: tMeta.voiceId || 'adam',
+        elevenLabsVoiceId: tElId,
+        voiceName: tMeta.activeVoiceDisplayName || ''
       }));
       return;
     }
@@ -1535,20 +1560,13 @@ export default function TemplatesPage({
     const isAzure = matched?.provider === 'azure' || /^[a-z]{2,3}-[A-Z]{2,}-.*Neural$/i.test(chosenId || '');
     const chosenElId = isAzure ? '' : (matched?.elevenLabsId || (matched?.source === 'elevenlabs' ? matched.id : chosenId));
 
+    // Apply only to this automation schedule so other schedules using the same template stay independent
     setAutomationConfig(prev => ({
       ...prev,
       voiceId: chosenId,
       elevenLabsVoiceId: chosenElId,
       voiceName: matched?.name || ''
     }));
-
-    if (typeof updateTemplateSettings === 'function') {
-      updateTemplateSettings(tplId, {
-        voiceId: chosenId,
-        elevenLabsVoiceId: chosenElId,
-        voiceName: matched?.name || ''
-      });
-    }
   };
 
   const handleAutomateSubtitlePresetChange = (presetId) => {
@@ -1560,21 +1578,18 @@ export default function TemplatesPage({
     }
     audioEngine.playSfx('click');
     if (presetId === '__inherit__') {
-      if (typeof resetTemplateSettings === 'function') {
-        resetTemplateSettings(tplId, ['subtitles']);
-      }
-      const gSub = videoSettings?.subtitleSettings || null;
+      const tplEff = getTplEffective(tplId);
       setAutomationConfig(prev => ({
         ...prev,
-        subtitleSettings: gSub,
-        subtitleStyle: gSub?.presetId || 'mrbeast-viral'
+        subtitleSettings: tplEff.subtitleSettings || null,
+        subtitleStyle: tplEff.subtitleSettings?.presetId || 'mrbeast-viral'
       }));
       return;
     }
     const presets = (allSubtitlePresets && allSubtitlePresets.length > 0) ? allSubtitlePresets : SUBTITLE_STYLES;
     const presetObj = presets.find(p => p.id === presetId);
     if (!presetObj) return;
-    const baseSub = videoSettings?.subtitleSettings || {};
+    const baseSub = automationConfig.subtitleSettings || videoSettings?.subtitleSettings || {};
     const nextSub = {
       ...baseSub,
       ...presetObj,
@@ -1587,9 +1602,6 @@ export default function TemplatesPage({
       subtitleSettings: nextSub,
       subtitleStyle: nextSub.presetId
     }));
-    if (typeof updateTemplateSettings === 'function') {
-      updateTemplateSettings(tplId, { subtitleSettings: nextSub });
-    }
   };
 
   const handleAutomateMusicChange = (trackId) => {
@@ -1601,17 +1613,15 @@ export default function TemplatesPage({
     }
     audioEngine.playSfx('click');
     if (trackId === '__inherit__') {
-      if (typeof resetTemplateSettings === 'function') {
-        resetTemplateSettings(tplId, ['music', 'publish']);
-      }
-      const gIsNone = videoSettings?.uploadMode === 'remix_ready' || videoSettings?.musicId === 'none' || !videoSettings?.musicId;
-      const gMId = gIsNone ? 'none' : videoSettings.musicId;
+      const tplEff = getTplEffective(tplId);
+      const tIsNone = tplEff.uploadMode === 'remix_ready' || tplEff.musicId === 'none' || !tplEff.musicId;
+      const tMId = tIsNone ? 'none' : tplEff.musicId;
       setAutomationConfig(prev => ({
         ...prev,
-        musicId: gMId,
-        musicTrackUrl: gIsNone ? '' : (videoSettings?.musicTrackUrl || ''),
-        musicVolume: gIsNone ? 0 : (videoSettings?.musicVolume ?? 0.08),
-        uploadMode: videoSettings?.uploadMode || (gIsNone ? 'remix_ready' : 'standard')
+        musicId: tMId,
+        musicTrackUrl: tIsNone ? '' : (tplEff.musicTrackUrl || ''),
+        musicVolume: tIsNone ? 0 : (tplEff.musicVolume ?? 0.08),
+        uploadMode: tplEff.uploadMode || (tIsNone ? 'remix_ready' : 'standard')
       }));
       return;
     }
@@ -1628,14 +1638,6 @@ export default function TemplatesPage({
       musicVolume: vol,
       uploadMode: nextUploadMode
     }));
-    if (typeof updateTemplateSettings === 'function') {
-      updateTemplateSettings(tplId, {
-        musicId: trackId,
-        musicTrackUrl: trackUrl,
-        musicVolume: vol,
-        uploadMode: nextUploadMode
-      });
-    }
   };
 
   const handleAutomateChannelChange = (chId) => {
@@ -1646,24 +1648,17 @@ export default function TemplatesPage({
       return;
     }
     audioEngine.playSfx('click');
+    draftChannelTouchedRef.current = true;
     if (!chId || chId === '__inherit__') {
-      if (typeof resetTemplateSettings === 'function') {
-        resetTemplateSettings(tplId, ['channel']);
-      }
+      const tplChan = getEffectiveChannelForTemplate(tplId);
       setAutomationConfig(prev => ({
         ...prev,
-        selectedChannelId: selectedChannel?.channelId || ''
+        selectedChannelId: tplChan.channelId || selectedChannel?.channelId || ''
       }));
       return;
     }
-    const ch = channelsById.get(chId) || channels.find(c => c.channelId === chId) || null;
+    // Strictly update THIS automation slot's channel; never mutate other automations or card overrides
     setAutomationConfig(prev => ({ ...prev, selectedChannelId: chId }));
-    if (typeof updateTemplateSettings === 'function') {
-      updateTemplateSettings(tplId, {
-        selectedChannelId: chId,
-        channelTitle: ch?.channelTitle || ch?.title || ''
-      });
-    }
   };
 
   const automationTplChan = getEffectiveChannelForTemplate(automationConfig.templateId || 'world-mysteries');
@@ -1852,7 +1847,7 @@ export default function TemplatesPage({
             }
           })
           .catch(() => { });
-        fetchAutomationConfig();
+        fetchAutomationConfig('__keep__');
       }
     };
     window.addEventListener('message', handleAuthMessage);
@@ -1912,7 +1907,7 @@ export default function TemplatesPage({
             });
 
             // Immediately re-fetch user quota & live credit balance so refunded credit reflects in Navbar
-            fetchAutomationConfig();
+            fetchAutomationConfig('__keep__');
             fetchQuotaStatus();
             verifySession().then(u => u && updateStoredUserBilling(u)).catch(() => { });
             return;
@@ -5857,6 +5852,8 @@ export default function TemplatesPage({
                   const currentId = String(automationConfig.id || automationConfig._id || activeAutomationId || '');
                   const isSel = activeAutomationId !== '__new__' && itemId && itemId === currentId;
                   const tplMeta = ACTIVE_TEMPLATES.find(t => t.id === item.templateId);
+                  const slotCh = item.selectedChannelId ? channelsById.get(item.selectedChannelId) : null;
+                  const slotChTitle = slotCh?.channelTitle || slotCh?.title || '';
                   const isAct = item.status === 'ACTIVE';
                   return (
                     <button
@@ -5870,7 +5867,7 @@ export default function TemplatesPage({
                         color: isSel ? 'var(--text-primary)' : 'var(--text-secondary)',
                         fontSize: '11px', fontWeight: isSel ? 700 : 500,
                         display: 'inline-flex', alignItems: 'center', gap: '6px',
-                        maxWidth: '240px'
+                        maxWidth: '280px'
                       }}
                     >
                       <span style={{
@@ -5881,6 +5878,15 @@ export default function TemplatesPage({
                       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {item.name || tplMeta?.title || 'Schedule'}
                       </span>
+                      {slotChTitle && (
+                        <span style={{
+                          fontSize: '9.5px', fontWeight: 600, padding: '1px 5px', borderRadius: '5px',
+                          background: 'rgba(16, 185, 129, 0.12)', color: '#10b981',
+                          maxWidth: '90px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flexShrink: 0
+                        }}>
+                          📺 {slotChTitle}
+                        </span>
+                      )}
                       <span style={{
                         fontSize: '10px', fontWeight: 700, padding: '1px 5px', borderRadius: '5px',
                         background: 'var(--bg-elevated)', color: 'var(--text-muted)', flexShrink: 0
@@ -5903,7 +5909,10 @@ export default function TemplatesPage({
                     display: 'inline-flex', alignItems: 'center', gap: '5px'
                   }}>
                     <Plus size={11} />
-                    <span>New Draft ({automationConfig.scheduleTime || '09:00'})</span>
+                    <span>
+                      New Draft ({automationConfig.scheduleTime || '09:00'})
+                      {automationTargetChannel?.channelTitle ? ` · ${automationTargetChannel.channelTitle}` : ''}
+                    </span>
                   </span>
                 )}
               </div>
@@ -6089,7 +6098,7 @@ export default function TemplatesPage({
               </div>
             </div>
 
-            {/* Destination YouTube Channel Selection (Template-Scoped) */}
+            {/* Destination YouTube Channel Selection (Independent Per Schedule) */}
             <div>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px', gap: '8px', flexWrap: 'wrap' }}>
                 <label style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', display: 'flex', alignItems: 'center', gap: '5px' }}>
@@ -6097,17 +6106,17 @@ export default function TemplatesPage({
                   <span style={{
                     fontSize: '9.5px', fontWeight: 700, textTransform: 'none', letterSpacing: 0,
                     padding: '1px 6px', borderRadius: '99px',
-                    background: automationTplChan.isCustomChannel ? 'rgba(16, 185, 129, 0.14)' : 'var(--bg-input)',
-                    color: automationTplChan.isCustomChannel ? '#10b981' : 'var(--text-muted)',
-                    border: automationTplChan.isCustomChannel ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid var(--border-subtle)'
+                    background: 'rgba(16, 185, 129, 0.12)',
+                    color: '#10b981',
+                    border: '1px solid rgba(16, 185, 129, 0.3)'
                   }}>
-                    {automationTplChan.isCustomChannel
-                      ? `★ ${selectedAutomationTpl?.shortTitle || selectedAutomationTpl?.title} Only`
-                      : '🌐 Global Header Default'}
+                    {automationTargetChannel?.channelTitle || automationTargetChannel?.title
+                      ? `📺 This Schedule: ${automationTargetChannel.channelTitle || automationTargetChannel.title}`
+                      : 'Independent per Schedule'}
                   </span>
                 </label>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  {automationTplChan.isCustomChannel && (
+                  {automationTargetChannel?.channelId && selectedChannel?.channelId && automationTargetChannel.channelId !== selectedChannel.channelId && (
                     <button
                       type="button"
                       onClick={() => handleAutomateChannelChange('__inherit__')}
@@ -6116,7 +6125,7 @@ export default function TemplatesPage({
                         fontSize: '11px', fontWeight: 600, cursor: 'pointer', padding: 0
                       }}
                     >
-                      Use Header Default
+                      Use Default Channel
                     </button>
                   )}
                   <button
@@ -6285,8 +6294,14 @@ export default function TemplatesPage({
                           const nextV = resolveVoiceMeta(nextEff);
                           const nextChan = getEffectiveChannelForTemplate(t.id);
                           const isNoM = nextEff.uploadMode === 'remix_ready' || nextEff.musicId === 'none';
+                          const keepChosenChannel = (activeAutomationIdRef.current !== '__new__' && Boolean(prev.selectedChannelId))
+                            || (draftChannelTouchedRef.current && Boolean(prev.selectedChannelId));
+                          const slotIdx = Math.max(1, (automationsListRef.current?.length || 0) + 1);
+                          const isAutoDefaultName = activeAutomationIdRef.current === '__new__'
+                            && (!prev.name || ACTIVE_TEMPLATES.some(at => prev.name === at.title || prev.name.startsWith(`${at.title} #`)));
                           return {
                             ...prev,
+                            ...(isAutoDefaultName ? { name: (automationsListRef.current?.length || 0) > 0 ? `${t.title} #${slotIdx}` : t.title } : {}),
                             templateId: t.id,
                             voiceId: nextEff.voiceId || 'adam',
                             elevenLabsVoiceId: nextV.activeVoiceObj?.elevenLabsId || nextEff.elevenLabsVoiceId || '',
@@ -6299,7 +6314,7 @@ export default function TemplatesPage({
                             musicVolume: isNoM ? 0 : (nextEff.musicVolume ?? 0.08),
                             uploadMode: nextEff.uploadMode || 'standard',
                             privacyStatus: nextEff.privacyStatus || 'public',
-                            selectedChannelId: nextChan.channelId || selectedChannel?.channelId || ''
+                            selectedChannelId: keepChosenChannel ? prev.selectedChannelId : (nextChan.channelId || prev.selectedChannelId || selectedChannel?.channelId || '')
                           };
                         });
                       }}
@@ -7251,7 +7266,7 @@ export default function TemplatesPage({
               </div>
             </div>
 
-            {/* Template-Scoped Studio Settings (Synced Two-Way with Card & Design Studio) */}
+            {/* Schedule Studio Settings (Isolated Per Automation Slot · One-Click Sync from Template Studio) */}
             {(() => {
               const autoTplId = automationConfig.templateId || 'world-mysteries';
               const autoTplSettings = getTplEffective(autoTplId);
@@ -7279,52 +7294,53 @@ export default function TemplatesPage({
                   background: autoTplSettings.hasOverride ? 'rgba(99, 102, 241, 0.06)' : 'var(--bg-elevated)',
                   border: autoTplSettings.hasOverride ? '1px solid rgba(99, 102, 241, 0.3)' : '1px solid var(--border-subtle)'
                 }}>
-                  {/* Per-Template Scope Status Bar */}
+                  {/* Per-Schedule Scope Status Bar */}
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
                     <span style={{ fontSize: '11px', fontWeight: 700, color: autoTplSettings.hasOverride ? '#818cf8' : 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '5px' }}>
                       <span>{autoTplSettings.hasOverride ? '🎯' : '🌐'}</span>
                       <span>
                         {autoTplSettings.hasOverride
-                          ? `Custom for ${selectedAutomationTpl?.title || autoTplId} (${autoOverrideLabels.join(', ') || 'Studio'})`
-                          : `Using Global Studio · Edits sync to ${selectedAutomationTpl?.title || autoTplId} only`}
+                          ? `${selectedAutomationTpl?.title || autoTplId} Studio Profile Active (${autoOverrideLabels.join(', ') || 'Custom'})`
+                          : `Schedule Studio Settings · Scoped to This Schedule Only`}
                       </span>
                     </span>
-                    {autoTplSettings.hasOverride && typeof resetTemplateSettings === 'function' && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          audioEngine.playSfx('click');
-                          resetTemplateSettings(autoTplId);
-                          const gIsNoM = videoSettings?.uploadMode === 'remix_ready' || videoSettings?.musicId === 'none' || !videoSettings?.musicId;
-                          const gMusicId = gIsNoM ? 'none' : videoSettings.musicId;
-                          const gV = resolveVoiceMeta(videoSettings);
-                          const gIsAz = gV.activeVoiceObj?.provider === 'azure' || /^[a-z]{2,3}-[A-Z]{2,}-.*Neural$/i.test(gV.voiceId || '');
-                          setAutomationConfig(prev => ({
-                            ...prev,
-                            voiceId: gV.voiceId || 'adam',
-                            elevenLabsVoiceId: gIsAz ? '' : (gV.activeVoiceObj?.elevenLabsId || videoSettings?.elevenLabsVoiceId || gV.voiceId),
-                            voiceName: gV.activeVoiceDisplayName || '',
-                            voiceSpeed: videoSettings?.voiceSpeed ?? 1.20,
-                            subtitleSettings: videoSettings?.subtitleSettings || null,
-                            subtitleStyle: videoSettings?.subtitleSettings?.presetId || 'mrbeast-viral',
-                            musicId: gMusicId,
-                            musicTrackUrl: gIsNoM ? '' : (videoSettings?.musicTrackUrl || ''),
-                            musicVolume: gIsNoM ? 0 : (videoSettings?.musicVolume ?? 0.08),
-                            uploadMode: videoSettings?.uploadMode || (gIsNoM ? 'remix_ready' : 'standard'),
-                            privacyStatus: videoSettings?.privacyStatus || 'public',
-                            selectedChannelId: selectedChannel?.channelId || ''
-                          }));
-                        }}
-                        style={{
-                          padding: '3px 8px', borderRadius: '6px', cursor: 'pointer',
-                          background: 'var(--bg-card)', border: '1px solid var(--border-subtle)',
-                          color: 'var(--text-secondary)', fontSize: '10.5px', fontWeight: 700,
-                          display: 'inline-flex', alignItems: 'center', gap: '4px'
-                        }}
-                      >
-                        <RotateCcw size={11} /> Reset Template to Global
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audioEngine.playSfx('click');
+                        const tEff = getTplEffective(autoTplId);
+                        const tChan = getEffectiveChannelForTemplate(autoTplId);
+                        const tIsNoM = tEff.uploadMode === 'remix_ready' || tEff.musicId === 'none' || !tEff.musicId;
+                        const tMusicId = tIsNoM ? 'none' : tEff.musicId;
+                        const tV = resolveVoiceMeta(tEff);
+                        const tIsAz = tV.activeVoiceObj?.provider === 'azure' || /^[a-z]{2,3}-[A-Z]{2,}-.*Neural$/i.test(tV.voiceId || '');
+                        setAutomationConfig(prev => ({
+                          ...prev,
+                          voiceId: tV.voiceId || 'adam',
+                          elevenLabsVoiceId: tIsAz ? '' : (tV.activeVoiceObj?.elevenLabsId || tEff.elevenLabsVoiceId || tV.voiceId),
+                          voiceName: tV.activeVoiceDisplayName || '',
+                          voiceSpeed: tEff.voiceSpeed ?? 1.20,
+                          subtitleSettings: tEff.subtitleSettings || null,
+                          subtitleStyle: tEff.subtitleSettings?.presetId || 'mrbeast-viral',
+                          musicId: tMusicId,
+                          musicTrackUrl: tIsNoM ? '' : (tEff.musicTrackUrl || ''),
+                          musicVolume: tIsNoM ? 0 : (tEff.musicVolume ?? 0.08),
+                          uploadMode: tEff.uploadMode || (tIsNoM ? 'remix_ready' : 'standard'),
+                          privacyStatus: tEff.privacyStatus || 'public',
+                          selectedChannelId: tChan.channelId || prev.selectedChannelId || selectedChannel?.channelId || ''
+                        }));
+                        setAutoStatusMessage(`🔄 Loaded ${selectedAutomationTpl?.shortTitle || autoTplId}'s latest Studio & Channel profile into this schedule.`);
+                      }}
+                      style={{
+                        padding: '3px 8px', borderRadius: '6px', cursor: 'pointer',
+                        background: 'var(--bg-card)', border: '1px solid var(--border-subtle)',
+                        color: 'var(--text-secondary)', fontSize: '10.5px', fontWeight: 700,
+                        display: 'inline-flex', alignItems: 'center', gap: '4px'
+                      }}
+                      title="Pull this template's current Card / Design Studio settings & dedicated channel into this schedule"
+                    >
+                      <RotateCcw size={11} /> Sync from Template Studio
+                    </button>
                   </div>
 
                   {/* Voice & Speed OR Native In-Scene Speech Notice */}
@@ -7417,11 +7433,10 @@ export default function TemplatesPage({
                         value={automationConfig.voiceSpeed || 1.20}
                         onChange={(val) => {
                           setAutomationConfig(prev => ({ ...prev, voiceSpeed: val }));
-                          updateTemplateSettings(autoTplId, { voiceSpeed: val });
                         }}
                         compact
                         accentColor="#ff4f00"
-                        label={`Narration Speed ${autoTplSettings.overrideGroups?.speed ? '· ★ Custom' : '· Global'}`}
+                        label="Narration Speed"
                       />
                     </div>
                   )}
@@ -7545,7 +7560,6 @@ export default function TemplatesPage({
                           onChange={(e) => {
                             const vol = Number(e.target.value);
                             setAutomationConfig(prev => ({ ...prev, musicVolume: vol }));
-                            updateTemplateSettings(autoTplId, { musicVolume: vol });
                           }}
                           style={{ width: '100%', accentColor: 'var(--accent-primary, #ff4f00)', cursor: 'pointer' }}
                         />
@@ -7553,7 +7567,7 @@ export default function TemplatesPage({
                     )}
                     <div>
                       <label style={{ display: 'block', fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px', textTransform: 'uppercase' }}>
-                        🔒 YouTube Upload Privacy {autoTplSettings.overrideGroups?.publish ? '· ★ Custom' : ''}
+                        🔒 YouTube Upload Privacy
                       </label>
                       <select
                         value={automationConfig.privacyStatus || 'public'}
@@ -7562,7 +7576,6 @@ export default function TemplatesPage({
                           const priv = e.target.value;
                           audioEngine.playSfx('click');
                           setAutomationConfig(prev => ({ ...prev, privacyStatus: priv }));
-                          updateTemplateSettings(autoTplId, { privacyStatus: priv });
                         }}
                         style={{
                           width: '100%', padding: '7px 10px', borderRadius: '8px',

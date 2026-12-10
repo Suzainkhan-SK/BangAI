@@ -554,16 +554,11 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
       }
     }
 
-    // Check whether per-template Studio overrides (including template-specific channel) were updated after this automation slot
+    // Resolve per-template Studio defaults; an existing automation slot owns its explicit channel & studio settings
     const tplOverride = userDoc?.settings?.templateOverrides?.[templateId] || userDoc?.mcpPreferences?.templateOverrides?.[templateId] || null;
-    const tplOvUpdatedMs = tplOverride?.updatedAt ? new Date(tplOverride.updatedAt).getTime() : 0;
-    const autoUpdatedMs = automation.updatedAt ? new Date(automation.updatedAt).getTime() : 0;
-    const useNewerTemplateOverride = !isManualTrigger && tplOverride && tplOvUpdatedMs > autoUpdatedMs;
 
     const channels = userDoc.youtubeChannels || [];
-    const effectiveChannelId = (useNewerTemplateOverride && tplOverride?.selectedChannelId)
-      ? tplOverride.selectedChannelId
-      : (automation.selectedChannelId || tplOverride?.selectedChannelId || '');
+    const effectiveChannelId = automation.selectedChannelId || tplOverride?.selectedChannelId || '';
     let targetChannel = null;
     if (effectiveChannelId) {
       targetChannel = channels.find(c => c.channelId === effectiveChannelId);
@@ -637,23 +632,10 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
 
     const meta = TEMPLATE_META[templateId] || TEMPLATE_META['world-mysteries'];
 
-    const studioExplicit = useNewerTemplateOverride
-      ? {
-          ...automation,
-          ...(tplOverride.voiceId ? { voiceId: tplOverride.voiceId, elevenLabsVoiceId: tplOverride.elevenLabsVoiceId || '', voiceName: tplOverride.voiceName || '' } : {}),
-          ...(tplOverride.voiceSpeed !== undefined ? { voiceSpeed: tplOverride.voiceSpeed } : {}),
-          ...(tplOverride.subtitleSettings ? { subtitleSettings: tplOverride.subtitleSettings, subtitleStyle: tplOverride.subtitleSettings.presetId || automation.subtitleStyle } : {}),
-          ...(tplOverride.musicId !== undefined ? { musicId: tplOverride.musicId, musicTrackUrl: tplOverride.musicTrackUrl || '', musicVolume: tplOverride.musicVolume } : {}),
-          ...(tplOverride.uploadMode ? { uploadMode: tplOverride.uploadMode } : {}),
-          ...(tplOverride.privacyStatus ? { privacyStatus: tplOverride.privacyStatus } : {}),
-          ...(tplOverride.selectedChannelId ? { selectedChannelId: tplOverride.selectedChannelId, channelTitle: tplOverride.channelTitle || '' } : {})
-        }
-      : automation;
-
     const resolvedStudio = resolveTemplateExecutionSettings({
       userDoc,
       templateId,
-      explicitPayload: studioExplicit,
+      explicitPayload: automation,
       templateMeta: meta
     });
 
@@ -1227,13 +1209,8 @@ export const handler = async (event) => {
         ...doc,
         quotaSync: computeEffectiveNextRun(doc, finalQuota)
       }));
-      // Sort ACTIVE schedules before PAUSED/COMPLETED
-      reconciledList.sort((a, b) => {
-        const aRank = a.status === 'ACTIVE' ? 0 : 1;
-        const bRank = b.status === 'ACTIVE' ? 0 : 1;
-        if (aRank !== bRank) return aRank - bRank;
-        return new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime();
-      });
+      // Keep consistent creation order so saving or toggling one slot never shuffles other slot tabs
+      reconciledList.sort((a, b) => new Date(a.createdAt || a.updatedAt || 0).getTime() - new Date(b.createdAt || b.updatedAt || 0).getTime());
 
       const requestedId = event.queryStringParameters?.automationId || '';
       let selectedAuto = (requestedId && reconciledList.find(a => String(a._id || a.id) === String(requestedId))) || reconciledList[0] || null;
@@ -1472,7 +1449,7 @@ export const handler = async (event) => {
 
       // Resolve target automation doc (owned by user)
       let autoDoc = null;
-      if (requestedAutoId) {
+      if (requestedAutoId && requestedAutoId !== '__new__' && !(action === 'save' && createNew)) {
         autoDoc = await autoCol.findOne(buildOwnedAutomationFilter(requestedAutoId, userId, userEmail));
         if (!autoDoc && action !== 'save' && action !== 'run-now') {
           return {
@@ -1481,7 +1458,7 @@ export const handler = async (event) => {
             body: JSON.stringify({ success: false, error: 'NOT_FOUND', message: 'Automation schedule not found.' })
           };
         }
-      } else if (!createNew) {
+      } else if (!createNew && action !== 'save') {
         autoDoc = await autoCol.findOne(scopeFilter);
       }
 
@@ -1725,7 +1702,7 @@ export const handler = async (event) => {
         }
 
         const [rawUpdatedList, quota] = await Promise.all([
-          autoCol.find(scopeFilter).sort({ updatedAt: -1, createdAt: -1 }).toArray(),
+          autoCol.find(scopeFilter).sort({ createdAt: 1, _id: 1 }).toArray(),
           getUserTemplateQuota(db, user)
         ]);
         const reconciledListRaw = await Promise.all(rawUpdatedList.map(d => reconcileAutomationHistory(db, d)));
@@ -1810,7 +1787,7 @@ export const handler = async (event) => {
         );
 
         const [rawUpdatedList, quota] = await Promise.all([
-          autoCol.find(scopeFilter).sort({ updatedAt: -1, createdAt: -1 }).toArray(),
+          autoCol.find(scopeFilter).sort({ createdAt: 1, _id: 1 }).toArray(),
           getUserTemplateQuota(db, user)
         ]);
         const reconciledListRaw = await Promise.all(rawUpdatedList.map(d => reconcileAutomationHistory(db, d)));
@@ -1854,7 +1831,7 @@ export const handler = async (event) => {
             body: JSON.stringify({ success: false, error: 'Automation schedule not found.' })
           };
         }
-        const rawRemaining = await autoCol.find(scopeFilter).sort({ updatedAt: -1, createdAt: -1 }).toArray();
+        const rawRemaining = await autoCol.find(scopeFilter).sort({ createdAt: 1, _id: 1 }).toArray();
         const reconciledList = await Promise.all(rawRemaining.map(d => reconcileAutomationHistory(db, d)));
         return {
           statusCode: 200,
@@ -2079,7 +2056,7 @@ export const handler = async (event) => {
           };
         }
 
-        const rawAfterRun = await autoCol.find(scopeFilter).sort({ updatedAt: -1, createdAt: -1 }).toArray();
+        const rawAfterRun = await autoCol.find(scopeFilter).sort({ createdAt: 1, _id: 1 }).toArray();
         const reconciledAfterRun = await Promise.all(rawAfterRun.map(d => reconcileAutomationHistory(db, d)));
         const updatedAuto = reconciledAfterRun.find(d => String(d._id) === String(autoDoc._id)) || reconciledAfterRun[0];
 
