@@ -69,7 +69,8 @@ export const MCP_TOOLS = [
         defaultMusicVolume: { type: 'number', description: '0.0 to 0.6' },
         defaultUploadMode: { type: 'string', enum: ['standard', 'remix_ready'] },
         defaultPrivacyStatus: { type: 'string', enum: ['public', 'unlisted', 'private'] },
-        defaultChannelId: { type: 'string' },
+        defaultChannelId: { type: 'string', description: 'When paired with templateId, assigns a YouTube channel specifically to that template only; otherwise global default.' },
+        resetChannelToGlobal: { type: 'boolean', description: 'When true with templateId, clears the template-specific YouTube channel override.' },
         notes: { type: 'string', description: 'Free-form creative instructions or rules to follow on every project' }
       }
     },

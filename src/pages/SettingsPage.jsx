@@ -1210,6 +1210,12 @@ export default function SettingsPage({
                 const musicName = eff.uploadMode === 'remix_ready' || eff.musicId === 'none'
                   ? 'No BGM'
                   : (allMusicTracks.find(t => t.id === eff.musicId)?.name || eff.musicId);
+                const chObj = eff.overrideGroups?.channel && eff.selectedChannelId
+                  ? channels.find(c => c.channelId === eff.selectedChannelId)
+                  : null;
+                const channelLabel = eff.overrideGroups?.channel && eff.selectedChannelId
+                  ? ` · 📺 ${chObj?.channelTitle || chObj?.title || eff.channelTitle || eff.selectedChannelId}`
+                  : '';
                 return (
                   <div
                     key={tp.id}
@@ -1237,7 +1243,7 @@ export default function SettingsPage({
                         </span>
                       </div>
                       <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', marginTop: '3px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        {tp.isNativeVoice ? 'Native Voice' : `${eff.voiceName || eff.voiceId} (${Number(eff.voiceSpeed).toFixed(2)}x)`} · {subName} · {musicName}
+                        {tp.isNativeVoice ? 'Native Voice' : `${eff.voiceName || eff.voiceId} (${Number(eff.voiceSpeed).toFixed(2)}x)`} · {subName} · {musicName}{channelLabel}
                       </div>
                     </div>
 

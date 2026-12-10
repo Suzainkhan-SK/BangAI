@@ -716,7 +716,9 @@ export function generateOpenApiSpec(origin = 'https://bangai.netlify.app', { tem
                     defaultMusicId: { type: 'string' },
                     defaultMusicVolume: { type: 'number' },
                     defaultUploadMode: { type: 'string', enum: ['standard', 'remix_ready'] },
-                    defaultPrivacyStatus: { type: 'string', enum: ['public', 'unlisted', 'private'] }
+                    defaultPrivacyStatus: { type: 'string', enum: ['public', 'unlisted', 'private'] },
+                    defaultChannelId: { type: 'string', description: 'YouTube channel ID scoped to templateId when templateId is supplied' },
+                    resetChannelToGlobal: { type: 'boolean' }
                   }
                 }
               }

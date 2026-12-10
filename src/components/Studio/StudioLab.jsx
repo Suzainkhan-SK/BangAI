@@ -95,6 +95,9 @@ export default function StudioLab({
   templateProfiles = [],
   customizedTemplateIds = [],
   overrideGroups = {},
+  channels = [],
+  selectedTemplateChannelId = '',
+  onSelectTemplateChannel,
   onResetScopeToGlobal,
   onApplyToAllTemplates,
   returnTo = 'dashboard',
@@ -122,6 +125,7 @@ export default function StudioLab({
   );
   const touchedGroupsRef = useRef(new Set());
   const [scopeFeedback, setScopeFeedback] = useState(null);
+  const [currentTemplateChannelId, setCurrentTemplateChannelId] = useState(selectedTemplateChannelId || '');
 
   const showScopeFeedback = (msg) => {
     setScopeFeedback(msg);
@@ -134,6 +138,10 @@ export default function StudioLab({
     touchedGroupsRef.current = new Set();
     setScopeFeedback(null);
   }, [scopeId]);
+
+  useEffect(() => {
+    setCurrentTemplateChannelId(selectedTemplateChannelId || '');
+  }, [selectedTemplateChannelId, scopeId]);
 
   const activeUser = user || getStoredUser();
   const designEnt = activeUser?.planEntitlements?.designStudio || {};
@@ -982,6 +990,11 @@ export default function StudioLab({
           sparsePayload.uploadMode = fullPayload.uploadMode;
           sparsePayload.privacyStatus = fullPayload.privacyStatus;
         }
+        if (touched.has('channel') && currentTemplateChannelId) {
+          const chosenCh = (channels || []).find(c => c.channelId === currentTemplateChannelId);
+          sparsePayload.selectedChannelId = currentTemplateChannelId;
+          sparsePayload.channelTitle = chosenCh?.channelTitle || chosenCh?.title || '';
+        }
         onApplySettingsToVideo(sparsePayload);
         return;
       }
@@ -1295,6 +1308,7 @@ export default function StudioLab({
                       border: `1px solid ${activeScopeProfile.color || '#06b6d4'}40`
                     }}>
                       🎯 Custom Override: {[
+                        overrideGroups.channel && 'Channel',
                         overrideGroups.voice && 'Voice',
                         overrideGroups.speed && 'Speed',
                         overrideGroups.subtitles && 'Subtitles',
@@ -1362,6 +1376,56 @@ export default function StudioLab({
               )}
             </div>
           </div>
+
+          {!isGlobalScope && activeScopeProfile && Array.isArray(channels) && channels.length > 0 && typeof onSelectTemplateChannel === 'function' && (
+            <div style={{
+              display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px',
+              paddingTop: '8px', borderTop: '1px solid var(--border-subtle)'
+            }}>
+              <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                <span>📺</span>
+                <span>Upload Channel ({activeScopeProfile.shortTitle} Only):</span>
+              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <div style={{ position: 'relative', minWidth: isMobile ? '220px' : '260px' }}>
+                  <select
+                    aria-label={`Upload channel for ${activeScopeProfile.shortTitle}`}
+                    value={currentTemplateChannelId || '__inherit__'}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      audioEngine.playSfx('click');
+                      if (val === '__inherit__') {
+                        touchedGroupsRef.current.delete('channel');
+                        setCurrentTemplateChannelId('');
+                        onSelectTemplateChannel('__inherit__');
+                        showScopeFeedback(`↺ ${activeScopeProfile.shortTitle} upload channel reset to Global Header default.`);
+                        return;
+                      }
+                      touchedGroupsRef.current.add('channel');
+                      setCurrentTemplateChannelId(val);
+                      onSelectTemplateChannel(val);
+                      const chObj = channels.find(c => c.channelId === val);
+                      showScopeFeedback(`📺 ${activeScopeProfile.shortTitle} uploads locked to ${chObj?.channelTitle || chObj?.title || val} only.`);
+                    }}
+                    style={{
+                      width: '100%', padding: '6px 28px 6px 10px', borderRadius: '8px',
+                      border: `1px solid ${currentTemplateChannelId ? 'rgba(16, 185, 129, 0.45)' : 'var(--border-medium)'}`,
+                      background: 'var(--bg-input)', color: 'var(--text-primary)',
+                      fontSize: '12px', fontWeight: 600, outline: 'none', cursor: 'pointer', appearance: 'none'
+                    }}
+                  >
+                    <option value="__inherit__">🌐 Inherit Header YouTube Channel</option>
+                    {channels.map(ch => (
+                      <option key={ch.channelId} value={ch.channelId}>
+                        📺 {ch.channelTitle || ch.title || ch.channelId}{ch.isDefault ? ' (Default)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown size={13} style={{ position: 'absolute', right: '8px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none', color: 'var(--text-muted)' }} />
+                </div>
+              </div>
+            </div>
+          )}
 
           {!isGlobalScope && activeScopeProfile?.isNativeVoice && activeTab === 'voices' && (
             <div style={{

@@ -73,6 +73,13 @@ export function sanitizeTemplateOverride(input = {}) {
       out.privacyStatus = priv;
     }
   }
+  const rawChId = input.selectedChannelId !== undefined ? input.selectedChannelId : input.channelId;
+  if (typeof rawChId === 'string' && rawChId.trim()) {
+    out.selectedChannelId = rawChId.trim().slice(0, 160);
+  }
+  if (out.selectedChannelId && typeof input.channelTitle === 'string' && input.channelTitle.trim()) {
+    out.channelTitle = input.channelTitle.trim().slice(0, 160);
+  }
 
   if (out.musicId === 'none' || out.musicVolume === 0) {
     if (out.musicId === 'none') {
@@ -248,6 +255,19 @@ export function resolveTemplateExecutionSettings({
     ? 0
     : clampMusicVolumeBackend(rawVol, 0.08);
 
+  const resolvedSelectedChannelId = String(
+    exp.selectedChannelId
+    || exp.channelId
+    || tplOverride.selectedChannelId
+    || tplOverride.channelId
+    || ''
+  ).trim();
+  const resolvedChannelTitle = String(
+    exp.channelTitle
+    || (tplOverride.selectedChannelId ? tplOverride.channelTitle : '')
+    || ''
+  ).trim();
+
   return {
     voiceId: resolvedVoiceId,
     elevenLabsVoiceId: resolvedElevenLabsVoiceId,
@@ -261,6 +281,8 @@ export function resolveTemplateExecutionSettings({
     musicVolume: resolvedMusicVolume,
     uploadMode: resolvedUploadMode,
     privacyStatus: resolvedPrivacyStatus,
+    selectedChannelId: resolvedSelectedChannelId,
+    channelTitle: resolvedChannelTitle,
     hasTemplateOverride: Object.keys(tplOverride).length > 0
   };
 }

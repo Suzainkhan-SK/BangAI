@@ -9,6 +9,7 @@ import {
 import { useBreakpoint } from '../hooks/useMediaQuery';
 import { getVoiceById, getAllVoices } from '../data/voices';
 import { TEMPLATE_PROFILES, getTemplateProfile } from '../data/templateProfiles';
+import { getAuthToken } from '../utils/authClient';
 
 function buildStudioRoute(tab, scopeId, returnTo) {
   const params = new URLSearchParams();
@@ -36,6 +37,27 @@ export default function StudioPage({
     flushSettingsSync
   } = useVideoSettings();
   const { isMobile } = useBreakpoint();
+  const [channels, setChannels] = useState([]);
+
+  useEffect(() => {
+    if (!user) {
+      setChannels([]);
+      return;
+    }
+    let cancelled = false;
+    const token = getAuthToken();
+    fetch('/.netlify/functions/google-oauth?action=channels', {
+      headers: token ? { Authorization: `Bearer ${token}` } : {}
+    })
+      .then(res => (res.ok ? res.json() : null))
+      .then(data => {
+        if (!cancelled && Array.isArray(data?.channels)) {
+          setChannels(data.channels);
+        }
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [user]);
 
   const initialTemplateParam = routeQuery?.template && getTemplateProfile(routeQuery.template)
     ? routeQuery.template
@@ -149,6 +171,20 @@ export default function StudioPage({
           templateProfiles={TEMPLATE_PROFILES}
           customizedTemplateIds={customizedTemplateIds}
           overrideGroups={effectiveSettings?.overrideGroups || {}}
+          channels={channels}
+          selectedTemplateChannelId={!isGlobalScope && effectiveSettings?.overrideGroups?.channel ? (effectiveSettings?.selectedChannelId || '') : ''}
+          onSelectTemplateChannel={(channelId) => {
+            if (isGlobalScope) return;
+            if (!channelId || channelId === '__inherit__') {
+              resetTemplateSettings(scopeId, ['channel'], { immediate: true });
+              return;
+            }
+            const ch = channels.find(c => c.channelId === channelId);
+            updateTemplateSettings(scopeId, {
+              selectedChannelId: channelId,
+              channelTitle: ch?.channelTitle || ch?.title || ''
+            }, { immediate: true });
+          }}
           onResetScopeToGlobal={handleResetScopeToGlobal}
           onApplyToAllTemplates={handleApplyToAllTemplates}
           returnTo={returnTo}

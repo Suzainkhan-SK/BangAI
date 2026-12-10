@@ -287,8 +287,14 @@ export const handler = async (event) => {
 
         if (userDoc) {
           loadedUserDoc = userDoc;
-          // Resolve Target YouTube Channel
-          const selectedChannelId = payload.selectedChannelId || payload.channelId;
+          // Resolve Target YouTube Channel (explicit payload -> per-template override -> default channel)
+          const tplChannelOverride =
+            userDoc?.settings?.templateOverrides?.[templateId]?.selectedChannelId ||
+            userDoc?.settings?.templateOverrides?.[templateId]?.channelId ||
+            userDoc?.mcpPreferences?.templateOverrides?.[templateId]?.selectedChannelId ||
+            userDoc?.mcpPreferences?.templateOverrides?.[templateId]?.channelId ||
+            '';
+          const selectedChannelId = payload.selectedChannelId || payload.channelId || tplChannelOverride;
           const channels = userDoc.youtubeChannels || [];
 
           if (selectedChannelId) {

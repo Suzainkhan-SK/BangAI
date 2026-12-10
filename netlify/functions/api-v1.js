@@ -2629,6 +2629,11 @@ async function executeAuthenticatedRoute({
         if (resetTemplateToGlobal) {
           delete nextOverrides[targetTemplateId];
         } else {
+          const nextOvChannel = body.resetChannelToGlobal
+            ? null
+            : (body.selectedChannelId !== undefined || body.channelId !== undefined || body.defaultChannelId !== undefined
+              ? String(body.selectedChannelId ?? body.channelId ?? body.defaultChannelId ?? '').trim()
+              : undefined);
           const ovPatch = {
             ...(nextOverrides[targetTemplateId] || {}),
             ...(body.voiceId || body.defaultVoiceId ? { voiceId: String(body.voiceId || body.defaultVoiceId).trim() } : {}),
@@ -2646,8 +2651,14 @@ async function executeAuthenticatedRoute({
             ...(body.musicTrackUrl !== undefined || body.defaultMusicTrackUrl !== undefined ? { musicTrackUrl: String(body.musicTrackUrl ?? body.defaultMusicTrackUrl ?? '').trim() } : {}),
             ...(body.musicVolume !== undefined || body.defaultMusicVolume !== undefined ? { musicVolume: body.musicVolume ?? body.defaultMusicVolume } : {}),
             ...(body.uploadMode || body.defaultUploadMode ? { uploadMode: body.uploadMode || body.defaultUploadMode } : {}),
-            ...(body.privacyStatus || body.defaultPrivacyStatus ? { privacyStatus: body.privacyStatus || body.defaultPrivacyStatus } : {})
+            ...(body.privacyStatus || body.defaultPrivacyStatus ? { privacyStatus: body.privacyStatus || body.defaultPrivacyStatus } : {}),
+            ...(nextOvChannel ? { selectedChannelId: nextOvChannel } : {}),
+            ...(body.channelTitle !== undefined && nextOvChannel ? { channelTitle: String(body.channelTitle || '').trim() } : {})
           };
+          if (nextOvChannel === null || nextOvChannel === '') {
+            delete ovPatch.selectedChannelId;
+            delete ovPatch.channelTitle;
+          }
           const cleanOv = sanitizeTemplateOverride(ovPatch, nextSettings);
           if (cleanOv) nextOverrides[targetTemplateId] = cleanOv;
           else delete nextOverrides[targetTemplateId];

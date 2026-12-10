@@ -92,6 +92,14 @@ export function sanitizeTemplateOverride(input, baseSettings = DEFAULT_VIDEO_SET
     }
   }
 
+  const rawChId = input.selectedChannelId !== undefined ? input.selectedChannelId : input.channelId;
+  if (typeof rawChId === 'string' && rawChId.trim()) {
+    ov.selectedChannelId = rawChId.trim();
+  }
+  if (ov.selectedChannelId && typeof input.channelTitle === 'string' && input.channelTitle.trim()) {
+    ov.channelTitle = input.channelTitle.trim();
+  }
+
   if (input.musicId !== undefined && input.musicId !== null && String(input.musicId).trim() !== '') {
     ov.musicId = resolveMusicId(String(input.musicId).trim());
   }
@@ -205,8 +213,11 @@ export function resolveEffectiveTemplateSettings(settings, templateId) {
         speed: false,
         subtitles: false,
         music: false,
-        publish: false
-      }
+        publish: false,
+        channel: false
+      },
+      selectedChannelId: '',
+      channelTitle: ''
     };
   }
 
@@ -215,6 +226,7 @@ export function resolveEffectiveTemplateSettings(settings, templateId) {
   const hasSubOv = Boolean(ov.subtitleSettings && typeof ov.subtitleSettings === 'object');
   const hasMusicOv = Boolean(ov.musicId !== undefined || ov.musicVolume !== undefined || ov.uploadMode === 'remix_ready');
   const hasPublishOv = Boolean(ov.uploadMode !== undefined || ov.privacyStatus !== undefined);
+  const hasChannelOv = Boolean(ov.selectedChannelId);
 
   const effectiveUploadMode = ov.uploadMode || safeGlobal.uploadMode;
   const effectiveMusicId = effectiveUploadMode === 'remix_ready'
@@ -235,16 +247,30 @@ export function resolveEffectiveTemplateSettings(settings, templateId) {
     musicVolume: effectiveIsNone ? 0 : (ov.musicVolume !== undefined ? ov.musicVolume : safeGlobal.musicVolume),
     uploadMode: effectiveUploadMode,
     privacyStatus: ov.privacyStatus || safeGlobal.privacyStatus,
-    hasOverride: hasVoiceOv || hasSpeedOv || hasSubOv || hasMusicOv || hasPublishOv,
+    selectedChannelId: hasChannelOv ? ov.selectedChannelId : '',
+    channelTitle: hasChannelOv ? (ov.channelTitle || '') : '',
+    hasOverride: hasVoiceOv || hasSpeedOv || hasSubOv || hasMusicOv || hasPublishOv || hasChannelOv,
     override: ov,
     overrideGroups: {
       voice: hasVoiceOv,
       speed: hasSpeedOv,
       subtitles: hasSubOv,
       music: hasMusicOv,
-      publish: hasPublishOv
+      publish: hasPublishOv,
+      channel: hasChannelOv
     }
   };
+}
+
+export function resolveAllTemplateSettingsMap(settings, templateIds = []) {
+  const safeGlobal = sanitizeVideoSettings(settings || DEFAULT_VIDEO_SETTINGS);
+  const map = {};
+  for (const tid of templateIds || []) {
+    const cleanId = String(tid || '').trim();
+    if (!cleanId) continue;
+    map[cleanId] = resolveEffectiveTemplateSettings(safeGlobal, cleanId);
+  }
+  return map;
 }
 
 export function getCustomizedTemplateIds(settings) {
@@ -565,6 +591,10 @@ export function VideoSettingsProvider({ children }) {
         if (groups.includes('publish')) {
           delete nextOv.uploadMode;
           delete nextOv.privacyStatus;
+        }
+        if (groups.includes('channel')) {
+          delete nextOv.selectedChannelId;
+          delete nextOv.channelTitle;
         }
         const sanitizedOv = sanitizeTemplateOverride(nextOv, prev);
         if (sanitizedOv) prevOverrides[cleanId] = sanitizedOv;

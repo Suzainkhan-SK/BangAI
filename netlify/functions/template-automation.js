@@ -554,10 +554,19 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
       }
     }
 
+    // Check whether per-template Studio overrides (including template-specific channel) were updated after this automation slot
+    const tplOverride = userDoc?.settings?.templateOverrides?.[templateId] || userDoc?.mcpPreferences?.templateOverrides?.[templateId] || null;
+    const tplOvUpdatedMs = tplOverride?.updatedAt ? new Date(tplOverride.updatedAt).getTime() : 0;
+    const autoUpdatedMs = automation.updatedAt ? new Date(automation.updatedAt).getTime() : 0;
+    const useNewerTemplateOverride = !isManualTrigger && tplOverride && tplOvUpdatedMs > autoUpdatedMs;
+
     const channels = userDoc.youtubeChannels || [];
+    const effectiveChannelId = (useNewerTemplateOverride && tplOverride?.selectedChannelId)
+      ? tplOverride.selectedChannelId
+      : (automation.selectedChannelId || tplOverride?.selectedChannelId || '');
     let targetChannel = null;
-    if (automation.selectedChannelId) {
-      targetChannel = channels.find(c => c.channelId === automation.selectedChannelId);
+    if (effectiveChannelId) {
+      targetChannel = channels.find(c => c.channelId === effectiveChannelId);
     }
     if (!targetChannel) {
       targetChannel = channels.find(c => c.isDefault) || channels[0] || null;
@@ -628,13 +637,6 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
 
     const meta = TEMPLATE_META[templateId] || TEMPLATE_META['world-mysteries'];
 
-    // If the user updated per-template Studio overrides AFTER saving this automation slot,
-    // cron should pick up the newer template Studio customization automatically.
-    const tplOverride = userDoc?.settings?.templateOverrides?.[templateId] || null;
-    const tplOvUpdatedMs = tplOverride?.updatedAt ? new Date(tplOverride.updatedAt).getTime() : 0;
-    const autoUpdatedMs = automation.updatedAt ? new Date(automation.updatedAt).getTime() : 0;
-    const useNewerTemplateOverride = !isManualTrigger && tplOverride && tplOvUpdatedMs > autoUpdatedMs;
-
     const studioExplicit = useNewerTemplateOverride
       ? {
           ...automation,
@@ -643,7 +645,8 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
           ...(tplOverride.subtitleSettings ? { subtitleSettings: tplOverride.subtitleSettings, subtitleStyle: tplOverride.subtitleSettings.presetId || automation.subtitleStyle } : {}),
           ...(tplOverride.musicId !== undefined ? { musicId: tplOverride.musicId, musicTrackUrl: tplOverride.musicTrackUrl || '', musicVolume: tplOverride.musicVolume } : {}),
           ...(tplOverride.uploadMode ? { uploadMode: tplOverride.uploadMode } : {}),
-          ...(tplOverride.privacyStatus ? { privacyStatus: tplOverride.privacyStatus } : {})
+          ...(tplOverride.privacyStatus ? { privacyStatus: tplOverride.privacyStatus } : {}),
+          ...(tplOverride.selectedChannelId ? { selectedChannelId: tplOverride.selectedChannelId, channelTitle: tplOverride.channelTitle || '' } : {})
         }
       : automation;
 
@@ -1543,7 +1546,8 @@ export const handler = async (event) => {
         const musicId = isExplicitNone ? 'none' : (rawMusicId || 'none');
         const musicVolume = isExplicitNone ? 0 : (payload.musicVolume !== undefined ? Number(payload.musicVolume) : (autoDoc?.musicVolume ?? 0.08));
         const musicTrackUrl = isExplicitNone ? '' : (payload.musicTrackUrl ?? autoDoc?.musicTrackUrl ?? '');
-        const selectedChannelId = payload.selectedChannelId !== undefined ? payload.selectedChannelId : (autoDoc?.selectedChannelId || '');
+        const tplDefaultChId = userDoc?.settings?.templateOverrides?.[templateId]?.selectedChannelId || userDoc?.mcpPreferences?.templateOverrides?.[templateId]?.selectedChannelId || '';
+        const selectedChannelId = payload.selectedChannelId !== undefined ? payload.selectedChannelId : (autoDoc?.selectedChannelId || tplDefaultChId || '');
         const autoUploadToYouTube = payload.autoUploadToYouTube !== false;
         const requestedStatus = payload.status || autoDoc?.status || 'ACTIVE';
 
@@ -1969,7 +1973,7 @@ export const handler = async (event) => {
             musicId: payload.musicId || 'none',
             musicTrackUrl: payload.musicTrackUrl || '',
             musicVolume: payload.musicVolume !== undefined ? Number(payload.musicVolume) : 0,
-            selectedChannelId: payload.selectedChannelId || primaryChannel?.channelId || '',
+            selectedChannelId: payload.selectedChannelId || userDoc?.settings?.templateOverrides?.[runTemplateId]?.selectedChannelId || userDoc?.mcpPreferences?.templateOverrides?.[runTemplateId]?.selectedChannelId || primaryChannel?.channelId || '',
             autoUploadToYouTube: payload.autoUploadToYouTube !== false,
             topicsHistory: [],
             executionLogs: [{

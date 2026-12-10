@@ -20,11 +20,137 @@ import { useDesignStudioCatalog } from '../hooks/useDesignStudioCatalog';
 import {
   useVideoSettings,
   resolveEffectiveTemplateSettings,
+  resolveAllTemplateSettingsMap,
   getCustomizedTemplateIds
 } from '../state/videoSettings';
-import { useVoiceCatalog } from '../hooks/useVoiceCatalog';
 import { useBreakpoint } from '../hooks/useMediaQuery';
 import VoiceSpeedControl from '../components/Studio/VoiceSpeedControl';
+
+const ACTIVE_TEMPLATE_IDS = [
+  'world-mysteries',
+  'last-24-hours',
+  '3am-horror',
+  'time-travel-influencer',
+  'family-micro-drama',
+  'islamic-stories-hindi',
+  'islamic-stories-60s',
+  'what-actually-happens'
+];
+
+// O(1) static voice lookup map so card renders never allocate 23,858-element arrays per frame
+const STATIC_VOICE_MAP = new Map();
+VOICES.forEach((v) => {
+  if (v?.id) STATIC_VOICE_MAP.set(String(v.id).toLowerCase(), v);
+  if (v?.elevenLabsId) STATIC_VOICE_MAP.set(String(v.elevenLabsId).toLowerCase(), v);
+});
+
+function formatResetRemaining(nextResetTime, fallback = '24h') {
+  if (!nextResetTime) return fallback;
+  const diff = new Date(nextResetTime).getTime() - Date.now();
+  if (!Number.isFinite(diff) || diff <= 0) return 'Resetting now...';
+  const hrs = Math.floor(diff / 3600000);
+  const mins = Math.floor((diff % 3600000) / 60000);
+  const secs = Math.floor((diff % 60000) / 1000);
+  return `${hrs}h ${mins}m ${secs}s`;
+}
+
+// Isolated 1-second timer components so ticking never re-renders the entire TemplatesPage tree
+const DailyCooldownTicker = React.memo(function DailyCooldownTicker({
+  nextResetTime,
+  onExpired,
+  prefix = '',
+  suffix = '',
+  compactFirstToken = false,
+  fallback = 'Locked'
+}) {
+  const [text, setText] = useState(() => formatResetRemaining(nextResetTime, fallback));
+  const expiredCalledRef = useRef(false);
+
+  useEffect(() => {
+    expiredCalledRef.current = false;
+    if (!nextResetTime) {
+      setText(fallback);
+      return;
+    }
+    const tick = () => {
+      const diff = new Date(nextResetTime).getTime() - Date.now();
+      if (diff <= 0) {
+        setText('Resetting now...');
+        if (!expiredCalledRef.current && typeof onExpired === 'function') {
+          expiredCalledRef.current = true;
+          onExpired();
+        }
+        return;
+      }
+      const hrs = Math.floor(diff / 3600000);
+      const mins = Math.floor((diff % 3600000) / 60000);
+      const secs = Math.floor((diff % 60000) / 1000);
+      setText(`${hrs}h ${mins}m ${secs}s`);
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [nextResetTime, fallback, onExpired]);
+
+  const out = compactFirstToken && text ? String(text).split(' ')[0] : text;
+  return <>{prefix}{out}{suffix}</>;
+});
+
+const RetryCooldownButton = React.memo(function RetryCooldownButton({ canRetryAt, onRetry }) {
+  const [secsLeft, setSecsLeft] = useState(() => (
+    canRetryAt ? Math.max(0, Math.floor((new Date(canRetryAt).getTime() - Date.now()) / 1000)) : 0
+  ));
+
+  useEffect(() => {
+    if (!canRetryAt) {
+      setSecsLeft(0);
+      return;
+    }
+    const tick = () => {
+      setSecsLeft(Math.max(0, Math.floor((new Date(canRetryAt).getTime() - Date.now()) / 1000)));
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [canRetryAt]);
+
+  if (secsLeft > 0) {
+    return (
+      <button
+        type="button"
+        disabled
+        style={{
+          padding: '10px 18px', borderRadius: '12px',
+          background: 'rgba(255, 255, 255, 0.05)',
+          border: '1px solid rgba(255, 255, 255, 0.1)',
+          color: 'var(--text-muted)', fontSize: '13px', fontWeight: 700,
+          cursor: 'not-allowed', display: 'flex', alignItems: 'center', gap: '8px'
+        }}
+      >
+        <Clock size={15} />
+        <span>Retry in {Math.floor(secsLeft / 60)}:{String(secsLeft % 60).padStart(2, '0')}</span>
+      </button>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={onRetry}
+      style={{
+        padding: '10px 20px', borderRadius: '12px',
+        background: 'linear-gradient(135deg, #ff4f00 0%, #ff8700 100%)',
+        border: 'none', color: '#ffffff', fontSize: '13px', fontWeight: 800,
+        cursor: 'pointer', boxShadow: '0 4px 18px rgba(255, 79, 0, 0.4)',
+        display: 'flex', alignItems: 'center', gap: '8px',
+        transition: 'transform 0.15s ease'
+      }}
+    >
+      <RefreshCw size={15} />
+      <span>Retry Video Generation</span>
+    </button>
+  );
+});
 
 const YouTubeIcon = ({ size = 18 }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" style={{ flexShrink: 0 }}>
@@ -353,7 +479,6 @@ export default function TemplatesPage({
   });
   const [loadingQuota, setLoadingQuota] = useState(true);
   const [showLimitModal, setShowLimitModal] = useState(false);
-  const [countdownText, setCountdownText] = useState('');
 
   // Generation & Cancel states
   const [isGenerating, setIsGenerating] = useState(false);
@@ -362,23 +487,7 @@ export default function TemplatesPage({
   const [isCancelling, setIsCancelling] = useState(false);
   const [cancelNotice, setCancelNotice] = useState(null);
   const [failedExecutionInfo, setFailedExecutionInfo] = useState(null);
-  const [retryCooldownSeconds, setRetryCooldownSeconds] = useState(0);
   const abortControllerRef = useRef(null);
-
-  // 5-minute cooldown ticker for failed executions
-  useEffect(() => {
-    if (!failedExecutionInfo?.canRetryAt) {
-      setRetryCooldownSeconds(0);
-      return;
-    }
-    const updateCountdown = () => {
-      const diff = Math.max(0, Math.floor((new Date(failedExecutionInfo.canRetryAt).getTime() - Date.now()) / 1000));
-      setRetryCooldownSeconds(diff);
-    };
-    updateCountdown();
-    const interval = setInterval(updateCountdown, 1000);
-    return () => clearInterval(interval);
-  }, [failedExecutionInfo]);
 
   // Fetch current user quota from backend
   const fetchQuotaStatus = async () => {
@@ -450,7 +559,7 @@ export default function TemplatesPage({
       if (cancelled || !cat) return;
       if (cat.features?.templates) setTemplateCreditCosts(cat.features.templates);
       if (typeof cat.globalPromoMultiplier === 'number') setPromoMultiplier(cat.globalPromoMultiplier);
-    }).catch(() => {});
+    }).catch(() => { });
     return () => { cancelled = true; };
   }, [user]);
 
@@ -463,23 +572,59 @@ export default function TemplatesPage({
     syncAllTemplatesToGlobal,
     flushSettingsSync
   } = useVideoSettings();
-  const { ready: voiceCatalogReady, getAllVoices } = useVoiceCatalog();
+  const [voiceCatalogReady, setVoiceCatalogReady] = useState(false);
   const { allMusicTracks, allSubtitlePresets } = useDesignStudioCatalog();
 
-  const resolveVoiceMeta = (cfg) => {
+  const resolveVoiceMeta = React.useCallback((cfg) => {
     const vid = cfg?.voiceId || 'adam';
     const elId = cfg?.elevenLabsVoiceId || '';
-    const catalogAll = typeof getAllVoices === 'function' ? getAllVoices() : VOICES;
+    const vKey = String(vid || '').toLowerCase();
+    const elKey = String(elId || '').toLowerCase();
     const obj =
-      getVoiceById(elId || vid) ||
+      (elKey && STATIC_VOICE_MAP.get(elKey)) ||
+      (vKey && STATIC_VOICE_MAP.get(vKey)) ||
+      (elId && getVoiceById(elId)) ||
       getVoiceById(vid) ||
-      VOICES.find(v => v.id === vid || v.elevenLabsId === vid || (elId && v.elevenLabsId === elId)) ||
-      catalogAll.find(v => v.id === vid || v.elevenLabsId === vid || (elId && v.elevenLabsId === elId)) ||
       null;
     const displayName = obj?.name || (vid === 'adam' ? 'Adam' : (cfg?.voiceName || vid || 'Studio Voice'));
-    const isCustomVoice = !VOICES.some(v => v.id === vid || v.elevenLabsId === vid);
+    const isCustomVoice = !(vKey && STATIC_VOICE_MAP.has(vKey));
     return { voiceId: vid, activeVoiceObj: obj, activeVoiceDisplayName: displayName, isCustomVoice };
-  };
+  }, []);
+
+  // Only background-load the 15MB full voice JSON when an active custom voice lacks its cached voiceName
+  useEffect(() => {
+    if (voiceCatalogReady) return;
+    const allCfgs = [videoSettings, ...Object.values(videoSettings?.templateOverrides || {})];
+    const needsCatalogName = allCfgs.some((c) => {
+      if (!c?.voiceId) return false;
+      const vk = String(c.voiceId).toLowerCase();
+      return !STATIC_VOICE_MAP.has(vk) && !c.voiceName && !getVoiceById(c.voiceId);
+    });
+    if (!needsCatalogName) return;
+    let cancelled = false;
+    const loadBg = () => {
+      import('../data/voices')
+        .then((m) => m.loadJson2VideoVoices?.())
+        .then(() => { if (!cancelled) setVoiceCatalogReady(true); })
+        .catch(() => { });
+    };
+    if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(loadBg, { timeout: 1500 });
+      return () => { cancelled = true; window.cancelIdleCallback?.(id); };
+    }
+    const tid = setTimeout(loadBg, 300);
+    return () => { cancelled = true; clearTimeout(tid); };
+  }, [videoSettings, voiceCatalogReady]);
+
+  const effectiveSettingsByTplId = React.useMemo(
+    () => resolveAllTemplateSettingsMap(videoSettings, ACTIVE_TEMPLATE_IDS),
+    [videoSettings]
+  );
+
+  const getTplEffective = React.useCallback(
+    (tplId) => effectiveSettingsByTplId[tplId] || resolveEffectiveTemplateSettings(videoSettings, tplId),
+    [effectiveSettingsByTplId, videoSettings]
+  );
 
   const customizedTemplateIds = React.useMemo(
     () => getCustomizedTemplateIds(videoSettings),
@@ -545,11 +690,38 @@ export default function TemplatesPage({
     fetchChannels();
   }, [user]);
 
-  const selectedChannel = (selectedChannelId && channels.find(c => c.channelId === selectedChannelId))
+  const channelsById = React.useMemo(() => {
+    const map = new Map();
+    (channels || []).forEach((ch) => {
+      if (ch?.channelId) map.set(ch.channelId, ch);
+    });
+    return map;
+  }, [channels]);
+
+  const selectedChannel = (selectedChannelId && channelsById.get(selectedChannelId))
     || channels.find(c => c.isDefault)
     || channels[0]
     || null;
   const isChannelTokenExpired = !!(selectedChannel && (selectedChannel.needsReconnect || selectedChannel.isTokenExpired));
+
+  const getEffectiveChannelForTemplate = React.useCallback((tplId) => {
+    const tplEff = getTplEffective(tplId);
+    const hasCustomChan = Boolean(tplEff?.overrideGroups?.channel && tplEff?.selectedChannelId);
+    const customCh = hasCustomChan ? (channelsById.get(tplEff.selectedChannelId) || null) : null;
+    const resolvedCh = customCh || selectedChannel || channels.find(c => c.isDefault) || channels[0] || null;
+    const isMissingCustomChannel = Boolean(hasCustomChan && !loadingChannels && !customCh && tplEff?.selectedChannelId);
+    return {
+      channel: resolvedCh,
+      channelId: (customCh?.channelId || (hasCustomChan ? tplEff.selectedChannelId : '') || resolvedCh?.channelId || ''),
+      channelTitle: (customCh?.channelTitle || customCh?.title || (hasCustomChan ? tplEff.channelTitle : '') || resolvedCh?.channelTitle || resolvedCh?.title || ''),
+      isCustomChannel: hasCustomChan,
+      isMissingCustomChannel,
+      isTokenExpired: Boolean(resolvedCh && (resolvedCh.needsReconnect || resolvedCh.isTokenExpired))
+    };
+  }, [getTplEffective, channelsById, channels, selectedChannel, loadingChannels]);
+
+  const timeTravelTargetChannel = getEffectiveChannelForTemplate('time-travel-influencer')?.channel || selectedChannel;
+  const lastAutoPollSigRef = useRef('');
 
   // ── Multi-Automation 24-Hour Autopilot State & Handlers ──
   const detectedBrowserTz = (() => {
@@ -564,6 +736,7 @@ export default function TemplatesPage({
     const defaultElVoice = effVoice.activeVoiceObj?.elevenLabsId || tplEff.elevenLabsVoiceId || '';
     const defaultMusicId = tplEff.uploadMode === 'remix_ready' ? 'none' : (tplEff.musicId || 'none');
     const defaultMusicVol = defaultMusicId === 'none' ? 0 : (tplEff.musicVolume ?? 0.08);
+    const tplChannelInfo = getEffectiveChannelForTemplate(tplId);
     return {
       id: null,
       _id: null,
@@ -588,7 +761,7 @@ export default function TemplatesPage({
       musicVolume: defaultMusicVol,
       uploadMode: tplEff.uploadMode || 'standard',
       privacyStatus: tplEff.privacyStatus || 'public',
-      selectedChannelId: selectedChannel?.channelId || '',
+      selectedChannelId: overrides.selectedChannelId || tplChannelInfo.channelId || selectedChannel?.channelId || '',
       autoUploadToYouTube: true,
       // Islamic Stories
       islamicStoryMode: 'random',
@@ -625,16 +798,52 @@ export default function TemplatesPage({
 
   const hydrateAutomationItem = (raw) => {
     const tplId = raw.templateId || 'world-mysteries';
-    const tplEff = resolveEffectiveTemplateSettings(videoSettings, tplId);
-    const resolvedVoiceId = raw.voiceId || tplEff.voiceId || 'adam';
-    const resolvedElVoiceId = raw.voiceId
-      ? (raw.elevenLabsVoiceId || '')
-      : (tplEff.elevenLabsVoiceId || raw.elevenLabsVoiceId || '');
-    const resolvedMusicId = raw.musicId !== undefined ? raw.musicId : (tplEff.musicId || 'none');
+    const tplEff = getTplEffective(tplId);
+    const tplRawOverride = (tplId && videoSettings?.templateOverrides?.[tplId]) || null;
+    const rawTs = raw?.updatedAt ? new Date(raw.updatedAt).getTime() : 0;
+    const ovTs = tplRawOverride?.updatedAt ? new Date(tplRawOverride.updatedAt).getTime() : 0;
+    const useNewerOv = Boolean(tplRawOverride && ovTs > 0 && (!rawTs || ovTs > rawTs));
+    const hasField = (obj, k) => Boolean(obj && Object.prototype.hasOwnProperty.call(obj, k));
+
+    const resolvedVoiceId = (useNewerOv && hasField(tplRawOverride, 'voiceId'))
+      ? (tplEff.voiceId || 'adam')
+      : (raw.voiceId || tplEff.voiceId || 'adam');
+    const resolvedElVoiceId = (useNewerOv && hasField(tplRawOverride, 'voiceId'))
+      ? (tplEff.elevenLabsVoiceId || '')
+      : (raw.voiceId ? (raw.elevenLabsVoiceId || '') : (tplEff.elevenLabsVoiceId || raw.elevenLabsVoiceId || ''));
+    const resolvedVoiceName = (useNewerOv && hasField(tplRawOverride, 'voiceId'))
+      ? (tplEff.voiceName || raw.voiceName || '')
+      : (raw.voiceName || tplEff.voiceName || '');
+    const resolvedVoiceSpeed = (useNewerOv && hasField(tplRawOverride, 'voiceSpeed'))
+      ? Number(tplEff.voiceSpeed ?? 1.20)
+      : (raw.voiceSpeed !== undefined ? Number(raw.voiceSpeed) : (tplEff.voiceSpeed ?? 1.20));
+    const resolvedSubSettings = (useNewerOv && hasField(tplRawOverride, 'subtitleSettings'))
+      ? (tplEff.subtitleSettings || null)
+      : (raw.subtitleSettings || tplEff.subtitleSettings || null);
+    const resolvedSubStyle = resolvedSubSettings?.presetId || raw.subtitleStyle || tplEff.subtitleSettings?.presetId || 'mrbeast-viral';
+    const resolvedUploadMode = (useNewerOv && hasField(tplRawOverride, 'uploadMode'))
+      ? (tplEff.uploadMode || 'standard')
+      : (raw.uploadMode || tplEff.uploadMode || 'standard');
+    const resolvedMusicId = (useNewerOv && (hasField(tplRawOverride, 'musicId') || hasField(tplRawOverride, 'uploadMode')))
+      ? (resolvedUploadMode === 'remix_ready' ? 'none' : (tplEff.musicId || 'none'))
+      : (raw.musicId !== undefined ? raw.musicId : (resolvedUploadMode === 'remix_ready' ? 'none' : (tplEff.musicId || 'none')));
     const resolvedMusicVol = resolvedMusicId === 'none'
       ? 0
-      : (raw.musicVolume !== undefined ? Number(raw.musicVolume) : (tplEff.musicVolume ?? 0.08));
-    const resolvedMusicUrl = resolvedMusicId === 'none' ? '' : (raw.musicTrackUrl ?? tplEff.musicTrackUrl ?? '');
+      : ((useNewerOv && hasField(tplRawOverride, 'musicVolume'))
+        ? Number(tplEff.musicVolume ?? 0.08)
+        : (raw.musicVolume !== undefined ? Number(raw.musicVolume) : (tplEff.musicVolume ?? 0.08)));
+    const resolvedMusicUrl = resolvedMusicId === 'none'
+      ? ''
+      : ((useNewerOv && hasField(tplRawOverride, 'musicTrackUrl'))
+        ? (tplEff.musicTrackUrl || '')
+        : (raw.musicTrackUrl ?? tplEff.musicTrackUrl ?? ''));
+    const resolvedPrivacy = (useNewerOv && hasField(tplRawOverride, 'privacyStatus'))
+      ? (tplEff.privacyStatus || 'public')
+      : (raw.privacyStatus || tplEff.privacyStatus || 'public');
+    const resolvedChannelId = (useNewerOv && hasField(tplRawOverride, 'selectedChannelId') && tplEff.selectedChannelId)
+      ? tplEff.selectedChannelId
+      : (raw.selectedChannelId || (tplEff.overrideGroups?.channel ? tplEff.selectedChannelId : '') || selectedChannel?.channelId || '');
+
     const tplObj = ACTIVE_TEMPLATES.find(t => t.id === tplId);
     return {
       ...raw,
@@ -667,15 +876,16 @@ export default function TemplatesPage({
       familyCastPhotoUrl: raw.familyCastPhotoUrl || '',
       voiceId: resolvedVoiceId,
       elevenLabsVoiceId: resolvedElVoiceId,
-      voiceName: raw.voiceName || tplEff.voiceName || '',
-      voiceSpeed: raw.voiceSpeed !== undefined ? Number(raw.voiceSpeed) : (tplEff.voiceSpeed ?? 1.20),
-      subtitleSettings: raw.subtitleSettings || tplEff.subtitleSettings || null,
-      subtitleStyle: raw.subtitleStyle || raw.subtitleSettings?.presetId || tplEff.subtitleSettings?.presetId || 'mrbeast-viral',
+      voiceName: resolvedVoiceName,
+      voiceSpeed: resolvedVoiceSpeed,
+      subtitleSettings: resolvedSubSettings,
+      subtitleStyle: resolvedSubStyle,
       musicId: resolvedMusicId,
       musicTrackUrl: resolvedMusicUrl,
       musicVolume: resolvedMusicVol,
-      uploadMode: raw.uploadMode || tplEff.uploadMode || 'standard',
-      privacyStatus: raw.privacyStatus || tplEff.privacyStatus || 'public',
+      uploadMode: resolvedUploadMode,
+      privacyStatus: resolvedPrivacy,
+      selectedChannelId: resolvedChannelId,
       quotaSync: raw.quotaSync || null,
       topicsHistory: Array.isArray(raw.topicsHistory) ? raw.topicsHistory : []
     };
@@ -713,6 +923,12 @@ export default function TemplatesPage({
           ? data.automations
           : (data.automation && (data.automation._id || data.automation.id) ? [data.automation] : []);
         const hydratedList = rawList.map(hydrateAutomationItem);
+        const pollSig = hydratedList.map(a => `${a.id}:${a.status}:${a.updatedAt}:${a.completedDays}:${a.nextRunAt}:${a.topicsHistory?.length || 0}:${a.quotaSync?.status || ''}`).join('|')
+          + `::${data.activeSlotsUsed ?? ''}:${data.quota?.usedToday ?? ''}:${data.quota?.isLimitReached ? 1 : 0}:${data.quota?.maintenanceMode ? 1 : 0}`;
+        if (preferId === '__keep__' && pollSig === lastAutoPollSigRef.current) {
+          return;
+        }
+        lastAutoPollSigRef.current = pollSig;
         setAutomationsList(hydratedList);
         setAutomationPlanMeta({
           maxActiveSlots: data.maxActiveSlots ?? 1,
@@ -791,7 +1007,9 @@ export default function TemplatesPage({
     if (tplId) {
       const existingForTpl = automationsList.find(a => a.templateId === tplId);
       if (existingForTpl) {
-        const merged = hydrateAutomationItem({ ...existingForTpl, ...cardOverrides });
+        const tplChan = getEffectiveChannelForTemplate(tplId);
+        const chanPatch = tplChan.isCustomChannel && tplChan.channelId ? { selectedChannelId: tplChan.channelId } : {};
+        const merged = hydrateAutomationItem({ ...existingForTpl, ...chanPatch, ...cardOverrides });
         setActiveAutomationId(merged.id || null);
         setAutomationConfig(merged);
         setShowAutomateModal(true);
@@ -806,17 +1024,24 @@ export default function TemplatesPage({
     fetchAutomationConfig(tplId ? '__new__' : null);
   };
 
-  // Background poller: processes due/unlocked schedules & keeps quota + Admin governance synced in real time
+  const automationsListRef = useRef([]);
+  const quotaStatusRef = useRef(quotaStatus);
+  useEffect(() => { automationsListRef.current = automationsList; }, [automationsList]);
+  useEffect(() => { quotaStatusRef.current = quotaStatus; }, [quotaStatus]);
+
+  // Background poller: processes due/unlocked schedules without recreating interval every state change
   useEffect(() => {
     if (!user) return;
     let tickCount = 0;
     const syncAll = async () => {
       if (typeof document !== 'undefined' && document.hidden) return;
       tickCount += 1;
-      const hasDueOrUnlocked = automationsList.some(
+      const curAutos = automationsListRef.current || [];
+      const curQuota = quotaStatusRef.current || {};
+      const hasDueOrUnlocked = curAutos.some(
         a => a.status === 'ACTIVE' && (
           (a.nextRunAt && new Date(a.nextRunAt).getTime() <= Date.now() + 60000) ||
-          ((a.quotaDeferred || a.maintenanceDeferred) && !quotaStatus?.isLimitReached && !quotaStatus?.maintenanceMode)
+          ((a.quotaDeferred || a.maintenanceDeferred) && !curQuota?.isLimitReached && !curQuota?.maintenanceMode)
         )
       );
       if (hasDueOrUnlocked) {
@@ -834,9 +1059,9 @@ export default function TemplatesPage({
             fetchAutomationConfig(showAutomateModal ? '__keep__' : null);
             return;
           }
-        } catch (_) {}
+        } catch (_) { }
       }
-      // Every 30s (2 ticks), silently refresh quota & schedule metadata to pick up Admin changes immediately
+      // Every 30s (2 ticks), silently refresh quota & schedule metadata when tab visible
       if (tickCount % 2 === 0) {
         fetchAutomationConfig(showAutomateModal ? '__keep__' : null);
       }
@@ -851,14 +1076,14 @@ export default function TemplatesPage({
       clearInterval(interval);
       window.removeEventListener('focus', onFocus);
     };
-  }, [user, automationsList, quotaStatus?.isLimitReached, quotaStatus?.maintenanceMode, showAutomateModal]);
+  }, [user, showAutomateModal]);
 
   const handleSaveAutomation = async (overrides = {}) => {
     setSavingAutomation(true);
     setAutoStatusMessage('');
     try {
       const token = getAuthToken() || '';
-      const targetChId = automationTargetChannel?.channelId || selectedChannel?.channelId || automationConfig.selectedChannelId || '';
+      const targetChId = automationTargetChannel?.channelId || automationConfig.selectedChannelId || selectedChannel?.channelId || '';
       const targetTplId = automationConfig.templateId || 'world-mysteries';
       const tplEff = resolveEffectiveTemplateSettings(videoSettings, targetTplId);
       const chosenVoiceId = overrides.voiceId || automationConfig.voiceId || tplEff.voiceId || 'adam';
@@ -1025,7 +1250,7 @@ export default function TemplatesPage({
     if (quotaStatus?.isLimitReached && user?.role !== 'admin' && user?.role !== 'master_admin') {
       audioEngine.playSfx('warning');
       setShowLimitModal(true);
-      setAutoStatusMessage(`❌ Daily limit reached (${quotaStatus.dailyLimit || 1} video per 24 hours). Next run available in ${countdownText || 'a few hours'}.`);
+      setAutoStatusMessage(`❌ Daily limit reached (${quotaStatus.dailyLimit || 1} video per 24 hours). Next run available in ${formatResetRemaining(quotaStatus?.nextResetTime, 'a few hours')}.`);
       return;
     }
     setTriggeringRunNow(true);
@@ -1165,37 +1390,14 @@ export default function TemplatesPage({
     }
   };
 
-  // Cooldown countdown ticker when daily limit is reached
-  useEffect(() => {
-    if (!quotaStatus?.nextResetTime || !quotaStatus?.isLimitReached) {
-      setCountdownText('');
-      return;
-    }
-
-    const updateTimer = () => {
-      const diff = new Date(quotaStatus.nextResetTime).getTime() - Date.now();
-      if (diff <= 0) {
-        setCountdownText('Resetting now...');
-        fetchQuotaStatus();
-      } else {
-        const hrs = Math.floor(diff / 3600000);
-        const mins = Math.floor((diff % 3600000) / 60000);
-        const secs = Math.floor((diff % 60000) / 1000);
-        setCountdownText(`${hrs}h ${mins}m ${secs}s`);
-      }
-    };
-
-    updateTimer();
-    const interval = setInterval(updateTimer, 1000);
-    return () => clearInterval(interval);
-  }, [quotaStatus?.nextResetTime, quotaStatus?.isLimitReached]);
-
   const uid = user?.id || user?.userId || user?._id || '';
   const threadCacheKey = uid ? `shortsai_threads_${uid}` : 'shortsai_all_threads';
 
   const generatingTpl = ACTIVE_TEMPLATES.find(t => t.id === generatingTemplateId) || ACTIVE_TEMPLATES[0];
-  const generatingTplEff = resolveEffectiveTemplateSettings(videoSettings, generatingTpl?.id);
+  const generatingTplEff = getTplEffective(generatingTpl?.id);
   const generatingVoiceMeta = resolveVoiceMeta(generatingTplEff);
+  const generatingTplChannelInfo = getEffectiveChannelForTemplate(generatingTpl?.id);
+  const generatingTplChannel = generatingTplChannelInfo.channel;
 
   // Per-template voice / speed / subtitle / music handlers (scoped strictly to THAT template!)
   const handleVoiceChange = (targetTemplateId, newVal) => {
@@ -1210,8 +1412,7 @@ export default function TemplatesPage({
       return;
     }
     audioEngine.playSfx('click');
-    const allV = typeof getAllVoices === 'function' ? getAllVoices() : VOICES;
-    const matched = getVoiceById(newVal) || VOICES.find(v => v.id === newVal || v.elevenLabsId === newVal) || allV.find(v => v.id === newVal || v.elevenLabsId === newVal);
+    const matched = getVoiceById(newVal) || STATIC_VOICE_MAP.get(String(newVal || '').toLowerCase()) || null;
     const chosenId = matched?.id || newVal;
     const isAzure = matched?.provider === 'azure' || /^[a-z]{2,3}-[A-Z]{2,}-.*Neural$/i.test(chosenId || '');
     const chosenElId = isAzure ? '' : (matched?.elevenLabsId || (matched?.source === 'elevenlabs' ? matched.id : chosenId));
@@ -1282,6 +1483,29 @@ export default function TemplatesPage({
     });
   };
 
+  const handleTemplateChannelChange = (targetTemplateId, nextChId) => {
+    if (nextChId === '__connect__') {
+      audioEngine.playSfx('shimmer');
+      openGoogleOAuthPopup('templates');
+      return;
+    }
+    if (!nextChId || nextChId === '__inherit__') {
+      audioEngine.playSfx('click');
+      if (typeof resetTemplateSettings === 'function') {
+        resetTemplateSettings(targetTemplateId, ['channel']);
+      }
+      return;
+    }
+    audioEngine.playSfx('click');
+    const ch = channelsById.get(nextChId) || channels.find(c => c.channelId === nextChId) || null;
+    if (typeof updateTemplateSettings === 'function') {
+      updateTemplateSettings(targetTemplateId, {
+        selectedChannelId: nextChId,
+        channelTitle: ch?.channelTitle || ch?.title || ''
+      });
+    }
+  };
+
   const handleAutomateVoiceChange = (newVal) => {
     const tplId = automationConfig.templateId || 'world-mysteries';
     if (newVal === '__open_studio__') {
@@ -1290,8 +1514,23 @@ export default function TemplatesPage({
       return;
     }
     audioEngine.playSfx('click');
-    const allV = typeof getAllVoices === 'function' ? getAllVoices() : VOICES;
-    const matched = getVoiceById(newVal) || VOICES.find(v => v.id === newVal || v.elevenLabsId === newVal) || allV.find(v => v.id === newVal || v.elevenLabsId === newVal);
+    if (newVal === '__inherit__') {
+      if (typeof resetTemplateSettings === 'function') {
+        resetTemplateSettings(tplId, ['voice']);
+      }
+      const gVoiceMeta = resolveVoiceMeta(videoSettings);
+      const gVoiceObj = gVoiceMeta.activeVoiceObj;
+      const gIsAzure = gVoiceObj?.provider === 'azure' || /^[a-z]{2,3}-[A-Z]{2,}-.*Neural$/i.test(gVoiceMeta.voiceId || '');
+      const gElId = gIsAzure ? '' : (gVoiceObj?.elevenLabsId || videoSettings?.elevenLabsVoiceId || gVoiceMeta.voiceId);
+      setAutomationConfig(prev => ({
+        ...prev,
+        voiceId: gVoiceMeta.voiceId || 'adam',
+        elevenLabsVoiceId: gElId,
+        voiceName: gVoiceMeta.activeVoiceDisplayName || ''
+      }));
+      return;
+    }
+    const matched = getVoiceById(newVal) || STATIC_VOICE_MAP.get(String(newVal || '').toLowerCase()) || null;
     const chosenId = matched?.id || newVal;
     const isAzure = matched?.provider === 'azure' || /^[a-z]{2,3}-[A-Z]{2,}-.*Neural$/i.test(chosenId || '');
     const chosenElId = isAzure ? '' : (matched?.elevenLabsId || (matched?.source === 'elevenlabs' ? matched.id : chosenId));
@@ -1312,7 +1551,124 @@ export default function TemplatesPage({
     }
   };
 
-  const automationTargetChannel = (automationConfig.selectedChannelId && channels.find(c => c.channelId === automationConfig.selectedChannelId))
+  const handleAutomateSubtitlePresetChange = (presetId) => {
+    const tplId = automationConfig.templateId || 'world-mysteries';
+    if (presetId === '__open_studio__') {
+      setShowAutomateModal(false);
+      openTemplateInStudio('subtitles', tplId);
+      return;
+    }
+    audioEngine.playSfx('click');
+    if (presetId === '__inherit__') {
+      if (typeof resetTemplateSettings === 'function') {
+        resetTemplateSettings(tplId, ['subtitles']);
+      }
+      const gSub = videoSettings?.subtitleSettings || null;
+      setAutomationConfig(prev => ({
+        ...prev,
+        subtitleSettings: gSub,
+        subtitleStyle: gSub?.presetId || 'mrbeast-viral'
+      }));
+      return;
+    }
+    const presets = (allSubtitlePresets && allSubtitlePresets.length > 0) ? allSubtitlePresets : SUBTITLE_STYLES;
+    const presetObj = presets.find(p => p.id === presetId);
+    if (!presetObj) return;
+    const baseSub = videoSettings?.subtitleSettings || {};
+    const nextSub = {
+      ...baseSub,
+      ...presetObj,
+      presetId: presetObj.id,
+      animation: presetObj.animation || presetObj.style || baseSub.animation || 'pop',
+      style: presetObj.style || presetObj.animation || baseSub.style || 'pop'
+    };
+    setAutomationConfig(prev => ({
+      ...prev,
+      subtitleSettings: nextSub,
+      subtitleStyle: nextSub.presetId
+    }));
+    if (typeof updateTemplateSettings === 'function') {
+      updateTemplateSettings(tplId, { subtitleSettings: nextSub });
+    }
+  };
+
+  const handleAutomateMusicChange = (trackId) => {
+    const tplId = automationConfig.templateId || 'world-mysteries';
+    if (trackId === '__open_studio__') {
+      setShowAutomateModal(false);
+      openTemplateInStudio('music', tplId);
+      return;
+    }
+    audioEngine.playSfx('click');
+    if (trackId === '__inherit__') {
+      if (typeof resetTemplateSettings === 'function') {
+        resetTemplateSettings(tplId, ['music', 'publish']);
+      }
+      const gIsNone = videoSettings?.uploadMode === 'remix_ready' || videoSettings?.musicId === 'none' || !videoSettings?.musicId;
+      const gMId = gIsNone ? 'none' : videoSettings.musicId;
+      setAutomationConfig(prev => ({
+        ...prev,
+        musicId: gMId,
+        musicTrackUrl: gIsNone ? '' : (videoSettings?.musicTrackUrl || ''),
+        musicVolume: gIsNone ? 0 : (videoSettings?.musicVolume ?? 0.08),
+        uploadMode: videoSettings?.uploadMode || (gIsNone ? 'remix_ready' : 'standard')
+      }));
+      return;
+    }
+    const catalog = (allMusicTracks && allMusicTracks.length > 0) ? allMusicTracks : MUSIC_TRACKS;
+    const track = getMusicTrackById(trackId, catalog) || catalog.find(m => m.id === trackId);
+    const isNone = trackId === 'none';
+    const vol = isNone ? 0 : (automationConfig.musicVolume > 0 ? automationConfig.musicVolume : (videoSettings?.musicVolume > 0 ? videoSettings.musicVolume : 0.08));
+    const trackUrl = isNone ? '' : (track?.audioUrl || track?.previewUrl || '');
+    const nextUploadMode = isNone ? 'remix_ready' : 'standard';
+    setAutomationConfig(prev => ({
+      ...prev,
+      musicId: trackId,
+      musicTrackUrl: trackUrl,
+      musicVolume: vol,
+      uploadMode: nextUploadMode
+    }));
+    if (typeof updateTemplateSettings === 'function') {
+      updateTemplateSettings(tplId, {
+        musicId: trackId,
+        musicTrackUrl: trackUrl,
+        musicVolume: vol,
+        uploadMode: nextUploadMode
+      });
+    }
+  };
+
+  const handleAutomateChannelChange = (chId) => {
+    const tplId = automationConfig.templateId || 'world-mysteries';
+    if (chId === '__connect__') {
+      audioEngine.playSfx('shimmer');
+      openGoogleOAuthPopup('templates');
+      return;
+    }
+    audioEngine.playSfx('click');
+    if (!chId || chId === '__inherit__') {
+      if (typeof resetTemplateSettings === 'function') {
+        resetTemplateSettings(tplId, ['channel']);
+      }
+      setAutomationConfig(prev => ({
+        ...prev,
+        selectedChannelId: selectedChannel?.channelId || ''
+      }));
+      return;
+    }
+    const ch = channelsById.get(chId) || channels.find(c => c.channelId === chId) || null;
+    setAutomationConfig(prev => ({ ...prev, selectedChannelId: chId }));
+    if (typeof updateTemplateSettings === 'function') {
+      updateTemplateSettings(tplId, {
+        selectedChannelId: chId,
+        channelTitle: ch?.channelTitle || ch?.title || ''
+      });
+    }
+  };
+
+  const automationTplChan = getEffectiveChannelForTemplate(automationConfig.templateId || 'world-mysteries');
+  const automationTargetChannel = (automationConfig.selectedChannelId && channelsById.get(automationConfig.selectedChannelId))
+    || automationTplChan.channel
     || selectedChannel
     || channels.find(c => c.isDefault)
     || channels[0]
@@ -1322,7 +1678,7 @@ export default function TemplatesPage({
 
   // Fetch eligible series for Time Travel Influencer Part 2 continuation from Section C
   useEffect(() => {
-    const chId = selectedChannel?.channelId || selectedChannelId;
+    const chId = timeTravelTargetChannel?.channelId || selectedChannel?.channelId || selectedChannelId;
     if (!chId || !user) {
       setEligibleSeries([]);
       return;
@@ -1365,16 +1721,16 @@ export default function TemplatesPage({
     };
     fetchSeries();
     return () => { isCancelled = true; };
-  }, [selectedChannel?.channelId, selectedChannelId, user]);
+  }, [timeTravelTargetChannel?.channelId, selectedChannel?.channelId, selectedChannelId, user]);
 
-  // Synchronize characterMode default when selected channel has/lacks a permanent face
+  // Synchronize characterMode default when Time Travel target channel has/lacks a permanent face
   useEffect(() => {
-    if (selectedChannel?.characterImageUrl) {
+    if (timeTravelTargetChannel?.characterImageUrl) {
       setCharacterMode(prev => (prev === 'upload' ? 'upload' : 'channel'));
     } else {
       setCharacterMode(prev => (prev === 'channel' ? 'random' : prev));
     }
-  }, [selectedChannel?.channelId, selectedChannel?.characterImageUrl]);
+  }, [timeTravelTargetChannel?.channelId, timeTravelTargetChannel?.characterImageUrl]);
 
   // Fetch Ghar Ki Kahani (GKK-001) cast photos from show_cast collection
   useEffect(() => {
@@ -1552,14 +1908,13 @@ export default function TemplatesPage({
               detailedError: data.detailedError || null,
               failedNode: data.failedNode || null,
               canRetryAt,
-              retryCooldownSeconds: isNoUnused ? 0 : (data.retryCooldownSeconds || 300),
               topic: (customTopics[generatingTemplateId] || '').trim()
             });
 
             // Immediately re-fetch user quota & live credit balance so refunded credit reflects in Navbar
             fetchAutomationConfig();
             fetchQuotaStatus();
-            verifySession().then(u => u && updateStoredUserBilling(u)).catch(() => {});
+            verifySession().then(u => u && updateStoredUserBilling(u)).catch(() => { });
             return;
           }
           if (data.status === 'COMPLETED' || data.videoUrl || data.story?.videoUrl) {
@@ -1589,7 +1944,7 @@ export default function TemplatesPage({
                     youtubeUrl: ytUrl,
                     videoId: data.videoId || data.story?.videoId || t.videoId || null,
                     bytesUploaded: data.bytesUploaded ?? t.bytesUploaded ?? null,
-                    channelTitle: data.channelTitle || selectedChannel?.channelTitle || selectedChannel?.title || t.channelTitle || null,
+                    channelTitle: data.channelTitle || t.channelTitle || selectedChannel?.channelTitle || selectedChannel?.title || null,
                     privacyStatus: data.privacyStatus || t.privacyStatus || null,
                     templateId: generatingTemplateId,
                     templateName: currentTpl?.title || null,
@@ -1655,9 +2010,11 @@ export default function TemplatesPage({
       return;
     }
 
-    if (isChannelTokenExpired) {
+    const launchChanInfo = getEffectiveChannelForTemplate(templateId);
+    const launchChannel = launchChanInfo.channel;
+    if (launchChanInfo.isTokenExpired) {
       audioEngine.playSfx('warning');
-      setErrorMsg(`⚠️ YouTube Authorization Expired: The connection for "${selectedChannel?.title || selectedChannel?.channelTitle || 'your channel'}" has expired. Please click Reconnect before launching.`);
+      setErrorMsg(`⚠️ YouTube Authorization Expired: The connection for "${launchChannel?.title || launchChannel?.channelTitle || 'your channel'}" has expired. Please click Reconnect before launching.`);
       return;
     }
 
@@ -1705,7 +2062,6 @@ export default function TemplatesPage({
     setIsCancelling(false);
     setCancelNotice(null);
     setFailedExecutionInfo(null);
-    setRetryCooldownSeconds(0);
     setErrorMsg(null);
     setSuccessInfo(null);
 
@@ -1722,7 +2078,7 @@ export default function TemplatesPage({
         ? ''
         : (effectiveVoiceMeta.activeVoiceObj?.elevenLabsId || effectiveSettings.elevenLabsVoiceId || (chosenVoiceId === 'adam' ? 'pNInz6obpgDQGcFmaJgB' : chosenVoiceId));
       const clampedSpeed = Math.max(SPEED_MIN, Math.min(SPEED_MAX, Number(effectiveSettings.voiceSpeed ?? SPEED_DEF)));
-      flushSettingsSync().catch(() => {});
+      flushSettingsSync().catch(() => { });
 
       try {
         const provisional = {
@@ -1730,8 +2086,8 @@ export default function TemplatesPage({
           threadId: newThreadId,
           sessionId,
           templateId,
-          channelId: selectedChannel?.channelId || selectedChannelId || null,
-          channelTitle: selectedChannel?.channelTitle || selectedChannel?.title || null,
+          channelId: launchChanInfo.channelId || selectedChannelId || null,
+          channelTitle: launchChanInfo.channelTitle || launchChannel?.channelTitle || launchChannel?.title || null,
           finalSettings: {
             voiceId: chosenVoiceId,
             elevenLabsVoiceId,
@@ -1764,7 +2120,7 @@ export default function TemplatesPage({
       const chosenMusicUrl = isNoMusic ? '' : (effectiveSettings.musicTrackUrl || chosenMusic?.audioUrl || '');
       const chosenMusicVol = isNoMusic ? 0 : (effectiveSettings.musicVolume ?? 0.08);
       const isTargetNativeVoice = targetTpl.id === 'time-travel-influencer' || !!targetTpl.isNativeVoice;
-      const targetChannelToUse = selectedChannel?.channelId || selectedChannelId || undefined;
+      const targetChannelToUse = launchChanInfo.channelId || selectedChannelId || undefined;
 
       // Section B: Compute exact payload fields for Time Travel Influencer
       const effectiveStoryMode = (storyMode === 'custom' && targetTopic) ? 'custom' : 'library';
@@ -1773,15 +2129,15 @@ export default function TemplatesPage({
       const effectiveCharacterMode = characterMode; // 'channel' | 'upload' | 'random'
       let resolvedCharUrl = '';
       if (effectiveCharacterMode === 'channel') {
-        resolvedCharUrl = selectedChannel?.characterImageUrl || '';
+        resolvedCharUrl = launchChannel?.characterImageUrl || '';
       } else if (effectiveCharacterMode === 'upload') {
         resolvedCharUrl = characterImageUrl.trim();
       } else {
         resolvedCharUrl = '';
       }
       const effectiveSaveChannelFace = Boolean(effectiveCharacterMode === 'upload' && saveChannelFaceCheckbox && resolvedCharUrl);
-      const chName = selectedChannel?.characterName || '';
-      const chGender = selectedChannel?.characterGender || '';
+      const chName = launchChannel?.characterName || '';
+      const chGender = launchChannel?.characterGender || '';
 
       let launchRequestBody;
       if (templateId === 'islamic-stories-60s') {
@@ -1866,8 +2222,8 @@ export default function TemplatesPage({
           prompt: templateId === 'family-micro-drama'
             ? (episodeMode === 'custom' ? customEpisodeIdea.trim() : '')
             : templateId === 'islamic-stories-hindi'
-            ? (islamicStoryMode === 'custom' ? islamicCustomTopic.trim() : (islamicStoryMode === 'season' ? ("Season: " + islamicSeasonTag) : (islamicStoryMode === 'series' ? ("Series: " + islamicSeriesId) : 'Random Islamic Story')))
-            : (isTargetNativeVoice ? (effectiveStoryMode === 'custom' ? targetTopic : '') : targetTopic),
+              ? (islamicStoryMode === 'custom' ? islamicCustomTopic.trim() : (islamicStoryMode === 'season' ? ("Season: " + islamicSeasonTag) : (islamicStoryMode === 'series' ? ("Series: " + islamicSeriesId) : 'Random Islamic Story')))
+              : (isTargetNativeVoice ? (effectiveStoryMode === 'custom' ? targetTopic : '') : targetTopic),
           voiceId: isTargetNativeVoice ? '' : chosenVoiceId,
           elevenLabsVoiceId: isTargetNativeVoice ? '' : elevenLabsVoiceId,
           voiceName: isTargetNativeVoice ? '' : effectiveVoiceMeta.activeVoiceDisplayName,
@@ -1943,7 +2299,6 @@ export default function TemplatesPage({
               : 'No unused stories left for this selection.',
             detailedError: errText,
             canRetryAt: null,
-            retryCooldownSeconds: 0,
             topic: effectiveRunTopic
           });
           setIsGenerating(false);
@@ -2054,7 +2409,7 @@ export default function TemplatesPage({
       logLines: [
         `Template → ${generatingTpl.title}`,
         `Session ID: ${generatingThreadId || 'studio-slot'}`,
-        'Target Channel: ' + (selectedChannel?.channelTitle || selectedChannel?.title || 'Connected Channel')
+        'Target Channel: ' + (generatingTplChannel?.channelTitle || generatingTplChannel?.title || generatingTplChannelInfo?.channelTitle || 'Connected Channel')
       ]
     },
     {
@@ -2126,24 +2481,49 @@ export default function TemplatesPage({
     }
   ];
 
-  // Filtering
-  const filteredActive = ACTIVE_TEMPLATES.filter(tpl => {
-    const matchCat = activeCategory === 'all' || tpl.category === activeCategory;
-    const matchSearch = !searchQuery.trim() ||
-      tpl.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      tpl.desc.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      tpl.label.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchCat && matchSearch;
-  });
+  // Memoized filtering & lookup structures so typing/ticks never rebuild card arrays needlessly
+  const activeSubPresetsList = React.useMemo(
+    () => (allSubtitlePresets && allSubtitlePresets.length > 0 ? allSubtitlePresets : SUBTITLE_STYLES),
+    [allSubtitlePresets]
+  );
+  const activeMusicCatalogList = React.useMemo(
+    () => (allMusicTracks && allMusicTracks.length > 0 ? allMusicTracks : MUSIC_TRACKS),
+    [allMusicTracks]
+  );
+  const subPresetsById = React.useMemo(() => {
+    const m = new Map();
+    for (const p of activeSubPresetsList) if (p?.id) m.set(p.id, p);
+    return m;
+  }, [activeSubPresetsList]);
+  const musicTracksById = React.useMemo(() => {
+    const m = new Map();
+    for (const t of activeMusicCatalogList) if (t?.id) m.set(t.id, t);
+    return m;
+  }, [activeMusicCatalogList]);
 
-  const filteredUpcoming = UPCOMING_TEMPLATES.filter(tpl => {
-    const matchCat = activeCategory === 'all' || tpl.category === activeCategory;
-    const matchSearch = !searchQuery.trim() ||
-      tpl.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      tpl.desc.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      tpl.label.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchCat && matchSearch;
-  });
+  const gkkCastStats = React.useMemo(() => {
+    const missingCast = GHAR_KI_KAHANI_CHARACTERS.filter(c => c.required && !castPhotos[c.id]);
+    const savedRequiredCount = GHAR_KI_KAHANI_CHARACTERS.filter(c => c.required && Boolean(castPhotos[c.id])).length;
+    return { missingCast, hasRequiredGkkCast: missingCast.length === 0, savedRequiredCount };
+  }, [castPhotos]);
+
+  const filteredActive = React.useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return ACTIVE_TEMPLATES.filter(tpl => {
+      if (activeCategory !== 'all' && tpl.category !== activeCategory) return false;
+      if (!q) return true;
+      return tpl.title.toLowerCase().includes(q) || tpl.desc.toLowerCase().includes(q) || tpl.label.toLowerCase().includes(q);
+    });
+  }, [activeCategory, searchQuery]);
+
+  const filteredUpcoming = React.useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return UPCOMING_TEMPLATES.filter(tpl => {
+      if (activeCategory !== 'all' && tpl.category !== activeCategory) return false;
+      if (!q) return true;
+      return tpl.title.toLowerCase().includes(q) || tpl.desc.toLowerCase().includes(q) || tpl.label.toLowerCase().includes(q);
+    });
+  }, [activeCategory, searchQuery]);
 
   return (
     <AppShell user={user} currentRoutePath={currentRoutePath} onNavigate={onNavigate} collapsed={collapsed} onToggleCollapse={onToggleCollapse}>
@@ -2255,13 +2635,12 @@ export default function TemplatesPage({
                           : quotaStatus.isLimitReached
                             ? 'rgba(245, 158, 11, 0.12)'
                             : 'rgba(16, 185, 129, 0.12)',
-                        border: `1px solid ${
-                          quotaStatus.maintenanceMode
+                        border: `1px solid ${quotaStatus.maintenanceMode
                             ? 'rgba(239, 68, 68, 0.35)'
                             : quotaStatus.isLimitReached
                               ? 'rgba(245, 158, 11, 0.35)'
                               : 'rgba(16, 185, 129, 0.35)'
-                        }`,
+                          }`,
                         color: quotaStatus.maintenanceMode
                           ? '#ef4444'
                           : quotaStatus.isLimitReached
@@ -2280,7 +2659,7 @@ export default function TemplatesPage({
                         <>
                           <Lock size={12} />
                           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                            {countdownText ? countdownText.split(' ')[0] : 'Locked'}
+                            <DailyCooldownTicker nextResetTime={quotaStatus.nextResetTime} onExpired={fetchQuotaStatus} compactFirstToken fallback="Locked" />
                           </span>
                         </>
                       ) : (
@@ -2435,13 +2814,12 @@ export default function TemplatesPage({
                           : quotaStatus.isLimitReached
                             ? 'rgba(245, 158, 11, 0.12)'
                             : 'rgba(16, 185, 129, 0.12)',
-                        border: `1px solid ${
-                          quotaStatus.maintenanceMode
+                        border: `1px solid ${quotaStatus.maintenanceMode
                             ? 'rgba(239, 68, 68, 0.35)'
                             : quotaStatus.isLimitReached
                               ? 'rgba(245, 158, 11, 0.35)'
                               : 'rgba(16, 185, 129, 0.35)'
-                        }`,
+                          }`,
                         color: quotaStatus.maintenanceMode
                           ? '#ef4444'
                           : quotaStatus.isLimitReached
@@ -2459,7 +2837,9 @@ export default function TemplatesPage({
                       ) : quotaStatus.isLimitReached ? (
                         <>
                           <Lock size={13} />
-                          <span>Daily Limit Reached (0/{quotaStatus.dailyLimit}) {countdownText ? `· Resets in ${countdownText}` : ''}</span>
+                          <span>
+                            Daily Limit Reached (0/{quotaStatus.dailyLimit}) <DailyCooldownTicker nextResetTime={quotaStatus.nextResetTime} onExpired={fetchQuotaStatus} prefix="· Resets in " fallback="24h" />
+                          </span>
                         </>
                       ) : (
                         <>
@@ -2582,7 +2962,7 @@ export default function TemplatesPage({
                 <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
                   <Clock size={16} style={{ flexShrink: 0, marginTop: '2px' }} />
                   <span>
-                    <strong>24-Hour Cooldown Active:</strong> Limit of {quotaStatus.dailyLimit} video{quotaStatus.dailyLimit > 1 ? 's' : ''} reached today. Next unlocks in <strong>{countdownText || '24 hours'}</strong>.
+                    <strong>24-Hour Cooldown Active:</strong> Limit of {quotaStatus.dailyLimit} video{quotaStatus.dailyLimit > 1 ? 's' : ''} reached today. Next unlocks in <strong><DailyCooldownTicker nextResetTime={quotaStatus.nextResetTime} onExpired={fetchQuotaStatus} fallback="24 hours" /></strong>.
                   </span>
                 </div>
                 <button
@@ -2853,7 +3233,7 @@ export default function TemplatesPage({
                 meta={{
                   voiceName: generatingVoiceMeta.activeVoiceDisplayName,
                   voiceSpeed: Number(generatingTplEff.voiceSpeed ?? SPEED_DEF).toFixed(2),
-                  channelTitle: selectedChannel?.channelTitle || selectedChannel?.title || null,
+                  channelTitle: generatingTplChannel?.channelTitle || generatingTplChannel?.title || generatingTplChannelInfo?.channelTitle || null,
                   formatLabel: tplDurationLabel,
                   storyMode: generatingTpl.label
                 }}
@@ -2893,11 +3273,10 @@ export default function TemplatesPage({
           {!isGenerating && failedExecutionInfo && (
             <div style={{
               marginBottom: '36px',
-              background: 'linear-gradient(135deg, rgba(239, 68, 68, 0.08) 0%, rgba(245, 158, 11, 0.06) 100%)',
+              background: 'linear-gradient(135deg, rgba(239, 68, 68, 0.09) 0%, rgba(245, 158, 11, 0.07) 100%)',
               border: '1.5px solid rgba(239, 68, 68, 0.3)',
               borderRadius: '20px',
               padding: '24px 28px',
-              backdropFilter: 'blur(16px)',
               boxShadow: '0 12px 36px rgba(239, 68, 68, 0.12)',
               position: 'relative',
               overflow: 'hidden'
@@ -2993,44 +3372,14 @@ export default function TemplatesPage({
 
                 {/* Action / Countdown Controls */}
                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '8px', minWidth: '180px' }}>
-                  {retryCooldownSeconds > 0 ? (
-                    <button
-                      type="button"
-                      disabled
-                      style={{
-                        padding: '10px 18px', borderRadius: '12px',
-                        background: 'rgba(255, 255, 255, 0.05)',
-                        border: '1px solid rgba(255, 255, 255, 0.1)',
-                        color: 'var(--text-muted)', fontSize: '13px', fontWeight: 700,
-                        cursor: 'not-allowed', display: 'flex', alignItems: 'center', gap: '8px'
-                      }}
-                    >
-                      <Clock size={15} />
-                      <span>Retry in {Math.floor(retryCooldownSeconds / 60)}:{String(retryCooldownSeconds % 60).padStart(2, '0')}</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        audioEngine.playSfx('shimmer');
-                        const tplId = failedExecutionInfo.templateId;
-                        handleLaunchTemplate(tplId, { isRetry: true });
-                      }}
-                      style={{
-                        padding: '10px 20px', borderRadius: '12px',
-                        background: 'linear-gradient(135deg, #ff4f00 0%, #ff8700 100%)',
-                        border: 'none', color: '#ffffff', fontSize: '13px', fontWeight: 800,
-                        cursor: 'pointer', boxShadow: '0 4px 18px rgba(255, 79, 0, 0.4)',
-                        display: 'flex', alignItems: 'center', gap: '8px',
-                        transition: 'transform 0.15s ease'
-                      }}
-                      onMouseEnter={e => e.currentTarget.style.transform = 'scale(1.03)'}
-                      onMouseLeave={e => e.currentTarget.style.transform = 'scale(1.0)'}
-                    >
-                      <RefreshCw size={15} />
-                      <span>Retry Video Generation</span>
-                    </button>
-                  )}
+                  <RetryCooldownButton
+                    canRetryAt={failedExecutionInfo.canRetryAt}
+                    onRetry={() => {
+                      audioEngine.playSfx('shimmer');
+                      const tplId = failedExecutionInfo.templateId;
+                      handleLaunchTemplate(tplId, { isRetry: true });
+                    }}
+                  />
                   <button
                     type="button"
                     onClick={() => setFailedExecutionInfo(null)}
@@ -3084,7 +3433,7 @@ export default function TemplatesPage({
                 gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fill, minmax(340px, 1fr))',
                 gap: isMobile ? '16px' : '22px'
               }}>
-                {filteredActive.map(tpl => {
+                {filteredActive.map((tpl, tplIdx) => {
                   const isCurrentGenerating = isGenerating && generatingTemplateId === tpl.id;
                   const isCustomizing = customizingId === tpl.id;
                   const currentTopic = customTopics[tpl.id] || '';
@@ -3094,24 +3443,24 @@ export default function TemplatesPage({
                   const isIslamicStories60s = tpl.id === 'islamic-stories-60s';
                   const isWhatActuallyHappens = tpl.id === 'what-actually-happens' || !!tpl.isWhatActuallyHappens;
                   const isNativeAudio = isTimeTravel || isFamilyDrama || !!tpl.isNativeVoice;
-                  const missingCast = GHAR_KI_KAHANI_CHARACTERS.filter(c => c.required && !castPhotos[c.id]);
-                  const hasRequiredGkkCast = missingCast.length === 0;
-                  const savedRequiredCount = GHAR_KI_KAHANI_CHARACTERS.filter(c => c.required && Boolean(castPhotos[c.id])).length;
+                  const { missingCast, hasRequiredGkkCast, savedRequiredCount } = gkkCastStats;
                   const isGkkBlocked = isFamilyDrama && !hasRequiredGkkCast;
-                  const tplSettings = resolveEffectiveTemplateSettings(videoSettings, tpl.id);
+                  const tplSettings = getTplEffective(tpl.id);
+                  const tplChanInfo = getEffectiveChannelForTemplate(tpl.id);
+                  const tplFooterCh = tplChanInfo.channel;
                   const tplVoiceMeta = resolveVoiceMeta(tplSettings);
                   const tplVoiceSpeed = Math.max(SPEED_MIN, Math.min(SPEED_MAX, Number(tplSettings.voiceSpeed ?? SPEED_DEF)));
-                  const tplSubPresetsList = (allSubtitlePresets && allSubtitlePresets.length > 0) ? allSubtitlePresets : SUBTITLE_STYLES;
-                  const tplMusicCatalog = (allMusicTracks && allMusicTracks.length > 0) ? allMusicTracks : MUSIC_TRACKS;
+                  const tplSubPresetsList = activeSubPresetsList;
+                  const tplMusicCatalog = activeMusicCatalogList;
                   const tplSubPresetId = tplSettings.subtitleSettings?.presetId || 'mrbeast-viral';
-                  const tplSubPresetObj = tplSubPresetsList.find(p => p.id === tplSubPresetId) || tplSubPresetsList[0];
+                  const tplSubPresetObj = subPresetsById.get(tplSubPresetId) || tplSubPresetsList[0];
                   const tplMusicId = tplSettings.uploadMode === 'remix_ready' ? 'none' : (tplSettings.musicId || 'none');
-                  const tplMusicObj = getMusicTrackById(tplMusicId, tplMusicCatalog) || tplMusicCatalog.find(m => m.id === tplMusicId);
+                  const tplMusicObj = musicTracksById.get(tplMusicId) || getMusicTrackById(tplMusicId, tplMusicCatalog);
 
                   return (
                     <div
                       key={tpl.id}
-                      className="saas-card"
+                      className="saas-card tpl-card"
                       style={{
                         borderRadius: '18px',
                         border: isCurrentGenerating ? `1.5px solid ${tpl.color}` : '1px solid var(--border-subtle)',
@@ -3119,13 +3468,13 @@ export default function TemplatesPage({
                         overflow: 'hidden',
                         display: 'flex',
                         flexDirection: 'column',
-                        transition: 'transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease',
                         boxShadow: isCurrentGenerating ? `0 8px 30px ${tpl.color}25` : 'none',
                         position: 'relative'
                       }}
                     >
                       {/* ── Card Cover Header ── */}
                       <div
+                        className="tpl-cover-wrap"
                         style={{
                           position: 'relative', width: '100%', height: '185px',
                           overflow: 'hidden', background: '#0a0d14', cursor: 'pointer'
@@ -3138,12 +3487,9 @@ export default function TemplatesPage({
                         <img
                           src={tpl.demoImage}
                           alt={tpl.title}
-                          style={{
-                            width: '100%', height: '100%', objectFit: 'cover',
-                            transition: 'transform 0.4s ease', display: 'block'
-                          }}
-                          onMouseEnter={e => e.currentTarget.style.transform = 'scale(1.04)'}
-                          onMouseLeave={e => e.currentTarget.style.transform = 'scale(1.0)'}
+                          loading={tplIdx < 2 ? 'eager' : 'lazy'}
+                          decoding="async"
+                          className="tpl-cover-img"
                         />
                         <div style={{
                           position: 'absolute', inset: 0,
@@ -3157,42 +3503,37 @@ export default function TemplatesPage({
                           display: 'flex', alignItems: 'center', justifyContent: 'space-between',
                           pointerEvents: 'none'
                         }}>
-                          <span style={{
-                            display: 'inline-flex', alignItems: 'center', gap: '5px',
-                            background: 'rgba(0,0,0,0.72)', backdropFilter: 'blur(8px)',
-                            border: '1px solid rgba(255,255,255,0.15)', color: '#ffffff',
-                            padding: '3px 9px', borderRadius: '99px', fontSize: '11px', fontWeight: 700
-                          }}>
+                          <span
+                            className="tpl-cover-badge"
+                            style={{
+                              display: 'inline-flex', alignItems: 'center', gap: '5px',
+                              color: '#ffffff',
+                              padding: '3px 9px', borderRadius: '99px', fontSize: '11px', fontWeight: 700
+                            }}>
                             <span>{tpl.emoji}</span>
                             <span>{tpl.label}</span>
                           </span>
 
-                          <span style={{
-                            background: 'rgba(0,0,0,0.72)', backdropFilter: 'blur(8px)',
-                            border: '1px solid rgba(255,255,255,0.15)', color: '#ffffff',
-                            padding: '3px 9px', borderRadius: '99px', fontSize: '11px', fontWeight: 600
-                          }}>
+                          <span
+                            className="tpl-cover-badge"
+                            style={{
+                              color: '#ffffff',
+                              padding: '3px 9px', borderRadius: '99px', fontSize: '11px', fontWeight: 600
+                            }}>
                             {tpl.tagline}
                           </span>
                         </div>
 
                         {/* Centered Play overlay */}
                         <div
+                          className="tpl-play-overlay"
                           style={{
                             position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)',
                             width: '42px', height: '42px', borderRadius: '50%',
-                            background: 'rgba(0,0,0,0.65)', backdropFilter: 'blur(8px)',
-                            border: '1.5px solid rgba(255,255,255,0.25)',
+                            background: 'rgba(10,13,20,0.78)',
+                            border: '1.5px solid rgba(255,255,255,0.28)',
                             display: 'flex', alignItems: 'center', justifyContent: 'center',
-                            transition: 'all 0.2s ease', color: '#ffffff'
-                          }}
-                          onMouseEnter={e => {
-                            e.currentTarget.style.transform = 'translate(-50%, -50%) scale(1.1)';
-                            e.currentTarget.style.background = tpl.color;
-                          }}
-                          onMouseLeave={e => {
-                            e.currentTarget.style.transform = 'translate(-50%, -50%) scale(1.0)';
-                            e.currentTarget.style.background = 'rgba(0,0,0,0.65)';
+                            color: '#ffffff'
                           }}
                         >
                           <Play size={16} fill="#ffffff" style={{ marginLeft: '2px' }} />
@@ -3330,14 +3671,14 @@ export default function TemplatesPage({
                                 {isCustomizing
                                   ? 'Hide Customization'
                                   : isFamilyDrama
-                                  ? 'Customize Cast Photos & Episode'
-                                  : isTimeTravel
-                                  ? 'Customize Topic, Gender & Photo (Optional)'
-                                  : (isIslamicStories || isIslamicStories60s)
-                                  ? 'Customize Story Mode, Voice & Photo (Optional)'
-                                  : isWhatActuallyHappens
-                                  ? 'Customize Mode (Random / Custom) & Topic'
-                                  : 'Customize Topic, Voice & Speed'}
+                                    ? 'Customize Cast Photos & Episode'
+                                    : isTimeTravel
+                                      ? 'Customize Topic, Gender & Photo (Optional)'
+                                      : (isIslamicStories || isIslamicStories60s)
+                                        ? 'Customize Story Mode, Voice & Photo (Optional)'
+                                        : isWhatActuallyHappens
+                                          ? 'Customize Mode (Random / Custom) & Topic'
+                                          : 'Customize Topic, Voice & Speed'}
                               </span>
                             </span>
                             {isCustomizing ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
@@ -3363,10 +3704,12 @@ export default function TemplatesPage({
                                       <span>🎯</span>
                                       <span>
                                         Custom for this template ({[
+                                          tplSettings.overrideGroups?.channel && 'Channel',
                                           tplSettings.overrideGroups?.voice && 'Voice',
                                           tplSettings.overrideGroups?.speed && 'Speed',
                                           tplSettings.overrideGroups?.subtitles && 'Subtitles',
-                                          tplSettings.overrideGroups?.music && 'Music'
+                                          tplSettings.overrideGroups?.music && 'Music',
+                                          tplSettings.overrideGroups?.publish && 'Publish'
                                         ].filter(Boolean).join(', ') || 'Studio'})
                                       </span>
                                     </>
@@ -3425,6 +3768,65 @@ export default function TemplatesPage({
                                   </div>
                                 )}
                               </div>
+                              {/* Template-Only Destination YouTube Channel (Scoped to THIS Template Only) */}
+                              <div>
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px', gap: '6px' }}>
+                                  <label style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px', textTransform: 'uppercase' }}>
+                                    <span>📺</span> Upload Channel {tplChanInfo.isCustomChannel ? '· ★ Custom' : '· Header Default'}
+                                  </label>
+                                  {tplChanInfo.isCustomChannel && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleTemplateChannelChange(tpl.id, '__inherit__')}
+                                      style={{
+                                        background: 'none', border: 'none', padding: 0, cursor: 'pointer',
+                                        color: 'var(--accent-primary, #ff4f00)', fontSize: '10px', fontWeight: 700
+                                      }}
+                                    >
+                                      Use Header Default
+                                    </button>
+                                  )}
+                                </div>
+                                <div style={{ position: 'relative' }}>
+                                  <select
+                                    value={tplChanInfo.isCustomChannel ? tplChanInfo.channelId : '__inherit__'}
+                                    aria-label={`Upload YouTube channel for ${tpl.title}`}
+                                    onChange={(e) => handleTemplateChannelChange(tpl.id, e.target.value)}
+                                    style={{
+                                      width: '100%', padding: '7px 28px 7px 10px', borderRadius: '7px',
+                                      border: `1px solid ${tplChanInfo.isCustomChannel ? 'rgba(16, 185, 129, 0.45)' : 'var(--border-subtle)'}`,
+                                      background: 'var(--bg-card)',
+                                      color: 'var(--text-primary)', fontSize: '11.5px', fontWeight: 600,
+                                      outline: 'none', cursor: 'pointer', appearance: 'none'
+                                    }}
+                                  >
+                                    <option value="__inherit__">
+                                      🌐 Inherit Global Header Channel ({selectedChannel?.channelTitle || selectedChannel?.title || 'Auto / Default'})
+                                    </option>
+                                    {tplChanInfo.isMissingCustomChannel && tplChanInfo.channelId && (
+                                      <option value={tplChanInfo.channelId}>
+                                        ⚠️ Saved Channel ({tplChanInfo.channelTitle || tplChanInfo.channelId})
+                                      </option>
+                                    )}
+                                    {channels.length > 0 && (
+                                      <optgroup label={`📺 Dedicated Channel for ${tpl.label} Only`}>
+                                        {channels.map((ch) => {
+                                          const chTitle = ch.channelTitle || ch.title || 'YouTube Channel';
+                                          const chExpired = ch.needsReconnect || ch.isTokenExpired || ch.tokens?.needsReconnect;
+                                          return (
+                                            <option key={ch.channelId} value={ch.channelId}>
+                                              📺 {chTitle}{ch.isDefault ? ' (Default)' : ''}{chExpired ? ' ⚠️ Reconnect' : ''}
+                                            </option>
+                                          );
+                                        })}
+                                      </optgroup>
+                                    )}
+                                    <option value="__connect__">➕ Connect New YouTube Channel...</option>
+                                  </select>
+                                  <ChevronDown size={13} style={{ position: 'absolute', right: '8px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none', color: 'var(--text-muted)' }} />
+                                </div>
+                              </div>
+
                               {/* Custom Topic Input (For standard narration templates only) */}
                               {!isNativeAudio && !isIslamicStories && !isIslamicStories60s && !isWhatActuallyHappens && (
                                 <div>
@@ -3833,7 +4235,7 @@ export default function TemplatesPage({
                                   </div>
                                 </div>
                               )}
-                              
+
                               {isTimeTravel && (
                                 <>
                                   {/* 1. STORY MODE */}
@@ -4048,20 +4450,20 @@ export default function TemplatesPage({
                                       {/* Option 1: Use channel face */}
                                       <button
                                         type="button"
-                                        disabled={!selectedChannel?.characterImageUrl}
+                                        disabled={!timeTravelTargetChannel?.characterImageUrl}
                                         onClick={() => {
-                                          if (selectedChannel?.characterImageUrl) {
+                                          if (timeTravelTargetChannel?.characterImageUrl) {
                                             audioEngine.playSfx('click');
                                             setCharacterMode('channel');
                                           }
                                         }}
                                         style={{
                                           padding: '7px 8px', borderRadius: '8px',
-                                          cursor: !selectedChannel?.characterImageUrl ? 'not-allowed' : 'pointer',
+                                          cursor: !timeTravelTargetChannel?.characterImageUrl ? 'not-allowed' : 'pointer',
                                           background: characterMode === 'channel' ? 'rgba(16, 185, 129, 0.15)' : 'var(--bg-card)',
                                           border: characterMode === 'channel' ? '1.5px solid #10b981' : '1px solid var(--border-subtle)',
-                                          color: characterMode === 'channel' ? '#10b981' : (!selectedChannel?.characterImageUrl ? 'var(--text-muted)' : 'var(--text-secondary)'),
-                                          opacity: !selectedChannel?.characterImageUrl ? 0.5 : 1,
+                                          color: characterMode === 'channel' ? '#10b981' : (!timeTravelTargetChannel?.characterImageUrl ? 'var(--text-muted)' : 'var(--text-secondary)'),
+                                          opacity: !timeTravelTargetChannel?.characterImageUrl ? 0.5 : 1,
                                           fontSize: '11px', fontWeight: characterMode === 'channel' ? 700 : 500,
                                           display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '2px',
                                           transition: 'all 0.15s ease'
@@ -4115,7 +4517,7 @@ export default function TemplatesPage({
                                     </div>
 
                                     {/* Details based on character mode */}
-                                    {characterMode === 'channel' && selectedChannel?.characterImageUrl && (
+                                    {characterMode === 'channel' && timeTravelTargetChannel?.characterImageUrl && (
                                       <div style={{
                                         marginTop: '8px', padding: '8px 10px', borderRadius: '8px',
                                         background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.25)',
@@ -4123,19 +4525,19 @@ export default function TemplatesPage({
                                       }}>
                                         <div style={{ width: '36px', height: '36px', borderRadius: '8px', overflow: 'hidden', border: '1px solid #10b981', flexShrink: 0 }}>
                                           <img
-                                            src={selectedChannel.characterImageUrl}
-                                            alt={selectedChannel.characterName || 'Channel Face'}
+                                            src={timeTravelTargetChannel.characterImageUrl}
+                                            alt={timeTravelTargetChannel.characterName || 'Channel Face'}
                                             onError={e => { e.currentTarget.style.display = 'none'; }}
                                             style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                                           />
                                         </div>
                                         <div style={{ flex: 1, minWidth: 0 }}>
                                           <div style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--text-primary)' }}>
-                                            {selectedChannel.characterName || 'Saved Channel Face'}
+                                            {timeTravelTargetChannel.characterName || 'Saved Channel Face'}
                                           </div>
                                           <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
-                                            Permanent actor for {selectedChannel.channelTitle || selectedChannel.title}
-                                            {selectedChannel.characterGender ? ` · ${selectedChannel.characterGender}` : ''}
+                                            Permanent actor for {timeTravelTargetChannel.channelTitle || timeTravelTargetChannel.title}
+                                            {timeTravelTargetChannel.characterGender ? ` · ${timeTravelTargetChannel.characterGender}` : ''}
                                           </div>
                                         </div>
                                       </div>
@@ -4685,24 +5087,33 @@ export default function TemplatesPage({
                         gap: '10px'
                       }}>
                         {/* Auto-upload target indicator */}
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '11.5px' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-secondary)' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '11.5px', gap: '6px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-secondary)', minWidth: 0 }}>
                             <YouTubeIcon size={14} />
-                            {(selectedChannel?.channelTitle || selectedChannel?.title) ? (
-                              <span style={{ fontWeight: 600, color: 'var(--text-primary)', maxWidth: '170px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                {selectedChannel.channelTitle || selectedChannel.title}
+                            {(tplFooterCh?.channelTitle || tplFooterCh?.title || tplChanInfo.channelTitle) ? (
+                              <span style={{ fontWeight: 600, color: 'var(--text-primary)', maxWidth: '155px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                {tplFooterCh?.channelTitle || tplFooterCh?.title || tplChanInfo.channelTitle}
                               </span>
                             ) : (
                               <span>Direct to YouTube Shorts</span>
                             )}
+                            {tplChanInfo.isCustomChannel && (
+                              <span style={{
+                                fontSize: '9px', fontWeight: 700, color: '#10b981',
+                                background: 'rgba(16, 185, 129, 0.14)', border: '1px solid rgba(16, 185, 129, 0.35)',
+                                padding: '1px 5px', borderRadius: '4px', flexShrink: 0
+                              }}>
+                                ★ Template
+                              </span>
+                            )}
                           </div>
-                          {isChannelTokenExpired && (
+                          {tplChanInfo.isTokenExpired && (
                             <button
                               type="button"
                               onClick={() => { audioEngine.playSfx('shimmer'); openGoogleOAuthPopup('templates'); }}
                               style={{
                                 background: 'rgba(239, 68, 68, 0.15)', border: '1px solid rgba(239, 68, 68, 0.4)',
-                                color: '#ef4444', padding: '1px 6px', borderRadius: '4px', fontSize: '10px', fontWeight: 700, cursor: 'pointer'
+                                color: '#ef4444', padding: '1px 6px', borderRadius: '4px', fontSize: '10px', fontWeight: 700, cursor: 'pointer', flexShrink: 0
                               }}
                             >
                               ⚡ Reconnect
@@ -4816,7 +5227,7 @@ export default function TemplatesPage({
                                 }}
                               >
                                 <Lock size={14} />
-                                <span>Daily Limit Reached ({countdownText || 'Locked'})</span>
+                                <span>Daily Limit Reached (<DailyCooldownTicker nextResetTime={quotaStatus.nextResetTime} onExpired={fetchQuotaStatus} fallback="Locked" />)</span>
                               </button>
                             ) : isGkkBlocked ? (
                               <button
@@ -4878,6 +5289,7 @@ export default function TemplatesPage({
                                 onClick={() => {
                                   openAutomateModalForTemplate(tpl.id, {
                                     name: tpl.title,
+                                    ...(tplChanInfo.isCustomChannel && tplChanInfo.channelId ? { selectedChannelId: tplChanInfo.channelId } : {}),
                                     ...(tpl.id === 'islamic-stories-hindi' ? {
                                       islamicStoryMode: islamicStoryMode || 'random',
                                       islamicSeasonTag: islamicSeasonTag || 'ramadan',
@@ -4996,7 +5408,7 @@ export default function TemplatesPage({
         <div
           style={{
             position: 'fixed', inset: 0, zIndex: 1000,
-            background: 'rgba(0, 0, 0, 0.75)', backdropFilter: 'blur(8px)',
+            background: 'rgba(5, 8, 15, 0.84)',
             display: 'flex', alignItems: 'center', justifyContent: 'center',
             padding: '20px'
           }}
@@ -5189,7 +5601,7 @@ export default function TemplatesPage({
                       }}
                     >
                       <Lock size={14} />
-                      <span>Daily Limit Reached ({countdownText || 'Locked'})</span>
+                      <span>Daily Limit Reached (<DailyCooldownTicker nextResetTime={quotaStatus.nextResetTime} onExpired={fetchQuotaStatus} fallback="Locked" />)</span>
                     </button>
                   ) : (
                     <button
@@ -5221,7 +5633,7 @@ export default function TemplatesPage({
       {showLimitModal && (
         <div style={{
           position: 'fixed', inset: 0, zIndex: 9999,
-          background: 'rgba(0, 0, 0, 0.82)', backdropFilter: 'blur(10px)',
+          background: 'rgba(5, 8, 15, 0.86)',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
           padding: '20px'
         }}>
@@ -5292,7 +5704,7 @@ export default function TemplatesPage({
                 letterSpacing: '0.05em',
                 textShadow: quotaStatus.isLimitReached ? '0 0 16px rgba(245, 158, 11, 0.4)' : '0 0 16px rgba(16, 185, 129, 0.4)'
               }}>
-                {quotaStatus.isLimitReached ? (countdownText || '24h 00m 00s') : `${quotaStatus.remaining} / ${quotaStatus.dailyLimit} Available`}
+                {quotaStatus.isLimitReached ? <DailyCooldownTicker nextResetTime={quotaStatus.nextResetTime} onExpired={fetchQuotaStatus} fallback="24h 00m 00s" /> : `${quotaStatus.remaining} / ${quotaStatus.dailyLimit} Available`}
               </div>
               {quotaStatus.nextResetTime && (
                 <div style={{ fontSize: '11.5px', color: 'var(--text-secondary)', marginTop: '6px' }}>
@@ -5351,7 +5763,7 @@ export default function TemplatesPage({
       {showAutomateModal && (
         <div style={{
           position: 'fixed', inset: 0, zIndex: 99999,
-          background: 'rgba(0, 0, 0, 0.85)', backdropFilter: 'blur(12px)',
+          background: 'rgba(5, 8, 15, 0.88)',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
           padding: isMobile ? '12px' : '24px'
         }}>
@@ -5529,7 +5941,7 @@ export default function TemplatesPage({
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                   <span style={{ fontWeight: 700, fontFamily: 'monospace' }}>
-                    Reset in {countdownText || '24h'}
+                    <DailyCooldownTicker nextResetTime={quotaStatus.nextResetTime} onExpired={fetchQuotaStatus} prefix="Reset in " fallback="24h" />
                   </span>
                   <button
                     type="button"
@@ -5677,23 +6089,48 @@ export default function TemplatesPage({
               </div>
             </div>
 
-            {/* Destination YouTube Channel Selection */}
+            {/* Destination YouTube Channel Selection (Template-Scoped) */}
             <div>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px', gap: '8px', flexWrap: 'wrap' }}>
                 <label style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', display: 'flex', alignItems: 'center', gap: '5px' }}>
                   <YouTubeIcon size={14} /> Destination YouTube Channel
+                  <span style={{
+                    fontSize: '9.5px', fontWeight: 700, textTransform: 'none', letterSpacing: 0,
+                    padding: '1px 6px', borderRadius: '99px',
+                    background: automationTplChan.isCustomChannel ? 'rgba(16, 185, 129, 0.14)' : 'var(--bg-input)',
+                    color: automationTplChan.isCustomChannel ? '#10b981' : 'var(--text-muted)',
+                    border: automationTplChan.isCustomChannel ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid var(--border-subtle)'
+                  }}>
+                    {automationTplChan.isCustomChannel
+                      ? `★ ${selectedAutomationTpl?.shortTitle || selectedAutomationTpl?.title} Only`
+                      : '🌐 Global Header Default'}
+                  </span>
                 </label>
-                <button
-                  type="button"
-                  onClick={() => { audioEngine.playSfx('click'); openGoogleOAuthPopup('templates'); }}
-                  style={{
-                    background: 'none', border: 'none', color: 'var(--accent-primary, #ff4f00)',
-                    fontSize: '11px', fontWeight: 600, cursor: 'pointer', padding: 0,
-                    display: 'inline-flex', alignItems: 'center', gap: '4px'
-                  }}
-                >
-                  + Connect Channel
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  {automationTplChan.isCustomChannel && (
+                    <button
+                      type="button"
+                      onClick={() => handleAutomateChannelChange('__inherit__')}
+                      style={{
+                        background: 'none', border: 'none', color: 'var(--text-secondary)',
+                        fontSize: '11px', fontWeight: 600, cursor: 'pointer', padding: 0
+                      }}
+                    >
+                      Use Header Default
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => { audioEngine.playSfx('click'); openGoogleOAuthPopup('templates'); }}
+                    style={{
+                      background: 'none', border: 'none', color: 'var(--accent-primary, #ff4f00)',
+                      fontSize: '11px', fontWeight: 600, cursor: 'pointer', padding: 0,
+                      display: 'inline-flex', alignItems: 'center', gap: '4px'
+                    }}
+                  >
+                    + Connect Channel
+                  </button>
+                </div>
               </div>
 
               {channels.length === 0 ? (
@@ -5729,11 +6166,7 @@ export default function TemplatesPage({
                     return (
                       <div
                         key={ch.channelId}
-                        onClick={() => {
-                          setAutomationConfig(prev => ({ ...prev, selectedChannelId: ch.channelId }));
-                          setSelectedChannelId(ch.channelId);
-                          audioEngine.playSfx('click');
-                        }}
+                        onClick={() => handleAutomateChannelChange(ch.channelId)}
                         style={{
                           padding: '9px 12px', borderRadius: '10px', cursor: 'pointer',
                           background: isSelected ? 'rgba(255, 79, 0, 0.08)' : 'var(--bg-elevated)',
@@ -5845,12 +6278,12 @@ export default function TemplatesPage({
                       key={t.id}
                       type="button"
                       onClick={() => {
+                        audioEngine.playSfx('click');
                         setAutomationConfig(prev => {
                           if (prev.templateId === t.id) return prev;
-                          const isUnsaved = !prev.id || activeAutomationId === '__new__';
-                          if (!isUnsaved) return { ...prev, templateId: t.id };
-                          const nextEff = resolveEffectiveTemplateSettings(videoSettings, t.id);
+                          const nextEff = getTplEffective(t.id);
                           const nextV = resolveVoiceMeta(nextEff);
+                          const nextChan = getEffectiveChannelForTemplate(t.id);
                           const isNoM = nextEff.uploadMode === 'remix_ready' || nextEff.musicId === 'none';
                           return {
                             ...prev,
@@ -5865,7 +6298,8 @@ export default function TemplatesPage({
                             musicTrackUrl: isNoM ? '' : (nextEff.musicTrackUrl || ''),
                             musicVolume: isNoM ? 0 : (nextEff.musicVolume ?? 0.08),
                             uploadMode: nextEff.uploadMode || 'standard',
-                            privacyStatus: nextEff.privacyStatus || 'public'
+                            privacyStatus: nextEff.privacyStatus || 'public',
+                            selectedChannelId: nextChan.channelId || selectedChannel?.channelId || ''
                           };
                         });
                       }}
@@ -6817,150 +7251,333 @@ export default function TemplatesPage({
               </div>
             </div>
 
-            {/* Voice & Speed in 2 Columns */}
+            {/* Template-Scoped Studio Settings (Synced Two-Way with Card & Design Studio) */}
             {(() => {
+              const autoTplId = automationConfig.templateId || 'world-mysteries';
+              const autoTplSettings = getTplEffective(autoTplId);
+              const isAutoNativeAudio = selectedAutomationTpl?.id === 'time-travel-influencer'
+                || selectedAutomationTpl?.id === 'family-micro-drama'
+                || !!selectedAutomationTpl?.isNativeVoice;
               const autoVoiceMeta = resolveVoiceMeta(automationConfig);
+              const autoSubPresetId = automationConfig.subtitleSettings?.presetId || automationConfig.subtitleStyle || 'mrbeast-viral';
+              const autoSubObj = subPresetsById.get(autoSubPresetId) || activeSubPresetsList[0];
               const autoMusicId = automationConfig.uploadMode === 'remix_ready' ? 'none' : (automationConfig.musicId || 'none');
-              const autoMusicTrack = getMusicTrackById(autoMusicId, allMusicTracks);
-              const autoSubName = ((allSubtitlePresets && allSubtitlePresets.length > 0 ? allSubtitlePresets : SUBTITLE_STYLES).find(
-                p => p.id === (automationConfig.subtitleSettings?.presetId || automationConfig.subtitleStyle)
-              )?.name) || automationConfig.subtitleSettings?.presetId || 'Viral Pop';
+              const autoMusicTrack = musicTracksById.get(autoMusicId) || getMusicTrackById(autoMusicId, activeMusicCatalogList);
+              const autoOverrideLabels = [
+                autoTplSettings.overrideGroups?.channel && 'Channel',
+                autoTplSettings.overrideGroups?.voice && 'Voice',
+                autoTplSettings.overrideGroups?.speed && 'Speed',
+                autoTplSettings.overrideGroups?.subtitles && 'Subtitles',
+                autoTplSettings.overrideGroups?.music && 'Music',
+                autoTplSettings.overrideGroups?.publish && 'Publish'
+              ].filter(Boolean);
 
               return (
-                <>
+                <div style={{
+                  display: 'flex', flexDirection: 'column', gap: '12px',
+                  padding: '12px 14px', borderRadius: '12px',
+                  background: autoTplSettings.hasOverride ? 'rgba(99, 102, 241, 0.06)' : 'var(--bg-elevated)',
+                  border: autoTplSettings.hasOverride ? '1px solid rgba(99, 102, 241, 0.3)' : '1px solid var(--border-subtle)'
+                }}>
+                  {/* Per-Template Scope Status Bar */}
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+                    <span style={{ fontSize: '11px', fontWeight: 700, color: autoTplSettings.hasOverride ? '#818cf8' : 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '5px' }}>
+                      <span>{autoTplSettings.hasOverride ? '🎯' : '🌐'}</span>
+                      <span>
+                        {autoTplSettings.hasOverride
+                          ? `Custom for ${selectedAutomationTpl?.title || autoTplId} (${autoOverrideLabels.join(', ') || 'Studio'})`
+                          : `Using Global Studio · Edits sync to ${selectedAutomationTpl?.title || autoTplId} only`}
+                      </span>
+                    </span>
+                    {autoTplSettings.hasOverride && typeof resetTemplateSettings === 'function' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          audioEngine.playSfx('click');
+                          resetTemplateSettings(autoTplId);
+                          const gIsNoM = videoSettings?.uploadMode === 'remix_ready' || videoSettings?.musicId === 'none' || !videoSettings?.musicId;
+                          const gMusicId = gIsNoM ? 'none' : videoSettings.musicId;
+                          const gV = resolveVoiceMeta(videoSettings);
+                          const gIsAz = gV.activeVoiceObj?.provider === 'azure' || /^[a-z]{2,3}-[A-Z]{2,}-.*Neural$/i.test(gV.voiceId || '');
+                          setAutomationConfig(prev => ({
+                            ...prev,
+                            voiceId: gV.voiceId || 'adam',
+                            elevenLabsVoiceId: gIsAz ? '' : (gV.activeVoiceObj?.elevenLabsId || videoSettings?.elevenLabsVoiceId || gV.voiceId),
+                            voiceName: gV.activeVoiceDisplayName || '',
+                            voiceSpeed: videoSettings?.voiceSpeed ?? 1.20,
+                            subtitleSettings: videoSettings?.subtitleSettings || null,
+                            subtitleStyle: videoSettings?.subtitleSettings?.presetId || 'mrbeast-viral',
+                            musicId: gMusicId,
+                            musicTrackUrl: gIsNoM ? '' : (videoSettings?.musicTrackUrl || ''),
+                            musicVolume: gIsNoM ? 0 : (videoSettings?.musicVolume ?? 0.08),
+                            uploadMode: videoSettings?.uploadMode || (gIsNoM ? 'remix_ready' : 'standard'),
+                            privacyStatus: videoSettings?.privacyStatus || 'public',
+                            selectedChannelId: selectedChannel?.channelId || ''
+                          }));
+                        }}
+                        style={{
+                          padding: '3px 8px', borderRadius: '6px', cursor: 'pointer',
+                          background: 'var(--bg-card)', border: '1px solid var(--border-subtle)',
+                          color: 'var(--text-secondary)', fontSize: '10.5px', fontWeight: 700,
+                          display: 'inline-flex', alignItems: 'center', gap: '4px'
+                        }}
+                      >
+                        <RotateCcw size={11} /> Reset Template to Global
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Voice & Speed OR Native In-Scene Speech Notice */}
+                  {isAutoNativeAudio ? (
+                    <div style={{
+                      padding: '8px 10px', borderRadius: '8px',
+                      background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.25)',
+                      fontSize: '11px', color: '#10b981', fontWeight: 600
+                    }}>
+                      🗣️ Native Video Speech Active — characters speak directly in-scene for {selectedAutomationTpl?.title}. Subtitles, BGM, Privacy &amp; Channel below apply specifically to this template.
+                    </div>
+                  ) : (
+                    <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: '12px' }}>
+                      <div>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '5px' }}>
+                          <label style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                            <Mic size={12} /> Voice {autoTplSettings.overrideGroups?.voice ? '· ★ Custom' : '· Global'}
+                          </label>
+                          {autoVoiceMeta.isCustomVoice && (
+                            <span style={{ fontSize: '9.5px', fontWeight: 700, color: '#f59e0b', background: 'rgba(245,158,11,0.12)', padding: '1px 5px', borderRadius: '4px' }}>
+                              💎 Studio Selected
+                            </span>
+                          )}
+                        </div>
+
+                        <div style={{ position: 'relative' }}>
+                          <select
+                            value={autoVoiceMeta.activeVoiceObj?.id || autoVoiceMeta.voiceId}
+                            aria-label="Narration voice"
+                            onChange={(e) => handleAutomateVoiceChange(e.target.value)}
+                            style={{
+                              width: '100%', padding: '8px 28px 8px 10px', borderRadius: '8px',
+                              background: 'var(--bg-input)',
+                              border: `1px solid ${autoTplSettings.overrideGroups?.voice ? 'rgba(99, 102, 241, 0.5)' : 'var(--border-medium)'}`,
+                              color: 'var(--text-primary)', fontSize: '12px', fontWeight: 600,
+                              outline: 'none', cursor: 'pointer', appearance: 'none'
+                            }}
+                          >
+                            {autoTplSettings.overrideGroups?.voice && (
+                              <option value="__inherit__">
+                                🌐 Use Global Studio ({activeVoiceDisplayName})
+                              </option>
+                            )}
+                            {autoVoiceMeta.isCustomVoice && autoVoiceMeta.activeVoiceObj && (
+                              <option value={autoVoiceMeta.activeVoiceObj.id}>
+                                💎 {autoVoiceMeta.activeVoiceObj.name} ({autoVoiceMeta.activeVoiceObj.flag || autoVoiceMeta.activeVoiceObj.language || 'Bang AI Pro'})
+                              </option>
+                            )}
+                            {autoVoiceMeta.isCustomVoice && !autoVoiceMeta.activeVoiceObj && autoVoiceMeta.voiceId && (
+                              <option value={autoVoiceMeta.voiceId}>
+                                💎 {autoVoiceMeta.activeVoiceDisplayName} (Bang AI Pro)
+                              </option>
+                            )}
+                            <optgroup label="⚡ Bang AI Studio Voices">
+                              {VOICES.map((v) => (
+                                <option key={v.id} value={v.id}>
+                                  🎙️ {v.name} ({v.flag || v.gender || 'Universal'})
+                                </option>
+                              ))}
+                            </optgroup>
+                            <optgroup label={`🌐 Full Voice Library (${selectedAutomationTpl?.title || 'This Template'} Only)`}>
+                              <option value="__open_studio__">
+                                🌐 Browse &amp; Apply for This Template in Studio...
+                              </option>
+                            </optgroup>
+                          </select>
+                          <ChevronDown size={13} style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none', color: 'var(--text-muted)' }} />
+                        </div>
+
+                        <div style={{ marginTop: '4px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '10.5px', color: 'var(--text-muted)' }}>
+                          <span>{autoVoiceMeta.activeVoiceDisplayName}</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowAutomateModal(false);
+                              openTemplateInStudio('voices', autoTplId);
+                            }}
+                            style={{
+                              background: 'none', border: 'none', padding: 0,
+                              color: 'var(--accent-primary, #ff4f00)', fontWeight: 600,
+                              cursor: 'pointer', fontSize: '10.5px'
+                            }}
+                          >
+                            Open Studio ↗
+                          </button>
+                        </div>
+                      </div>
+
+                      <VoiceSpeedControl
+                        value={automationConfig.voiceSpeed || 1.20}
+                        onChange={(val) => {
+                          setAutomationConfig(prev => ({ ...prev, voiceSpeed: val }));
+                          updateTemplateSettings(autoTplId, { voiceSpeed: val });
+                        }}
+                        compact
+                        accentColor="#ff4f00"
+                        label={`Narration Speed ${autoTplSettings.overrideGroups?.speed ? '· ★ Custom' : '· Global'}`}
+                      />
+                    </div>
+                  )}
+
+                  {/* Per-Template Subtitles & Background Music Selectors */}
                   <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: '12px' }}>
                     <div>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '5px' }}>
                         <label style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                          <Mic size={12} /> Voice
+                          <Type size={12} /> Subtitles {autoTplSettings.overrideGroups?.subtitles ? '· ★ Custom' : '· Global'}
                         </label>
-                        {autoVoiceMeta.isCustomVoice && (
-                          <span style={{ fontSize: '9.5px', fontWeight: 700, color: '#f59e0b', background: 'rgba(245,158,11,0.12)', padding: '1px 5px', borderRadius: '4px' }}>
-                            💎 Studio Selected
-                          </span>
-                        )}
-                      </div>
-
-                      <div style={{ position: 'relative' }}>
-                        <select
-                          value={autoVoiceMeta.activeVoiceObj?.id || autoVoiceMeta.voiceId}
-                          aria-label="Narration voice"
-                          onChange={(e) => handleAutomateVoiceChange(e.target.value)}
-                          style={{
-                            width: '100%', padding: '8px 28px 8px 10px', borderRadius: '8px',
-                            background: 'var(--bg-input)', border: '1px solid var(--border-medium)',
-                            color: 'var(--text-primary)', fontSize: '12px', fontWeight: 600,
-                            outline: 'none', cursor: 'pointer', appearance: 'none'
-                          }}
-                        >
-                          {autoVoiceMeta.isCustomVoice && autoVoiceMeta.activeVoiceObj && (
-                            <option value={autoVoiceMeta.activeVoiceObj.id}>
-                              💎 {autoVoiceMeta.activeVoiceObj.name} ({autoVoiceMeta.activeVoiceObj.flag || autoVoiceMeta.activeVoiceObj.language || 'Bang AI Pro'})
-                            </option>
-                          )}
-                          {autoVoiceMeta.isCustomVoice && !autoVoiceMeta.activeVoiceObj && autoVoiceMeta.voiceId && (
-                            <option value={autoVoiceMeta.voiceId}>
-                              💎 {autoVoiceMeta.activeVoiceDisplayName} (Bang AI Pro)
-                            </option>
-                          )}
-                          <optgroup label="⚡ Bang AI Studio Voices">
-                            {VOICES.map((v) => (
-                              <option key={v.id} value={v.id}>
-                                🎙️ {v.name} ({v.flag || v.gender || 'Universal'})
-                              </option>
-                            ))}
-                          </optgroup>
-                          <optgroup label="🌐 Full Voice Library (Applies to This Template)">
-                            <option value="__open_studio__">
-                              🌐 Browse &amp; Apply for This Template in Studio...
-                            </option>
-                          </optgroup>
-                        </select>
-                        <ChevronDown size={13} style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none', color: 'var(--text-muted)' }} />
-                      </div>
-
-                      <div style={{ marginTop: '4px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '10.5px', color: 'var(--text-muted)' }}>
-                        <span>{autoVoiceMeta.activeVoiceDisplayName}</span>
                         <button
                           type="button"
                           onClick={() => {
                             setShowAutomateModal(false);
-                            openTemplateInStudio('voices', automationConfig.templateId);
+                            openTemplateInStudio('subtitles', autoTplId);
                           }}
                           style={{
                             background: 'none', border: 'none', padding: 0,
-                            color: 'var(--accent-primary, #ff4f00)', fontWeight: 600,
-                            cursor: 'pointer', fontSize: '10.5px'
+                            color: '#f59e0b', fontWeight: 600, cursor: 'pointer', fontSize: '10.5px'
                           }}
                         >
-                          Open Studio ↗
+                          Subtitle Studio ↗
                         </button>
                       </div>
-                    </div>
-
-                    <VoiceSpeedControl
-                      value={automationConfig.voiceSpeed || 1.20}
-                      onChange={(val) => {
-                        setAutomationConfig(prev => ({ ...prev, voiceSpeed: val }));
-                        updateTemplateSettings(automationConfig.templateId, { voiceSpeed: val });
-                      }}
-                      compact
-                      accentColor="#ff4f00"
-                      label="Narration Speed"
-                    />
-                  </div>
-
-                  {/* Background Music & Subtitles (Synced with Template Studio Profile) */}
-                  <div style={{
-                    display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px',
-                    padding: '9px 12px', borderRadius: '10px',
-                    background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)'
-                  }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <span style={{ fontSize: '15px' }}>{autoMusicId === 'none' ? '🎙️' : '🎵'}</span>
-                      <div>
-                        <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-primary)' }}>
-                          {autoMusicId === 'none' ? 'No Background Music (Voiceover Only)' : (autoMusicTrack?.name || autoMusicId)} · {autoSubName} Subtitles
-                        </div>
-                        <div style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>
-                          {autoMusicId === 'none'
-                            ? `Clean voiceover only (0% BGM) · Scoped to ${selectedAutomationTpl?.title || automationConfig.templateId}`
-                            : `BGM Volume ${(Number(automationConfig.musicVolume ?? 0.08) * 100).toFixed(0)}% · Scoped to ${selectedAutomationTpl?.title || automationConfig.templateId}`}
-                        </div>
+                      <div style={{ position: 'relative' }}>
+                        <select
+                          value={autoSubPresetId}
+                          aria-label="Automation subtitle style"
+                          onChange={(e) => handleAutomateSubtitlePresetChange(e.target.value)}
+                          style={{
+                            width: '100%', padding: '8px 28px 8px 10px', borderRadius: '8px',
+                            background: 'var(--bg-input)',
+                            border: `1px solid ${autoTplSettings.overrideGroups?.subtitles ? 'rgba(245, 158, 11, 0.5)' : 'var(--border-medium)'}`,
+                            color: 'var(--text-primary)', fontSize: '12px', fontWeight: 600,
+                            outline: 'none', cursor: 'pointer', appearance: 'none'
+                          }}
+                        >
+                          {autoTplSettings.overrideGroups?.subtitles && (
+                            <option value="__inherit__">🌐 Use Global Studio Subtitles</option>
+                          )}
+                          {activeSubPresetsList.map((p) => (
+                            <option key={p.id} value={p.id}>{p.name}</option>
+                          ))}
+                          {!activeSubPresetsList.some(p => p.id === autoSubPresetId) && (
+                            <option value={autoSubPresetId}>{autoSubObj?.name || autoSubPresetId}</option>
+                          )}
+                          <option value="__open_studio__">🎨 Customize in Subtitle Studio...</option>
+                        </select>
+                        <ChevronDown size={13} style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none', color: 'var(--text-muted)' }} />
                       </div>
                     </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowAutomateModal(false);
-                          openTemplateInStudio('subtitles', automationConfig.templateId);
-                        }}
-                        style={{
-                          background: 'none', border: 'none', padding: 0,
-                          color: '#f59e0b', fontWeight: 600,
-                          cursor: 'pointer', fontSize: '11px'
-                        }}
-                      >
-                        Subtitles ↗
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowAutomateModal(false);
-                          openTemplateInStudio('music', automationConfig.templateId);
-                        }}
-                        style={{
-                          background: 'none', border: 'none', padding: 0,
-                          color: 'var(--accent-primary, #ff4f00)', fontWeight: 600,
-                          cursor: 'pointer', fontSize: '11px'
-                        }}
-                      >
-                        Music Studio ↗
-                      </button>
+
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '5px' }}>
+                        <label style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                          <Music size={12} /> Background Music {autoTplSettings.overrideGroups?.music ? '· ★ Custom' : '· Global'}
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowAutomateModal(false);
+                            openTemplateInStudio('music', autoTplId);
+                          }}
+                          style={{
+                            background: 'none', border: 'none', padding: 0,
+                            color: 'var(--accent-primary, #ff4f00)', fontWeight: 600, cursor: 'pointer', fontSize: '10.5px'
+                          }}
+                        >
+                          Music Vault ↗
+                        </button>
+                      </div>
+                      <div style={{ position: 'relative' }}>
+                        <select
+                          value={autoMusicId}
+                          aria-label="Automation background music"
+                          onChange={(e) => handleAutomateMusicChange(e.target.value)}
+                          style={{
+                            width: '100%', padding: '8px 28px 8px 10px', borderRadius: '8px',
+                            background: 'var(--bg-input)',
+                            border: `1px solid ${autoTplSettings.overrideGroups?.music ? 'rgba(6, 182, 212, 0.5)' : 'var(--border-medium)'}`,
+                            color: 'var(--text-primary)', fontSize: '12px', fontWeight: 600,
+                            outline: 'none', cursor: 'pointer', appearance: 'none'
+                          }}
+                        >
+                          {autoTplSettings.overrideGroups?.music && (
+                            <option value="__inherit__">🌐 Use Global Studio Music</option>
+                          )}
+                          {activeMusicCatalogList.map((m) => (
+                            <option key={m.id} value={m.id}>{m.id === 'none' ? '🎙️ No Music (Voice Only)' : `🎵 ${m.name}`}</option>
+                          ))}
+                          {!activeMusicCatalogList.some(m => m.id === autoMusicId) && (
+                            <option value={autoMusicId}>🎵 {autoMusicTrack?.name || autoMusicId}</option>
+                          )}
+                          <option value="__open_studio__">🎵 Browse Full Music Vault...</option>
+                        </select>
+                        <ChevronDown size={13} style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none', color: 'var(--text-muted)' }} />
+                      </div>
                     </div>
                   </div>
-                </>
+
+                  {/* BGM Volume & YouTube Privacy (Synced Per-Template) */}
+                  <div style={{
+                    display: 'grid',
+                    gridTemplateColumns: isMobile ? '1fr' : (autoMusicId !== 'none' ? '1fr 1fr' : '1fr'),
+                    gap: '12px',
+                    alignItems: 'center'
+                  }}>
+                    {autoMusicId !== 'none' && (
+                      <div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
+                          <span>🔊 BGM MIX VOLUME</span>
+                          <span style={{ color: 'var(--text-primary)' }}>{(Number(automationConfig.musicVolume ?? 0.08) * 100).toFixed(0)}%</span>
+                        </div>
+                        <input
+                          type="range"
+                          min="0.02"
+                          max="0.35"
+                          step="0.01"
+                          value={automationConfig.musicVolume ?? 0.08}
+                          onChange={(e) => {
+                            const vol = Number(e.target.value);
+                            setAutomationConfig(prev => ({ ...prev, musicVolume: vol }));
+                            updateTemplateSettings(autoTplId, { musicVolume: vol });
+                          }}
+                          style={{ width: '100%', accentColor: 'var(--accent-primary, #ff4f00)', cursor: 'pointer' }}
+                        />
+                      </div>
+                    )}
+                    <div>
+                      <label style={{ display: 'block', fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px', textTransform: 'uppercase' }}>
+                        🔒 YouTube Upload Privacy {autoTplSettings.overrideGroups?.publish ? '· ★ Custom' : ''}
+                      </label>
+                      <select
+                        value={automationConfig.privacyStatus || 'public'}
+                        aria-label="YouTube upload privacy"
+                        onChange={(e) => {
+                          const priv = e.target.value;
+                          audioEngine.playSfx('click');
+                          setAutomationConfig(prev => ({ ...prev, privacyStatus: priv }));
+                          updateTemplateSettings(autoTplId, { privacyStatus: priv });
+                        }}
+                        style={{
+                          width: '100%', padding: '7px 10px', borderRadius: '8px',
+                          background: 'var(--bg-input)', border: '1px solid var(--border-medium)',
+                          color: 'var(--text-primary)', fontSize: '12px', fontWeight: 600,
+                          outline: 'none', cursor: 'pointer'
+                        }}
+                      >
+                        <option value="public">🌍 Public (Immediate Publish)</option>
+                        <option value="unlisted">🔗 Unlisted (Share by Link)</option>
+                        <option value="private">🔒 Private (Only You)</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
               );
             })()}
 
@@ -6977,7 +7594,7 @@ export default function TemplatesPage({
                     Direct YouTube Shorts Auto-Publish
                   </div>
                   <div style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>
-                    Automatically upload rendered videos to {automationTargetChannel?.channelTitle || selectedChannel?.channelTitle || 'your selected channel'}
+                    Automatically upload rendered videos to {automationTargetChannel?.channelTitle || automationTargetChannel?.title || selectedChannel?.channelTitle || 'your selected channel'}
                   </div>
                 </div>
               </div>
@@ -7204,7 +7821,7 @@ export default function TemplatesPage({
                       {triggeringRunNow
                         ? 'Triggering...'
                         : quotaStatus?.isLimitReached && user?.role !== 'admin' && user?.role !== 'master_admin'
-                          ? `Limit Reached (${countdownText || '24h'})`
+                          ? <DailyCooldownTicker nextResetTime={quotaStatus.nextResetTime} onExpired={fetchQuotaStatus} prefix="Limit Reached (" suffix=")" fallback="24h" />
                           : 'Run Once Now'}
                     </span>
                   </button>
