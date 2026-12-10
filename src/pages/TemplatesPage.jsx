@@ -876,6 +876,8 @@ export default function TemplatesPage({
 
   const [showAutomateModal, setShowAutomateModal] = useState(false);
   const [automationsList, setAutomationsList] = useState([]);
+  const automationsListRef = useRef([]);
+  const quotaStatusRef = useRef(quotaStatus);
   const [activeAutomationId, setActiveAutomationId] = useState(null);
   const activeAutomationIdRef = useRef(null);
   const automationFetchSeqRef = useRef(0);
@@ -1034,8 +1036,6 @@ export default function TemplatesPage({
     fetchAutomationConfig(keepNew ? '__new__' : (activeAutomationIdRef.current || null));
   };
 
-  const automationsListRef = useRef([]);
-  const quotaStatusRef = useRef(quotaStatus);
   useEffect(() => { automationsListRef.current = automationsList; }, [automationsList]);
   useEffect(() => { quotaStatusRef.current = quotaStatus; }, [quotaStatus]);
 
