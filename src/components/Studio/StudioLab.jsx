@@ -31,7 +31,11 @@ import {
   Upload,
   ShieldCheck,
   Trash2,
-  Smartphone
+  Smartphone,
+  Globe,
+  RotateCcw,
+  ArrowLeft,
+  Copy
 } from 'lucide-react';
 import { 
   VOICES as STATIC_VOICES, 
@@ -86,6 +90,14 @@ export default function StudioLab({
   user = null,
   initialTab = 'voices',
   onTabChange,
+  scopeId = 'global',
+  onScopeChange,
+  templateProfiles = [],
+  customizedTemplateIds = [],
+  overrideGroups = {},
+  onResetScopeToGlobal,
+  onApplyToAllTemplates,
+  returnTo = 'dashboard',
   selectedVoiceId,
   onSelectVoice,
   voiceSpeed = 1.10,
@@ -103,6 +115,26 @@ export default function StudioLab({
   onApplySettingsToVideo,
   onClose
 }) {
+  const isGlobalScope = !scopeId || scopeId === 'global';
+  const activeScopeProfile = useMemo(
+    () => (!isGlobalScope ? (templateProfiles || []).find(t => t.id === scopeId) || null : null),
+    [isGlobalScope, scopeId, templateProfiles]
+  );
+  const touchedGroupsRef = useRef(new Set());
+  const [scopeFeedback, setScopeFeedback] = useState(null);
+
+  const showScopeFeedback = (msg) => {
+    setScopeFeedback(msg);
+    setTimeout(() => {
+      setScopeFeedback(prev => (prev === msg ? null : prev));
+    }, 3800);
+  };
+
+  useEffect(() => {
+    touchedGroupsRef.current = new Set();
+    setScopeFeedback(null);
+  }, [scopeId]);
+
   const activeUser = user || getStoredUser();
   const designEnt = activeUser?.planEntitlements?.designStudio || {};
   const isEnforcedBilling = activeUser?.planEntitlements?.enforcementMode === 'enforced' && !activeUser?.unlimitedCredits;
@@ -185,6 +217,20 @@ export default function StudioLab({
   const [mobileSubtitleMode, setMobileSubtitleMode] = useState('controls');
   // Mobile Voice expanded details toggle
   const [mobileExpandedVoiceId, setMobileExpandedVoiceId] = useState(null);
+  const [copiedVoiceId, setCopiedVoiceId] = useState(null);
+
+  const handleCopyVoiceId = (e, rawVoiceId) => {
+    e.stopPropagation();
+    const idStr = String(rawVoiceId || '').trim();
+    if (!idStr) return;
+    try {
+      navigator.clipboard?.writeText(idStr);
+    } catch (_) {}
+    setCopiedVoiceId(idStr);
+    setTimeout(() => {
+      setCopiedVoiceId(prev => (prev === idStr ? null : prev));
+    }, 1800);
+  };
 
   // ─── 1. VOICE STUDIO STATE ───────────────────────────────────────
   const [voices, setVoices] = useState(getAllVoices);
@@ -269,6 +315,38 @@ export default function StudioLab({
   });
   const [duckingLevel, setDuckingLevel] = useState(18);
 
+  // Sync uploadMode, privacyStatus & subtitleSettings smoothly when switching scope (Global <-> Template)
+  useEffect(() => {
+    setCurrentUploadMode(uploadMode === 'remix_ready' ? 'remix_ready' : 'standard');
+  }, [uploadMode, scopeId]);
+
+  useEffect(() => {
+    if (privacyStatus) {
+      setCurrentPrivacyStatus(privacyStatus);
+    }
+  }, [privacyStatus, scopeId]);
+
+  useEffect(() => {
+    if (subtitleSettings && typeof subtitleSettings === 'object') {
+      setCurrentSubtitleSettings(subtitleSettings);
+    }
+  }, [subtitleSettings, scopeId]);
+
+  const triggerSelectVoice = (voice) => {
+    if (!voice) return;
+    touchedGroupsRef.current.add('voice');
+    if (typeof onSelectVoice === 'function') {
+      onSelectVoice(voice.id, voice.elevenLabsId, voice.name);
+    }
+  };
+
+  const triggerSelectMusic = (trackId, trackUrl) => {
+    touchedGroupsRef.current.add('music');
+    if (typeof onSelectMusic === 'function') {
+      onSelectMusic(trackId, trackUrl);
+    }
+  };
+
   // Sync volume if prop changes
   useEffect(() => {
     if (musicVolume !== undefined) {
@@ -291,6 +369,7 @@ export default function StudioLab({
     const clamped = Math.max(0, Math.min(1, parseFloat(newVol) || 0));
     setCurrentMusicVolume(clamped);
     if (typeof onMusicVolumeChange === 'function') {
+      touchedGroupsRef.current.add('music');
       onMusicVolumeChange(clamped);
     }
     if (musicAudioRef.current) {
@@ -518,7 +597,7 @@ export default function StudioLab({
         musicAudioRef.current = null;
       }
       setPlayingMusicId(null);
-      if (onSelectMusic) onSelectMusic(track.id);
+      triggerSelectMusic(track.id, '');
       return;
     }
 
@@ -651,7 +730,7 @@ export default function StudioLab({
 
         await invalidateDesignStudioCatalog();
         await reloadDesignCatalog();
-        if (onSelectMusic && confData.track?.id) onSelectMusic(confData.track.id, confData.track.audioUrl);
+        if (confData.track?.id) triggerSelectMusic(confData.track.id, confData.track.audioUrl);
         setByomSuccess(`Uploaded "${confData.track?.name}" to Cloud R2 & selected!`);
       } else {
         const audioBase64 = await new Promise((resolve, reject) => {
@@ -679,7 +758,7 @@ export default function StudioLab({
 
         await invalidateDesignStudioCatalog();
         await reloadDesignCatalog();
-        if (onSelectMusic && upData.track?.id) onSelectMusic(upData.track.id, upData.track.audioUrl);
+        if (upData.track?.id) triggerSelectMusic(upData.track.id, upData.track.audioUrl);
         setByomSuccess(`Uploaded "${upData.track?.name}" cleanly & activated!`);
       }
       setByomTitle('');
@@ -703,7 +782,7 @@ export default function StudioLab({
         headers: { Authorization: `Bearer ${token}` }
       });
       if (res.ok) {
-        if (selectedMusicId === trackId && onSelectMusic) onSelectMusic('mystery2', '');
+        if (selectedMusicId === trackId) triggerSelectMusic('mystery2', '');
         await invalidateDesignStudioCatalog();
         await reloadDesignCatalog();
       }
@@ -711,15 +790,17 @@ export default function StudioLab({
   };
 
   const handleToggleUploadMode = (mode) => {
+    touchedGroupsRef.current.add('publish');
+    touchedGroupsRef.current.add('music');
     setCurrentUploadMode(mode);
     if (typeof onUploadModeChange === 'function') onUploadModeChange(mode);
     if (mode === 'remix_ready') {
-      if (onSelectMusic) onSelectMusic('none', '');
+      triggerSelectMusic('none', '');
       const nextPrivacy = currentPrivacyStatus === 'public' ? 'unlisted' : currentPrivacyStatus;
       setCurrentPrivacyStatus(nextPrivacy);
       if (typeof onPrivacyStatusChange === 'function') onPrivacyStatusChange(nextPrivacy);
     } else if (selectedMusicId === 'none') {
-      if (onSelectMusic) onSelectMusic('mystery2', '');
+      triggerSelectMusic('mystery2', '');
     }
   };
 
@@ -830,6 +911,7 @@ export default function StudioLab({
       maxWordsPerLine: preset.maxWordsPerLine || currentSubtitleSettings.maxWordsPerLine || 3,
       wordSpacing: normalizeWordSpacing(preset.wordSpacing ?? currentSubtitleSettings.wordSpacing)
     };
+    touchedGroupsRef.current.add('subtitles');
     setCurrentSubtitleSettings(updated);
     if (typeof onSubtitleChange === 'function') onSubtitleChange(updated);
   };
@@ -849,30 +931,73 @@ export default function StudioLab({
       if (value && !(updated.backgroundOpacity > 0)) updated.backgroundOpacity = 0.72;
       if (!value) updated.backgroundOpacity = 0;
     }
+    touchedGroupsRef.current.add('subtitles');
     setCurrentSubtitleSettings(updated);
     if (typeof onSubtitleChange === 'function') onSubtitleChange(updated);
   };
 
-  // Apply all selections to dashboard
+  const buildFullSettingsPayload = () => {
+    const chosenVoice = voices.find(v => v.id === selectedVoiceId || v.elevenLabsId === selectedVoiceId) || getVoiceById(selectedVoiceId) || STATIC_VOICES[0];
+    const chosenMusic = musicTracks.find(m => m.id === selectedMusicId) || getMusicTrackById(selectedMusicId, musicTracks);
+    const isAzure = chosenVoice?.provider === 'azure' || /^[a-z]{2,3}-[A-Z]{2,}-.*Neural$/i.test(chosenVoice?.id || '');
+    return {
+      voiceId: chosenVoice?.id || selectedVoiceId,
+      elevenLabsVoiceId: isAzure ? '' : (chosenVoice?.elevenLabsId || chosenVoice?.id || selectedVoiceId),
+      voiceName: chosenVoice?.name || '',
+      voiceSpeed: currentVoiceSpeed,
+      subtitleSettings: currentSubtitleSettings,
+      musicId: currentUploadMode === 'remix_ready' ? 'none' : (chosenMusic?.id || resolveMusicId(selectedMusicId, musicTracks)),
+      musicTrackUrl: currentUploadMode === 'remix_ready' ? '' : (chosenMusic?.audioUrl || chosenMusic?.previewUrl || ''),
+      musicVolume: currentMusicVolume,
+      uploadMode: currentUploadMode,
+      privacyStatus: currentPrivacyStatus
+    };
+  };
+
+  // Apply selections to either Global Studio or the targeted AI Template ONLY
   const handleApplyToVideo = () => {
     audioEngine.playSfx('success');
     if (typeof onApplySettingsToVideo === 'function') {
-      const chosenVoice = voices.find(v => v.id === selectedVoiceId || v.elevenLabsId === selectedVoiceId) || getVoiceById(selectedVoiceId) || STATIC_VOICES[0];
-      const chosenMusic = musicTracks.find(m => m.id === selectedMusicId) || getMusicTrackById(selectedMusicId, musicTracks);
-      const isAzure = chosenVoice?.provider === 'azure' || /^[a-z]{2,3}-[A-Z]{2,}-.*Neural$/i.test(chosenVoice?.id || '');
-      onApplySettingsToVideo({
-        voiceId: chosenVoice?.id || selectedVoiceId,
-        elevenLabsVoiceId: isAzure ? '' : (chosenVoice?.elevenLabsId || chosenVoice?.id || selectedVoiceId),
-        voiceSpeed: currentVoiceSpeed,
-        subtitleSettings: currentSubtitleSettings,
-        musicId: currentUploadMode === 'remix_ready' ? 'none' : (chosenMusic?.id || resolveMusicId(selectedMusicId, musicTracks)),
-        musicTrackUrl: currentUploadMode === 'remix_ready' ? '' : (chosenMusic?.audioUrl || chosenMusic?.previewUrl || ''),
-        musicVolume: currentMusicVolume,
-        uploadMode: currentUploadMode,
-        privacyStatus: currentPrivacyStatus
-      });
+      const fullPayload = buildFullSettingsPayload();
+      if (!isGlobalScope) {
+        const touched = touchedGroupsRef.current;
+        const sparsePayload = {};
+        if (touched.has('voice')) {
+          sparsePayload.voiceId = fullPayload.voiceId;
+          sparsePayload.elevenLabsVoiceId = fullPayload.elevenLabsVoiceId;
+          sparsePayload.voiceName = fullPayload.voiceName;
+        }
+        if (touched.has('speed')) {
+          sparsePayload.voiceSpeed = fullPayload.voiceSpeed;
+        }
+        if (touched.has('subtitles')) {
+          sparsePayload.subtitleSettings = fullPayload.subtitleSettings;
+        }
+        if (touched.has('music')) {
+          sparsePayload.musicId = fullPayload.musicId;
+          sparsePayload.musicTrackUrl = fullPayload.musicTrackUrl;
+          sparsePayload.musicVolume = fullPayload.musicVolume;
+        }
+        if (touched.has('publish')) {
+          sparsePayload.uploadMode = fullPayload.uploadMode;
+          sparsePayload.privacyStatus = fullPayload.privacyStatus;
+        }
+        onApplySettingsToVideo(sparsePayload);
+        return;
+      }
+      onApplySettingsToVideo(fullPayload);
+      return;
     }
     if (typeof onClose === 'function') onClose();
+  };
+
+  const handleApplyCurrentToAllTemplates = () => {
+    audioEngine.playSfx('success');
+    const fullPayload = buildFullSettingsPayload();
+    if (typeof onApplyToAllTemplates === 'function') {
+      onApplyToAllTemplates(fullPayload);
+      showScopeFeedback('✅ Synced these exact Voice, Subtitles & Music settings to Global + all 8 Templates!');
+    }
   };
 
   // Duration badge helper
@@ -960,7 +1085,7 @@ export default function StudioLab({
                   boxShadow: '0 2px 10px rgba(16,185,129,0.3)',
                   touchAction: 'manipulation', minHeight: '34px'
                 }}>
-                <Check size={13} /> Apply
+                <Check size={13} /> {isGlobalScope ? 'Apply' : 'Save Template'}
               </button>
               {typeof onClose === 'function' && (
                 <button type="button" onClick={onClose}
@@ -1072,7 +1197,7 @@ export default function StudioLab({
                   boxShadow: '0 4px 14px rgba(16,185,129,0.3)',
                   transition: 'all 0.2s ease'
                 }}>
-                <Check size={14} /> Apply to Video
+                <Check size={14} /> {isGlobalScope ? 'Apply to Video' : `Apply to ${activeScopeProfile?.shortTitle || 'Template'}`}
               </button>
               {typeof onClose === 'function' && (
                 <button type="button" onClick={onClose}
@@ -1083,11 +1208,180 @@ export default function StudioLab({
                     display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px',
                     flexShrink: 0, transition: 'all 0.15s ease'
                   }}>
-                  <X size={14} /> Close
+                  {returnTo === 'templates' ? <ArrowLeft size={14} /> : <X size={14} />}
+                  <span>{returnTo === 'templates' ? 'Templates' : 'Close'}</span>
                 </button>
               )}
             </div>
           </div>
+        </div>
+      )}
+
+      {/* ─── TARGET SCOPE BAR (Global vs Per-Template Customization + Sync All) ─── */}
+      {(Array.isArray(templateProfiles) && templateProfiles.length > 0) && (
+        <div style={{
+          background: isGlobalScope ? 'var(--bg-card)' : `linear-gradient(135deg, ${(activeScopeProfile?.color || '#06b6d4')}16, var(--bg-card))`,
+          border: `1.5px solid ${isGlobalScope ? 'var(--border-subtle)' : `${activeScopeProfile?.color || '#06b6d4'}55`}`,
+          borderRadius: '14px',
+          padding: isMobile ? '10px 12px' : '12px 18px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '8px'
+        }}>
+          <div style={{
+            display: 'flex',
+            alignItems: isMobile ? 'stretch' : 'center',
+            flexDirection: isMobile ? 'column' : 'row',
+            justifyContent: 'space-between',
+            gap: '10px',
+            flexWrap: 'wrap'
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', flex: 1, minWidth: 0 }}>
+              <span style={{
+                display: 'inline-flex', alignItems: 'center', gap: '5px',
+                fontSize: '11px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em',
+                color: isGlobalScope ? 'var(--text-muted)' : (activeScopeProfile?.color || '#06b6d4'),
+                whiteSpace: 'nowrap'
+              }}>
+                <Globe size={13} />
+                <span>Customizing For:</span>
+              </span>
+
+              <div style={{ position: 'relative', minWidth: isMobile ? '100%' : '270px', maxWidth: '100%' }}>
+                <select
+                  aria-label="Target Studio Scope"
+                  value={scopeId || 'global'}
+                  onChange={(e) => {
+                    if (typeof onScopeChange === 'function') onScopeChange(e.target.value);
+                  }}
+                  style={{
+                    width: '100%',
+                    padding: '7px 30px 7px 10px',
+                    borderRadius: '9px',
+                    border: `1px solid ${isGlobalScope ? 'var(--border-medium)' : `${activeScopeProfile?.color || '#06b6d4'}66`}`,
+                    background: 'var(--bg-input)',
+                    color: 'var(--text-primary)',
+                    fontSize: '12.5px',
+                    fontWeight: 700,
+                    outline: 'none',
+                    cursor: 'pointer',
+                    appearance: 'none'
+                  }}
+                >
+                  <option value="global">
+                    🌐 Global Studio (Shared Default + Video Director)
+                  </option>
+                  <optgroup label="🎯 Individual AI Template Profiles (Apply to 1 Template Only)">
+                    {templateProfiles.map((tp) => {
+                      const hasOv = customizedTemplateIds.includes(tp.id);
+                      return (
+                        <option key={tp.id} value={tp.id}>
+                          {tp.emoji} {tp.title}{hasOv ? ' • ★ Custom' : ' (Global)'}{tp.isNativeVoice ? ' [Native Voice]' : ''}
+                        </option>
+                      );
+                    })}
+                  </optgroup>
+                </select>
+                <ChevronDown size={14} style={{ position: 'absolute', right: '9px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none', color: 'var(--text-muted)' }} />
+              </div>
+
+              {!isGlobalScope && activeScopeProfile && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                  {Object.values(overrideGroups || {}).some(Boolean) ? (
+                    <span style={{
+                      fontSize: '10.5px', fontWeight: 700, padding: '3px 8px', borderRadius: '6px',
+                      background: `${activeScopeProfile.color || '#06b6d4'}20`,
+                      color: activeScopeProfile.color || '#22d3ee',
+                      border: `1px solid ${activeScopeProfile.color || '#06b6d4'}40`
+                    }}>
+                      🎯 Custom Override: {[
+                        overrideGroups.voice && 'Voice',
+                        overrideGroups.speed && 'Speed',
+                        overrideGroups.subtitles && 'Subtitles',
+                        overrideGroups.music && 'Music',
+                        overrideGroups.publish && 'Upload/Privacy'
+                      ].filter(Boolean).join(' · ')}
+                    </span>
+                  ) : (
+                    <span style={{
+                      fontSize: '10.5px', fontWeight: 600, padding: '3px 8px', borderRadius: '6px',
+                      background: 'var(--bg-input)', color: 'var(--text-muted)',
+                      border: '1px solid var(--border-subtle)'
+                    }}>
+                      Inheriting Global Studio — pick any setting below to customize ONLY {activeScopeProfile.shortTitle}
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {isGlobalScope && (
+                <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                  {customizedTemplateIds.length > 0
+                    ? `${customizedTemplateIds.length} template${customizedTemplateIds.length > 1 ? 's have' : ' has'} custom overrides; ${Math.max(0, templateProfiles.length - customizedTemplateIds.length)} inherit Global.`
+                    : 'All 8 AI Templates & AI Video Director share these Global settings.'}
+                </span>
+              )}
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '7px', flexWrap: 'wrap' }}>
+              {!isGlobalScope && customizedTemplateIds.includes(scopeId) && typeof onResetScopeToGlobal === 'function' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioEngine.playSfx('click');
+                    onResetScopeToGlobal();
+                    showScopeFeedback(`↺ Reset ${activeScopeProfile?.shortTitle || scopeId} back to Global Studio.`);
+                  }}
+                  style={{
+                    padding: '6px 11px', borderRadius: '8px', cursor: 'pointer',
+                    background: 'var(--bg-input)', border: '1px solid var(--border-medium)',
+                    color: 'var(--text-secondary)', fontSize: '11.5px', fontWeight: 700,
+                    display: 'inline-flex', alignItems: 'center', gap: '5px'
+                  }}
+                >
+                  <RotateCcw size={12} />
+                  <span>Reset to Global</span>
+                </button>
+              )}
+
+              {typeof onApplyToAllTemplates === 'function' && (!isGlobalScope || customizedTemplateIds.length > 0) && (
+                <button
+                  type="button"
+                  onClick={handleApplyCurrentToAllTemplates}
+                  title="Push current Voice, Speed, Subtitles & Music to Global Studio and clear per-template overrides so every template uses these exact settings."
+                  style={{
+                    padding: '6px 12px', borderRadius: '8px', cursor: 'pointer',
+                    background: 'rgba(99, 102, 241, 0.14)', border: '1px solid rgba(99, 102, 241, 0.38)',
+                    color: '#818cf8', fontSize: '11.5px', fontWeight: 700,
+                    display: 'inline-flex', alignItems: 'center', gap: '5px'
+                  }}
+                >
+                  <Layers size={12} />
+                  <span>Apply Same Settings to All Templates</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {!isGlobalScope && activeScopeProfile?.isNativeVoice && activeTab === 'voices' && (
+            <div style={{
+              padding: '7px 10px', borderRadius: '8px',
+              background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.25)',
+              color: '#34d399', fontSize: '11px', fontWeight: 600
+            }}>
+              🗣️ <strong>{activeScopeProfile.title}</strong> generates native character dialogue directly inside the video scenes — switch to the <strong>Subtitle Studio</strong> or <strong>Music Library</strong> tab above to customize subtitles and soundtrack for this template, or select another template in the dropdown to customize narration voice.
+            </div>
+          )}
+
+          {scopeFeedback && (
+            <div style={{
+              padding: '6px 10px', borderRadius: '8px',
+              background: 'rgba(16, 185, 129, 0.14)', border: '1px solid rgba(16, 185, 129, 0.35)',
+              color: '#10b981', fontSize: '11.5px', fontWeight: 700
+            }}>
+              {scopeFeedback}
+            </div>
+          )}
         </div>
       )}
 
@@ -1203,6 +1497,7 @@ export default function StudioLab({
           <VoiceSpeedControl
             value={currentVoiceSpeed}
             onChange={(nextSpeed) => {
+              touchedGroupsRef.current.add('speed');
               setCurrentVoiceSpeed(nextSpeed);
               if (typeof onVoiceSpeedChange === 'function') onVoiceSpeedChange(nextSpeed);
             }}
@@ -1395,6 +1690,9 @@ export default function StudioLab({
                 const durationBadge = getDurationBadge(voice.id);
                 const cardColor = voice.color || '#6366f1';
                 const requiredTier = getVoiceRequiredTier(voice);
+                const displayVoiceId = String(voice.id || voice.elevenLabsId || '').trim();
+                const secondaryElId = (voice.elevenLabsId && voice.elevenLabsId !== voice.id) ? voice.elevenLabsId : '';
+                const isVoiceIdCopied = copiedVoiceId === displayVoiceId;
 
                 if (isMobile) {
                   return (
@@ -1402,7 +1700,7 @@ export default function StudioLab({
                       onTouchStartCapture={handleTouchStartCapture}
                       onClick={(e) => {
                         if (isTouchScrollGesture(e)) return;
-                        if (typeof onSelectVoice === 'function') onSelectVoice(voice.id, voice.elevenLabsId);
+                        triggerSelectVoice(voice);
                       }}
                       style={{
                         background: isSelected ? 'var(--bg-card-hover)' : 'var(--bg-card)',
@@ -1462,6 +1760,51 @@ export default function StudioLab({
                               <span>{voice.gender || 'Universal'}</span>
                               {voice.accent && <><span>•</span><span>{voice.accent}</span></>}
                             </div>
+                            {displayVoiceId && (
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '5px', marginTop: '3px', maxWidth: '100%' }}>
+                                <span
+                                  title={secondaryElId ? `Voice ID: ${displayVoiceId} (EL: ${secondaryElId})` : `Voice ID: ${displayVoiceId}`}
+                                  style={{
+                                    fontFamily: 'monospace',
+                                    fontSize: '9.5px',
+                                    fontWeight: 700,
+                                    color: 'var(--text-secondary)',
+                                    background: 'var(--bg-input)',
+                                    border: '1px solid var(--border-subtle)',
+                                    padding: '1px 6px',
+                                    borderRadius: '4px',
+                                    whiteSpace: 'nowrap',
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                    maxWidth: '185px'
+                                  }}
+                                >
+                                  ID: {displayVoiceId}
+                                </span>
+                                <button
+                                  type="button"
+                                  aria-label={`Copy voice ID ${displayVoiceId}`}
+                                  onClick={(e) => handleCopyVoiceId(e, displayVoiceId)}
+                                  style={{
+                                    background: 'var(--bg-input)',
+                                    border: '1px solid var(--border-subtle)',
+                                    borderRadius: '4px',
+                                    padding: '2px 5px',
+                                    cursor: 'pointer',
+                                    color: isVoiceIdCopied ? '#10b981' : 'var(--text-muted)',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '2px',
+                                    fontSize: '9px',
+                                    fontWeight: 700,
+                                    flexShrink: 0
+                                  }}
+                                >
+                                  {isVoiceIdCopied ? <Check size={9} /> : <Copy size={9} />}
+                                  <span>{isVoiceIdCopied ? 'Copied' : ''}</span>
+                                </button>
+                              </div>
+                            )}
                           </div>
                         </div>
 
@@ -1580,9 +1923,7 @@ export default function StudioLab({
                 {/* Desktop View Kept 100% Intact */}
                 return (
                   <div key={voice.id}
-                    onClick={() => {
-                      if (typeof onSelectVoice === 'function') onSelectVoice(voice.id, voice.elevenLabsId);
-                    }}
+                    onClick={() => triggerSelectVoice(voice)}
                     style={{
                       background: isSelected ? 'var(--bg-card-hover)' : 'var(--bg-card)',
                       border: `1.5px solid ${isSelected ? cardColor : 'var(--border-subtle)'}`,
@@ -1654,7 +1995,37 @@ export default function StudioLab({
                       )}
                     </div>
 
-                    {/* Tag + Tone / Description */}
+                    {/* Tag + Voice ID + Tone / Description */}
+                    {displayVoiceId && (
+                      <div style={{
+                        display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px',
+                        padding: '4px 8px', borderRadius: '6px',
+                        background: 'var(--bg-input)', border: '1px solid var(--border-subtle)'
+                      }}>
+                        <span
+                          title={secondaryElId ? `Voice ID: ${displayVoiceId} • Engine ID: ${secondaryElId}` : `Voice ID: ${displayVoiceId}`}
+                          style={{
+                            fontFamily: 'monospace', fontSize: '10.5px', fontWeight: 700,
+                            color: 'var(--text-secondary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'
+                          }}
+                        >
+                          ID: {displayVoiceId}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={`Copy voice ID ${displayVoiceId}`}
+                          onClick={(e) => handleCopyVoiceId(e, displayVoiceId)}
+                          style={{
+                            background: 'transparent', border: 'none', padding: '1px 4px',
+                            cursor: 'pointer', color: isVoiceIdCopied ? '#10b981' : 'var(--text-muted)',
+                            display: 'inline-flex', alignItems: 'center', gap: '3px',
+                            fontSize: '10px', fontWeight: 700, flexShrink: 0
+                          }}
+                        >
+                          {isVoiceIdCopied ? <><Check size={10} /><span>Copied</span></> : <><Copy size={10} /><span>Copy</span></>}
+                        </button>
+                      </div>
+                    )}
                     {voice.tag && <div style={{ fontSize: '11px', color: cardColor, fontWeight: 600 }}>{voice.tag}</div>}
                     <div style={{ fontSize: '11px', color: 'var(--text-secondary)', lineHeight: 1.4, maxHeight: '38px', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                       {voice.description || voice.tone}
@@ -2553,6 +2924,7 @@ export default function StudioLab({
                 {['public', 'unlisted', 'private'].map(priv => (
                   <button key={priv} type="button"
                     onClick={() => {
+                      touchedGroupsRef.current.add('publish');
                       setCurrentPrivacyStatus(priv);
                       if (typeof onPrivacyStatusChange === 'function') onPrivacyStatusChange(priv);
                     }}
@@ -2922,7 +3294,7 @@ export default function StudioLab({
                     onTouchStartCapture={handleTouchStartCapture}
                     onClick={(e) => {
                       if (isTouchScrollGesture(e)) return;
-                      onSelectMusic(track.id, track.audioUrl || '');
+                      triggerSelectMusic(track.id, track.audioUrl || '');
                     }}
                     style={{
                       background: isSelected
@@ -3014,7 +3386,7 @@ export default function StudioLab({
               {/* Desktop View Polished Music Cards */}
               return (
                 <div key={track.id}
-                  onClick={() => onSelectMusic(track.id, track.audioUrl || '')}
+                  onClick={() => triggerSelectMusic(track.id, track.audioUrl || '')}
                   style={{
                     background: isSelected
                       ? `linear-gradient(155deg, ${(track.color || '#6366F1')}1a 0%, var(--bg-card-hover) 100%)`

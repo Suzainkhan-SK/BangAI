@@ -29,6 +29,9 @@ export async function registerUser({ name, email, password, channel, niche, plan
   if (data.user) {
     localStorage.setItem('bangai_user', JSON.stringify(data.user));
     localStorage.setItem('shortsai_user', JSON.stringify(data.user));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('bangai:user-updated', { detail: data.user }));
+    }
   }
   // Clear any stale thread cache from prior sessions
   clearUserSessionData();
@@ -40,6 +43,9 @@ export async function registerUser({ name, email, password, channel, niche, plan
   if (data.user) {
     localStorage.setItem('bangai_user', JSON.stringify(data.user));
     localStorage.setItem('shortsai_user', JSON.stringify(data.user));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('bangai:user-updated', { detail: data.user }));
+    }
   }
 
   return data;
@@ -72,6 +78,9 @@ export async function loginUser(email, password) {
   if (data.user) {
     localStorage.setItem('bangai_user', JSON.stringify(data.user));
     localStorage.setItem('shortsai_user', JSON.stringify(data.user));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('bangai:user-updated', { detail: data.user }));
+    }
   }
 
   return data;
@@ -109,6 +118,9 @@ export async function verifySession() {
     if (data.user) {
       localStorage.setItem('bangai_user', JSON.stringify(data.user));
       localStorage.setItem('shortsai_user', JSON.stringify(data.user));
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('bangai:user-updated', { detail: data.user }));
+      }
       return data.user;
     }
   } catch (err) {
@@ -125,6 +137,7 @@ export function clearUserSessionData() {
     localStorage.removeItem('shortsai_active_thread_id');
     localStorage.removeItem('shortsai_session_id');
     localStorage.removeItem('bangai_chat_sessions');
+    localStorage.removeItem('bangai_video_settings_v1');
 
     // Remove any user-namespaced storage keys
     const keysToRemove = [];
@@ -274,6 +287,9 @@ export async function verifyGoogleCredential(credential) {
   if (data.user) {
     localStorage.setItem('bangai_user', JSON.stringify(data.user));
     localStorage.setItem('shortsai_user', JSON.stringify(data.user));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('bangai:user-updated', { detail: data.user }));
+    }
   }
 
   return data;

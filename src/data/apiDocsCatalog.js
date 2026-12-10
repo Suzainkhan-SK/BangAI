@@ -1135,6 +1135,9 @@ export const DOC_PAGES = [
     scope: 'read',
     tier: 'All Plans',
     params: [
+      { name: 'templateId', type: 'string', required: false, desc: 'Optional template slug. When passed, settings apply ONLY to that template rather than Global Studio.' },
+      { name: 'resetTemplateToGlobal', type: 'boolean', required: false, desc: 'When true with templateId, clears overrides for that template so it inherits Global Studio.' },
+      { name: 'syncAllToGlobal', type: 'boolean', required: false, desc: 'When true, clears all per-template overrides so every template uses Global Studio.' },
       { name: 'preferredLanguage', type: 'string', required: false, desc: 'Default script language e.g. English, Hindi.' },
       { name: 'niche', type: 'string', required: false, desc: 'Channel focus e.g. History Mysteries, Tech Breakdown.' },
       { name: 'defaultTemplateId', type: 'string', required: false, desc: 'Default template slug.' },

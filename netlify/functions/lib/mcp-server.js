@@ -32,20 +32,28 @@ export const MCP_TOOLS = [
   },
   {
     name: 'get_creator_preferences',
-    title: 'Get Saved Creator Preferences',
-    description: 'Reads your saved Bang AI preferences ("how you build": preferred niche, voice, language, aspect ratio, resolution, default YouTube channel, and style notes).',
-    requiredScope: 'read',
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-    route: { method: 'GET', path: '/user-preferences' }
-  },
-  {
-    name: 'save_creator_preferences',
-    title: 'Save Creator Preferences (Teach AI How You Build)',
-    description: 'Saves creator defaults cleanly across all connected AI clients (preferred language, niche, default templateId, voiceId, visualStyle, subtitle preset, music track, Remix Ready uploadMode, resolution, defaultChannelId, and notes).',
+    title: 'Get Saved Creator Preferences (Global & Per-Template)',
+    description: 'Reads your saved Global Bang AI Studio defaults plus any per-template custom overrides for voice, speed, subtitles, and background music.',
     requiredScope: 'read',
     inputSchema: {
       type: 'object',
       properties: {
+        templateId: { type: 'string', description: 'Optional template slug to also compute the resolved effective settings for that specific template.' }
+      }
+    },
+    route: { method: 'GET', path: '/user-preferences', queryFromArgs: true }
+  },
+  {
+    name: 'save_creator_preferences',
+    title: 'Save Creator Preferences (Global or Per-Template)',
+    description: 'Saves Global Studio defaults OR per-template custom overrides (pass templateId to customize 1 template only, resetTemplateToGlobal:true to revert a template to Global, or syncAllToGlobal:true to activate Global defaults across all templates).',
+    requiredScope: 'read',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        templateId: { type: 'string', enum: Object.keys(PUBLIC_TEMPLATE_DETAILS), description: 'Optional template slug. When provided, changes apply ONLY to that template unless syncAllToGlobal is true.' },
+        resetTemplateToGlobal: { type: 'boolean', description: 'When true with templateId, removes custom overrides for that template so it inherits Global Studio.' },
+        syncAllToGlobal: { type: 'boolean', description: 'When true, clears all per-template overrides so every AI Template uses the same Global Studio settings.' },
         preferredLanguage: { type: 'string' },
         niche: { type: 'string' },
         defaultTemplateId: { type: 'string' },

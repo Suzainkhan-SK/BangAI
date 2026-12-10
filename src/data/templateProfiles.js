@@ -1,0 +1,101 @@
+// Canonical AI Template profile metadata used by Design Studio scope selector,
+// TemplatesPage per-template customization, and SettingsPage override management.
+
+export const TEMPLATE_PROFILES = [
+  {
+    id: 'world-mysteries',
+    emoji: '🛸',
+    title: 'World Mysteries & Paranormal',
+    shortTitle: 'World Mysteries',
+    color: '#6366f1',
+    isNativeVoice: false,
+    language: 'Hindi',
+    defaultMusicId: 'mystery2',
+    description: 'Deep paranormal storytelling with moody suspense pacing.'
+  },
+  {
+    id: 'last-24-hours',
+    emoji: '⏳',
+    title: 'Last 24 Hours [True Stories]',
+    shortTitle: 'Last 24 Hours',
+    color: '#f59e0b',
+    isNativeVoice: false,
+    language: 'Hindi',
+    defaultMusicId: 'cinematic',
+    description: 'Poignant countdown of historic final 24-hour events.'
+  },
+  {
+    id: '3am-horror',
+    emoji: '👻',
+    title: '3-AM Horror & Paranormal',
+    shortTitle: '3-AM Horror',
+    color: '#ef4444',
+    isNativeVoice: false,
+    language: 'Hindi',
+    defaultMusicId: 'mystery2',
+    description: 'Psychological horror & eerie 3 AM suspense Shorts.'
+  },
+  {
+    id: 'time-travel-influencer',
+    emoji: '⌛',
+    title: 'Time Travel Influencer [Native Voice]',
+    shortTitle: 'Time Travel',
+    color: '#10b981',
+    isNativeVoice: true,
+    language: 'Hindi',
+    defaultMusicId: 'action',
+    description: 'Native in-video dialogue (voice is generated directly on camera; customize Subtitles & Music per template).'
+  },
+  {
+    id: 'family-micro-drama',
+    emoji: '🎭',
+    title: 'Ghar Ki Kahani [Family Drama]',
+    shortTitle: 'Ghar Ki Kahani',
+    color: '#e11d48',
+    isNativeVoice: true,
+    language: 'Hindi',
+    defaultMusicId: 'cinematic',
+    description: 'Native in-video family dialogue (customize Subtitles, Background Music & Privacy per template).'
+  },
+  {
+    id: 'islamic-stories-hindi',
+    emoji: '🕌',
+    title: 'Islamic Stories [Hindi]',
+    shortTitle: 'Islamic Stories 75s',
+    color: '#059669',
+    isNativeVoice: false,
+    language: 'Hindi',
+    defaultMusicId: 'cinematic',
+    description: '75s verified Quran & Sahih Hadith storytelling in Devanagari Hindi.'
+  },
+  {
+    id: 'islamic-stories-60s',
+    emoji: '🕌',
+    title: 'Islamic Stories 60s [Hindi]',
+    shortTitle: 'Islamic Stories 60s',
+    color: '#0d9488',
+    isNativeVoice: false,
+    language: 'Hindi',
+    defaultMusicId: 'cinematic',
+    description: '60s 4-scene Hindi Islamic Short.'
+  },
+  {
+    id: 'what-actually-happens',
+    emoji: '🔬',
+    title: 'What Actually Happens [3D Simulation]',
+    shortTitle: 'What Actually Happens',
+    color: '#06b6d4',
+    isNativeVoice: false,
+    language: 'English',
+    defaultMusicId: 'synth',
+    description: 'English 45s 3D physics & biology simulation with 16 rapid cuts.'
+  }
+];
+
+export const TEMPLATE_PROFILE_MAP = Object.fromEntries(
+  TEMPLATE_PROFILES.map((t) => [t.id, t])
+);
+
+export function getTemplateProfile(templateId) {
+  return TEMPLATE_PROFILE_MAP[String(templateId || '').trim()] || null;
+}

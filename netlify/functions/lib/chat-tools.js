@@ -58,6 +58,20 @@ export async function getUserStudioContextTool(db, { userId, userEmail, scope = 
     };
   }
 
+  if (wantAll || scope === 'preferences') {
+    const us = userDoc.settings || {};
+    const mp = userDoc.mcpPreferences || {};
+    result.studioProfile = {
+      globalVoiceId: us.voiceId || mp.defaultVoiceId || 'adam',
+      globalVoiceSpeed: us.voiceSpeed ?? mp.defaultVoiceSpeed ?? 1.10,
+      globalMusicId: us.musicId || mp.defaultMusicId || 'none',
+      globalSubtitlePreset: us.subtitleSettings?.presetId || mp.defaultSubtitleStyle || 'mrbeast-viral',
+      globalUploadMode: us.uploadMode || mp.defaultUploadMode || 'standard',
+      customizedTemplates: Object.keys(us.templateOverrides || {}),
+      templateOverrides: us.templateOverrides || {}
+    };
+  }
+
   if (wantAll || scope === 'channels') {
     result.youtubeChannels = (userDoc.youtubeChannels || []).map(ch => ({
       channelId: ch.channelId,

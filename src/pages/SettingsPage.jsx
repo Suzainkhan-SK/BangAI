@@ -4,8 +4,9 @@ import {
   Webhook, Send, RefreshCw, Download, Copy, Check, Key, X,
   RotateCcw, Play, Square, Loader2, Volume2, VolumeX, Sun, Moon,
   Sparkles, Bot, Music, FileSpreadsheet, ExternalLink, Type, Search,
-  Mic, Lock, Palette, ArrowUpRight, Film
+  Mic, Lock, Palette, ArrowUpRight, Film, Layers
 } from 'lucide-react';
+import { TEMPLATE_PROFILES } from '../data/templateProfiles';
 import {
   VOICES,
   VOICE_SPEED_DEFAULT,
@@ -32,7 +33,12 @@ import SubtitleLivePreview from '../components/Studio/SubtitleLivePreview';
 import { useVoiceCatalog } from '../hooks/useVoiceCatalog';
 import { useDesignStudioCatalog } from '../hooks/useDesignStudioCatalog';
 import { useBreakpoint } from '../hooks/useMediaQuery';
-import { DEFAULT_VIDEO_SETTINGS, useVideoSettings } from '../state/videoSettings';
+import {
+  DEFAULT_VIDEO_SETTINGS,
+  useVideoSettings,
+  getCustomizedTemplateIds,
+  resolveEffectiveTemplateSettings
+} from '../state/videoSettings';
 import { audioEngine } from '../audio/audioEngine';
 import { getAuthToken, updateUserSettings, exportUserData } from '../utils/authClient';
 
@@ -73,7 +79,14 @@ export default function SettingsPage({
   onNavigate
 }) {
   const { isMobile, isTablet } = useBreakpoint();
-  const { settings: videoSettings, updateSettings: updateVideoSettings, resetSettings: resetVideoSettings } = useVideoSettings();
+  const {
+    settings: videoSettings,
+    updateSettings: updateVideoSettings,
+    resetSettings: resetVideoSettings,
+    resetTemplateSettings,
+    syncAllTemplatesToGlobal
+  } = useVideoSettings();
+  const customizedTemplateIds = useMemo(() => getCustomizedTemplateIds(videoSettings), [videoSettings]);
   const { ready: voicesReady, loading: voicesLoading, getAllVoices } = useVoiceCatalog();
   const { allMusicTracks, allSubtitlePresets } = useDesignStudioCatalog();
 
@@ -541,6 +554,7 @@ export default function SettingsPage({
         uploadMode,
         privacyStatus,
         subtitleSettings: cleanSubs,
+        templateOverrides: videoSettings?.templateOverrides || {},
         enableSfx,
         webhookUrl: webhookUrl.trim(),
         webhookSecret: webhookSecret.trim(),
@@ -563,6 +577,7 @@ export default function SettingsPage({
         defaultUploadMode: uploadMode,
         defaultPrivacyStatus: privacyStatus,
         defaultChannelId: defaultChannel?.channelId || '',
+        templateOverrides: videoSettings?.templateOverrides || {},
         notes: mcpNotes.trim().slice(0, 500)
       };
 
@@ -1144,6 +1159,116 @@ export default function SettingsPage({
                         {isPlay ? <Square size={12} /> : <Play size={12} />}
                       </button>
                     )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Per-Template Studio Customizations Summary & Sync */}
+          <div style={{ ...cardSurface, display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+              <div>
+                <h2 className="font-display" style={{ margin: 0, fontSize: '17px', fontWeight: 800, color: 'var(--text-primary)' }}>
+                  Per-Template Voice, Subtitle &amp; Music Overrides
+                </h2>
+                <p style={{ margin: '3px 0 0', fontSize: '12px', color: 'var(--text-muted)' }}>
+                  Each AI Template inherits the Global Studio defaults above unless customized separately below or from its Template card.
+                </p>
+              </div>
+              {customizedTemplateIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioEngine.playSfx('success');
+                    syncAllTemplatesToGlobal({
+                      voiceId,
+                      elevenLabsVoiceId,
+                      voiceSpeed: clampVoiceSpeed(voiceSpeed, VOICE_SPEED_DEFAULT),
+                      musicId,
+                      musicTrackUrl,
+                      musicVolume,
+                      uploadMode,
+                      privacyStatus,
+                      subtitleSettings: migrateSubtitleSettings(subtitleSettings)
+                    });
+                    showNotice('success', 'Applied Global Studio settings across all 8 AI Templates.');
+                  }}
+                  className="btn-outline"
+                  style={{ padding: '7px 12px', fontSize: '11.5px', display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer', color: '#818cf8', borderColor: 'rgba(99,102,241,0.4)' }}
+                >
+                  <Layers size={13} />
+                  <span>Sync All Templates to Global ({customizedTemplateIds.length} custom)</span>
+                </button>
+              )}
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(2, 1fr)', gap: '8px' }}>
+              {TEMPLATE_PROFILES.map((tp) => {
+                const eff = resolveEffectiveTemplateSettings(videoSettings, tp.id);
+                const subName = allSubtitlePresets.find(p => p.id === eff.subtitleSettings?.presetId)?.name || eff.subtitleSettings?.presetId || 'Viral Pop';
+                const musicName = eff.uploadMode === 'remix_ready' || eff.musicId === 'none'
+                  ? 'No BGM'
+                  : (allMusicTracks.find(t => t.id === eff.musicId)?.name || eff.musicId);
+                return (
+                  <div
+                    key={tp.id}
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: '11px',
+                      background: eff.hasOverride ? 'rgba(99,102,241,0.08)' : 'var(--bg-input)',
+                      border: `1px solid ${eff.hasOverride ? 'rgba(99,102,241,0.35)' : 'var(--border-subtle)'}`,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '10px'
+                    }}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                        <span style={{ fontSize: '14px' }}>{tp.emoji}</span>
+                        <span style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--text-primary)' }}>{tp.shortTitle}</span>
+                        <span style={{
+                          fontSize: '9.5px', fontWeight: 700, padding: '1px 6px', borderRadius: '99px',
+                          background: eff.hasOverride ? 'rgba(99,102,241,0.18)' : 'rgba(16,185,129,0.12)',
+                          color: eff.hasOverride ? '#a5b4fc' : '#34d399'
+                        }}>
+                          {eff.hasOverride ? 'Custom' : 'Global'}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', marginTop: '3px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        {tp.isNativeVoice ? 'Native Voice' : `${eff.voiceName || eff.voiceId} (${Number(eff.voiceSpeed).toFixed(2)}x)`} · {subName} · {musicName}
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                      {eff.hasOverride && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            audioEngine.playSfx('click');
+                            resetTemplateSettings(tp.id);
+                            showNotice('success', `Reset ${tp.shortTitle} back to Global Studio defaults.`);
+                          }}
+                          style={{
+                            padding: '4px 8px', borderRadius: '6px', border: '1px solid var(--border-subtle)',
+                            background: 'var(--bg-card)', color: 'var(--text-secondary)', fontSize: '10.5px', fontWeight: 700, cursor: 'pointer'
+                          }}
+                        >
+                          Reset
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => goTo(`studio/voices?template=${encodeURIComponent(tp.id)}&returnTo=settings`)}
+                        style={{
+                          padding: '4px 8px', borderRadius: '6px', border: '1px solid rgba(99,102,241,0.3)',
+                          background: 'rgba(99,102,241,0.12)', color: '#a5b4fc', fontSize: '10.5px', fontWeight: 700, cursor: 'pointer'
+                        }}
+                      >
+                        Studio ↗
+                      </button>
+                    </div>
                   </div>
                 );
               })}

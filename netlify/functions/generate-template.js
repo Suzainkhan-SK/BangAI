@@ -9,6 +9,7 @@ import { getN8nConfig } from './n8n-config.js';
 import { authorizeTemplateGeneration, reconcileGenerationRefund, findUserByIdentity, assertUserActive } from './lib/billing-engine.js';
 import { verifySeriesOwnership, getIslamic60sSheetMeta } from './template-series.js';
 import { getUserTemplateQuota, resolveTemplateGovernance } from './template-quota.js';
+import { resolveTemplateExecutionSettings } from './lib/studio-settings.js';
 export { getUserTemplateQuota };
 
 // Webhook endpoints for autonomous template workflows on n8n Cloud
@@ -271,6 +272,7 @@ export const handler = async (event) => {
     let userSpreadsheetId = '';
     let userSheetName = 'Production Log';
     let targetChannel = null;
+    let loadedUserDoc = null;
 
     if (db) {
       try {
@@ -284,6 +286,7 @@ export const handler = async (event) => {
         });
 
         if (userDoc) {
+          loadedUserDoc = userDoc;
           // Resolve Target YouTube Channel
           const selectedChannelId = payload.selectedChannelId || payload.channelId;
           const channels = userDoc.youtubeChannels || [];
@@ -617,6 +620,13 @@ export const handler = async (event) => {
       }
     }
 
+    const resolvedStudio = resolveTemplateExecutionSettings({
+      userDoc: loadedUserDoc,
+      templateId,
+      explicitPayload: payload,
+      templateMeta: meta
+    });
+
     // 3. Atomically record the generation in MongoDB
     if (db && userId) {
       try {
@@ -643,12 +653,12 @@ export const handler = async (event) => {
               ...(userYouTubeChannelId ? { channelId: userYouTubeChannelId } : {}),
               ...(userYouTubeChannelTitle ? { channelTitle: userYouTubeChannelTitle } : {}),
               finalSettings: {
-                voiceId: payload.voiceId || '',
-                elevenLabsVoiceId: payload.elevenLabsVoiceId || '',
-                ...(payload.voiceName ? { voiceName: String(payload.voiceName).trim() } : {}),
-                voiceSpeed: payload.voiceSpeed !== undefined ? Number(payload.voiceSpeed) : 1.20,
-                musicId: payload.musicId || meta.musicId || 'none',
-                musicVolume: payload.musicId === 'none' ? 0 : (payload.musicVolume !== undefined ? Number(payload.musicVolume) : 0.08),
+                voiceId: resolvedStudio.voiceId || '',
+                elevenLabsVoiceId: resolvedStudio.elevenLabsVoiceId || '',
+                ...(resolvedStudio.voiceName ? { voiceName: resolvedStudio.voiceName } : {}),
+                voiceSpeed: resolvedStudio.voiceSpeed,
+                musicId: resolvedStudio.musicId,
+                musicVolume: resolvedStudio.musicVolume,
                 language: payload.language || meta.language || 'English'
               },
               status: 'started',
@@ -695,10 +705,9 @@ export const handler = async (event) => {
     // -------------------------------------------------------------
     let postPayload;
 
-    const isPayloadNoMusic = payload.musicId === 'none' || payload.musicVolume === 0;
-    const resolvedMusicId = isPayloadNoMusic ? 'none' : (payload.musicId || meta.musicId || 'cinematic');
-    const resolvedMusicVol = isPayloadNoMusic ? 0 : (payload.musicVolume !== undefined ? Number(payload.musicVolume) : 0.08);
-    const resolvedMusicUrl = isPayloadNoMusic ? '' : (payload.musicTrackUrl || payload.musicUrl || '');
+    const resolvedMusicId = resolvedStudio.musicId;
+    const resolvedMusicVol = resolvedStudio.musicVolume;
+    const resolvedMusicUrl = resolvedStudio.musicTrackUrl;
 
     if (templateId === 'family-micro-drama') {
       postPayload = {
@@ -714,13 +723,13 @@ export const handler = async (event) => {
         userYouTubeChannelTitle,
         autoLogToSheet,
         userSpreadsheetId,
-        subtitleSettings: payload.subtitleSettings || null,
-        subtitleStyle: payload.subtitleStyle || payload.subtitlePreset || 'hormozi',
+        subtitleSettings: resolvedStudio.subtitleSettings,
+        subtitleStyle: resolvedStudio.subtitleStyle,
         musicId: resolvedMusicId,
         musicTrackUrl: resolvedMusicUrl,
         musicVolume: resolvedMusicVol,
-        privacyStatus: payload.privacyStatus || 'public',
-        uploadMode: payload.uploadMode || 'standard',
+        privacyStatus: resolvedStudio.privacyStatus,
+        uploadMode: resolvedStudio.uploadMode,
         aspectRatio: '9:16',
         language: 'Hindi',
         timestamp: new Date().toISOString(),
@@ -780,16 +789,17 @@ export const handler = async (event) => {
         aspectRatio: payload.aspectRatio || '9:16',
         language: payload.language || 'Hindi',
         visualStyle: payload.visualStyle || meta.visualStyle || 'Cinematic Realistic Historical',
-        voiceId: payload.voiceId || 'adam',
-        elevenLabsVoiceId: payload.elevenLabsVoiceId || '',
-        voiceSpeed: payload.voiceSpeed !== undefined ? Number(payload.voiceSpeed) : 1.20,
-        voiceVolume: payload.voiceVolume !== undefined ? Number(payload.voiceVolume) : 1.0,
+        voiceId: resolvedStudio.voiceId || 'adam',
+        elevenLabsVoiceId: resolvedStudio.elevenLabsVoiceId || '',
+        voiceSpeed: resolvedStudio.voiceSpeed,
+        voiceVolume: resolvedStudio.voiceVolume,
         musicId: resolvedMusicId,
         musicTrackUrl: resolvedMusicUrl,
         musicVolume: resolvedMusicVol,
-        subtitleSettings: payload.subtitleSettings || null,
-        subtitleStyle: payload.subtitleStyle || payload.subtitlePreset || 'hormozi',
-        privacyStatus: payload.privacyStatus || 'public',
+        uploadMode: resolvedStudio.uploadMode,
+        subtitleSettings: resolvedStudio.subtitleSettings,
+        subtitleStyle: resolvedStudio.subtitleStyle,
+        privacyStatus: resolvedStudio.privacyStatus,
         timestamp: new Date().toISOString()
       };
     } else if (templateId === 'islamic-stories-60s') {
@@ -838,16 +848,17 @@ export const handler = async (event) => {
         aspectRatio: '9:16',
         language: 'Hindi',
         visualStyle: payload.visualStyle || meta.visualStyle || 'Cinematic Realistic Historical',
-        voiceId: payload.voiceId || 'adam',
-        elevenLabsVoiceId: payload.elevenLabsVoiceId || '',
-        voiceSpeed: payload.voiceSpeed !== undefined ? Number(payload.voiceSpeed) : 1.20,
-        voiceVolume: payload.voiceVolume !== undefined ? Number(payload.voiceVolume) : 1.0,
+        voiceId: resolvedStudio.voiceId || 'adam',
+        elevenLabsVoiceId: resolvedStudio.elevenLabsVoiceId || '',
+        voiceSpeed: resolvedStudio.voiceSpeed,
+        voiceVolume: resolvedStudio.voiceVolume,
         musicId: resolvedMusicId,
         musicTrackUrl: resolvedMusicUrl,
         musicVolume: resolvedMusicVol,
-        subtitleSettings: payload.subtitleSettings || null,
-        subtitleStyle: payload.subtitleStyle || payload.subtitlePreset || 'hormozi',
-        privacyStatus: payload.privacyStatus || 'public',
+        uploadMode: resolvedStudio.uploadMode,
+        subtitleSettings: resolvedStudio.subtitleSettings,
+        subtitleStyle: resolvedStudio.subtitleStyle,
+        privacyStatus: resolvedStudio.privacyStatus,
         timestamp: new Date().toISOString()
       };
     } else if (templateId === 'what-actually-happens') {
@@ -883,18 +894,18 @@ export const handler = async (event) => {
         aspectRatio: '9:16',
         language: 'English',
         visualStyle: payload.visualStyle || meta.visualStyle || 'Photorealistic 3D Scientific Simulation',
-        voiceId: payload.voiceId || 'adam',
-        elevenLabsVoiceId: payload.elevenLabsVoiceId || '',
-        voiceSpeed: payload.voiceSpeed !== undefined ? Number(payload.voiceSpeed) : 1.20,
-        voiceVolume: payload.voiceVolume !== undefined ? Number(payload.voiceVolume) : 1.0,
+        voiceId: resolvedStudio.voiceId || 'adam',
+        elevenLabsVoiceId: resolvedStudio.elevenLabsVoiceId || '',
+        voiceSpeed: resolvedStudio.voiceSpeed,
+        voiceVolume: resolvedStudio.voiceVolume,
         musicId: resolvedMusicId,
         musicTrackUrl: resolvedMusicUrl,
         musicVolume: resolvedMusicVol,
-        uploadMode: payload.uploadMode === 'remix_ready' ? 'remix_ready' : 'standard',
+        uploadMode: resolvedStudio.uploadMode,
         musicDuration: payload.musicDuration !== undefined ? Number(payload.musicDuration) : 0,
-        subtitleSettings: payload.subtitleSettings || null,
-        subtitleStyle: payload.subtitleStyle || payload.subtitlePreset || 'hormozi',
-        privacyStatus: payload.privacyStatus || 'public',
+        subtitleSettings: resolvedStudio.subtitleSettings,
+        subtitleStyle: resolvedStudio.subtitleStyle,
+        privacyStatus: resolvedStudio.privacyStatus,
         timestamp: new Date().toISOString()
       };
     } else {
@@ -922,23 +933,23 @@ export const handler = async (event) => {
         language: payload.language || meta.language,
         aspectRatio: payload.aspectRatio || '9:16',
         // Subtitle settings & styling
-        subtitleSettings: payload.subtitleSettings || null,
-        subtitleStyle: payload.subtitleStyle || payload.subtitlePreset || 'hormozi',
+        subtitleSettings: resolvedStudio.subtitleSettings,
+        subtitleStyle: resolvedStudio.subtitleStyle,
         // Music & volume settings
         musicId: resolvedMusicId,
         musicTrackUrl: resolvedMusicUrl,
         musicVolume: resolvedMusicVol,
-        privacyStatus: payload.privacyStatus || 'public',
-        uploadMode: payload.uploadMode || 'standard',
+        privacyStatus: resolvedStudio.privacyStatus,
+        uploadMode: resolvedStudio.uploadMode,
         timestamp: new Date().toISOString()
       };
 
       // Only attach voiceover fields for non-native voice workflows
       if (templateId !== 'time-travel-influencer') {
-        postPayload.voiceId = payload.voiceId || 'adam';
-        postPayload.elevenLabsVoiceId = payload.elevenLabsVoiceId || '';
-        postPayload.voiceSpeed = payload.voiceSpeed !== undefined ? Number(payload.voiceSpeed) : 1.20;
-        postPayload.voiceVolume = payload.voiceVolume !== undefined ? Number(payload.voiceVolume) : 1.0;
+        postPayload.voiceId = resolvedStudio.voiceId || 'adam';
+        postPayload.elevenLabsVoiceId = resolvedStudio.elevenLabsVoiceId || '';
+        postPayload.voiceSpeed = resolvedStudio.voiceSpeed;
+        postPayload.voiceVolume = resolvedStudio.voiceVolume;
       } else {
       // Keep influencerGender exactly as it is today
       if (payload.influencerGender) {

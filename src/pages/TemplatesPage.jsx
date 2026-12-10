@@ -5,7 +5,8 @@ import {
   Square, XCircle, ExternalLink, Cpu, Brain,
   Clapperboard, Mic2, Video, RefreshCw, Film, ArrowRight,
   Sliders, Search, X, Sparkles, Eye, ShieldCheck, Clock, Lock, ShieldAlert,
-  Pause, Plus, Trash2, Calendar, ListOrdered, Share2, Check, Download
+  Pause, Plus, Trash2, Calendar, ListOrdered, Share2, Check, Download,
+  RotateCcw, Globe, Layers, Music
 } from 'lucide-react';
 import AppShell from '../components/Layout/AppShell';
 import GenerationThinkingAnimation from '../components/Dashboard/GenerationThinkingAnimation';
@@ -13,8 +14,14 @@ import { audioEngine } from '../audio/audioEngine';
 import { getAuthToken, openGoogleOAuthPopup, updateStoredUserBilling, verifySession } from '../utils/authClient';
 import { fetchPublicBillingCatalog } from '../utils/billingCatalog';
 import { VOICES, getVoiceById } from '../data/voices';
-import { getMusicTrackById } from '../data/musicTracks';
-import { useVideoSettings } from '../state/videoSettings';
+import { MUSIC_TRACKS, getMusicTrackById } from '../data/musicTracks';
+import { SUBTITLE_STYLES } from '../data/subtitleStyles';
+import { useDesignStudioCatalog } from '../hooks/useDesignStudioCatalog';
+import {
+  useVideoSettings,
+  resolveEffectiveTemplateSettings,
+  getCustomizedTemplateIds
+} from '../state/videoSettings';
 import { useVoiceCatalog } from '../hooks/useVoiceCatalog';
 import { useBreakpoint } from '../hooks/useMediaQuery';
 import VoiceSpeedControl from '../components/Studio/VoiceSpeedControl';
@@ -250,6 +257,7 @@ const normalizeChannel = (c) => {
 
 export default function TemplatesPage({
   user,
+  routeQuery = {},
   currentRoutePath = 'templates',
   collapsed = false,
   onToggleCollapse,
@@ -446,23 +454,65 @@ export default function TemplatesPage({
     return () => { cancelled = true; };
   }, [user]);
 
-  // Connect to shared video settings so selected voice/speed applies smoothly across Bang AI
-  const { settings: videoSettings, updateSettings: updateVideoSettings } = useVideoSettings();
-  const { ready: voiceCatalogReady } = useVoiceCatalog();
+  // Connect to shared video settings + per-template override resolvers
+  const {
+    settings: videoSettings,
+    updateSettings: updateVideoSettings,
+    updateTemplateSettings,
+    resetTemplateSettings,
+    syncAllTemplatesToGlobal,
+    flushSettingsSync
+  } = useVideoSettings();
+  const { ready: voiceCatalogReady, getAllVoices } = useVoiceCatalog();
+  const { allMusicTracks, allSubtitlePresets } = useDesignStudioCatalog();
 
-  const voiceId = videoSettings?.voiceId || 'adam';
+  const resolveVoiceMeta = (cfg) => {
+    const vid = cfg?.voiceId || 'adam';
+    const elId = cfg?.elevenLabsVoiceId || '';
+    const catalogAll = typeof getAllVoices === 'function' ? getAllVoices() : VOICES;
+    const obj =
+      getVoiceById(elId || vid) ||
+      getVoiceById(vid) ||
+      VOICES.find(v => v.id === vid || v.elevenLabsId === vid || (elId && v.elevenLabsId === elId)) ||
+      catalogAll.find(v => v.id === vid || v.elevenLabsId === vid || (elId && v.elevenLabsId === elId)) ||
+      null;
+    const displayName = obj?.name || (vid === 'adam' ? 'Adam' : (cfg?.voiceName || vid || 'Studio Voice'));
+    const isCustomVoice = !VOICES.some(v => v.id === vid || v.elevenLabsId === vid);
+    return { voiceId: vid, activeVoiceObj: obj, activeVoiceDisplayName: displayName, isCustomVoice };
+  };
+
+  const customizedTemplateIds = React.useMemo(
+    () => getCustomizedTemplateIds(videoSettings),
+    [videoSettings]
+  );
+
+  // Backward-compatible global summary vars for non-card areas
+  const globalVoiceMeta = React.useMemo(() => resolveVoiceMeta(videoSettings), [videoSettings, voiceCatalogReady]);
+  const voiceId = globalVoiceMeta.voiceId;
   const voiceSpeed = typeof videoSettings?.voiceSpeed === 'number'
     ? Math.max(SPEED_MIN, Math.min(SPEED_MAX, videoSettings.voiceSpeed))
     : SPEED_DEF;
+  const activeVoiceObj = globalVoiceMeta.activeVoiceObj;
+  const activeVoiceDisplayName = globalVoiceMeta.activeVoiceDisplayName;
+  const isCustomVoice = globalVoiceMeta.isCustomVoice;
 
-  const activeVoiceObj = React.useMemo(() => (
-    getVoiceById(videoSettings?.elevenLabsVoiceId || voiceId) ||
-    getVoiceById(voiceId) ||
-    VOICES.find(v => v.id === voiceId || v.elevenLabsId === voiceId) ||
-    null
-  ), [voiceId, videoSettings?.elevenLabsVoiceId, voiceCatalogReady]);
-  const activeVoiceDisplayName = activeVoiceObj?.name || (voiceId === 'adam' ? 'Adam' : (videoSettings?.voiceName || voiceId || 'Studio Voice'));
-  const isCustomVoice = !VOICES.some(v => v.id === voiceId || v.elevenLabsId === voiceId);
+  const openTemplateInStudio = (studioTab = 'voices', templateId = null) => {
+    audioEngine.playSfx('click');
+    const cleanTab = ['voices', 'subtitles', 'music'].includes(studioTab) ? studioTab : 'voices';
+    const params = new URLSearchParams();
+    if (templateId) params.set('template', templateId);
+    params.set('returnTo', 'templates');
+    const targetRoute = `studio/${cleanTab}?${params.toString()}`;
+    if (typeof onNavigate === 'function') onNavigate(targetRoute);
+    else window.location.hash = `#/${targetRoute}`;
+  };
+
+  useEffect(() => {
+    const hi = routeQuery?.highlight || routeQuery?.template;
+    if (hi && ACTIVE_TEMPLATES.some(t => t.id === hi)) {
+      setCustomizingId(hi);
+    }
+  }, [routeQuery?.highlight, routeQuery?.template]);
 
   // ── YouTube channels (initialized before buildDraftAutomation to avoid TDZ) ──
   const [channels, setChannels] = useState([]);
@@ -508,9 +558,12 @@ export default function TemplatesPage({
 
   const buildDraftAutomation = (tplId = 'world-mysteries', overrides = {}) => {
     const tplObj = ACTIVE_TEMPLATES.find(t => t.id === tplId);
-    const defaultVoice = videoSettings?.voiceId || 'adam';
-    const defaultMusicId = videoSettings?.musicId || 'none';
-    const defaultMusicVol = defaultMusicId === 'none' ? 0 : (videoSettings?.musicVolume ?? 0.08);
+    const tplEff = resolveEffectiveTemplateSettings(videoSettings, tplId);
+    const effVoice = resolveVoiceMeta(tplEff);
+    const defaultVoice = tplEff.voiceId || 'adam';
+    const defaultElVoice = effVoice.activeVoiceObj?.elevenLabsId || tplEff.elevenLabsVoiceId || '';
+    const defaultMusicId = tplEff.uploadMode === 'remix_ready' ? 'none' : (tplEff.musicId || 'none');
+    const defaultMusicVol = defaultMusicId === 'none' ? 0 : (tplEff.musicVolume ?? 0.08);
     return {
       id: null,
       _id: null,
@@ -525,10 +578,16 @@ export default function TemplatesPage({
       timezone: detectedBrowserTz,
       intervalHours: 24,
       voiceId: defaultVoice,
-      elevenLabsVoiceId: videoSettings?.elevenLabsVoiceId || '',
-      voiceSpeed: 1.20,
+      elevenLabsVoiceId: defaultElVoice,
+      voiceName: effVoice.activeVoiceDisplayName || '',
+      voiceSpeed: tplEff.voiceSpeed ?? 1.20,
+      subtitleSettings: tplEff.subtitleSettings || null,
+      subtitleStyle: tplEff.subtitleSettings?.presetId || 'mrbeast-viral',
       musicId: defaultMusicId,
+      musicTrackUrl: defaultMusicId === 'none' ? '' : (tplEff.musicTrackUrl || ''),
       musicVolume: defaultMusicVol,
+      uploadMode: tplEff.uploadMode || 'standard',
+      privacyStatus: tplEff.privacyStatus || 'public',
       selectedChannelId: selectedChannel?.channelId || '',
       autoUploadToYouTube: true,
       // Islamic Stories
@@ -565,11 +624,18 @@ export default function TemplatesPage({
   };
 
   const hydrateAutomationItem = (raw) => {
-    const resolvedVoiceId = videoSettings?.voiceId || raw.voiceId || 'adam';
-    const resolvedElVoiceId = videoSettings?.elevenLabsVoiceId || raw.elevenLabsVoiceId || '';
-    const resolvedMusicId = videoSettings?.musicId || raw.musicId || 'none';
-    const resolvedMusicVol = resolvedMusicId === 'none' ? 0 : (videoSettings?.musicVolume ?? raw.musicVolume ?? 0.08);
-    const tplObj = ACTIVE_TEMPLATES.find(t => t.id === (raw.templateId || 'world-mysteries'));
+    const tplId = raw.templateId || 'world-mysteries';
+    const tplEff = resolveEffectiveTemplateSettings(videoSettings, tplId);
+    const resolvedVoiceId = raw.voiceId || tplEff.voiceId || 'adam';
+    const resolvedElVoiceId = raw.voiceId
+      ? (raw.elevenLabsVoiceId || '')
+      : (tplEff.elevenLabsVoiceId || raw.elevenLabsVoiceId || '');
+    const resolvedMusicId = raw.musicId !== undefined ? raw.musicId : (tplEff.musicId || 'none');
+    const resolvedMusicVol = resolvedMusicId === 'none'
+      ? 0
+      : (raw.musicVolume !== undefined ? Number(raw.musicVolume) : (tplEff.musicVolume ?? 0.08));
+    const resolvedMusicUrl = resolvedMusicId === 'none' ? '' : (raw.musicTrackUrl ?? tplEff.musicTrackUrl ?? '');
+    const tplObj = ACTIVE_TEMPLATES.find(t => t.id === tplId);
     return {
       ...raw,
       id: raw.id || (raw._id ? String(raw._id) : null),
@@ -601,8 +667,15 @@ export default function TemplatesPage({
       familyCastPhotoUrl: raw.familyCastPhotoUrl || '',
       voiceId: resolvedVoiceId,
       elevenLabsVoiceId: resolvedElVoiceId,
+      voiceName: raw.voiceName || tplEff.voiceName || '',
+      voiceSpeed: raw.voiceSpeed !== undefined ? Number(raw.voiceSpeed) : (tplEff.voiceSpeed ?? 1.20),
+      subtitleSettings: raw.subtitleSettings || tplEff.subtitleSettings || null,
+      subtitleStyle: raw.subtitleStyle || raw.subtitleSettings?.presetId || tplEff.subtitleSettings?.presetId || 'mrbeast-viral',
       musicId: resolvedMusicId,
+      musicTrackUrl: resolvedMusicUrl,
       musicVolume: resolvedMusicVol,
+      uploadMode: raw.uploadMode || tplEff.uploadMode || 'standard',
+      privacyStatus: raw.privacyStatus || tplEff.privacyStatus || 'public',
       quotaSync: raw.quotaSync || null,
       topicsHistory: Array.isArray(raw.topicsHistory) ? raw.topicsHistory : []
     };
@@ -786,12 +859,17 @@ export default function TemplatesPage({
     try {
       const token = getAuthToken() || '';
       const targetChId = automationTargetChannel?.channelId || selectedChannel?.channelId || automationConfig.selectedChannelId || '';
-      const chosenVoiceId = overrides.voiceId || voiceId || activeVoiceObj?.id || 'adam';
-      const chosenElVoiceId = overrides.elevenLabsVoiceId || videoSettings?.elevenLabsVoiceId || activeVoiceObj?.elevenLabsId || '';
-      const chosenMusicId = overrides.musicId || videoSettings?.musicId || automationConfig.musicId || 'none';
+      const targetTplId = automationConfig.templateId || 'world-mysteries';
+      const tplEff = resolveEffectiveTemplateSettings(videoSettings, targetTplId);
+      const chosenVoiceId = overrides.voiceId || automationConfig.voiceId || tplEff.voiceId || 'adam';
+      const effVoiceMeta = resolveVoiceMeta({ ...tplEff, voiceId: chosenVoiceId, elevenLabsVoiceId: overrides.elevenLabsVoiceId || automationConfig.elevenLabsVoiceId || tplEff.elevenLabsVoiceId });
+      const chosenElVoiceId = overrides.elevenLabsVoiceId || automationConfig.elevenLabsVoiceId || effVoiceMeta.activeVoiceObj?.elevenLabsId || '';
+      const chosenMusicId = overrides.musicId || automationConfig.musicId || tplEff.musicId || 'none';
       const isNoMusic = chosenMusicId === 'none';
-      const chosenMusicVol = isNoMusic ? 0 : (overrides.musicVolume ?? videoSettings?.musicVolume ?? automationConfig.musicVolume ?? 0.08);
-      const chosenMusicTrackUrl = isNoMusic ? '' : (overrides.musicTrackUrl || videoSettings?.musicTrackUrl || '');
+      const chosenMusicVol = isNoMusic ? 0 : (overrides.musicVolume ?? automationConfig.musicVolume ?? tplEff.musicVolume ?? 0.08);
+      const chosenMusicTrackUrl = isNoMusic ? '' : (overrides.musicTrackUrl || automationConfig.musicTrackUrl || tplEff.musicTrackUrl || '');
+      const chosenSubSettings = overrides.subtitleSettings || automationConfig.subtitleSettings || tplEff.subtitleSettings || null;
+      const chosenSubStyle = overrides.subtitleStyle || chosenSubSettings?.presetId || automationConfig.subtitleStyle || 'mrbeast-viral';
       const slotId = automationConfig.id || automationConfig._id || null;
       const isNewDraft = activeAutomationId === '__new__' || !slotId;
 
@@ -808,10 +886,14 @@ export default function TemplatesPage({
         selectedChannelId: targetChId,
         voiceId: chosenVoiceId,
         elevenLabsVoiceId: chosenElVoiceId,
-        voiceName: activeVoiceObj?.name || (chosenVoiceId === 'adam' ? 'Adam' : ''),
+        voiceName: effVoiceMeta.activeVoiceDisplayName || (chosenVoiceId === 'adam' ? 'Adam' : ''),
+        subtitleSettings: chosenSubSettings,
+        subtitleStyle: chosenSubStyle,
         musicId: chosenMusicId,
         musicTrackUrl: chosenMusicTrackUrl,
-        musicVolume: chosenMusicVol
+        musicVolume: chosenMusicVol,
+        uploadMode: overrides.uploadMode || automationConfig.uploadMode || tplEff.uploadMode || 'standard',
+        privacyStatus: overrides.privacyStatus || automationConfig.privacyStatus || tplEff.privacyStatus || 'public'
       };
       const res = await fetch('/.netlify/functions/template-automation', {
         method: 'POST',
@@ -951,12 +1033,17 @@ export default function TemplatesPage({
     audioEngine.playSfx('shimmer');
     try {
       const token = getAuthToken() || '';
-      const chosenVoiceId = voiceId || activeVoiceObj?.id || 'adam';
-      const chosenElVoiceId = videoSettings?.elevenLabsVoiceId || activeVoiceObj?.elevenLabsId || '';
-      const runMusicId = videoSettings?.musicId || automationConfig.musicId || 'none';
+      const targetTplId = automationConfig.templateId || 'world-mysteries';
+      const tplEff = resolveEffectiveTemplateSettings(videoSettings, targetTplId);
+      const chosenVoiceId = automationConfig.voiceId || tplEff.voiceId || 'adam';
+      const effVoiceMeta = resolveVoiceMeta({ ...tplEff, voiceId: chosenVoiceId, elevenLabsVoiceId: automationConfig.elevenLabsVoiceId || tplEff.elevenLabsVoiceId });
+      const chosenElVoiceId = automationConfig.elevenLabsVoiceId || effVoiceMeta.activeVoiceObj?.elevenLabsId || '';
+      const runMusicId = automationConfig.musicId || tplEff.musicId || 'none';
       const isNoMusic = runMusicId === 'none';
-      const runMusicVol = isNoMusic ? 0 : (videoSettings?.musicVolume ?? automationConfig.musicVolume ?? 0.08);
-      const runMusicTrackUrl = isNoMusic ? '' : (videoSettings?.musicTrackUrl || '');
+      const runMusicVol = isNoMusic ? 0 : (automationConfig.musicVolume ?? tplEff.musicVolume ?? 0.08);
+      const runMusicTrackUrl = isNoMusic ? '' : (automationConfig.musicTrackUrl || tplEff.musicTrackUrl || '');
+      const runSubSettings = automationConfig.subtitleSettings || tplEff.subtitleSettings || null;
+      const runSubStyle = runSubSettings?.presetId || automationConfig.subtitleStyle || 'mrbeast-viral';
       const isIslamic = automationConfig.templateId === 'islamic-stories-hindi';
       const isIslamic60s = automationConfig.templateId === 'islamic-stories-60s';
       const isTimeTravel = automationConfig.templateId === 'time-travel-influencer';
@@ -1019,11 +1106,15 @@ export default function TemplatesPage({
           familyCastPhotoUrl: automationConfig.familyCastPhotoUrl || '',
           voiceId: chosenVoiceId,
           elevenLabsVoiceId: chosenElVoiceId,
-          voiceName: activeVoiceObj?.name || (chosenVoiceId === 'adam' ? 'Adam' : ''),
-          voiceSpeed: automationConfig.voiceSpeed || 1.20,
+          voiceName: effVoiceMeta.activeVoiceDisplayName || (chosenVoiceId === 'adam' ? 'Adam' : ''),
+          voiceSpeed: automationConfig.voiceSpeed || tplEff.voiceSpeed || 1.20,
+          subtitleSettings: runSubSettings,
+          subtitleStyle: runSubStyle,
           musicId: runMusicId,
           musicTrackUrl: runMusicTrackUrl,
           musicVolume: runMusicVol,
+          uploadMode: automationConfig.uploadMode || tplEff.uploadMode || 'standard',
+          privacyStatus: automationConfig.privacyStatus || tplEff.privacyStatus || 'public',
           selectedChannelId: automationTargetChannel?.channelId || selectedChannel?.channelId || automationConfig.selectedChannelId || '',
           autoUploadToYouTube: automationConfig.autoUploadToYouTube !== false
         })
@@ -1102,74 +1193,122 @@ export default function TemplatesPage({
   const uid = user?.id || user?.userId || user?._id || '';
   const threadCacheKey = uid ? `shortsai_threads_${uid}` : 'shortsai_all_threads';
 
-  // Synchronize applied voice from Design Studio into automationConfig whenever videoSettings changes
-  useEffect(() => {
-    if (videoSettings?.voiceId) {
-      setAutomationConfig(prev => {
-        if (prev.voiceId !== videoSettings.voiceId) {
-          return {
-            ...prev,
-            voiceId: videoSettings.voiceId,
-            elevenLabsVoiceId: videoSettings.elevenLabsVoiceId || ''
-          };
-        }
-        return prev;
-      });
-    }
-  }, [videoSettings?.voiceId, videoSettings?.elevenLabsVoiceId]);
-
   const generatingTpl = ACTIVE_TEMPLATES.find(t => t.id === generatingTemplateId) || ACTIVE_TEMPLATES[0];
+  const generatingTplEff = resolveEffectiveTemplateSettings(videoSettings, generatingTpl?.id);
+  const generatingVoiceMeta = resolveVoiceMeta(generatingTplEff);
 
-  const handleVoiceChange = (newVal) => {
+  // Per-template voice / speed / subtitle / music handlers (scoped strictly to THAT template!)
+  const handleVoiceChange = (targetTemplateId, newVal) => {
+    const cleanTplId = typeof targetTemplateId === 'string' ? targetTemplateId : 'world-mysteries';
     if (newVal === '__open_studio__') {
+      openTemplateInStudio('voices', cleanTplId);
+      return;
+    }
+    if (newVal === '__inherit__') {
       audioEngine.playSfx('click');
-      if (typeof onNavigate === 'function') onNavigate('studio/voices');
-      else window.location.hash = '#/studio/voices';
+      resetTemplateSettings(cleanTplId, ['voice']);
       return;
     }
     audioEngine.playSfx('click');
-    const matched = getVoiceById(newVal) || VOICES.find(v => v.id === newVal || v.elevenLabsId === newVal);
+    const allV = typeof getAllVoices === 'function' ? getAllVoices() : VOICES;
+    const matched = getVoiceById(newVal) || VOICES.find(v => v.id === newVal || v.elevenLabsId === newVal) || allV.find(v => v.id === newVal || v.elevenLabsId === newVal);
     const chosenId = matched?.id || newVal;
-    const chosenElId = matched?.elevenLabsId || (matched?.source === 'elevenlabs' ? matched.id : chosenId);
-    if (typeof updateVideoSettings === 'function') {
-      updateVideoSettings({
+    const isAzure = matched?.provider === 'azure' || /^[a-z]{2,3}-[A-Z]{2,}-.*Neural$/i.test(chosenId || '');
+    const chosenElId = isAzure ? '' : (matched?.elevenLabsId || (matched?.source === 'elevenlabs' ? matched.id : chosenId));
+    if (typeof updateTemplateSettings === 'function') {
+      updateTemplateSettings(cleanTplId, {
         voiceId: chosenId,
-        elevenLabsVoiceId: chosenElId
+        elevenLabsVoiceId: chosenElId,
+        voiceName: matched?.name || ''
       });
     }
   };
 
-  const handleAutomateVoiceChange = (newVal) => {
-    if (newVal === '__open_studio__') {
+  const handleSpeedChange = (targetTemplateId, newVal) => {
+    if (newVal === undefined) return;
+    const cleanTplId = typeof targetTemplateId === 'string' ? targetTemplateId : 'world-mysteries';
+    const clamped = Math.max(SPEED_MIN, Math.min(SPEED_MAX, Number(newVal) || SPEED_DEF));
+    if (typeof updateTemplateSettings === 'function') {
+      updateTemplateSettings(cleanTplId, { voiceSpeed: clamped });
+    }
+  };
+
+  const handleTemplateSubtitlePresetChange = (targetTemplateId, presetId) => {
+    if (presetId === '__open_studio__') {
+      openTemplateInStudio('subtitles', targetTemplateId);
+      return;
+    }
+    if (presetId === '__inherit__') {
       audioEngine.playSfx('click');
-      setShowAutomateModal(false);
-      if (typeof onNavigate === 'function') onNavigate('studio/voices');
-      else window.location.hash = '#/studio/voices';
+      resetTemplateSettings(targetTemplateId, ['subtitles']);
       return;
     }
     audioEngine.playSfx('click');
-    const matched = getVoiceById(newVal) || VOICES.find(v => v.id === newVal || v.elevenLabsId === newVal);
+    const presets = (allSubtitlePresets && allSubtitlePresets.length > 0) ? allSubtitlePresets : SUBTITLE_STYLES;
+    const presetObj = presets.find(p => p.id === presetId);
+    if (!presetObj) return;
+    const baseSub = videoSettings?.subtitleSettings || {};
+    const nextSub = {
+      ...baseSub,
+      ...presetObj,
+      presetId: presetObj.id,
+      animation: presetObj.animation || presetObj.style || baseSub.animation || 'pop',
+      style: presetObj.style || presetObj.animation || baseSub.style || 'pop'
+    };
+    updateTemplateSettings(targetTemplateId, { subtitleSettings: nextSub });
+  };
+
+  const handleTemplateMusicChange = (targetTemplateId, trackId) => {
+    if (trackId === '__open_studio__') {
+      openTemplateInStudio('music', targetTemplateId);
+      return;
+    }
+    if (trackId === '__inherit__') {
+      audioEngine.playSfx('click');
+      resetTemplateSettings(targetTemplateId, ['music', 'publish']);
+      return;
+    }
+    audioEngine.playSfx('click');
+    const catalog = (allMusicTracks && allMusicTracks.length > 0) ? allMusicTracks : MUSIC_TRACKS;
+    const track = getMusicTrackById(trackId, catalog) || catalog.find(m => m.id === trackId);
+    const isNone = trackId === 'none';
+    const tplEff = resolveEffectiveTemplateSettings(videoSettings, targetTemplateId);
+    const vol = isNone ? 0 : (tplEff.musicVolume > 0 ? tplEff.musicVolume : (videoSettings?.musicVolume > 0 ? videoSettings.musicVolume : 0.08));
+    updateTemplateSettings(targetTemplateId, {
+      musicId: trackId,
+      musicTrackUrl: isNone ? '' : (track?.audioUrl || track?.previewUrl || ''),
+      musicVolume: vol,
+      uploadMode: isNone ? 'remix_ready' : 'standard'
+    });
+  };
+
+  const handleAutomateVoiceChange = (newVal) => {
+    const tplId = automationConfig.templateId || 'world-mysteries';
+    if (newVal === '__open_studio__') {
+      setShowAutomateModal(false);
+      openTemplateInStudio('voices', tplId);
+      return;
+    }
+    audioEngine.playSfx('click');
+    const allV = typeof getAllVoices === 'function' ? getAllVoices() : VOICES;
+    const matched = getVoiceById(newVal) || VOICES.find(v => v.id === newVal || v.elevenLabsId === newVal) || allV.find(v => v.id === newVal || v.elevenLabsId === newVal);
     const chosenId = matched?.id || newVal;
-    const chosenElId = matched?.elevenLabsId || (matched?.source === 'elevenlabs' ? matched.id : chosenId);
+    const isAzure = matched?.provider === 'azure' || /^[a-z]{2,3}-[A-Z]{2,}-.*Neural$/i.test(chosenId || '');
+    const chosenElId = isAzure ? '' : (matched?.elevenLabsId || (matched?.source === 'elevenlabs' ? matched.id : chosenId));
 
     setAutomationConfig(prev => ({
       ...prev,
       voiceId: chosenId,
-      elevenLabsVoiceId: chosenElId
+      elevenLabsVoiceId: chosenElId,
+      voiceName: matched?.name || ''
     }));
 
-    if (typeof updateVideoSettings === 'function') {
-      updateVideoSettings({
+    if (typeof updateTemplateSettings === 'function') {
+      updateTemplateSettings(tplId, {
         voiceId: chosenId,
-        elevenLabsVoiceId: chosenElId
+        elevenLabsVoiceId: chosenElId,
+        voiceName: matched?.name || ''
       });
-    }
-  };
-
-  const handleSpeedChange = (newVal) => {
-    const clamped = Math.max(SPEED_MIN, Math.min(SPEED_MAX, Number(newVal) || SPEED_DEF));
-    if (typeof updateVideoSettings === 'function') {
-      updateVideoSettings({ voiceSpeed: clamped });
     }
   };
 
@@ -1575,9 +1714,15 @@ export default function TemplatesPage({
 
     try {
       const token = getAuthToken() || '';
-      const chosenVoiceId = activeVoiceObj?.id || voiceId;
-      const elevenLabsVoiceId = activeVoiceObj?.elevenLabsId || videoSettings?.elevenLabsVoiceId || (chosenVoiceId === 'adam' ? 'pNInz6obpgDQGcFmaJgB' : chosenVoiceId);
-      const clampedSpeed = Math.max(SPEED_MIN, Math.min(SPEED_MAX, voiceSpeed));
+      const effectiveSettings = resolveEffectiveTemplateSettings(videoSettings, templateId);
+      const effectiveVoiceMeta = resolveVoiceMeta(effectiveSettings);
+      const chosenVoiceId = effectiveVoiceMeta.activeVoiceObj?.id || effectiveSettings.voiceId || 'adam';
+      const isChosenAzure = effectiveVoiceMeta.activeVoiceObj?.provider === 'azure' || /^[a-z]{2,3}-[A-Z]{2,}-.*Neural$/i.test(chosenVoiceId || '');
+      const elevenLabsVoiceId = isChosenAzure
+        ? ''
+        : (effectiveVoiceMeta.activeVoiceObj?.elevenLabsId || effectiveSettings.elevenLabsVoiceId || (chosenVoiceId === 'adam' ? 'pNInz6obpgDQGcFmaJgB' : chosenVoiceId));
+      const clampedSpeed = Math.max(SPEED_MIN, Math.min(SPEED_MAX, Number(effectiveSettings.voiceSpeed ?? SPEED_DEF)));
+      flushSettingsSync().catch(() => {});
 
       try {
         const provisional = {
@@ -1590,7 +1735,7 @@ export default function TemplatesPage({
           finalSettings: {
             voiceId: chosenVoiceId,
             elevenLabsVoiceId,
-            voiceName: activeVoiceDisplayName,
+            voiceName: effectiveVoiceMeta.activeVoiceDisplayName,
             voiceSpeed: clampedSpeed,
             language: targetTpl.language || 'Hindi'
           },
@@ -1612,12 +1757,12 @@ export default function TemplatesPage({
         console.warn('[TemplatesPage] localStorage write error:', e);
       }
 
-      const chosenSubtitlePreset = videoSettings?.subtitleSettings?.presetId || videoSettings?.subtitleStyle || 'hormozi';
-      const isNoMusic = videoSettings?.musicId === 'none' || !videoSettings?.musicId;
-      const chosenMusicId = isNoMusic ? 'none' : videoSettings.musicId;
-      const chosenMusic = isNoMusic ? null : getMusicTrackById(chosenMusicId);
-      const chosenMusicUrl = isNoMusic ? '' : (videoSettings?.musicTrackUrl || chosenMusic?.audioUrl || '');
-      const chosenMusicVol = isNoMusic ? 0 : (videoSettings?.musicVolume ?? 0.08);
+      const chosenSubtitlePreset = effectiveSettings.subtitleSettings?.presetId || effectiveSettings.subtitleStyle || 'hormozi';
+      const isNoMusic = effectiveSettings.uploadMode === 'remix_ready' || effectiveSettings.musicId === 'none' || !effectiveSettings.musicId;
+      const chosenMusicId = isNoMusic ? 'none' : effectiveSettings.musicId;
+      const chosenMusic = isNoMusic ? null : getMusicTrackById(chosenMusicId, allMusicTracks);
+      const chosenMusicUrl = isNoMusic ? '' : (effectiveSettings.musicTrackUrl || chosenMusic?.audioUrl || '');
+      const chosenMusicVol = isNoMusic ? 0 : (effectiveSettings.musicVolume ?? 0.08);
       const isTargetNativeVoice = targetTpl.id === 'time-travel-influencer' || !!targetTpl.isNativeVoice;
       const targetChannelToUse = selectedChannel?.channelId || selectedChannelId || undefined;
 
@@ -1655,27 +1800,28 @@ export default function TemplatesPage({
           sessionId,
           selectedChannelId: targetChannelToUse,
           token,
-          privacyStatus: videoSettings?.privacyStatus || 'public',
+          privacyStatus: effectiveSettings.privacyStatus || 'public',
           aspectRatio: '9:16',
           language: 'Hindi',
           visualStyle: targetTpl.visualStyle || 'Cinematic Realistic Historical',
-          voiceId: activeVoiceObj?.id || voiceId,
+          voiceId: chosenVoiceId,
           elevenLabsVoiceId,
-          voiceName: activeVoiceDisplayName,
+          voiceName: effectiveVoiceMeta.activeVoiceDisplayName,
           voiceSpeed: clampedSpeed,
-          voiceVolume: videoSettings?.voiceVolume ?? 1.0,
+          voiceVolume: effectiveSettings.voiceVolume ?? 1.0,
           musicId: chosenMusicId,
           musicTrackUrl: chosenMusicUrl,
           musicVolume: chosenMusicVol,
-          subtitleSettings: videoSettings?.subtitleSettings || null,
+          uploadMode: effectiveSettings.uploadMode || 'standard',
+          subtitleSettings: effectiveSettings.subtitleSettings || null,
           subtitleStyle: chosenSubtitlePreset,
           isRetry
         };
       } else if (templateId === 'what-actually-happens') {
         const modeWah = wahStoryMode === 'custom' ? 'custom' : 'random';
-        const resolvedWahMusicId = isNoMusic ? 'none' : (videoSettings?.musicId || 'synth');
-        const resolvedWahMusic = isNoMusic ? null : getMusicTrackById(resolvedWahMusicId);
-        const resolvedWahMusicUrl = isNoMusic ? '' : (videoSettings?.musicTrackUrl || resolvedWahMusic?.audioUrl || '');
+        const resolvedWahMusicId = isNoMusic ? 'none' : (effectiveSettings.musicId || 'synth');
+        const resolvedWahMusic = isNoMusic ? null : getMusicTrackById(resolvedWahMusicId, allMusicTracks);
+        const resolvedWahMusicUrl = isNoMusic ? '' : (effectiveSettings.musicTrackUrl || resolvedWahMusic?.audioUrl || '');
 
         launchRequestBody = {
           templateId: 'what-actually-happens',
@@ -1687,20 +1833,20 @@ export default function TemplatesPage({
           sessionId,
           selectedChannelId: targetChannelToUse,
           token,
-          privacyStatus: videoSettings?.privacyStatus || 'public',
+          privacyStatus: effectiveSettings.privacyStatus || 'public',
           aspectRatio: '9:16',
           language: 'English',
           visualStyle: targetTpl.visualStyle || 'Photorealistic 3D Scientific Simulation',
-          voiceId: activeVoiceObj?.id || voiceId,
+          voiceId: chosenVoiceId,
           elevenLabsVoiceId,
-          voiceName: activeVoiceDisplayName,
+          voiceName: effectiveVoiceMeta.activeVoiceDisplayName,
           voiceSpeed: clampedSpeed,
-          voiceVolume: videoSettings?.voiceVolume ?? 1.0,
+          voiceVolume: effectiveSettings.voiceVolume ?? 1.0,
           musicId: resolvedWahMusicId,
           musicTrackUrl: resolvedWahMusicUrl,
           musicVolume: chosenMusicVol,
-          uploadMode: videoSettings?.uploadMode || 'standard',
-          subtitleSettings: videoSettings?.subtitleSettings || null,
+          uploadMode: effectiveSettings.uploadMode || 'standard',
+          subtitleSettings: effectiveSettings.subtitleSettings || null,
           subtitleStyle: chosenSubtitlePreset,
           isRetry
         };
@@ -1722,18 +1868,18 @@ export default function TemplatesPage({
             : templateId === 'islamic-stories-hindi'
             ? (islamicStoryMode === 'custom' ? islamicCustomTopic.trim() : (islamicStoryMode === 'season' ? ("Season: " + islamicSeasonTag) : (islamicStoryMode === 'series' ? ("Series: " + islamicSeriesId) : 'Random Islamic Story')))
             : (isTargetNativeVoice ? (effectiveStoryMode === 'custom' ? targetTopic : '') : targetTopic),
-          voiceId: isTargetNativeVoice ? '' : (activeVoiceObj?.id || voiceId),
-          elevenLabsVoiceId: isTargetNativeVoice ? '' : ((/^[a-z]{2,3}-[A-Z]{2,}-.*Neural$/i.test(activeVoiceObj?.id || voiceId || '')) ? '' : elevenLabsVoiceId),
-          voiceName: isTargetNativeVoice ? '' : activeVoiceDisplayName,
+          voiceId: isTargetNativeVoice ? '' : chosenVoiceId,
+          elevenLabsVoiceId: isTargetNativeVoice ? '' : elevenLabsVoiceId,
+          voiceName: isTargetNativeVoice ? '' : effectiveVoiceMeta.activeVoiceDisplayName,
           voiceSpeed: clampedSpeed,
-          voiceVolume: videoSettings?.voiceVolume ?? 1.0,
-          subtitleSettings: videoSettings?.subtitleSettings || null,
+          voiceVolume: effectiveSettings.voiceVolume ?? 1.0,
+          subtitleSettings: effectiveSettings.subtitleSettings || null,
           subtitleStyle: chosenSubtitlePreset,
           musicId: chosenMusicId,
           musicTrackUrl: chosenMusicUrl,
           musicVolume: chosenMusicVol,
-          uploadMode: videoSettings?.uploadMode || 'standard',
-          privacyStatus: videoSettings?.privacyStatus || 'public',
+          uploadMode: effectiveSettings.uploadMode || 'standard',
+          privacyStatus: effectiveSettings.privacyStatus || 'public',
           influencerGender: templateId === 'time-travel-influencer' ? influencerGender : undefined,
           characterImageUrl: templateId === 'time-travel-influencer' ? resolvedCharUrl : undefined,
           seriesMode: templateId === 'time-travel-influencer' ? effectiveSeriesMode : undefined,
@@ -2526,6 +2672,73 @@ export default function TemplatesPage({
             </div>
           </div>
 
+          {/* ── Design Studio Profile & Multi-Template Sync Bar ── */}
+          <div style={{
+            display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px',
+            marginBottom: isMobile ? '18px' : '24px',
+            padding: isMobile ? '10px 12px' : '10px 16px',
+            borderRadius: '12px',
+            background: 'var(--bg-elevated)',
+            border: customizedTemplateIds.length > 0 ? '1px solid rgba(99, 102, 241, 0.35)' : '1px solid var(--border-subtle)'
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', fontSize: '12px', color: 'var(--text-secondary)' }}>
+              <Globe size={14} color={customizedTemplateIds.length > 0 ? '#818cf8' : '#10b981'} />
+              <span>
+                <strong style={{ color: 'var(--text-primary)' }}>Global Studio Default:</strong>{' '}
+                {activeVoiceDisplayName} ({voiceSpeed.toFixed(2)}x) · {((allSubtitlePresets || SUBTITLE_STYLES).find(s => s.id === (videoSettings?.subtitleSettings?.presetId || 'mrbeast-viral'))?.name || 'Viral Pop')} · {videoSettings?.uploadMode === 'remix_ready' || videoSettings?.musicId === 'none' ? 'No BGM' : (getMusicTrackById(videoSettings?.musicId, allMusicTracks)?.name || videoSettings?.musicId || 'Studio BGM')}
+              </span>
+              {customizedTemplateIds.length > 0 ? (
+                <span style={{
+                  fontSize: '10.5px', fontWeight: 700, padding: '2px 8px', borderRadius: '99px',
+                  background: 'rgba(99, 102, 241, 0.14)', color: '#818cf8', border: '1px solid rgba(99, 102, 241, 0.3)'
+                }}>
+                  {customizedTemplateIds.length} customized per-template
+                </span>
+              ) : (
+                <span style={{
+                  fontSize: '10.5px', fontWeight: 700, padding: '2px 8px', borderRadius: '99px',
+                  background: 'rgba(16, 185, 129, 0.12)', color: '#10b981', border: '1px solid rgba(16, 185, 129, 0.28)'
+                }}>
+                  All 8 templates synced
+                </span>
+              )}
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              {customizedTemplateIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioEngine.playSfx('success');
+                    syncAllTemplatesToGlobal();
+                  }}
+                  style={{
+                    padding: '5px 11px', borderRadius: '8px', cursor: 'pointer',
+                    background: 'rgba(99, 102, 241, 0.14)', border: '1px solid rgba(99, 102, 241, 0.35)',
+                    color: '#818cf8', fontSize: '11.5px', fontWeight: 700,
+                    display: 'inline-flex', alignItems: 'center', gap: '5px'
+                  }}
+                >
+                  <Layers size={12} />
+                  <span>Sync All Templates to Global</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => openTemplateInStudio('voices', null)}
+                style={{
+                  padding: '5px 11px', borderRadius: '8px', cursor: 'pointer',
+                  background: 'var(--bg-card)', border: '1px solid var(--border-subtle)',
+                  color: 'var(--text-primary)', fontSize: '11.5px', fontWeight: 600,
+                  display: 'inline-flex', alignItems: 'center', gap: '5px'
+                }}
+              >
+                <Sparkles size={12} color="#10b981" />
+                <span>Global Design Studio ↗</span>
+              </button>
+            </div>
+          </div>
+
           {/* ── Alerts ── */}
           {cancelNotice && (
             <div style={{
@@ -2638,14 +2851,14 @@ export default function TemplatesPage({
                 prompt={(customTopics[generatingTpl.id] || '').trim() || `${generatingTpl.title} (Autonomous Short)`}
                 steps={templateSteps}
                 meta={{
-                  voiceName: activeVoiceDisplayName,
-                  voiceSpeed: voiceSpeed.toFixed(2),
+                  voiceName: generatingVoiceMeta.activeVoiceDisplayName,
+                  voiceSpeed: Number(generatingTplEff.voiceSpeed ?? SPEED_DEF).toFixed(2),
                   channelTitle: selectedChannel?.channelTitle || selectedChannel?.title || null,
                   formatLabel: tplDurationLabel,
                   storyMode: generatingTpl.label
                 }}
                 title={`Autonomous Pipeline: ${generatingTpl.title}`}
-                subtitle={`${generatingTpl.aiBrain} · ${activeVoiceDisplayName} voice (${voiceSpeed.toFixed(2)}x) · Bang AI Cloud`}
+                subtitle={`${generatingTpl.aiBrain} · ${generatingVoiceMeta.activeVoiceDisplayName} voice (${Number(generatingTplEff.voiceSpeed ?? SPEED_DEF).toFixed(2)}x) · Bang AI Cloud`}
                 badgeText="Bang AI Template"
                 model={generatingTpl.aiBrain}
                 onCancel={handleCancelTemplateGeneration}
@@ -2885,6 +3098,15 @@ export default function TemplatesPage({
                   const hasRequiredGkkCast = missingCast.length === 0;
                   const savedRequiredCount = GHAR_KI_KAHANI_CHARACTERS.filter(c => c.required && Boolean(castPhotos[c.id])).length;
                   const isGkkBlocked = isFamilyDrama && !hasRequiredGkkCast;
+                  const tplSettings = resolveEffectiveTemplateSettings(videoSettings, tpl.id);
+                  const tplVoiceMeta = resolveVoiceMeta(tplSettings);
+                  const tplVoiceSpeed = Math.max(SPEED_MIN, Math.min(SPEED_MAX, Number(tplSettings.voiceSpeed ?? SPEED_DEF)));
+                  const tplSubPresetsList = (allSubtitlePresets && allSubtitlePresets.length > 0) ? allSubtitlePresets : SUBTITLE_STYLES;
+                  const tplMusicCatalog = (allMusicTracks && allMusicTracks.length > 0) ? allMusicTracks : MUSIC_TRACKS;
+                  const tplSubPresetId = tplSettings.subtitleSettings?.presetId || 'mrbeast-viral';
+                  const tplSubPresetObj = tplSubPresetsList.find(p => p.id === tplSubPresetId) || tplSubPresetsList[0];
+                  const tplMusicId = tplSettings.uploadMode === 'remix_ready' ? 'none' : (tplSettings.musicId || 'none');
+                  const tplMusicObj = getMusicTrackById(tplMusicId, tplMusicCatalog) || tplMusicCatalog.find(m => m.id === tplMusicId);
 
                   return (
                     <div
@@ -3050,11 +3272,21 @@ export default function TemplatesPage({
                             </span>
                           ) : (
                             <span style={{
-                              fontSize: '11px', fontWeight: 600, color: 'var(--text-muted)',
-                              background: 'var(--bg-input)', border: '1px solid var(--border-subtle)',
+                              fontSize: '11px', fontWeight: 600, color: tplSettings.overrideGroups?.voice || tplSettings.overrideGroups?.speed ? '#06b6d4' : 'var(--text-muted)',
+                              background: tplSettings.overrideGroups?.voice || tplSettings.overrideGroups?.speed ? 'rgba(6, 182, 212, 0.1)' : 'var(--bg-input)',
+                              border: tplSettings.overrideGroups?.voice || tplSettings.overrideGroups?.speed ? '1px solid rgba(6, 182, 212, 0.3)' : '1px solid var(--border-subtle)',
                               padding: '3px 8px', borderRadius: '6px'
                             }}>
-                              🎙️ {activeVoiceDisplayName} ({voiceSpeed.toFixed(2)}x)
+                              🎙️ {tplVoiceMeta.activeVoiceDisplayName} ({tplVoiceSpeed.toFixed(2)}x)
+                            </span>
+                          )}
+                          {tplSettings.hasOverride && (
+                            <span style={{
+                              fontSize: '10.5px', fontWeight: 700, color: '#818cf8',
+                              background: 'rgba(99, 102, 241, 0.14)', border: '1px solid rgba(99, 102, 241, 0.35)',
+                              padding: '2px 7px', borderRadius: '6px'
+                            }}>
+                              ★ Custom Studio
                             </span>
                           )}
                           <span style={{
@@ -3115,9 +3347,84 @@ export default function TemplatesPage({
                           {isCustomizing && (
                             <div style={{
                               marginTop: '10px', padding: '12px', borderRadius: '12px',
-                              background: 'var(--bg-elevated)', border: '1px solid var(--border-medium)',
+                              background: 'var(--bg-elevated)', border: `1px solid ${tplSettings.hasOverride ? 'rgba(99, 102, 241, 0.4)' : 'var(--border-medium)'}`,
                               display: 'flex', flexDirection: 'column', gap: '10px'
                             }}>
+                              {/* Per-Template vs Global Profile Header Bar */}
+                              <div style={{
+                                display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px',
+                                padding: '6px 9px', borderRadius: '8px',
+                                background: tplSettings.hasOverride ? 'rgba(99, 102, 241, 0.1)' : 'var(--bg-card)',
+                                border: tplSettings.hasOverride ? '1px solid rgba(99, 102, 241, 0.28)' : '1px solid var(--border-subtle)'
+                              }}>
+                                <span style={{ fontSize: '10.5px', fontWeight: 700, color: tplSettings.hasOverride ? '#818cf8' : 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '5px' }}>
+                                  {tplSettings.hasOverride ? (
+                                    <>
+                                      <span>🎯</span>
+                                      <span>
+                                        Custom for this template ({[
+                                          tplSettings.overrideGroups?.voice && 'Voice',
+                                          tplSettings.overrideGroups?.speed && 'Speed',
+                                          tplSettings.overrideGroups?.subtitles && 'Subtitles',
+                                          tplSettings.overrideGroups?.music && 'Music'
+                                        ].filter(Boolean).join(', ') || 'Studio'})
+                                      </span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <span>🌐</span>
+                                      <span>Using Global Studio (edits apply to this template only)</span>
+                                    </>
+                                  )}
+                                </span>
+                                {tplSettings.hasOverride && (
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        audioEngine.playSfx('success');
+                                        const isNoneM = tplMusicId === 'none';
+                                        syncAllTemplatesToGlobal({
+                                          voiceId: tplVoiceMeta.voiceId,
+                                          elevenLabsVoiceId: tplVoiceMeta.activeVoiceObj?.elevenLabsId || tplSettings.elevenLabsVoiceId || '',
+                                          voiceName: tplVoiceMeta.activeVoiceDisplayName,
+                                          voiceSpeed: tplVoiceSpeed,
+                                          subtitleSettings: tplSettings.subtitleSettings,
+                                          musicId: tplMusicId,
+                                          musicTrackUrl: isNoneM ? '' : (tplSettings.musicTrackUrl || tplMusicObj?.audioUrl || ''),
+                                          musicVolume: isNoneM ? 0 : (tplSettings.musicVolume ?? 0.08),
+                                          uploadMode: tplSettings.uploadMode || 'standard',
+                                          privacyStatus: tplSettings.privacyStatus || 'public'
+                                        });
+                                      }}
+                                      style={{
+                                        padding: '2px 7px', borderRadius: '5px', cursor: 'pointer',
+                                        background: 'rgba(99, 102, 241, 0.18)', border: '1px solid rgba(99, 102, 241, 0.35)',
+                                        color: '#a5b4fc', fontSize: '10px', fontWeight: 700
+                                      }}
+                                      title="Activate these exact settings across Global Studio & all 8 templates"
+                                    >
+                                      Apply to All
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        audioEngine.playSfx('click');
+                                        resetTemplateSettings(tpl.id);
+                                      }}
+                                      style={{
+                                        padding: '2px 7px', borderRadius: '5px', cursor: 'pointer',
+                                        background: 'var(--bg-input)', border: '1px solid var(--border-subtle)',
+                                        color: 'var(--text-secondary)', fontSize: '10px', fontWeight: 700,
+                                        display: 'inline-flex', alignItems: 'center', gap: '3px'
+                                      }}
+                                      title="Revert this template back to Global Design Studio defaults"
+                                    >
+                                      <RotateCcw size={10} /> Reset
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
                               {/* Custom Topic Input (For standard narration templates only) */}
                               {!isNativeAudio && !isIslamicStories && !isIslamicStories60s && !isWhatActuallyHappens && (
                                 <div>
@@ -3952,7 +4259,7 @@ export default function TemplatesPage({
                                     background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.2)',
                                     fontSize: '10.5px', color: '#10b981'
                                   }}>
-                                    ✨ Subtitles and background music are automatically applied from your <strong>Design Studio</strong> settings.
+                                    🗣️ Native character speech runs directly in-scene. Customize this template&apos;s subtitles &amp; BGM below or inherit Global Studio.
                                   </div>
                                 </>
                               )}
@@ -4188,45 +4495,63 @@ export default function TemplatesPage({
                                     background: 'rgba(225, 29, 72, 0.08)', border: '1px solid rgba(225, 29, 72, 0.2)',
                                     fontSize: '10.5px', color: '#e11d48'
                                   }}>
-                                    ✨ Subtitles and background music are automatically applied from your <strong>Design Studio</strong> settings.
+                                    🗣️ Cast characters speak natively in-scene. Customize Ghar Ki Kahani&apos;s subtitles &amp; BGM below or inherit Global Studio.
                                   </div>
                                 </>
                               )}
 
                               {!isNativeAudio && (
                                 <>
-                                  {/* Voice selector */}
+                                  {/* Voice selector (Per-Template Scoped) */}
                                   <div>
-                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px', gap: '6px' }}>
                                       <label style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px', textTransform: 'uppercase' }}>
-                                        <Mic size={11} /> Voice
+                                        <Mic size={11} /> Voice {tplSettings.overrideGroups?.voice ? '· ★ Custom' : '· Global'}
                                       </label>
-                                      {isCustomVoice && (
-                                        <span style={{ fontSize: '9px', fontWeight: 700, color: '#f59e0b', background: 'rgba(245,158,11,0.12)', padding: '1px 5px', borderRadius: '4px' }}>
-                                          Studio Selected
-                                        </span>
-                                      )}
+                                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                        {tplVoiceMeta.isCustomVoice && (
+                                          <span style={{ fontSize: '9px', fontWeight: 700, color: '#f59e0b', background: 'rgba(245,158,11,0.12)', padding: '1px 5px', borderRadius: '4px' }}>
+                                            Studio Selected
+                                          </span>
+                                        )}
+                                        <button
+                                          type="button"
+                                          onClick={() => openTemplateInStudio('voices', tpl.id)}
+                                          style={{
+                                            background: 'none', border: 'none', padding: 0, cursor: 'pointer',
+                                            color: 'var(--accent-primary, #ff4f00)', fontSize: '10px', fontWeight: 700
+                                          }}
+                                        >
+                                          Full Library ↗
+                                        </button>
+                                      </div>
                                     </div>
                                     <div style={{ position: 'relative' }}>
                                       <select
-                                        value={activeVoiceObj?.id || voiceId}
+                                        value={tplVoiceMeta.activeVoiceObj?.id || tplVoiceMeta.voiceId}
                                         aria-label="Narration voice"
-                                        onChange={(e) => handleVoiceChange(e.target.value)}
+                                        onChange={(e) => handleVoiceChange(tpl.id, e.target.value)}
                                         style={{
                                           width: '100%', padding: '7px 28px 7px 10px', borderRadius: '7px',
-                                          border: '1px solid var(--border-subtle)', background: 'var(--bg-card)',
+                                          border: `1px solid ${tplSettings.overrideGroups?.voice ? 'rgba(99, 102, 241, 0.45)' : 'var(--border-subtle)'}`,
+                                          background: 'var(--bg-card)',
                                           color: 'var(--text-primary)', fontSize: '12px', fontWeight: 600,
                                           outline: 'none', cursor: 'pointer', appearance: 'none'
                                         }}
                                       >
-                                        {isCustomVoice && activeVoiceObj && (
-                                          <option value={activeVoiceObj.id}>
-                                            💎 {activeVoiceObj.name} ({activeVoiceObj.flag || activeVoiceObj.language || 'Premium'})
+                                        {tplSettings.overrideGroups?.voice && (
+                                          <option value="__inherit__">
+                                            🌐 Use Global Studio ({activeVoiceDisplayName})
                                           </option>
                                         )}
-                                        {isCustomVoice && !activeVoiceObj && voiceId && (
-                                          <option value={voiceId}>
-                                            💎 {activeVoiceDisplayName} (Bang AI Pro)
+                                        {tplVoiceMeta.isCustomVoice && tplVoiceMeta.activeVoiceObj && (
+                                          <option value={tplVoiceMeta.activeVoiceObj.id}>
+                                            💎 {tplVoiceMeta.activeVoiceObj.name} ({tplVoiceMeta.activeVoiceObj.flag || tplVoiceMeta.activeVoiceObj.language || 'Premium'})
+                                          </option>
+                                        )}
+                                        {tplVoiceMeta.isCustomVoice && !tplVoiceMeta.activeVoiceObj && tplVoiceMeta.voiceId && (
+                                          <option value={tplVoiceMeta.voiceId}>
+                                            💎 {tplVoiceMeta.activeVoiceDisplayName} (Bang AI Pro)
                                           </option>
                                         )}
                                         <optgroup label="⚡ Bang AI Studio Voices">
@@ -4236,24 +4561,115 @@ export default function TemplatesPage({
                                             </option>
                                           ))}
                                         </optgroup>
-                                        <optgroup label="🌐 Full Voice Library">
-                                          <option value="__open_studio__">🌐 Browse 23,800+ Voices in Studio...</option>
+                                        <optgroup label={`🌐 Full Voice Library (Applies Only to ${tpl.label})`}>
+                                          <option value="__open_studio__">🌐 Browse 23,800+ Voices in Studio for this Template...</option>
                                         </optgroup>
                                       </select>
                                       <ChevronDown size={13} style={{ position: 'absolute', right: '8px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none', color: 'var(--text-muted)' }} />
                                     </div>
                                   </div>
 
-                                  {/* Full JSON2Video Speed Control */}
+                                  {/* Full JSON2Video Speed Control (Per-Template Scoped) */}
                                   <VoiceSpeedControl
-                                    value={voiceSpeed}
-                                    onChange={handleSpeedChange}
+                                    value={tplVoiceSpeed}
+                                    onChange={(val) => handleSpeedChange(tpl.id, val)}
                                     compact
                                     accentColor="#ff4f00"
-                                    label="Narration Speed"
+                                    label={`Narration Speed ${tplSettings.overrideGroups?.speed ? '· ★ Custom' : '· Global'}`}
                                   />
                                 </>
                               )}
+
+                              {/* Per-Template Subtitles & Background Music Controls (Available on ALL Templates) */}
+                              <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: '8px', paddingTop: '2px' }}>
+                                {/* Subtitle Preset Selector */}
+                                <div>
+                                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px', gap: '4px' }}>
+                                    <label style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px', textTransform: 'uppercase' }}>
+                                      <Type size={10} /> Subtitles {tplSettings.overrideGroups?.subtitles ? '· ★' : ''}
+                                    </label>
+                                    <button
+                                      type="button"
+                                      onClick={() => openTemplateInStudio('subtitles', tpl.id)}
+                                      style={{
+                                        background: 'none', border: 'none', padding: 0, cursor: 'pointer',
+                                        color: 'var(--accent-primary, #ff4f00)', fontSize: '10px', fontWeight: 700
+                                      }}
+                                    >
+                                      Studio ↗
+                                    </button>
+                                  </div>
+                                  <div style={{ position: 'relative' }}>
+                                    <select
+                                      value={tplSubPresetId}
+                                      aria-label="Template subtitle style"
+                                      onChange={(e) => handleTemplateSubtitlePresetChange(tpl.id, e.target.value)}
+                                      style={{
+                                        width: '100%', padding: '6px 24px 6px 8px', borderRadius: '7px',
+                                        border: `1px solid ${tplSettings.overrideGroups?.subtitles ? 'rgba(245, 158, 11, 0.45)' : 'var(--border-subtle)'}`,
+                                        background: 'var(--bg-card)', color: 'var(--text-primary)',
+                                        fontSize: '11.5px', fontWeight: 600, outline: 'none', cursor: 'pointer', appearance: 'none'
+                                      }}
+                                    >
+                                      {tplSettings.overrideGroups?.subtitles && (
+                                        <option value="__inherit__">🌐 Use Global Studio Subtitles</option>
+                                      )}
+                                      {tplSubPresetsList.map((p) => (
+                                        <option key={p.id} value={p.id}>{p.name}</option>
+                                      ))}
+                                      {!tplSubPresetsList.some(p => p.id === tplSubPresetId) && (
+                                        <option value={tplSubPresetId}>{tplSubPresetObj?.name || tplSubPresetId}</option>
+                                      )}
+                                      <option value="__open_studio__">🎨 Customize in Subtitle Studio...</option>
+                                    </select>
+                                    <ChevronDown size={12} style={{ position: 'absolute', right: '7px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none', color: 'var(--text-muted)' }} />
+                                  </div>
+                                </div>
+
+                                {/* Background Music Selector */}
+                                <div>
+                                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px', gap: '4px' }}>
+                                    <label style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px', textTransform: 'uppercase' }}>
+                                      <Music size={10} /> Music {tplSettings.overrideGroups?.music ? '· ★' : ''}
+                                    </label>
+                                    <button
+                                      type="button"
+                                      onClick={() => openTemplateInStudio('music', tpl.id)}
+                                      style={{
+                                        background: 'none', border: 'none', padding: 0, cursor: 'pointer',
+                                        color: 'var(--accent-primary, #ff4f00)', fontSize: '10px', fontWeight: 700
+                                      }}
+                                    >
+                                      Vault ↗
+                                    </button>
+                                  </div>
+                                  <div style={{ position: 'relative' }}>
+                                    <select
+                                      value={tplMusicId}
+                                      aria-label="Template background music"
+                                      onChange={(e) => handleTemplateMusicChange(tpl.id, e.target.value)}
+                                      style={{
+                                        width: '100%', padding: '6px 24px 6px 8px', borderRadius: '7px',
+                                        border: `1px solid ${tplSettings.overrideGroups?.music ? 'rgba(6, 182, 212, 0.45)' : 'var(--border-subtle)'}`,
+                                        background: 'var(--bg-card)', color: 'var(--text-primary)',
+                                        fontSize: '11.5px', fontWeight: 600, outline: 'none', cursor: 'pointer', appearance: 'none'
+                                      }}
+                                    >
+                                      {tplSettings.overrideGroups?.music && (
+                                        <option value="__inherit__">🌐 Use Global Studio Music</option>
+                                      )}
+                                      {tplMusicCatalog.map((m) => (
+                                        <option key={m.id} value={m.id}>{m.id === 'none' ? '🎙️ No Music (Voice Only)' : `🎵 ${m.name}`}</option>
+                                      ))}
+                                      {!tplMusicCatalog.some(m => m.id === tplMusicId) && (
+                                        <option value={tplMusicId}>🎵 {tplMusicObj?.name || tplMusicId}</option>
+                                      )}
+                                      <option value="__open_studio__">🎵 Browse Full Music Vault...</option>
+                                    </select>
+                                    <ChevronDown size={12} style={{ position: 'absolute', right: '7px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none', color: 'var(--text-muted)' }} />
+                                  </div>
+                                </div>
+                              </div>
                             </div>
                           )}
                         </div>
@@ -5428,7 +5844,31 @@ export default function TemplatesPage({
                     <button
                       key={t.id}
                       type="button"
-                      onClick={() => setAutomationConfig(prev => ({ ...prev, templateId: t.id }))}
+                      onClick={() => {
+                        setAutomationConfig(prev => {
+                          if (prev.templateId === t.id) return prev;
+                          const isUnsaved = !prev.id || activeAutomationId === '__new__';
+                          if (!isUnsaved) return { ...prev, templateId: t.id };
+                          const nextEff = resolveEffectiveTemplateSettings(videoSettings, t.id);
+                          const nextV = resolveVoiceMeta(nextEff);
+                          const isNoM = nextEff.uploadMode === 'remix_ready' || nextEff.musicId === 'none';
+                          return {
+                            ...prev,
+                            templateId: t.id,
+                            voiceId: nextEff.voiceId || 'adam',
+                            elevenLabsVoiceId: nextV.activeVoiceObj?.elevenLabsId || nextEff.elevenLabsVoiceId || '',
+                            voiceName: nextV.activeVoiceDisplayName || '',
+                            voiceSpeed: nextEff.voiceSpeed ?? 1.20,
+                            subtitleSettings: nextEff.subtitleSettings || null,
+                            subtitleStyle: nextEff.subtitleSettings?.presetId || 'mrbeast-viral',
+                            musicId: isNoM ? 'none' : (nextEff.musicId || 'none'),
+                            musicTrackUrl: isNoM ? '' : (nextEff.musicTrackUrl || ''),
+                            musicVolume: isNoM ? 0 : (nextEff.musicVolume ?? 0.08),
+                            uploadMode: nextEff.uploadMode || 'standard',
+                            privacyStatus: nextEff.privacyStatus || 'public'
+                          };
+                        });
+                      }}
                       style={{
                         padding: '10px 12px', borderRadius: '10px', cursor: 'pointer',
                         background: isSelected ? (t.id === 'islamic-stories-hindi' ? 'rgba(5, 150, 105, 0.12)' : (t.id === 'islamic-stories-60s' ? 'rgba(13, 148, 136, 0.12)' : (t.id === 'what-actually-happens' ? 'rgba(6, 182, 212, 0.12)' : 'rgba(255, 79, 0, 0.08)'))) : 'var(--bg-elevated)',
@@ -6378,121 +6818,151 @@ export default function TemplatesPage({
             </div>
 
             {/* Voice & Speed in 2 Columns */}
-            <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: '12px' }}>
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '5px' }}>
-                  <label style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                    <Mic size={12} /> Voice
-                  </label>
-                  {isCustomVoice && (
-                    <span style={{ fontSize: '9.5px', fontWeight: 700, color: '#f59e0b', background: 'rgba(245,158,11,0.12)', padding: '1px 5px', borderRadius: '4px' }}>
-                      💎 Studio Selected
-                    </span>
-                  )}
-                </div>
+            {(() => {
+              const autoVoiceMeta = resolveVoiceMeta(automationConfig);
+              const autoMusicId = automationConfig.uploadMode === 'remix_ready' ? 'none' : (automationConfig.musicId || 'none');
+              const autoMusicTrack = getMusicTrackById(autoMusicId, allMusicTracks);
+              const autoSubName = ((allSubtitlePresets && allSubtitlePresets.length > 0 ? allSubtitlePresets : SUBTITLE_STYLES).find(
+                p => p.id === (automationConfig.subtitleSettings?.presetId || automationConfig.subtitleStyle)
+              )?.name) || automationConfig.subtitleSettings?.presetId || 'Viral Pop';
 
-                <div style={{ position: 'relative' }}>
-                  <select
-                    value={activeVoiceObj?.id || voiceId}
-                    aria-label="Narration voice"
-                    onChange={(e) => handleAutomateVoiceChange(e.target.value)}
-                    style={{
-                      width: '100%', padding: '8px 28px 8px 10px', borderRadius: '8px',
-                      background: 'var(--bg-input)', border: '1px solid var(--border-medium)',
-                      color: 'var(--text-primary)', fontSize: '12px', fontWeight: 600,
-                      outline: 'none', cursor: 'pointer', appearance: 'none'
-                    }}
-                  >
-                    {isCustomVoice && activeVoiceObj && (
-                      <option value={activeVoiceObj.id}>
-                        💎 {activeVoiceObj.name} ({activeVoiceObj.flag || activeVoiceObj.language || 'Bang AI Pro'})
-                      </option>
-                    )}
-                    {isCustomVoice && !activeVoiceObj && voiceId && (
-                      <option value={voiceId}>
-                        💎 {activeVoiceDisplayName} (Bang AI Pro)
-                      </option>
-                    )}
-                    <optgroup label="⚡ Bang AI Studio Voices">
-                      {VOICES.map((v) => (
-                        <option key={v.id} value={v.id}>
-                          🎙️ {v.name} ({v.flag || v.gender || 'Universal'})
-                        </option>
-                      ))}
-                    </optgroup>
-                    <optgroup label="🌐 Full Voice Library (23,800+ Unified Voices)">
-                      <option value="__open_studio__">
-                        🌐 Browse & Apply in Studio...
-                      </option>
-                    </optgroup>
-                  </select>
-                  <ChevronDown size={13} style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none', color: 'var(--text-muted)' }} />
-                </div>
+              return (
+                <>
+                  <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: '12px' }}>
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '5px' }}>
+                        <label style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                          <Mic size={12} /> Voice
+                        </label>
+                        {autoVoiceMeta.isCustomVoice && (
+                          <span style={{ fontSize: '9.5px', fontWeight: 700, color: '#f59e0b', background: 'rgba(245,158,11,0.12)', padding: '1px 5px', borderRadius: '4px' }}>
+                            💎 Studio Selected
+                          </span>
+                        )}
+                      </div>
 
-                <div style={{ marginTop: '4px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '10.5px', color: 'var(--text-muted)' }}>
-                  <span>{activeVoiceDisplayName}</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowAutomateModal(false);
-                      if (typeof onNavigate === 'function') onNavigate('studio/voices');
-                      else window.location.hash = '#/studio/voices';
-                    }}
-                    style={{
-                      background: 'none', border: 'none', padding: 0,
-                      color: 'var(--accent-primary, #ff4f00)', fontWeight: 600,
-                      cursor: 'pointer', fontSize: '10.5px'
-                    }}
-                  >
-                    Open Studio ↗
-                  </button>
-                </div>
-              </div>
+                      <div style={{ position: 'relative' }}>
+                        <select
+                          value={autoVoiceMeta.activeVoiceObj?.id || autoVoiceMeta.voiceId}
+                          aria-label="Narration voice"
+                          onChange={(e) => handleAutomateVoiceChange(e.target.value)}
+                          style={{
+                            width: '100%', padding: '8px 28px 8px 10px', borderRadius: '8px',
+                            background: 'var(--bg-input)', border: '1px solid var(--border-medium)',
+                            color: 'var(--text-primary)', fontSize: '12px', fontWeight: 600,
+                            outline: 'none', cursor: 'pointer', appearance: 'none'
+                          }}
+                        >
+                          {autoVoiceMeta.isCustomVoice && autoVoiceMeta.activeVoiceObj && (
+                            <option value={autoVoiceMeta.activeVoiceObj.id}>
+                              💎 {autoVoiceMeta.activeVoiceObj.name} ({autoVoiceMeta.activeVoiceObj.flag || autoVoiceMeta.activeVoiceObj.language || 'Bang AI Pro'})
+                            </option>
+                          )}
+                          {autoVoiceMeta.isCustomVoice && !autoVoiceMeta.activeVoiceObj && autoVoiceMeta.voiceId && (
+                            <option value={autoVoiceMeta.voiceId}>
+                              💎 {autoVoiceMeta.activeVoiceDisplayName} (Bang AI Pro)
+                            </option>
+                          )}
+                          <optgroup label="⚡ Bang AI Studio Voices">
+                            {VOICES.map((v) => (
+                              <option key={v.id} value={v.id}>
+                                🎙️ {v.name} ({v.flag || v.gender || 'Universal'})
+                              </option>
+                            ))}
+                          </optgroup>
+                          <optgroup label="🌐 Full Voice Library (Applies to This Template)">
+                            <option value="__open_studio__">
+                              🌐 Browse &amp; Apply for This Template in Studio...
+                            </option>
+                          </optgroup>
+                        </select>
+                        <ChevronDown size={13} style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none', color: 'var(--text-muted)' }} />
+                      </div>
 
-              <VoiceSpeedControl
-                value={automationConfig.voiceSpeed || 1.20}
-                onChange={(val) => setAutomationConfig(prev => ({ ...prev, voiceSpeed: val }))}
-                compact
-                accentColor="#ff4f00"
-                label="Narration Speed"
-              />
-            </div>
+                      <div style={{ marginTop: '4px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '10.5px', color: 'var(--text-muted)' }}>
+                        <span>{autoVoiceMeta.activeVoiceDisplayName}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowAutomateModal(false);
+                            openTemplateInStudio('voices', automationConfig.templateId);
+                          }}
+                          style={{
+                            background: 'none', border: 'none', padding: 0,
+                            color: 'var(--accent-primary, #ff4f00)', fontWeight: 600,
+                            cursor: 'pointer', fontSize: '10.5px'
+                          }}
+                        >
+                          Open Studio ↗
+                        </button>
+                      </div>
+                    </div>
 
-            {/* Background Music Info (Synced from Design Studio) */}
-            <div style={{
-              display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-              padding: '9px 12px', borderRadius: '10px',
-              background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)'
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span style={{ fontSize: '15px' }}>{videoSettings?.musicId === 'none' ? '🎙️' : '🎵'}</span>
-                <div>
-                  <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-primary)' }}>
-                    Background Music: {videoSettings?.musicId === 'none' ? 'No Background Music (Voiceover Only)' : (getMusicTrackById(videoSettings?.musicId)?.name || 'Custom Music')}
+                    <VoiceSpeedControl
+                      value={automationConfig.voiceSpeed || 1.20}
+                      onChange={(val) => {
+                        setAutomationConfig(prev => ({ ...prev, voiceSpeed: val }));
+                        updateTemplateSettings(automationConfig.templateId, { voiceSpeed: val });
+                      }}
+                      compact
+                      accentColor="#ff4f00"
+                      label="Narration Speed"
+                    />
                   </div>
-                  <div style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>
-                    {videoSettings?.musicId === 'none'
-                      ? '✨ Clean voiceover only (0% background music volume) synced from Design Studio.'
-                      : `✨ Volume ${(Number(videoSettings?.musicVolume ?? 0.08) * 100).toFixed(0)}% synced from Design Studio.`}
+
+                  {/* Background Music & Subtitles (Synced with Template Studio Profile) */}
+                  <div style={{
+                    display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px',
+                    padding: '9px 12px', borderRadius: '10px',
+                    background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)'
+                  }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <span style={{ fontSize: '15px' }}>{autoMusicId === 'none' ? '🎙️' : '🎵'}</span>
+                      <div>
+                        <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-primary)' }}>
+                          {autoMusicId === 'none' ? 'No Background Music (Voiceover Only)' : (autoMusicTrack?.name || autoMusicId)} · {autoSubName} Subtitles
+                        </div>
+                        <div style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>
+                          {autoMusicId === 'none'
+                            ? `Clean voiceover only (0% BGM) · Scoped to ${selectedAutomationTpl?.title || automationConfig.templateId}`
+                            : `BGM Volume ${(Number(automationConfig.musicVolume ?? 0.08) * 100).toFixed(0)}% · Scoped to ${selectedAutomationTpl?.title || automationConfig.templateId}`}
+                        </div>
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowAutomateModal(false);
+                          openTemplateInStudio('subtitles', automationConfig.templateId);
+                        }}
+                        style={{
+                          background: 'none', border: 'none', padding: 0,
+                          color: '#f59e0b', fontWeight: 600,
+                          cursor: 'pointer', fontSize: '11px'
+                        }}
+                      >
+                        Subtitles ↗
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowAutomateModal(false);
+                          openTemplateInStudio('music', automationConfig.templateId);
+                        }}
+                        style={{
+                          background: 'none', border: 'none', padding: 0,
+                          color: 'var(--accent-primary, #ff4f00)', fontWeight: 600,
+                          cursor: 'pointer', fontSize: '11px'
+                        }}
+                      >
+                        Music Studio ↗
+                      </button>
+                    </div>
                   </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowAutomateModal(false);
-                  if (typeof onNavigate === 'function') onNavigate('studio/music');
-                  else window.location.hash = '#/studio/music';
-                }}
-                style={{
-                  background: 'none', border: 'none', padding: 0,
-                  color: 'var(--accent-primary, #ff4f00)', fontWeight: 600,
-                  cursor: 'pointer', fontSize: '11px', flexShrink: 0
-                }}
-              >
-                Change in Studio ↗
-              </button>
-            </div>
+                </>
+              );
+            })()}
 
             {/* Auto-Upload to YouTube Shorts Toggle */}
             <div style={{

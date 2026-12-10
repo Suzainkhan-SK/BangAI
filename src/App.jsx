@@ -204,8 +204,9 @@ function AppContent() {
             history.replaceState(null, '', '/');
           }
         } else {
-          if (window.location.hash !== `#/${currentRoute.path}` || window.location.pathname !== '/') {
-            window.history.replaceState(null, '', `/#/${currentRoute.path}`);
+          const targetHash = `#/${currentRoute.path}${currentRoute.search || ''}`;
+          if (window.location.hash !== targetHash || window.location.pathname !== '/') {
+            window.history.replaceState(null, '', `/${targetHash}`);
           }
         }
       }
@@ -272,9 +273,9 @@ function AppContent() {
 
     setCurrentRoute(matched);
     if (matched.view === 'docs') {
-      window.history.pushState(null, '', `/${matched.path || 'docs'}`);
+      window.history.pushState(null, '', `/${matched.path || 'docs'}${matched.search || ''}`);
     } else if (matched.path) {
-      window.history.pushState(null, '', `/#/${matched.path}`);
+      window.history.pushState(null, '', `/#/${matched.path}${matched.search || ''}`);
     } else {
       window.history.replaceState(null, '', '/');
     }
@@ -422,6 +423,7 @@ function AppContent() {
           user ? (
             <StudioPage
               tab={currentRoute.tab || 'voices'}
+              routeQuery={currentRoute?.query || {}}
               user={user}
               currentRoutePath={currentRoutePath}
               collapsed={sidebarCollapsed}
@@ -441,6 +443,7 @@ function AppContent() {
           user ? (
             <TemplatesPage
               user={user}
+              routeQuery={currentRoute?.query || {}}
               currentRoutePath={currentRoutePath}
               collapsed={sidebarCollapsed}
               onToggleCollapse={() => setSidebarCollapsed(!sidebarCollapsed)}

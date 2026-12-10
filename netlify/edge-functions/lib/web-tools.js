@@ -218,7 +218,9 @@ export const PLATFORM_ACTION_TOOL_DEFS = [
         tags: { type: 'array', items: { type: 'string' } },
         privacy: { type: 'string', enum: ['public', 'unlisted', 'private'] },
         goal: { type: 'string', enum: ['daily_shorts', 'thumbnail_attach'] },
-        templateId: { type: 'string' },
+        templateId: { type: 'string', description: 'Target template slug (used both for build_n8n_workflow AND for scoping save_creator_preferences to 1 template only).' },
+        resetTemplateToGlobal: { type: 'boolean', description: 'When saving preferences with templateId, reset that template back to Global Studio.' },
+        syncAllToGlobal: { type: 'boolean', description: 'When saving preferences, apply Global Studio defaults across all templates.' },
         autoUploadToYouTube: { type: 'boolean' },
         model: { type: 'string' },
         resolution: { type: 'string', enum: ['1K', '2K', '4K'] },
@@ -226,8 +228,12 @@ export const PLATFORM_ACTION_TOOL_DEFS = [
         niche: { type: 'string' },
         defaultTemplateId: { type: 'string' },
         defaultVoiceId: { type: 'string' },
+        defaultVoiceSpeed: { type: 'number' },
         defaultSubtitleStyle: { type: 'string' },
+        defaultMusicId: { type: 'string' },
+        defaultMusicVolume: { type: 'number' },
         defaultUploadMode: { type: 'string', enum: ['standard', 'remix_ready'] },
+        defaultPrivacyStatus: { type: 'string', enum: ['public', 'unlisted', 'private'] },
         notes: { type: 'string' }
       },
       required: ['action']

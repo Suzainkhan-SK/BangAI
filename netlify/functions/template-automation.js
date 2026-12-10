@@ -25,6 +25,7 @@ import {
   getPlanMeta,
   getBillingConfig
 } from './lib/billing-engine.js';
+import { resolveTemplateExecutionSettings } from './lib/studio-settings.js';
 
 function resolveWorkflowId(n8nCfg, templateId) {
   const pw = n8nCfg?.productionWorkflows || {};
@@ -625,8 +626,39 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
       rachel: '21m00Tcm4TlvDq8ikWAM'
     };
 
-    const chosenVoiceId = automation.voiceId || 'adam';
-    const chosenElevenLabsVoiceId = automation.elevenLabsVoiceId || NATIVE_ELEVENLABS_VOICE_MAP[chosenVoiceId] || chosenVoiceId;
+    const meta = TEMPLATE_META[templateId] || TEMPLATE_META['world-mysteries'];
+
+    // If the user updated per-template Studio overrides AFTER saving this automation slot,
+    // cron should pick up the newer template Studio customization automatically.
+    const tplOverride = userDoc?.settings?.templateOverrides?.[templateId] || null;
+    const tplOvUpdatedMs = tplOverride?.updatedAt ? new Date(tplOverride.updatedAt).getTime() : 0;
+    const autoUpdatedMs = automation.updatedAt ? new Date(automation.updatedAt).getTime() : 0;
+    const useNewerTemplateOverride = !isManualTrigger && tplOverride && tplOvUpdatedMs > autoUpdatedMs;
+
+    const studioExplicit = useNewerTemplateOverride
+      ? {
+          ...automation,
+          ...(tplOverride.voiceId ? { voiceId: tplOverride.voiceId, elevenLabsVoiceId: tplOverride.elevenLabsVoiceId || '', voiceName: tplOverride.voiceName || '' } : {}),
+          ...(tplOverride.voiceSpeed !== undefined ? { voiceSpeed: tplOverride.voiceSpeed } : {}),
+          ...(tplOverride.subtitleSettings ? { subtitleSettings: tplOverride.subtitleSettings, subtitleStyle: tplOverride.subtitleSettings.presetId || automation.subtitleStyle } : {}),
+          ...(tplOverride.musicId !== undefined ? { musicId: tplOverride.musicId, musicTrackUrl: tplOverride.musicTrackUrl || '', musicVolume: tplOverride.musicVolume } : {}),
+          ...(tplOverride.uploadMode ? { uploadMode: tplOverride.uploadMode } : {}),
+          ...(tplOverride.privacyStatus ? { privacyStatus: tplOverride.privacyStatus } : {})
+        }
+      : automation;
+
+    const resolvedStudio = resolveTemplateExecutionSettings({
+      userDoc,
+      templateId,
+      explicitPayload: studioExplicit,
+      templateMeta: meta
+    });
+
+    const chosenVoiceId = resolvedStudio.voiceId || 'adam';
+    const isAzureChosenVoice = /^[a-z]{2,3}-[A-Z]{2,}-.*Neural$/i.test(chosenVoiceId);
+    const chosenElevenLabsVoiceId = isAzureChosenVoice
+      ? ''
+      : (resolvedStudio.elevenLabsVoiceId || NATIVE_ELEVENLABS_VOICE_MAP[chosenVoiceId] || chosenVoiceId);
 
     // 3. Pick Next Topic & Resolve Mode-Specific Prompts
     let nextTopic = '';
@@ -690,12 +722,10 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
     const sessionId = `session-auto-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const webhookSecret = process.env.SHORTSAI_WEBHOOK_SECRET || 's-vshorts-sec-9a8b7c6d5e4f3a2b1c0';
     const callbackUrl = `https://${hostHeader}/.netlify/functions/story-approval`;
-    const meta = TEMPLATE_META[templateId] || TEMPLATE_META['world-mysteries'];
 
-    const isNoMusic = automation.musicId === 'none' || Number(automation.musicVolume) === 0;
-    const chosenMusicId = isNoMusic ? 'none' : (automation.musicId || meta.musicId || 'cinematic');
-    const chosenMusicVol = isNoMusic ? 0 : (automation.musicVolume !== undefined ? Number(automation.musicVolume) : 0.08);
-    const chosenMusicTrackUrl = isNoMusic ? '' : (automation.musicTrackUrl || '');
+    const chosenMusicId = resolvedStudio.musicId;
+    const chosenMusicVol = resolvedStudio.musicVolume;
+    const chosenMusicTrackUrl = resolvedStudio.musicTrackUrl;
 
     let postPayload = {
       templateId,
@@ -720,18 +750,18 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
       // Voice & Visual Settings
       voiceId: chosenVoiceId,
       elevenLabsVoiceId: chosenElevenLabsVoiceId,
-      voiceSpeed: automation.voiceSpeed !== undefined ? Number(automation.voiceSpeed) : 1.20,
-      voiceVolume: 1.0,
+      voiceSpeed: resolvedStudio.voiceSpeed,
+      voiceVolume: resolvedStudio.voiceVolume,
       visualStyle: meta.visualStyle,
       language: meta.language,
       aspectRatio: '9:16',
-      subtitleSettings: automation.subtitleSettings || null,
-      subtitleStyle: automation.subtitleStyle || automation.subtitleSettings?.presetId || 'hormozi',
+      subtitleSettings: resolvedStudio.subtitleSettings,
+      subtitleStyle: resolvedStudio.subtitleStyle,
       musicId: chosenMusicId,
       musicTrackUrl: chosenMusicTrackUrl,
       musicVolume: chosenMusicVol,
-      privacyStatus: automation.privacyStatus || 'public',
-      uploadMode: automation.uploadMode || 'standard',
+      privacyStatus: resolvedStudio.privacyStatus,
+      uploadMode: resolvedStudio.uploadMode,
       // Automation metadata
       isAutomatedDailyRun: true,
       dayNumber: completedDays,
@@ -1500,13 +1530,19 @@ export const handler = async (event) => {
           : (autoDoc?.upcomingTopics || []);
         const topic = payload.topic !== undefined ? String(payload.topic || '').trim() : (autoDoc?.topic || '');
         const voiceId = payload.voiceId || autoDoc?.voiceId || 'adam';
-        const elevenLabsVoiceId = payload.elevenLabsVoiceId || autoDoc?.elevenLabsVoiceId || '';
+        const elevenLabsVoiceId = payload.elevenLabsVoiceId !== undefined ? payload.elevenLabsVoiceId : (autoDoc?.elevenLabsVoiceId || '');
+        const voiceName = payload.voiceName !== undefined ? String(payload.voiceName || '').trim() : (autoDoc?.voiceName || '');
         const voiceSpeed = payload.voiceSpeed !== undefined ? Number(payload.voiceSpeed) : (autoDoc?.voiceSpeed ?? 1.20);
+        const subtitleSettings = (payload.subtitleSettings && typeof payload.subtitleSettings === 'object') ? payload.subtitleSettings : (autoDoc?.subtitleSettings || null);
+        const subtitleStyle = payload.subtitleStyle || subtitleSettings?.presetId || autoDoc?.subtitleStyle || 'mrbeast-viral';
+        const uploadMode = (payload.uploadMode || autoDoc?.uploadMode) === 'remix_ready' ? 'remix_ready' : 'standard';
+        const rawPriv = String(payload.privacyStatus || autoDoc?.privacyStatus || 'public').toLowerCase().trim();
+        const privacyStatus = ['public', 'private', 'unlisted'].includes(rawPriv) ? rawPriv : 'public';
         const rawMusicId = payload.musicId !== undefined ? payload.musicId : autoDoc?.musicId;
-        const isExplicitNone = rawMusicId === 'none' || payload.musicVolume === 0;
+        const isExplicitNone = uploadMode === 'remix_ready' || rawMusicId === 'none' || payload.musicVolume === 0;
         const musicId = isExplicitNone ? 'none' : (rawMusicId || 'none');
         const musicVolume = isExplicitNone ? 0 : (payload.musicVolume !== undefined ? Number(payload.musicVolume) : (autoDoc?.musicVolume ?? 0.08));
-        const musicTrackUrl = isExplicitNone ? '' : (payload.musicTrackUrl || autoDoc?.musicTrackUrl || '');
+        const musicTrackUrl = isExplicitNone ? '' : (payload.musicTrackUrl ?? autoDoc?.musicTrackUrl ?? '');
         const selectedChannelId = payload.selectedChannelId !== undefined ? payload.selectedChannelId : (autoDoc?.selectedChannelId || '');
         const autoUploadToYouTube = payload.autoUploadToYouTube !== false;
         const requestedStatus = payload.status || autoDoc?.status || 'ACTIVE';
@@ -1609,7 +1645,12 @@ export const handler = async (event) => {
           intervalHours,
           voiceId,
           elevenLabsVoiceId,
+          voiceName,
           voiceSpeed,
+          subtitleSettings,
+          subtitleStyle,
+          uploadMode,
+          privacyStatus,
           musicId,
           musicVolume,
           musicTrackUrl,
@@ -1919,7 +1960,12 @@ export const handler = async (event) => {
             intervalHours: Number(payload.intervalHours || 24),
             voiceId: payload.voiceId || 'adam',
             elevenLabsVoiceId: payload.elevenLabsVoiceId || '',
+            voiceName: payload.voiceName || '',
             voiceSpeed: payload.voiceSpeed !== undefined ? Number(payload.voiceSpeed) : 1.20,
+            subtitleSettings: payload.subtitleSettings || null,
+            subtitleStyle: payload.subtitleStyle || payload.subtitleSettings?.presetId || 'mrbeast-viral',
+            uploadMode: payload.uploadMode === 'remix_ready' ? 'remix_ready' : 'standard',
+            privacyStatus: payload.privacyStatus || 'public',
             musicId: payload.musicId || 'none',
             musicTrackUrl: payload.musicTrackUrl || '',
             musicVolume: payload.musicVolume !== undefined ? Number(payload.musicVolume) : 0,
@@ -1969,8 +2015,13 @@ export const handler = async (event) => {
           familyCustomTopic: payload.familyCustomTopic !== undefined ? payload.familyCustomTopic : (autoDoc.familyCustomTopic || ''),
           familyCastPhotoUrl: payload.familyCastPhotoUrl !== undefined ? payload.familyCastPhotoUrl : (autoDoc.familyCastPhotoUrl || ''),
           voiceId: payload.voiceId || autoDoc.voiceId,
-          elevenLabsVoiceId: payload.elevenLabsVoiceId || autoDoc.elevenLabsVoiceId,
+          elevenLabsVoiceId: payload.elevenLabsVoiceId !== undefined ? payload.elevenLabsVoiceId : autoDoc.elevenLabsVoiceId,
+          voiceName: payload.voiceName !== undefined ? payload.voiceName : (autoDoc.voiceName || ''),
           voiceSpeed: payload.voiceSpeed !== undefined ? Number(payload.voiceSpeed) : (autoDoc.voiceSpeed ?? 1.20),
+          subtitleSettings: payload.subtitleSettings !== undefined ? payload.subtitleSettings : (autoDoc.subtitleSettings || null),
+          subtitleStyle: payload.subtitleStyle || payload.subtitleSettings?.presetId || autoDoc.subtitleStyle || 'mrbeast-viral',
+          uploadMode: payload.uploadMode || autoDoc.uploadMode || 'standard',
+          privacyStatus: payload.privacyStatus || autoDoc.privacyStatus || 'public',
           musicId: payload.musicId !== undefined ? payload.musicId : (autoDoc.musicId || 'none'),
           musicTrackUrl: payload.musicTrackUrl !== undefined ? payload.musicTrackUrl : (autoDoc.musicTrackUrl || ''),
           musicVolume: payload.musicVolume !== undefined ? Number(payload.musicVolume) : (autoDoc.musicVolume ?? 0),

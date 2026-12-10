@@ -35,12 +35,28 @@ export const ROUTES = [
   { path: 'about',                 view: 'about',            private: false }
 ];
 
+export function extractRouteSearch(rawHashOrPath) {
+  const str = String(rawHashOrPath || '');
+  const qIdx = str.indexOf('?');
+  if (qIdx === -1) return { search: '', query: {} };
+  const rawSearch = str.slice(qIdx);
+  const query = {};
+  try {
+    const sp = new URLSearchParams(rawSearch.slice(1));
+    for (const [k, v] of sp.entries()) {
+      query[k] = v;
+    }
+  } catch (_) {}
+  return { search: rawSearch === '?' ? '' : rawSearch, query };
+}
+
 export function normalizeRoutePath(rawHashOrPath) {
   return String(rawHashOrPath || '').replace(/^#/, '').replace(/^\/+/, '').split('?')[0].toLowerCase().trim();
 }
 
 export function matchRoute(rawHash) {
   const cleanPath = normalizeRoutePath(rawHash);
+  const { search, query } = extractRouteSearch(rawHash);
   let matched = ROUTES.find(r => r.path === cleanPath);
 
   if (!matched && cleanPath) matched = ROUTES.find(r => r.view === cleanPath);
@@ -57,14 +73,14 @@ export function matchRoute(rawHash) {
       const tpl = matched.path.split('/');
       const params = {};
       tpl.forEach((seg, i) => { if (seg.startsWith(':')) params[seg.slice(1)] = parts[i]; });
-      return { ...matched, path: cleanPath, params };
+      return { ...matched, path: cleanPath, params, search, query };
     }
   }
 
   if (matched && matched.redirect) {
     const target = ROUTES.find(r => r.path === matched.redirect);
-    if (target) return target;
+    if (target) return { ...target, search, query };
   }
 
-  return matched || null;
+  return matched ? { ...matched, search, query } : null;
 }

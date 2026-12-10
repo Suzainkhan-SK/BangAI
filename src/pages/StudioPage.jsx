@@ -1,38 +1,126 @@
-import React from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import StudioLab from '../components/Studio/StudioLab';
 import AppShell from '../components/Layout/AppShell';
-import { useVideoSettings } from '../state/videoSettings';
+import {
+  useVideoSettings,
+  resolveEffectiveTemplateSettings,
+  getCustomizedTemplateIds
+} from '../state/videoSettings';
 import { useBreakpoint } from '../hooks/useMediaQuery';
-
 import { getVoiceById, getAllVoices } from '../data/voices';
+import { TEMPLATE_PROFILES, getTemplateProfile } from '../data/templateProfiles';
+
+function buildStudioRoute(tab, scopeId, returnTo) {
+  const params = new URLSearchParams();
+  if (scopeId && scopeId !== 'global') params.set('template', scopeId);
+  if (returnTo && returnTo !== 'dashboard') params.set('returnTo', returnTo);
+  const qs = params.toString();
+  return qs ? `studio/${tab}?${qs}` : `studio/${tab}`;
+}
 
 export default function StudioPage({
   tab = 'voices',
+  routeQuery = {},
   user,
   currentRoutePath = 'studio/voices',
   collapsed = false,
   onToggleCollapse,
   onNavigate
 }) {
-  const { settings, updateSettings } = useVideoSettings();
+  const {
+    settings,
+    updateSettings,
+    updateTemplateSettings,
+    resetTemplateSettings,
+    syncAllTemplatesToGlobal,
+    flushSettingsSync
+  } = useVideoSettings();
   const { isMobile } = useBreakpoint();
 
-  const handleApplySettings = (newSettings) => {
-    updateSettings(newSettings);
-    if (typeof onNavigate === 'function') {
-      onNavigate('dashboard');
+  const initialTemplateParam = routeQuery?.template && getTemplateProfile(routeQuery.template)
+    ? routeQuery.template
+    : 'global';
+  const [scopeId, setScopeId] = useState(initialTemplateParam);
+
+  useEffect(() => {
+    const nextFromRoute = routeQuery?.template && getTemplateProfile(routeQuery.template)
+      ? routeQuery.template
+      : 'global';
+    setScopeId(nextFromRoute);
+  }, [routeQuery?.template]);
+
+  const returnTo = routeQuery?.returnTo || (scopeId !== 'global' ? 'templates' : 'dashboard');
+
+  const isGlobalScope = scopeId === 'global';
+  const effectiveSettings = useMemo(() => (
+    isGlobalScope ? settings : resolveEffectiveTemplateSettings(settings, scopeId)
+  ), [isGlobalScope, settings, scopeId]);
+
+  const customizedTemplateIds = useMemo(
+    () => getCustomizedTemplateIds(settings),
+    [settings]
+  );
+
+  const writeForActiveScope = (patch, opts = {}) => {
+    if (isGlobalScope) {
+      updateSettings(patch, opts);
+    } else {
+      updateTemplateSettings(scopeId, patch, opts);
     }
   };
 
-  const handleClose = () => {
-    if (typeof onNavigate === 'function') {
-      onNavigate('dashboard');
+  const navigateReturnDestination = (targetTpl = scopeId) => {
+    if (typeof onNavigate !== 'function') return;
+    if (returnTo === 'templates') {
+      const tpl = targetTpl && targetTpl !== 'global' ? targetTpl : '';
+      onNavigate(tpl ? `templates?highlight=${encodeURIComponent(tpl)}` : 'templates');
+      return;
     }
+    if (returnTo === 'settings') {
+      onNavigate('settings');
+      return;
+    }
+    onNavigate('dashboard');
+  };
+
+  const handleScopeChange = (nextScopeId) => {
+    const resolvedScope = nextScopeId && getTemplateProfile(nextScopeId) ? nextScopeId : 'global';
+    setScopeId(resolvedScope);
+    if (typeof onNavigate === 'function') {
+      const nextReturn = routeQuery?.returnTo || (resolvedScope !== 'global' ? 'templates' : 'dashboard');
+      onNavigate(buildStudioRoute(tab, resolvedScope, nextReturn));
+    }
+  };
+
+  const handleApplySettings = async (appliedPatch = {}) => {
+    if (isGlobalScope) {
+      updateSettings(appliedPatch, { immediate: true });
+    } else if (appliedPatch && Object.keys(appliedPatch).length > 0) {
+      updateTemplateSettings(scopeId, appliedPatch, { immediate: true });
+    } else {
+      await flushSettingsSync();
+    }
+    navigateReturnDestination(scopeId);
+  };
+
+  const handleClose = async () => {
+    await flushSettingsSync().catch(() => null);
+    navigateReturnDestination(scopeId);
   };
 
   const handleTabChange = (newTab) => {
     if (typeof onNavigate === 'function') {
-      onNavigate('studio/' + newTab);
+      onNavigate(buildStudioRoute(newTab, scopeId, returnTo));
+    }
+  };
+
+  const handleApplyToAllTemplates = async (allPatch) => {
+    syncAllTemplatesToGlobal(allPatch, { immediate: true });
+  };
+
+  const handleResetScopeToGlobal = (groups = null) => {
+    if (!isGlobalScope) {
+      resetTemplateSettings(scopeId, groups, { immediate: true });
     }
   };
 
@@ -56,30 +144,39 @@ export default function StudioPage({
           user={user}
           initialTab={tab}
           onTabChange={handleTabChange}
-          selectedVoiceId={settings.voiceId}
-          onSelectVoice={(voiceId, elVoiceId) => {
+          scopeId={scopeId}
+          onScopeChange={handleScopeChange}
+          templateProfiles={TEMPLATE_PROFILES}
+          customizedTemplateIds={customizedTemplateIds}
+          overrideGroups={effectiveSettings?.overrideGroups || {}}
+          onResetScopeToGlobal={handleResetScopeToGlobal}
+          onApplyToAllTemplates={handleApplyToAllTemplates}
+          returnTo={returnTo}
+          selectedVoiceId={effectiveSettings.voiceId}
+          onSelectVoice={(voiceId, elVoiceId, explicitName) => {
             const chosen = getVoiceById(voiceId) || getAllVoices().find(v => v.id === voiceId || v.elevenLabsId === voiceId);
             const isAzure = chosen?.provider === 'azure' || /^[a-z]{2,3}-[A-Z]{2,}-.*Neural$/i.test(chosen?.id || voiceId || '');
-            updateSettings({
+            writeForActiveScope({
               voiceId: chosen?.id || voiceId,
-              elevenLabsVoiceId: isAzure ? '' : (elVoiceId || chosen?.elevenLabsId || chosen?.id || voiceId)
+              elevenLabsVoiceId: isAzure ? '' : (elVoiceId || chosen?.elevenLabsId || chosen?.id || voiceId),
+              voiceName: chosen?.name || explicitName || ''
             });
           }}
-          voiceSpeed={settings.voiceSpeed}
-          onVoiceSpeedChange={(voiceSpeed) => updateSettings({ voiceSpeed })}
-          subtitleSettings={settings.subtitleSettings}
-          onSubtitleChange={(subtitleSettings) => updateSettings({ subtitleSettings })}
-          selectedMusicId={settings.musicId}
-          onSelectMusic={(musicId, musicTrackUrl) => updateSettings({
+          voiceSpeed={effectiveSettings.voiceSpeed}
+          onVoiceSpeedChange={(voiceSpeed) => writeForActiveScope({ voiceSpeed })}
+          subtitleSettings={effectiveSettings.subtitleSettings}
+          onSubtitleChange={(subtitleSettings) => writeForActiveScope({ subtitleSettings })}
+          selectedMusicId={effectiveSettings.musicId}
+          onSelectMusic={(musicId, musicTrackUrl) => writeForActiveScope({
             musicId,
             ...(musicTrackUrl !== undefined ? { musicTrackUrl } : {})
           })}
-          musicVolume={settings.musicVolume}
-          onMusicVolumeChange={(musicVolume) => updateSettings({ musicVolume })}
-          uploadMode={settings.uploadMode}
-          onUploadModeChange={(uploadMode) => updateSettings({ uploadMode })}
-          privacyStatus={settings.privacyStatus}
-          onPrivacyStatusChange={(privacyStatus) => updateSettings({ privacyStatus })}
+          musicVolume={effectiveSettings.musicVolume}
+          onMusicVolumeChange={(musicVolume) => writeForActiveScope({ musicVolume })}
+          uploadMode={effectiveSettings.uploadMode}
+          onUploadModeChange={(uploadMode) => writeForActiveScope({ uploadMode })}
+          privacyStatus={effectiveSettings.privacyStatus}
+          onPrivacyStatusChange={(privacyStatus) => writeForActiveScope({ privacyStatus })}
           onApplySettingsToVideo={handleApplySettings}
           onClose={handleClose}
         />

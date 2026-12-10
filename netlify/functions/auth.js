@@ -4,6 +4,7 @@
 
 import crypto from 'crypto';
 import { getDb } from './db.js';
+import { sanitizeUserSettingsPayload } from './lib/studio-settings.js';
 import {
   getBillingConfig,
   buildDefaultFreeSignupFields,
@@ -660,9 +661,10 @@ export const handler = async (event, context) => {
       if (body.niche !== undefined) updateFields.niche = String(body.niche).trim();
       if (body.avatar !== undefined) updateFields.avatar = body.avatar ? String(body.avatar).trim() : null;
       if (body.settings && typeof body.settings === 'object') {
-        updateFields.settings = body.replaceSettings
-          ? body.settings
-          : { ...(existingUser.settings || {}), ...body.settings };
+        updateFields.settings = sanitizeUserSettingsPayload(
+          body.settings,
+          body.replaceSettings ? {} : (existingUser.settings || {})
+        );
       }
       if (body.mcpPreferences && typeof body.mcpPreferences === 'object') {
         updateFields.mcpPreferences = body.replaceMcpPreferences

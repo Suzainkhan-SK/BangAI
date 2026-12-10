@@ -34,6 +34,11 @@ import {
 } from './lib/bang-api-brand.js';
 import { generateLlmsTxt, generateOpenApiSpec, generateDocsMarkdown } from './lib/bang-api-specs.js';
 import { MCP_TOOLS, executeMcpToolCall, handleMcpHttpRequest } from './lib/mcp-server.js';
+import {
+  resolveTemplateExecutionSettings,
+  sanitizeTemplateOverride,
+  sanitizeUserSettingsPayload
+} from './lib/studio-settings.js';
 import { handler as generateTemplateHandler } from './generate-template.js';
 import { handler as generateStoryHandler } from './generate-story.js';
 import { handler as approveStoryHandler } from './approve-story.js';
@@ -1281,9 +1286,8 @@ async function executeAuthenticatedRoute({
         influencerGender: body.gender || body.influencerGender || 'auto',
         selectedChannelId: body.selectedChannelId || body.channelId || '',
         autoUploadToYouTube: Boolean(body.autoUploadToYouTube),
-        youtubePrivacy: body.youtubePrivacy || body.privacyStatus || 'public',
-        privacyStatus: body.privacyStatus || body.youtubePrivacy || 'public',
-        uploadMode: body.uploadMode === 'remix_ready' ? 'remix_ready' : 'standard',
+        ...(body.youtubePrivacy || body.privacyStatus ? { youtubePrivacy: body.youtubePrivacy || body.privacyStatus, privacyStatus: body.privacyStatus || body.youtubePrivacy } : {}),
+        ...(body.uploadMode ? { uploadMode: body.uploadMode === 'remix_ready' ? 'remix_ready' : 'standard' } : {}),
         ...(body.voiceId ? { voiceId: body.voiceId } : {}),
         ...(tplVoiceSpec?.resolvedId ? { elevenLabsVoiceId: tplVoiceSpec.resolvedId, voiceProvider: tplVoiceSpec.provider } : (body.elevenLabsVoiceId ? { elevenLabsVoiceId: body.elevenLabsVoiceId } : {})),
         ...(body.voiceSpeed !== undefined ? { voiceSpeed: body.voiceSpeed } : {}),
@@ -2578,44 +2582,142 @@ async function executeAuthenticatedRoute({
     };
   }
 
-  // ── 23) GET / POST /api/v1/user-preferences (Persistent Creator Prefs) ───
+  // ── 23) GET / POST /api/v1/user-preferences (Global + Per-Template Prefs) ───
   if (route === '/user-preferences') {
     if (method === 'GET') {
+      const us = auth.userDoc.settings || {};
+      const mp = auth.userDoc.mcpPreferences || {};
+      const tplQuery = String(query.templateId || '').trim();
       return {
         statusCode: 200,
         headers: rateHeaders,
-        parsed: { success: true, preferences: auth.userDoc.mcpPreferences || {} }
+        parsed: {
+          success: true,
+          preferences: mp,
+          studioDefaults: {
+            voiceId: us.voiceId || mp.defaultVoiceId || 'adam',
+            elevenLabsVoiceId: us.elevenLabsVoiceId || '',
+            voiceSpeed: us.voiceSpeed ?? mp.defaultVoiceSpeed ?? 1.10,
+            musicId: us.musicId || mp.defaultMusicId || 'none',
+            musicTrackUrl: us.musicTrackUrl || mp.defaultMusicTrackUrl || '',
+            musicVolume: us.musicVolume ?? mp.defaultMusicVolume ?? 0.08,
+            subtitleSettings: us.subtitleSettings || mp.defaultSubtitleSettings || null,
+            uploadMode: us.uploadMode || mp.defaultUploadMode || 'standard',
+            privacyStatus: us.privacyStatus || mp.defaultPrivacyStatus || 'public',
+            templateOverrides: us.templateOverrides || mp.templateOverrides || {}
+          },
+          ...(tplQuery ? {
+            effectiveForTemplate: resolveTemplateExecutionSettings({
+              userDoc: auth.userDoc,
+              templateId: tplQuery
+            })
+          } : {})
+        }
       };
     }
     if (method === 'POST') {
-      const current = auth.userDoc.mcpPreferences || {};
-      const next = { ...current };
-      for (const field of [
-        'preferredLanguage', 'niche', 'defaultTemplateId', 'defaultVoiceId',
-        'defaultVisualStyle', 'defaultAspectRatio', 'defaultThumbnailResolution',
-        'defaultSubtitleStyle', 'defaultMusicId', 'defaultMusicTrackUrl',
-        'defaultUploadMode', 'defaultPrivacyStatus', 'defaultChannelId', 'notes'
-      ]) {
-        if (body[field] !== undefined) next[field] = String(body[field] ?? '').trim().slice(0, 500);
+      const currentMcp = auth.userDoc.mcpPreferences || {};
+      const currentSettings = sanitizeUserSettingsPayload(auth.userDoc.settings || {});
+      const nextMcp = { ...currentMcp };
+      let nextSettings = { ...currentSettings };
+      const targetTemplateId = String(body.templateId || '').trim();
+      const syncAllToGlobal = Boolean(body.syncAllToGlobal);
+      const resetTemplateToGlobal = Boolean(body.resetTemplateToGlobal);
+
+      if (targetTemplateId && !syncAllToGlobal) {
+        const nextOverrides = { ...(nextSettings.templateOverrides || {}) };
+        if (resetTemplateToGlobal) {
+          delete nextOverrides[targetTemplateId];
+        } else {
+          const ovPatch = {
+            ...(nextOverrides[targetTemplateId] || {}),
+            ...(body.voiceId || body.defaultVoiceId ? { voiceId: String(body.voiceId || body.defaultVoiceId).trim() } : {}),
+            ...(body.elevenLabsVoiceId !== undefined ? { elevenLabsVoiceId: String(body.elevenLabsVoiceId || '').trim() } : {}),
+            ...(body.voiceSpeed !== undefined || body.defaultVoiceSpeed !== undefined ? { voiceSpeed: body.voiceSpeed ?? body.defaultVoiceSpeed } : {}),
+            ...(body.subtitleSettings || body.defaultSubtitleSettings ? { subtitleSettings: body.subtitleSettings || body.defaultSubtitleSettings } : {}),
+            ...(body.subtitleStyle || body.defaultSubtitleStyle ? {
+              subtitleSettings: {
+                ...(nextOverrides[targetTemplateId]?.subtitleSettings || nextSettings.subtitleSettings || {}),
+                ...(body.subtitleSettings || body.defaultSubtitleSettings || {}),
+                presetId: String(body.subtitleStyle || body.defaultSubtitleStyle).trim()
+              }
+            } : {}),
+            ...(body.musicId || body.defaultMusicId ? { musicId: String(body.musicId || body.defaultMusicId).trim() } : {}),
+            ...(body.musicTrackUrl !== undefined || body.defaultMusicTrackUrl !== undefined ? { musicTrackUrl: String(body.musicTrackUrl ?? body.defaultMusicTrackUrl ?? '').trim() } : {}),
+            ...(body.musicVolume !== undefined || body.defaultMusicVolume !== undefined ? { musicVolume: body.musicVolume ?? body.defaultMusicVolume } : {}),
+            ...(body.uploadMode || body.defaultUploadMode ? { uploadMode: body.uploadMode || body.defaultUploadMode } : {}),
+            ...(body.privacyStatus || body.defaultPrivacyStatus ? { privacyStatus: body.privacyStatus || body.defaultPrivacyStatus } : {})
+          };
+          const cleanOv = sanitizeTemplateOverride(ovPatch, nextSettings);
+          if (cleanOv) nextOverrides[targetTemplateId] = cleanOv;
+          else delete nextOverrides[targetTemplateId];
+        }
+        nextSettings = sanitizeUserSettingsPayload({ ...nextSettings, templateOverrides: nextOverrides, updatedAt: new Date().toISOString() });
+        nextMcp.templateOverrides = nextSettings.templateOverrides;
+      } else {
+        for (const field of [
+          'preferredLanguage', 'niche', 'defaultTemplateId', 'defaultVoiceId',
+          'defaultVisualStyle', 'defaultAspectRatio', 'defaultThumbnailResolution',
+          'defaultSubtitleStyle', 'defaultMusicId', 'defaultMusicTrackUrl',
+          'defaultUploadMode', 'defaultPrivacyStatus', 'defaultChannelId', 'notes'
+        ]) {
+          if (body[field] !== undefined) nextMcp[field] = String(body[field] ?? '').trim().slice(0, 500);
+        }
+        if (body.defaultMusicVolume !== undefined && Number.isFinite(Number(body.defaultMusicVolume))) {
+          nextMcp.defaultMusicVolume = Math.max(0, Math.min(0.6, Number(body.defaultMusicVolume)));
+        }
+        if (body.defaultVoiceSpeed !== undefined && Number.isFinite(Number(body.defaultVoiceSpeed)) && Number(body.defaultVoiceSpeed) > 0) {
+          nextMcp.defaultVoiceSpeed = Math.max(0.5, Math.min(4.0, Number(Number(body.defaultVoiceSpeed).toFixed(2))));
+        }
+        if (body.defaultSubtitleSettings && typeof body.defaultSubtitleSettings === 'object') {
+          nextMcp.defaultSubtitleSettings = body.defaultSubtitleSettings;
+        }
+
+        const globalPatch = {
+          ...(body.defaultVoiceId || body.voiceId ? { voiceId: String(body.defaultVoiceId || body.voiceId).trim() } : {}),
+          ...(body.elevenLabsVoiceId !== undefined ? { elevenLabsVoiceId: String(body.elevenLabsVoiceId || '').trim() } : {}),
+          ...(nextMcp.defaultVoiceSpeed !== undefined ? { voiceSpeed: nextMcp.defaultVoiceSpeed } : {}),
+          ...(body.preferredLanguage ? { language: String(body.preferredLanguage).trim() } : {}),
+          ...(body.defaultVisualStyle ? { visualStyle: String(body.defaultVisualStyle).trim() } : {}),
+          ...(nextMcp.defaultMusicId ? { musicId: nextMcp.defaultMusicId } : {}),
+          ...(body.defaultMusicTrackUrl !== undefined ? { musicTrackUrl: String(body.defaultMusicTrackUrl || '').trim() } : {}),
+          ...(nextMcp.defaultMusicVolume !== undefined ? { musicVolume: nextMcp.defaultMusicVolume } : {}),
+          ...(nextMcp.defaultUploadMode ? { uploadMode: nextMcp.defaultUploadMode } : {}),
+          ...(nextMcp.defaultPrivacyStatus ? { privacyStatus: nextMcp.defaultPrivacyStatus } : {}),
+          ...(nextMcp.defaultSubtitleSettings || nextMcp.defaultSubtitleStyle ? {
+            subtitleSettings: {
+              ...(nextSettings.subtitleSettings || {}),
+              ...(nextMcp.defaultSubtitleSettings || {}),
+              ...(nextMcp.defaultSubtitleStyle ? { presetId: nextMcp.defaultSubtitleStyle } : {})
+            }
+          } : {}),
+          ...(syncAllToGlobal ? { templateOverrides: {} } : {}),
+          updatedAt: new Date().toISOString()
+        };
+        nextSettings = sanitizeUserSettingsPayload(globalPatch, nextSettings);
+        if (syncAllToGlobal) nextMcp.templateOverrides = {};
       }
-      if (body.defaultMusicVolume !== undefined && Number.isFinite(Number(body.defaultMusicVolume))) {
-        next.defaultMusicVolume = Math.max(0, Math.min(0.6, Number(body.defaultMusicVolume)));
-      }
-      if (body.defaultVoiceSpeed !== undefined && Number.isFinite(Number(body.defaultVoiceSpeed)) && Number(body.defaultVoiceSpeed) > 0) {
-        next.defaultVoiceSpeed = Math.max(0.5, Math.min(4.0, Number(Number(body.defaultVoiceSpeed).toFixed(2))));
-      }
-      if (body.defaultSubtitleSettings && typeof body.defaultSubtitleSettings === 'object') {
-        next.defaultSubtitleSettings = body.defaultSubtitleSettings;
-      }
-      next.updatedAt = new Date().toISOString();
+
+      nextMcp.updatedAt = new Date().toISOString();
       await db.collection('users').updateOne(
         { _id: auth.userDoc._id },
-        { $set: { mcpPreferences: next } }
+        { $set: { mcpPreferences: nextMcp, settings: nextSettings, updatedAt: nextMcp.updatedAt } }
       );
       return {
         statusCode: 200,
         headers: rateHeaders,
-        parsed: { success: true, preferences: next, message: 'Creator preferences saved across all connected AI agents.' }
+        parsed: {
+          success: true,
+          preferences: nextMcp,
+          templateOverrides: nextSettings.templateOverrides || {},
+          message: syncAllToGlobal
+            ? 'Synced Global Studio preferences across all templates.'
+            : (targetTemplateId
+              ? (resetTemplateToGlobal
+                ? `Reset template "${targetTemplateId}" back to Global Studio defaults.`
+                : `Saved custom Studio settings for template "${targetTemplateId}" only.`)
+              : 'Creator preferences saved across all connected AI agents.')
+        }
       };
     }
   }

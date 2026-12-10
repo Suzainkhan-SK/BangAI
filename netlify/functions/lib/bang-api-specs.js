@@ -688,6 +688,43 @@ export function generateOpenApiSpec(origin = 'https://bangai.netlify.app', { tem
       '/schedules': {
         get: { tags: ['Account & Discovery'], summary: 'List Automated Daily Autopilot Schedules', responses: { 200: { description: 'Template & Stock Studio schedules' }, ...standardErrors } }
       },
+      '/user-preferences': {
+        get: {
+          tags: ['Account & Discovery'],
+          summary: 'Get Global Studio Defaults & Per-Template Customizations',
+          parameters: [
+            { name: 'templateId', in: 'query', schema: { type: 'string' }, description: 'Optional template slug to compute resolved effective Studio settings' }
+          ],
+          responses: { 200: { description: 'Global creator preferences and per-template overrides' }, ...standardErrors }
+        },
+        post: {
+          tags: ['Account & Discovery'],
+          summary: 'Save Global Studio Defaults or Per-Template Customizations',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    templateId: { type: 'string', description: 'Scope save to this template only' },
+                    resetTemplateToGlobal: { type: 'boolean' },
+                    syncAllToGlobal: { type: 'boolean' },
+                    defaultVoiceId: { type: 'string' },
+                    defaultVoiceSpeed: { type: 'number' },
+                    defaultSubtitleStyle: { type: 'string' },
+                    defaultMusicId: { type: 'string' },
+                    defaultMusicVolume: { type: 'number' },
+                    defaultUploadMode: { type: 'string', enum: ['standard', 'remix_ready'] },
+                    defaultPrivacyStatus: { type: 'string', enum: ['public', 'unlisted', 'private'] }
+                  }
+                }
+              }
+            }
+          },
+          responses: { 200: { description: 'Updated preferences & templateOverrides' }, ...standardErrors }
+        }
+      },
       '/jobs': {
         get: {
           tags: ['Jobs & Webhooks'],
