@@ -733,14 +733,15 @@ export const handler = async (event, context) => {
       const ownerQuery = ownerOr.length > 0 ? { $or: ownerOr } : { userId: uid };
       const limit = Math.min(200, Math.max(20, Number(event.queryStringParameters?.limit || 80)));
 
-      const [threads, chats, thumbs, stockJobs, tmplRuns, customActs, creditTxs] = await Promise.all([
+      const [threads, chats, thumbs, stockJobs, tmplRuns, customActs, creditTxs, liveUserDoc] = await Promise.all([
         db.collection('threads').find(ownerQuery).sort({ updatedAt: -1, createdAt: -1 }).limit(50).toArray().catch(() => []),
         db.collection('chat_sessions').find(ownerQuery).sort({ updatedAt: -1, createdAt: -1 }).limit(50).toArray().catch(() => []),
         db.collection('thumbnail_jobs').find(ownerQuery).sort({ createdAt: -1 }).limit(40).toArray().catch(() => []),
         db.collection('stock_studio_jobs').find(ownerQuery).sort({ createdAt: -1 }).limit(40).toArray().catch(() => []),
         db.collection('template_generations').find(ownerQuery).sort({ updatedAt: -1, createdAt: -1 }).limit(50).toArray().catch(() => []),
         db.collection('user_activities').find(ownerQuery).sort({ timestamp: -1, createdAt: -1 }).limit(40).toArray().catch(() => []),
-        db.collection('credit_transactions').find(ownerQuery).sort({ timestamp: -1, createdAt: -1 }).limit(50).toArray().catch(() => [])
+        db.collection('credit_transactions').find(ownerQuery).sort({ createdAt: -1, timestamp: -1 }).limit(100).toArray().catch(() => []),
+        findUserByIdentity(db, { userId: uid, email: emailLower }).catch(() => null)
       ]);
 
       const TEMPLATE_LABELS = {
@@ -844,11 +845,20 @@ export const handler = async (event, context) => {
         const rawStatus = String(thr?.status || tg.status || 'COMPLETED').toUpperCase();
         const uploadStatus = String(tg.uploadStatus || thr?.uploadStatus || (ytUrl ? 'UPLOADED' : '')).toUpperCase();
 
+        const displayTitle = thr?.title || tg.title || topic || tplLabel;
+        const cleanTopic = topic && topic !== displayTitle ? topic : '';
+        const modeTag = tg.source === 'autopilot' ? '24h Autopilot' : '1-Click Run';
+        const subParts = [
+          (!displayTitle.toLowerCase().includes(tplLabel.toLowerCase().slice(0, 12)) ? tplLabel : modeTag),
+          cleanTopic ? cleanTopic.slice(0, 95) : null,
+          chTitle ? `Channel: ${chTitle}` : null
+        ].filter(Boolean);
+
         activities.push({
           id: `tmpl-${tg.threadId || tg._id || tg.jobId}`,
           category: 'template',
-          title: thr?.title || tg.title || topic || tplLabel,
-          subtitle: `${tplLabel}${chTitle ? ` • 📺 ${chTitle}` : ''}${tg.source === 'autopilot' ? ' • 24h Autopilot' : ''}`,
+          title: displayTitle,
+          subtitle: subParts.join(' • '),
           topic,
           templateId: tplId,
           templateName: tplLabel,
@@ -944,24 +954,36 @@ export const handler = async (event, context) => {
         });
       }
 
+      const refundedRefs = new Set(
+        creditTxs
+          .filter(t => /refund/i.test(t.type || '') && t.referenceId)
+          .map(t => String(t.referenceId))
+      );
+
       for (const tx of creditTxs) {
         const amt = Number(tx.amount ?? 0);
         const isRefund = /refund/i.test(tx.type || '');
         const isTopup = /topup|grant/i.test(tx.type || '');
+        const isDebitReserve = tx.type === 'debit_reserve';
+        const refWasRefunded = isDebitReserve && tx.referenceId && refundedRefs.has(String(tx.referenceId));
         const cleanTitle = humanizeFeature(tx.feature, tx.description);
-        const typeLabel = humanizeTxType(tx.type);
+        const typeLabel = refWasRefunded
+          ? 'Charged (Auto-Refunded)'
+          : (isDebitReserve ? 'Credits Used' : humanizeTxType(tx.type));
         const signedCredits = `${amt > 0 ? '+' : ''}${amt} Credits`;
+        const reason = tx.metadata?.reason ? String(tx.metadata.reason) : '';
         activities.push({
           id: `tx-${tx.referenceId || tx._id}-${tx.type || ''}`,
           category: 'billing',
           title: cleanTitle,
-          subtitle: `${typeLabel} • ${signedCredits}${tx.balanceAfter !== undefined && tx.balanceAfter !== null ? ` • Balance: ${tx.balanceAfter}` : ''}`,
+          subtitle: `${typeLabel} • ${signedCredits}${tx.balanceAfter !== undefined && tx.balanceAfter !== null ? ` • Balance: ${tx.balanceAfter}` : ''}${reason ? ` • ${reason}` : ''}`,
           creditDelta: amt,
           balanceAfter: tx.balanceAfter ?? null,
           txType: tx.type || '',
           feature: tx.feature || '',
           referenceId: tx.referenceId || '',
-          status: isRefund ? 'REFUNDED' : (isTopup ? 'CREDITED' : typeLabel.toUpperCase()),
+          errorMessage: isRefund ? reason : '',
+          status: isRefund ? 'REFUNDED' : (isTopup ? 'CREDITED' : (refWasRefunded ? 'REFUNDED' : 'SETTLED')),
           route: 'wallet',
           timestamp: toMs(tx.timestamp || tx.createdAt)
         });
@@ -971,25 +993,52 @@ export const handler = async (event, context) => {
         .filter(a => a.timestamp > 0)
         .sort((a, b) => b.timestamp - a.timestamp);
 
+      // Compute exact credits used across all ledger debits (billing-engine records debits via debit_reserve)
+      const debitedRefSeen = new Set();
+      let ledgerSpent = 0;
+      let ledgerRefunded = 0;
+      let ledgerTopup = 0;
+      for (const tx of creditTxs) {
+        const amt = Number(tx.amount ?? 0);
+        const tType = String(tx.type || '').toLowerCase();
+        if (tType === 'debit_reserve' || tType === 'debit_commit' || amt < 0) {
+          const refKey = String(tx.referenceId || tx._id || Math.random());
+          if (!debitedRefSeen.has(refKey)) {
+            debitedRefSeen.add(refKey);
+            ledgerSpent += Math.abs(amt);
+          }
+        } else if (tType.includes('refund')) {
+          ledgerRefunded += Math.abs(amt);
+        } else if (tType.includes('topup') || tType.includes('grant')) {
+          ledgerTopup += Math.abs(amt);
+        }
+      }
+
+      const currentBalance = liveUserDoc
+        ? (Math.max(0, Number(liveUserDoc.subscriptionCredits ?? 0)) + Math.max(0, Number(liveUserDoc.topupCredits ?? liveUserDoc.credits ?? 0)))
+        : null;
+
       const summary = sortedAll.reduce((acc, a) => {
         acc.total += 1;
         acc.byCategory[a.category] = (acc.byCategory[a.category] || 0) + 1;
         if (a.pinned) acc.pinned += 1;
         if (a.youtubeUrl) acc.youtubePublished += 1;
-        if (['COMPLETED', 'UPLOADED', 'PINNED', 'CREDITED'].includes(a.status)) acc.completed += 1;
+        if (['COMPLETED', 'UPLOADED', 'PINNED', 'CREDITED', 'SETTLED'].includes(a.status)) acc.completed += 1;
         if (['FAILED', 'RENDER_FAILED', 'UPLOAD_FAILED', 'EXECUTION_TIMEOUT'].includes(a.status)) acc.failed += 1;
-        if (a.category === 'billing') {
-          if ((a.creditDelta || 0) < 0 && a.txType !== 'debit_reserve') {
-            acc.creditsSpent += Math.abs(a.creditDelta || 0);
-          } else if (a.txType === 'debit_reserve' && a.status === 'RESERVED') {
-            // Avoid double counting reserve + commit when both appear in recent ledger
-          }
-          if ((a.creditDelta || 0) > 0 && /refund/i.test(a.txType || '')) {
-            acc.creditsRefunded += a.creditDelta;
-          }
-        }
         return acc;
-      }, { total: 0, byCategory: {}, pinned: 0, youtubePublished: 0, completed: 0, failed: 0, creditsSpent: 0, creditsRefunded: 0 });
+      }, {
+        total: 0,
+        byCategory: {},
+        pinned: 0,
+        youtubePublished: 0,
+        completed: 0,
+        failed: 0,
+        creditsSpent: ledgerSpent,
+        creditsRefunded: ledgerRefunded,
+        creditsNetUsed: Math.max(0, ledgerSpent - ledgerRefunded),
+        creditsTopup: ledgerTopup,
+        currentBalance
+      });
 
       return {
         statusCode: 200,
