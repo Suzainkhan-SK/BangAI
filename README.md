@@ -52,11 +52,15 @@ By unifying **serverless frontend orchestrators**, **n8n Cloud production pipeli
 
 ### 🎬 Autonomous AI Template Workflows
 *1-Click Autonomous Video Pipelines*
-- **4 Flagship Video Pipelines:**
+- **8 Flagship Video Pipelines + AI Director:**
   - *Viral All-In-One AI* (75s multi-scene Shorts)
-  - *World Mysteries & Paranormal*
-  - *Last 24 Hours*
-  - *3-AM Horror*
+  - *World Mysteries & Paranormal* (English, 75s+, 65 Cr)
+  - *What Actually Happens [3D Simulation]* (English, 45s · 4 Scenes · 16 Cuts, Random & Custom modes, 50 Cr, `m17XL6azG7sQbxFP`)
+  - *Last 24 Hours* (Hinglish, 75s+, 65 Cr)
+  - *3-AM Horror* (Hinglish, 75s+, 65 Cr)
+  - *Time Travel Influencer [Native Voice]* (Hindi, 75s, 45 Cr)
+  - *Ghar Ki Kahani [Family Drama]* (Hindi, 75s, 45 Cr)
+  - *Islamic Stories [Hindi]* (75s 70 Cr) & *Islamic Stories 60s [Hindi]* (60s · 4 Scenes, 60 Cr)
 - **Mathematical 5-Act Pacing:** Scene 1 Hook (25–27 words @ 1.30x), Scene 2 Tension, Scene 3 Peak Climax, Scene 4 Resolution, Scene 5 CTA.
 - **Smart-Paced Subtitles:** Real-time phrase chunking (4–8 words) calibrated for natural speech rates (`12.2` chars/s Hindi, `15.0` chars/s English).
 - **Strategy Brain:** Autonomously chooses fresh viral topics or accepts custom creator prompts.
@@ -135,11 +139,13 @@ graph TD
         CloudVol["bangai-storage (50GB Persistent Volume)"]
     end
 
-    subgraph N8N["n8n Cloud Automation Network (54 Workflows)"]
+    subgraph N8N["n8n Cloud Automation Network (cmpunktg36.app.n8n.cloud)"]
         WF1["Viral All-In-One AI (316 Nodes)"]
         WF2["World Mysteries & Paranormal"]
         WF3["Last 24 Hours"]
         WF4["3-AM Horror"]
+        WF5["Time Travel / Ghar Ki Kahani / Islamic 75s & 60s"]
+        WF6["What Actually Happens [4 Scenes · 45s · English]"]
         DynamicNodes["Gemini Backup Node + Backup LLM Check"]
     end
 

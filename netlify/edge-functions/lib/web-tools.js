@@ -99,7 +99,7 @@ export const PLATFORM_ACTION_TOOL_DEFS = [
       type: 'object',
       properties: {
         type: { type: 'string', enum: ['template', 'video_director', 'thumbnail', 'thumbnail_attach', 'stock_studio', 'chat'] },
-        templateId: { type: 'string', description: 'Template slug e.g. world-mysteries, islamic-stories-60s, 3am-horror.' },
+        templateId: { type: 'string', description: 'Template slug e.g. world-mysteries, what-actually-happens, islamic-stories-60s, 3am-horror.' },
         model: { type: 'string', description: 'Bang AI Vision model ID e.g. bang/gpt-image-2.6-ext.' },
         resolution: { type: 'string', enum: ['1K', '2K', '4K', '1080p', '4K_VIDEO'] },
         paidVoice: { type: 'boolean' }
@@ -110,13 +110,14 @@ export const PLATFORM_ACTION_TOOL_DEFS = [
   {
     name: 'bangai_create_short',
     description:
-      'Generate and queue an autonomous 1080p vertical Short via one of Bang AI 7 Templates OR Cloud Stock Studio, optionally auto-uploading to YouTube. Check templates/voices/channels via bangai_workspace first if unsure.',
+      'Generate and queue an autonomous 1080p vertical Short via one of Bang AI 8 Templates OR Cloud Stock Studio, optionally auto-uploading to YouTube. Check templates/voices/channels via bangai_workspace first if unsure.',
     parameters: {
       type: 'object',
       properties: {
         pipeline: { type: 'string', enum: ['template', 'stock_studio'], default: 'template' },
-        templateId: { type: 'string', description: 'Required for template pipeline e.g. world-mysteries, last-24-hours, 3am-horror, time-travel-influencer, family-micro-drama, islamic-stories-hindi, islamic-stories-60s.' },
-        topic: { type: 'string', description: 'Video topic or story concept.' },
+        templateId: { type: 'string', description: 'Required for template pipeline e.g. world-mysteries, what-actually-happens (English 45s 3D Simulation; random or custom only), last-24-hours, 3am-horror, time-travel-influencer, family-micro-drama, islamic-stories-hindi, islamic-stories-60s.' },
+        storyMode: { type: 'string', enum: ['random', 'custom'], description: 'Mode selector (what-actually-happens uses random library or custom topic; no series mode).' },
+        topic: { type: 'string', description: 'Video topic or story concept (optional when storyMode is "random").' },
         voiceId: { type: 'string', description: 'Verified voiceId from bangai_workspace.' },
         voiceSpeed: { type: 'number', description: '0.50 to 4.00.' },
         subtitleStyle: { type: 'string', description: 'Preset slug from bangai_workspace subtitles.' },

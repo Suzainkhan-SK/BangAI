@@ -211,7 +211,7 @@ export default function Hero({ onStartCreation, onOpenDemoPreset }) {
                   color: 'var(--text-secondary)'
                 }}
               >
-                7 TEMPLATES · 23,858 VOICES · OAUTH 2.1 MCP
+                8 TEMPLATES · 23,858 VOICES · OAUTH 2.1 MCP
               </span>
             </div>
 

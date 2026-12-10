@@ -55,7 +55,8 @@ const TEMPLATE_OPTIONS = [
   { id: 'time-travel-influencer', label: 'Time Travel Influencer [Native Voice]' },
   { id: 'family-micro-drama', label: 'Ghar Ki Kahani [Family Drama]' },
   { id: 'islamic-stories-hindi', label: 'Islamic Stories [Hindi]' },
-  { id: 'islamic-stories-60s', label: 'Islamic Stories [60s Concise]' }
+  { id: 'islamic-stories-60s', label: 'Islamic Stories [60s Concise]' },
+  { id: 'what-actually-happens', label: 'What Actually Happens [3D Sim · 45s · English]' }
 ];
 
 const PRIVACY_MODES = [

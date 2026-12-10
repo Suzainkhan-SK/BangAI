@@ -58,7 +58,7 @@ export const DEFAULT_BILLING_CONFIG = {
         fiestaAllowed: false,
         fiestaMaxModels: 1
       },
-      templatesAllowed: ['world-mysteries', '3am-horror', 'islamic-stories-hindi', 'islamic-stories-60s'],
+      templatesAllowed: ['world-mysteries', '3am-horror', 'islamic-stories-hindi', 'islamic-stories-60s', 'what-actually-happens'],
       director: {
         allowed: true,
         maxFreeRevisions: 3
@@ -346,6 +346,13 @@ export const DEFAULT_BILLING_CONFIG = {
         upstreamProfile: '1080p Full Stack + Sacred Guard (4 Scenes - 60s)',
         minPlan: 'free',
         enabled: true
+      },
+      'what-actually-happens': {
+        label: 'What Actually Happens [3D Simulation]',
+        credits: 50,
+        upstreamProfile: '1080p 3D Physics Sim (4 Scenes - 45s - 16 Cuts)',
+        minPlan: 'free',
+        enabled: true
       }
     },
 
@@ -542,7 +549,12 @@ export async function getBillingConfig(db, forceRefresh = false) {
     try {
       const saved = await db.collection('system_config').findOne({ _id: 'billing_configuration' });
       if (saved) {
-        cachedBillingConfig = deepMergeBilling(DEFAULT_BILLING_CONFIG, saved);
+        const merged = deepMergeBilling(DEFAULT_BILLING_CONFIG, saved);
+        // Auto-grant newly introduced free templates ONLY if not yet stored in saved billing_configuration
+        if (!saved?.features?.templates?.['what-actually-happens'] && Array.isArray(merged?.plans?.free?.templatesAllowed) && !merged.plans.free.templatesAllowed.includes('what-actually-happens') && !merged.plans.free.templatesAllowed.includes('all')) {
+          merged.plans.free.templatesAllowed = [...merged.plans.free.templatesAllowed, 'what-actually-happens'];
+        }
+        cachedBillingConfig = merged;
         lastConfigFetchAt = now;
         return cachedBillingConfig;
       }

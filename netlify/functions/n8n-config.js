@@ -27,6 +27,7 @@ const DEFAULT_CONFIG = {
     familyMicroDrama: '3E6YwakGmqrXAmMG',
     islamicStoriesHindi: 'DVNFKAyjUfUvbWTY',
     islamicStories60s: '5fOYDWSeMbzNNNZg',
+    whatActuallyHappens: 'm17XL6azG7sQbxFP',
     errorHandler: 'j1cODqhIcWmZGbTT'
   },
   webhooks: {
@@ -44,7 +45,9 @@ const DEFAULT_CONFIG = {
     islamicStories: 'https://cmpunktg36.app.n8n.cloud/webhook/islamic-stories-hindi',
     islamicStoriesHindi: 'https://cmpunktg36.app.n8n.cloud/webhook/islamic-stories-hindi',
     template_islamic_stories_60s: 'https://cmpunktg36.app.n8n.cloud/webhook/islamic-stories-60s',
-    islamicStories60s: 'https://cmpunktg36.app.n8n.cloud/webhook/islamic-stories-60s'
+    islamicStories60s: 'https://cmpunktg36.app.n8n.cloud/webhook/islamic-stories-60s',
+    template_what_actually_happens: 'https://cmpunktg36.app.n8n.cloud/webhook/what-actually-happens',
+    whatActuallyHappens: 'https://cmpunktg36.app.n8n.cloud/webhook/what-actually-happens'
   }
 };
 

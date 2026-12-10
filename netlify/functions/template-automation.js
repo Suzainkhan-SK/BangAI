@@ -35,7 +35,8 @@ function resolveWorkflowId(n8nCfg, templateId) {
     'time-travel-influencer': pw.timeTravelInfluencer || 'WyTLaDtFXY1bEFsV',
     'family-micro-drama': pw.familyMicroDrama || '3E6YwakGmqrXAmMG',
     'islamic-stories-hindi': pw.islamicStoriesHindi || 'DVNFKAyjUfUvbWTY',
-    'islamic-stories-60s': pw.islamicStories60s || '5fOYDWSeMbzNNNZg'
+    'islamic-stories-60s': pw.islamicStories60s || '5fOYDWSeMbzNNNZg',
+    'what-actually-happens': pw.whatActuallyHappens || 'm17XL6azG7sQbxFP'
   };
   return map[templateId] || null;
 }
@@ -327,7 +328,8 @@ const TEMPLATE_WEBHOOKS = {
   'time-travel-influencer': 'https://cmpunktg36.app.n8n.cloud/webhook/template-time-travel-influencer',
   'family-micro-drama': 'https://cmpunktg36.app.n8n.cloud/webhook/ghar-ki-kahani',
   'islamic-stories-hindi': 'https://cmpunktg36.app.n8n.cloud/webhook/islamic-stories-hindi',
-  'islamic-stories-60s': 'https://cmpunktg36.app.n8n.cloud/webhook/islamic-stories-60s'
+  'islamic-stories-60s': 'https://cmpunktg36.app.n8n.cloud/webhook/islamic-stories-60s',
+  'what-actually-happens': 'https://cmpunktg36.app.n8n.cloud/webhook/what-actually-happens'
 };
 
 const TEMPLATE_META = {
@@ -379,6 +381,13 @@ const TEMPLATE_META = {
     musicId: 'cinematic',
     visualStyle: 'Cinematic Realistic Historical',
     language: 'Hindi'
+  },
+  'what-actually-happens': {
+    name: 'WHAT ACTUALLY HAPPENS [4 Direct Video Scenes - 45s] - Webhook Based',
+    title: 'What Actually Happens [Autopilot]',
+    musicId: 'synth',
+    visualStyle: 'Photorealistic 3D Scientific Simulation',
+    language: 'English'
   }
 };
 
@@ -402,7 +411,8 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
     'time-travel-influencer': n8nCfg.webhooks?.template_time_travel_influencer || n8nCfg.webhooks?.timeTravelInfluencer || TEMPLATE_WEBHOOKS['time-travel-influencer'],
     'family-micro-drama': n8nCfg.webhooks?.template_family_micro_drama || n8nCfg.webhooks?.familyMicroDrama || TEMPLATE_WEBHOOKS['family-micro-drama'],
     'islamic-stories-hindi': n8nCfg.webhooks?.template_islamic_stories || n8nCfg.webhooks?.islamicStoriesHindi || n8nCfg.webhooks?.islamicStories || TEMPLATE_WEBHOOKS['islamic-stories-hindi'],
-    'islamic-stories-60s': n8nCfg.webhooks?.template_islamic_stories_60s || n8nCfg.webhooks?.islamicStories60s || TEMPLATE_WEBHOOKS['islamic-stories-60s']
+    'islamic-stories-60s': n8nCfg.webhooks?.template_islamic_stories_60s || n8nCfg.webhooks?.islamicStories60s || TEMPLATE_WEBHOOKS['islamic-stories-60s'],
+    'what-actually-happens': n8nCfg.webhooks?.template_what_actually_happens || n8nCfg.webhooks?.whatActuallyHappens || TEMPLATE_WEBHOOKS['what-actually-happens']
   };
   const webhookUrl = tplGov?.webhook || dynamicWebhooks[templateId];
 
@@ -630,6 +640,7 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
 
     const isIslamic = templateId === 'islamic-stories-hindi';
     const isIslamic60s = templateId === 'islamic-stories-60s';
+    const isWhatActuallyHappens = templateId === 'what-actually-happens';
     const islamicStoryMode = isIslamic60s
       ? (['random', 'series', 'custom'].includes(automation.islamic60sStoryMode || automation.islamicStoryMode)
         ? (automation.islamic60sStoryMode || automation.islamicStoryMode)
@@ -648,6 +659,12 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
       ? rawIslamicCustom.trim()
       : (nextTopic || '');
 
+    const wahStoryMode = (automation.whatActuallyHappensStoryMode === 'custom') ? 'custom' : 'random';
+    const rawWahCustom = automation.whatActuallyHappensCustomTopic ?? automation.customEpisodeTopic;
+    const wahCustomTopic = typeof rawWahCustom === 'string' && rawWahCustom.trim()
+      ? rawWahCustom.trim()
+      : (nextTopic || '');
+
     let displayPrompt = nextTopic;
     if (isIslamic || isIslamic60s) {
       if (islamicStoryMode === 'custom' && islamicCustomTopic) {
@@ -659,6 +676,10 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
       } else {
         displayPrompt = nextTopic || 'Random Islamic Story (Curated Library)';
       }
+    } else if (isWhatActuallyHappens) {
+      displayPrompt = (wahStoryMode === 'custom' && wahCustomTopic)
+        ? wahCustomTopic
+        : (nextTopic || 'Random 3D Simulation Topic (Curated 45s Library)');
     }
 
     const completedDays = Number(automation.completedDays || 0) + 1;
@@ -754,6 +775,22 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
         privacyStatus: 'public'
       };
       if (islamicStoryMode !== 'custom') {
+        delete postPayload.prompt;
+      }
+    } else if (isWhatActuallyHappens) {
+      const resolvedWahMode = (wahStoryMode === 'custom' && wahCustomTopic) ? 'custom' : 'random';
+      postPayload = {
+        ...postPayload,
+        templateId: 'what-actually-happens',
+        templateName: 'WHAT ACTUALLY HAPPENS [4 Direct Video Scenes - 45s] - Webhook Based',
+        showId: 'WAH-001',
+        storyMode: resolvedWahMode,
+        language: 'English',
+        ...(resolvedWahMode === 'custom' ? { customEpisodeTopic: wahCustomTopic, prompt: wahCustomTopic } : {}),
+        rawUserInput: displayPrompt,
+        privacyStatus: automation.privacyStatus || 'public'
+      };
+      if (resolvedWahMode !== 'custom') {
         delete postPayload.prompt;
       }
     } else if (templateId === 'time-travel-influencer') {
@@ -1196,6 +1233,8 @@ export const handler = async (event) => {
           islamic60sSeriesId: '',
           islamic60sCustomTopic: '',
           islamic60sCharImageUrl: '',
+          whatActuallyHappensStoryMode: 'random',
+          whatActuallyHappensCustomTopic: '',
           timeTravelStoryMode: 'library',
           timeTravelTopic: '',
           timeTravelSeriesMode: 'new',
@@ -1500,6 +1539,12 @@ export const handler = async (event) => {
           : String(autoDoc?.islamic60sCustomTopic || '').slice(0, 1500);
         const islamic60sCharImageUrl = payload.islamic60sCharImageUrl !== undefined ? String(payload.islamic60sCharImageUrl || '') : (autoDoc?.islamic60sCharImageUrl || '');
 
+        // What Actually Happens specific configurations (Random & Custom only, no Series)
+        const whatActuallyHappensStoryMode = (payload.whatActuallyHappensStoryMode || autoDoc?.whatActuallyHappensStoryMode) === 'custom' ? 'custom' : 'random';
+        const whatActuallyHappensCustomTopic = payload.whatActuallyHappensCustomTopic !== undefined
+          ? String(payload.whatActuallyHappensCustomTopic || '').slice(0, 1500)
+          : String(autoDoc?.whatActuallyHappensCustomTopic || '').slice(0, 1500);
+
         // Time Travel Influencer specific configurations
         const timeTravelStoryMode = payload.timeTravelStoryMode || autoDoc?.timeTravelStoryMode || 'library';
         const timeTravelTopic = payload.timeTravelTopic !== undefined ? String(payload.timeTravelTopic || '') : (autoDoc?.timeTravelTopic || '');
@@ -1579,6 +1624,8 @@ export const handler = async (event) => {
           islamic60sSeriesId,
           islamic60sCustomTopic,
           islamic60sCharImageUrl,
+          whatActuallyHappensStoryMode,
+          whatActuallyHappensCustomTopic,
           timeTravelStoryMode,
           timeTravelTopic,
           timeTravelSeriesMode,
@@ -1909,6 +1956,8 @@ export const handler = async (event) => {
           islamic60sSeriesId: payload.islamic60sSeriesId !== undefined ? payload.islamic60sSeriesId : (autoDoc.islamic60sSeriesId || ''),
           islamic60sCustomTopic: payload.islamic60sCustomTopic !== undefined ? payload.islamic60sCustomTopic : (autoDoc.islamic60sCustomTopic || ''),
           islamic60sCharImageUrl: payload.islamic60sCharImageUrl !== undefined ? payload.islamic60sCharImageUrl : (autoDoc.islamic60sCharImageUrl || ''),
+          whatActuallyHappensStoryMode: (payload.whatActuallyHappensStoryMode || autoDoc.whatActuallyHappensStoryMode) === 'custom' ? 'custom' : 'random',
+          whatActuallyHappensCustomTopic: payload.whatActuallyHappensCustomTopic !== undefined ? payload.whatActuallyHappensCustomTopic : (autoDoc.whatActuallyHappensCustomTopic || ''),
           timeTravelStoryMode: payload.timeTravelStoryMode || autoDoc.timeTravelStoryMode || 'library',
           timeTravelTopic: payload.timeTravelTopic !== undefined ? payload.timeTravelTopic : (autoDoc.timeTravelTopic || ''),
           timeTravelSeriesMode: payload.timeTravelSeriesMode || autoDoc.timeTravelSeriesMode || 'new',

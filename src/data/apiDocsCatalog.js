@@ -573,16 +573,17 @@ export const DOC_PAGES = [
     slug: 'templates-list',
     group: 'Video Pipelines',
     title: 'List Video Templates',
-    summary: 'Retrieve all 7 autonomous 1080p video templates with categories, scene counts, languages, credit prices, and account unlock status.',
+    summary: 'Retrieve all 8 autonomous 1080p video templates with categories, scene counts, languages, credit prices, and account unlock status.',
     method: 'GET',
     endpoint: '/templates',
     scope: 'read',
     tier: 'All Plans',
     responseExample: {
       success: true,
-      total: 7,
+      total: 8,
       templates: [
         { id: 'world-mysteries', label: 'World Mysteries & Paranormal', category: 'Mystery & Documentary', scenes: 5, durationSeconds: 75, aspectRatio: '9:16', resolution: '1080p', language: 'English', credits: 65, unlocked: true },
+        { id: 'what-actually-happens', label: 'What Actually Happens [3D Simulation]', category: 'Science & 3D Simulation', scenes: 4, durationSeconds: 45, aspectRatio: '9:16', resolution: '1080p', language: 'English', credits: 50, unlocked: true },
         { id: '3am-horror', label: '3-AM Horror', category: 'Horror & Supernatural', scenes: 5, durationSeconds: 75, aspectRatio: '9:16', resolution: '1080p', language: 'Hinglish', credits: 65, unlocked: true }
       ]
     }
@@ -598,8 +599,9 @@ export const DOC_PAGES = [
     scope: 'templates',
     tier: 'Starter+',
     params: [
-      { name: 'templateId', type: 'string', required: true, desc: 'Template slug from GET /templates (e.g. world-mysteries, last-24-hours, 3am-horror, time-travel-influencer, family-micro-drama, islamic-stories-hindi, islamic-stories-60s).' },
-      { name: 'topic', type: 'string', required: true, desc: 'Topic or story premise (optional only when storyMode is "random" on Islamic Stories).' },
+      { name: 'templateId', type: 'string', required: true, desc: 'Template slug from GET /templates (e.g. world-mysteries, what-actually-happens, last-24-hours, 3am-horror, time-travel-influencer, family-micro-drama, islamic-stories-hindi, islamic-stories-60s).' },
+      { name: 'storyMode', type: 'string', required: false, desc: 'Mode selector (e.g. "random" or "custom" for what-actually-happens; no series mode on 3D sim).' },
+      { name: 'topic', type: 'string', required: false, desc: 'Topic or story premise (required in custom mode; optional when storyMode is "random" on random-library templates).' },
       { name: 'voiceId', type: 'string', required: false, desc: 'Optional Azure Neural (e.g. hi-IN-MadhurNeural) or Studio voice ID from GET /voices.' },
       { name: 'subtitleStyle', type: 'string', required: false, desc: 'Optional kinetic subtitle preset (e.g. mrbeast-viral, ali-abdaal, hindi-story-bold) from GET /subtitles/presets.' },
       { name: 'musicId', type: 'string', required: false, desc: 'Track ID from GET /music or "none" for YouTube Shorts Remix Ready mode.' },
@@ -877,7 +879,7 @@ export const DOC_PAGES = [
       { name: 'scenes', type: 'array', required: false, desc: 'Optional array of scene narration or visual objects from a generated video.' },
       { name: 'aspectRatio', type: 'string', required: false, desc: '16:9, 9:16, or 1:1 (auto-defaults to 9:16 when isShort is true).' },
       { name: 'isShort', type: 'boolean', required: false, desc: 'True for vertical YouTube Shorts.' },
-      { name: 'templateId', type: 'string', required: false, desc: 'Source template slug (e.g. world-mysteries, islamic-stories-60s).' },
+      { name: 'templateId', type: 'string', required: false, desc: 'Source template slug (e.g. world-mysteries, what-actually-happens, islamic-stories-60s).' },
       { name: 'visualStyle', type: 'string', required: false, desc: 'Source video visual aesthetic hint.' }
     ],
     sampleBody: {

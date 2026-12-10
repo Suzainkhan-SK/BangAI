@@ -33,9 +33,9 @@ export default function AboutPage({ onNavigateToLanding, onNavigateToDashboard, 
     {
       icon: Layers,
       color: '#8b5cf6',
-      title: '7 Live Autonomous AI Templates',
+      title: '8 Live Autonomous AI Templates',
       description:
-        'Deploy World Mysteries, Last 24 Hours, 3-AM Horror, Time Travel Influencer, Ghar Ki Kahani [Hindi], Islamic Stories [Hindi] (75s), and Islamic Stories 60s [Hindi] with anti-repeat story libraries, multi-part series tracking, Sacred Guard factual verification, and 24-hour cron Autopilot.'
+        'Deploy World Mysteries, What Actually Happens [3D Sim], Last 24 Hours, 3-AM Horror, Time Travel Influencer, Ghar Ki Kahani [Hindi], Islamic Stories [Hindi] (75s), and Islamic Stories 60s [Hindi] with anti-repeat story libraries, multi-part series tracking, Sacred Guard factual verification, and 24-hour cron Autopilot.'
     },
     {
       icon: Sparkles,
@@ -75,7 +75,7 @@ export default function AboutPage({ onNavigateToLanding, onNavigateToDashboard, 
   ];
 
   const stats = [
-    { label: 'Live AI Templates', value: '7 Workflows' },
+    { label: 'Live AI Templates', value: '8 Workflows' },
     { label: 'Free Sandbox Bonus', value: '90 Credits' },
     { label: 'Thumbnail Ceiling', value: 'Up to 4K' },
     { label: 'Developer Endpoints', value: 'REST API v1' }

@@ -144,6 +144,24 @@ export const OFFICIAL_TEMPLATES = [
     status: 'ACTIVE'
   },
   {
+    id: 'what-actually-happens',
+    emoji: '🔬',
+    title: 'What Actually Happens [3D Simulation]',
+    category: 'Space & Tech',
+    desc: 'Autonomous 4-scene 45-second photorealistic 3D physics & biological simulation Shorts in English (Zack D. Films / Action Lab style) with 16 rapid simulation cuts and anti-repeat library.',
+    tagline: '45s · 4 Scenes · 1080p · English',
+    duration: '45s',
+    scenes: '4 Scenes',
+    resolution: '1080p',
+    videoTitle: 'What Happens If You Fell Into A Neutron Star?',
+    aiBrain: 'Bang AI Simulation Core & Kie Veo',
+    n8nWorkflowId: 'm17XL6azG7sQbxFP',
+    webhook: 'https://cmpunktg36.app.n8n.cloud/webhook/what-actually-happens',
+    demoImage: '/template-what-actually-happens.jpg',
+    color: '#06b6d4',
+    status: 'ACTIVE'
+  },
+  {
     id: 'ancient-history',
     emoji: '🏛️',
     title: 'Ancient History & Lost Civilizations',
@@ -475,6 +493,9 @@ export default function TemplatesManagerView() {
         islamic60sSeriesId: d.islamic60sSeriesId || '',
         islamic60sCustomTopic: d.islamic60sCustomTopic || '',
         islamic60sCharImageUrl: d.islamic60sCharImageUrl || '',
+        // What Actually Happens
+        whatActuallyHappensStoryMode: d.whatActuallyHappensStoryMode || 'random',
+        whatActuallyHappensCustomTopic: d.whatActuallyHappensCustomTopic || '',
         // Time Travel Influencer
         timeTravelStoryMode: d.timeTravelStoryMode || 'library',
         timeTravelTopic: d.timeTravelTopic || '',
@@ -2441,6 +2462,10 @@ export default function TemplatesManagerView() {
                           if (auto.islamic60sStoryMode === 'series') subModeSummary = `📖 60s Series: ${auto.islamic60sSeriesId || 'Next Part'}`;
                           else if (auto.islamic60sStoryMode === 'custom') subModeSummary = `✍️ Custom: "${(auto.islamic60sCustomTopic || '').slice(0, 32)}"`;
                           else subModeSummary = '🎲 Random 60s Library';
+                        } else if (auto.templateId === 'what-actually-happens') {
+                          subModeSummary = auto.whatActuallyHappensStoryMode === 'custom'
+                            ? `✍️ Custom Sim: "${(auto.whatActuallyHappensCustomTopic || '').slice(0, 32)}"`
+                            : '🎲 Random 45s 3D Sim Library';
                         } else if (auto.templateId === 'islamic-stories-hindi') {
                           if (auto.islamicStoryMode === 'series') subModeSummary = `📖 Series: ${auto.islamicSeriesId || 'ISL-SER-001'}`;
                           else if (auto.islamicStoryMode === 'season') subModeSummary = `🌙 Season: ${auto.islamicSeasonTag || 'ramadan'}`;
@@ -3082,6 +3107,7 @@ export default function TemplatesManagerView() {
                     <option value="family-micro-drama">🎭 Ghar Ki Kahani [Family Drama - 75s]</option>
                     <option value="islamic-stories-hindi">🕌 Islamic Stories [Hindi - 75s]</option>
                     <option value="islamic-stories-60s">🕌 Islamic Stories 60s [Hindi - 60s · 4 Scenes]</option>
+                    <option value="what-actually-happens">🔬 What Actually Happens [3D Sim - 45s · 4 Scenes · English]</option>
                   </select>
                 </div>
 
@@ -3434,6 +3460,63 @@ export default function TemplatesManagerView() {
               </div>
 
               {/* Dynamic Template-Specific Customizations */}
+              {editAutoModal.data.templateId === 'what-actually-happens' && (
+                <div style={{
+                  background: 'rgba(6, 182, 212, 0.06)',
+                  border: '1px solid rgba(6, 182, 212, 0.25)',
+                  borderRadius: '8px',
+                  padding: '12px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '10px'
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <span style={{ fontSize: '14px' }}>🔬</span>
+                    <span style={{ fontSize: '11.5px', fontWeight: 800, color: '#06b6d4', textTransform: 'uppercase' }}>
+                      What Actually Happens Customizations (45s · 4 Scenes · English)
+                    </span>
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--admin-text-sub)', marginBottom: '4px' }}>
+                      Simulation Mode (Random Library or Custom Topic)
+                    </label>
+                    <select
+                      value={editAutoModal.data.whatActuallyHappensStoryMode || 'random'}
+                      onChange={(e) => setEditAutoModal(prev => ({
+                        ...prev,
+                        data: { ...prev.data, whatActuallyHappensStoryMode: e.target.value }
+                      }))}
+                      className="admin-select"
+                      style={{ fontSize: '12px' }}
+                    >
+                      <option value="random">🎲 Random Library (Anti-Repeat Physics Topics)</option>
+                      <option value="custom">✍️ Custom Simulation Topic</option>
+                    </select>
+                  </div>
+
+                  {(editAutoModal.data.whatActuallyHappensStoryMode || 'random') === 'custom' && (
+                    <div>
+                      <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--admin-text-sub)', marginBottom: '4px' }}>
+                        Custom Simulation Topic (max 1500 chars)
+                      </label>
+                      <textarea
+                        rows={3}
+                        maxLength={1500}
+                        value={editAutoModal.data.whatActuallyHappensCustomTopic || ''}
+                        onChange={(e) => setEditAutoModal(prev => ({
+                          ...prev,
+                          data: { ...prev.data, whatActuallyHappensCustomTopic: e.target.value.slice(0, 1500) }
+                        }))}
+                        placeholder="e.g. What actually happens if you hold a piece of a neutron star in your hand?"
+                        className="admin-input"
+                        style={{ fontSize: '12px', width: '100%', resize: 'vertical' }}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+
               {editAutoModal.data.templateId === 'islamic-stories-60s' && (
                 <div style={{
                   background: 'rgba(13, 148, 136, 0.06)',

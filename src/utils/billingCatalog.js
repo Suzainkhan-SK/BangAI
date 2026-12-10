@@ -19,7 +19,7 @@ export const DEFAULT_PUBLIC_PLANS = [
     rolloverPercent: 0,
     topupBonusPercent: 0,
     chat: { dailyMessages: 10, creditCostAfterLimit: 1, fiestaAllowed: false, fiestaMaxModels: 1 },
-    templatesAllowed: ['world-mysteries', '3am-horror', 'islamic-stories-hindi', 'islamic-stories-60s'],
+    templatesAllowed: ['world-mysteries', '3am-horror', 'islamic-stories-hindi', 'islamic-stories-60s', 'what-actually-happens'],
     director: { allowed: true, maxFreeRevisions: 3 },
     thumbnails: { allowed: true, maxResolution: '1K', allowI2I: true, allowYoutubeAttach: false },
     designStudio: { level: 'basic', voicePreviewDailyCap: 5, subtitlePreviewDailyCap: 1, maxPreviewChars: 150, customWatermark: false },
@@ -132,7 +132,7 @@ export function buildPlanFeatureBullets(plan) {
     bullets.push(`${(plan.monthlyCredits ?? 0).toLocaleString()} Monthly Credits${plan.rolloverPercent ? ` (${plan.rolloverPercent}% rollover)` : ''}`);
   }
   const tplText = Array.isArray(plan.templatesAllowed) && plan.templatesAllowed.includes('all')
-    ? 'All 7 AI Templates Unlocked'
+    ? 'All 8 AI Templates Unlocked'
     : `${(plan.templatesAllowed || []).length} Starter AI Templates`;
   bullets.push(tplText);
   bullets.push(`${plan.thumbnails?.maxResolution || '1K'} AI Thumbnail Studio & T2I/I2I${plan.thumbnails?.allowYoutubeAttach ? ' + 1-Click YT Attach' : ''}`);

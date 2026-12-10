@@ -35,7 +35,7 @@ Connect using **1-Click OAuth 2.1** (Claude.ai, Google Gemini, ChatGPT Connector
 - \`GET ${base}/api/v1/me\` — Account tier, credit buckets, allowed scopes, RPM limits
 - \`GET ${base}/api/v1/usage\` — Monthly credit consumption, refunds, quotas, and recent ledger entries
 - \`GET ${base}/api/v1/models\` — Sanitized Bang AI Vision (\`bang/...\`) and Bang AI 5.0 Chat models (\`thinkingConfig\` + resolution pricing)
-- \`GET ${base}/api/v1/templates\` — All 7 autonomous 1080p video templates & pricing
+- \`GET ${base}/api/v1/templates\` — All 8 autonomous 1080p video templates & pricing
 - \`GET ${base}/api/v1/voices\` — Unified 23,800+ Neural & Studio voices (\`?language=\`, \`?provider=\`, \`?tier=\`, \`?q=\`, \`?all=true\`)
 - \`POST ${base}/api/v1/voices/preview\` & \`GET ${base}/api/v1/voices/:voiceId/preview\` — Audition / synthesize live spoken audio samples for any voice
 - \`GET ${base}/api/v1/subtitles/presets\` — List all 16+ verified kinetic subtitle presets, 12 animation modes, 12 fonts & 9 positions
@@ -44,7 +44,7 @@ Connect using **1-Click OAuth 2.1** (Claude.ai, Google Gemini, ChatGPT Connector
 - \`POST ${base}/api/v1/music/upload\` — Upload custom MP3/WAV/M4A/OGG BYOM background music for Shorts & Director videos
 - \`GET ${base}/api/v1/channels\` — Connected YouTube channels (metadata only, zero tokens exposed)
 - \`POST ${base}/api/v1/credits/estimate\` — Zero-cost pre-flight credit estimate before queuing a job
-- \`POST ${base}/api/v1/templates/generate\` — Queue 1-click autonomous 1080p Short (\`world-mysteries\`, \`last-24-hours\`, \`3am-horror\`, \`time-travel-influencer\`, \`family-micro-drama\`, \`islamic-stories-hindi\`, \`islamic-stories-60s\`)
+- \`POST ${base}/api/v1/templates/generate\` — Queue 1-click autonomous 1080p Short (\`world-mysteries\`, \`last-24-hours\`, \`3am-horror\`, \`time-travel-influencer\`, \`family-micro-drama\`, \`islamic-stories-hindi\`, \`islamic-stories-60s\`, \`what-actually-happens\`)
 - \`POST ${base}/api/v1/videos/generate\` — Start 2-stage interactive AI Video Director storyboard & video pipeline
 - \`POST ${base}/api/v1/videos/approve\` — Approve or refine storyboard/scenes (\`APPROVE\`, \`APPROVE_SCENES\`, \`REFINE_STORY\`, \`REFINE_SCENES\`, \`CANCEL\`)
 - \`POST ${base}/api/v1/videos/upload\` — Publish completed Short to a connected YouTube channel
@@ -76,7 +76,7 @@ export function generateOpenApiSpec(origin = 'https://bangai.netlify.app', { tem
   const base = origin.replace(/\/+$/, '');
   const tplEnum = templates.length ? templates.map(t => t.id) : [
     'world-mysteries', 'last-24-hours', '3am-horror', 'time-travel-influencer',
-    'family-micro-drama', 'islamic-stories-hindi', 'islamic-stories-60s'
+    'family-micro-drama', 'islamic-stories-hindi', 'islamic-stories-60s', 'what-actually-happens'
   ];
   const sampleModel = visionModels[0]?.id || 'bang/gpt-image-2.6-ext';
 
@@ -157,7 +157,7 @@ export function generateOpenApiSpec(origin = 'https://bangai.netlify.app', { tem
         }
       },
       '/templates': {
-        get: { tags: ['Account & Discovery'], summary: 'List Autonomous Video Templates', responses: { 200: { description: '7 templates with credit prices' }, ...standardErrors } }
+        get: { tags: ['Account & Discovery'], summary: 'List Autonomous Video Templates', responses: { 200: { description: '8 templates with credit prices' }, ...standardErrors } }
       },
       '/voices': {
         get: {
@@ -335,6 +335,7 @@ export function generateOpenApiSpec(origin = 'https://bangai.netlify.app', { tem
                   required: ['templateId'],
                   properties: {
                     templateId: { type: 'string', enum: tplEnum },
+                    storyMode: { type: 'string', enum: ['random', 'custom', 'series', 'season', 'single'], description: 'what-actually-happens accepts "random" or "custom" (no series).' },
                     topic: { type: 'string' },
                     voiceId: { type: 'string' },
                     voiceSpeed: { type: 'number', default: 1.2, minimum: 0.5, maximum: 4.0 },

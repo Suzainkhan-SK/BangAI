@@ -21,7 +21,7 @@ export const BANG_AI_PLATFORM_GUIDE = {
       name: '1-Click Autonomous Template Shorts',
       endpoint: 'POST /api/v1/templates/generate',
       mcpTool: 'generate_template_short',
-      summary: 'Generate a complete 5-scene (or 4-scene 60s) 1080p vertical video with voiceover, subtitles, BGM, and optional direct YouTube upload across 7 specialized templates.'
+      summary: 'Generate a complete 5-scene (or 4-scene 45s/60s) 1080p vertical video with voiceover, subtitles, BGM, and optional direct YouTube upload across 8 specialized templates.'
     },
     {
       name: 'Interactive 2-Stage AI Video Director',
@@ -89,7 +89,7 @@ export const DOC_KNOWLEDGE_INDEX = [
     url: 'https://bangai.netlify.app/docs/templates-generate',
     markdownUrl: 'https://bangai.netlify.app/docs/templates-generate.md',
     title: 'Generate Autonomous 1080p Short (POST /templates/generate)',
-    summary: 'Create a complete narrated 1080p Short across 7 templates with optional YouTube auto-publishing.'
+    summary: 'Create a complete narrated 1080p Short across 8 templates (including English 45s What Actually Happens 3D Simulation) with optional YouTube auto-publishing.'
   },
   {
     slug: 'videos-generate',

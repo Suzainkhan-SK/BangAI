@@ -138,10 +138,10 @@ export default function PricingPage({ user, onNavigateToRegister, onNavigateToDa
         },
         {
           name: 'AI Templates Library',
-          free: `${(pFree.templatesAllowed || []).includes('all') ? 'All 7' : `${(pFree.templatesAllowed || []).length} Starter`}`,
-          starter: (pStarter.templatesAllowed || []).includes('all') ? 'All 7 Unlocked' : `${(pStarter.templatesAllowed || []).length}`,
-          pro: 'All 7 Unlocked',
-          agency: 'All 7 Unlocked'
+          free: `${(pFree.templatesAllowed || []).includes('all') ? 'All 8' : `${(pFree.templatesAllowed || []).length} Starter`}`,
+          starter: (pStarter.templatesAllowed || []).includes('all') ? 'All 8 Unlocked' : `${(pStarter.templatesAllowed || []).length}`,
+          pro: 'All 8 Unlocked',
+          agency: 'All 8 Unlocked'
         },
         {
           name: 'AI Director Free Revisions',

@@ -180,6 +180,31 @@ export const ACTIVE_TEMPLATES = [
     sampleLine: 'क़ुरआन और सहीह हदीस पर मबनी 60 सेकंड का मुक़द्दस वाक़िया',
     youtubeUrl: 'https://youtube.com/shorts/r3LTM0G7BTc',
     youtubeId: 'r3LTM0G7BTc'
+  },
+  {
+    id: 'what-actually-happens',
+    emoji: '🔬',
+    title: 'What Actually Happens [3D Simulation]',
+    category: 'scifi',
+    label: '3D Simulation',
+    desc: 'Autonomous 4-scene photorealistic 3D physics & biology simulation Shorts in English (Zack D. Films / Action Lab style) with 16 rapid physics cuts and an anti-repeat curated topic library.',
+    tagline: '45s · 4 Scenes · 1080p',
+    duration: '45s',
+    scenes: '4 Scenes',
+    resolution: '1080p',
+    language: 'English',
+    visualStyle: 'Photorealistic 3D Scientific Simulation',
+    demoImage: '/template-what-actually-happens.jpg',
+    videoTitle: 'What Happens If You Fell Into A Neutron Star?',
+    specs: '45s · 4 Scenes · 16 Physics Cuts · 1080p · 9:16 Vertical · English',
+    color: '#06b6d4',
+    aiBrain: 'Bang AI Simulation Core',
+    badge: '🔬 45S · ENGLISH 3D SIM',
+    isWhatActuallyHappens: true,
+    badges: ['English 3D Sim', '45s · 4 Scenes', '16 Physics Cuts', 'Random & Custom', '9:16', '1080p'],
+    sampleLine: 'What happens inside your body in zero gravity — 3D cutaway sim',
+    youtubeUrl: 'https://youtube.com/shorts/r3LTM0G7BTc',
+    youtubeId: 'r3LTM0G7BTc'
   }
 ];
 
@@ -206,7 +231,7 @@ export const CATEGORIES = [
   { id: 'mysteries', label: 'World Mysteries' },
   { id: 'history', label: 'True Stories' },
   { id: 'psychology', label: 'Horror & Paranormal' },
-  { id: 'scifi', label: 'Space & Tech' }
+  { id: 'scifi', label: 'Science & Tech' }
 ];
 
 // Helper to normalize YouTube channel schema from API
@@ -295,6 +320,10 @@ export default function TemplatesPage({
   const [islamic60sCustomTopic, setIslamic60sCustomTopic] = useState('');
   const [islamic60sCharImageUrl, setIslamic60sCharImageUrl] = useState('');
 
+  // What Actually Happens (what-actually-happens) isolated states — Random & Custom only (no Series)
+  const [wahStoryMode, setWahStoryMode] = useState('random'); // 'random' | 'custom'
+  const [wahCustomTopic, setWahCustomTopic] = useState('');
+
   const [episodeMode, setEpisodeMode] = useState('next'); // 'next' | 'custom'
   const [customEpisodeIdea, setCustomEpisodeIdea] = useState('');
 
@@ -372,7 +401,9 @@ export default function TemplatesPage({
     if (!tpl) return 65;
     const tplId = tpl.id;
     const isNative = tplId === 'time-travel-influencer' || tplId === 'family-micro-drama' || !!tpl.isNativeVoice;
-    const fallback = tplId === 'islamic-stories-60s' ? 60 : (tplId === 'islamic-stories-hindi' ? 70 : (isNative ? 45 : 65));
+    const fallback = tplId === 'what-actually-happens'
+      ? 50
+      : (tplId === 'islamic-stories-60s' ? 60 : (tplId === 'islamic-stories-hindi' ? 70 : (isNative ? 45 : 65)));
     const raw = templateCreditCosts?.[tplId]?.credits ?? fallback;
     return Math.max(1, Math.round(Number(raw) * (promoMultiplier || 1)));
   };
@@ -511,6 +542,9 @@ export default function TemplatesPage({
       islamic60sSeriesId: islamic60sSeriesList[0]?.seriesId || '',
       islamic60sCustomTopic: '',
       islamic60sCharImageUrl: '',
+      // What Actually Happens
+      whatActuallyHappensStoryMode: 'random',
+      whatActuallyHappensCustomTopic: '',
       // Time Travel Influencer
       timeTravelStoryMode: 'library',
       timeTravelTopic: '',
@@ -553,6 +587,8 @@ export default function TemplatesPage({
       islamic60sSeriesId: raw.islamic60sSeriesId || islamic60sSeriesList[0]?.seriesId || '',
       islamic60sCustomTopic: raw.islamic60sCustomTopic || '',
       islamic60sCharImageUrl: raw.islamic60sCharImageUrl || '',
+      whatActuallyHappensStoryMode: raw.whatActuallyHappensStoryMode === 'custom' ? 'custom' : 'random',
+      whatActuallyHappensCustomTopic: raw.whatActuallyHappensCustomTopic || '',
       timeTravelStoryMode: raw.timeTravelStoryMode || 'library',
       timeTravelTopic: raw.timeTravelTopic || '',
       timeTravelSeriesMode: raw.timeTravelSeriesMode || 'new',
@@ -966,6 +1002,9 @@ export default function TemplatesPage({
           islamic60sSeriesId: automationConfig.islamic60sSeriesId || islamic60sSeriesList[0]?.seriesId || '',
           islamic60sCustomTopic: automationConfig.islamic60sCustomTopic || '',
           islamic60sCharImageUrl: automationConfig.islamic60sCharImageUrl || '',
+          // What Actually Happens
+          whatActuallyHappensStoryMode: automationConfig.whatActuallyHappensStoryMode === 'custom' ? 'custom' : 'random',
+          whatActuallyHappensCustomTopic: automationConfig.whatActuallyHappensCustomTopic || '',
           // Time Travel Influencer
           timeTravelStoryMode: automationConfig.timeTravelStoryMode || 'library',
           timeTravelTopic: automationConfig.timeTravelTopic || '',
@@ -1502,11 +1541,19 @@ export default function TemplatesPage({
         return;
       }
     }
+    if (templateId === 'what-actually-happens' && wahStoryMode === 'custom' && !wahCustomTopic.trim()) {
+      audioEngine.playSfx('warning');
+      setCustomizingId('what-actually-happens');
+      setErrorMsg('✍️ Please enter your custom "What Actually Happens" simulation topic before generating.');
+      return;
+    }
     const effectiveRunTopic = templateId === 'islamic-stories-hindi'
       ? (islamicStoryMode === 'custom' ? islamicCustomTopic.trim() : '')
       : (templateId === 'islamic-stories-60s'
         ? (islamic60sStoryMode === 'custom' ? islamic60sCustomTopic.trim() : '')
-        : targetTopic);
+        : (templateId === 'what-actually-happens'
+          ? (wahStoryMode === 'custom' ? wahCustomTopic.trim() : '')
+          : targetTopic));
     const newThreadId = `thread-template-${templateId}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const sessionId = `session-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
@@ -1618,6 +1665,39 @@ export default function TemplatesPage({
           musicId: chosenMusicId,
           musicTrackUrl: chosenMusicUrl,
           musicVolume: chosenMusicVol,
+          subtitleSettings: videoSettings?.subtitleSettings || null,
+          subtitleStyle: chosenSubtitlePreset,
+          isRetry
+        };
+      } else if (templateId === 'what-actually-happens') {
+        const modeWah = wahStoryMode === 'custom' ? 'custom' : 'random';
+        const resolvedWahMusicId = isNoMusic ? 'none' : (videoSettings?.musicId || 'synth');
+        const resolvedWahMusic = isNoMusic ? null : getMusicTrackById(resolvedWahMusicId);
+        const resolvedWahMusicUrl = isNoMusic ? '' : (videoSettings?.musicTrackUrl || resolvedWahMusic?.audioUrl || '');
+
+        launchRequestBody = {
+          templateId: 'what-actually-happens',
+          templateName: 'WHAT ACTUALLY HAPPENS [4 Direct Video Scenes - 45s] - Webhook Based',
+          showId: 'WAH-001',
+          storyMode: modeWah,
+          ...(modeWah === 'custom' ? { customEpisodeTopic: wahCustomTopic.trim(), prompt: wahCustomTopic.trim() } : {}),
+          threadId: newThreadId,
+          sessionId,
+          selectedChannelId: targetChannelToUse,
+          token,
+          privacyStatus: videoSettings?.privacyStatus || 'public',
+          aspectRatio: '9:16',
+          language: 'English',
+          visualStyle: targetTpl.visualStyle || 'Photorealistic 3D Scientific Simulation',
+          voiceId: activeVoiceObj?.id || voiceId,
+          elevenLabsVoiceId,
+          voiceName: activeVoiceDisplayName,
+          voiceSpeed: clampedSpeed,
+          voiceVolume: videoSettings?.voiceVolume ?? 1.0,
+          musicId: resolvedWahMusicId,
+          musicTrackUrl: resolvedWahMusicUrl,
+          musicVolume: chosenMusicVol,
+          uploadMode: videoSettings?.uploadMode || 'standard',
           subtitleSettings: videoSettings?.subtitleSettings || null,
           subtitleStyle: chosenSubtitlePreset,
           isRetry
@@ -2629,7 +2709,9 @@ export default function TemplatesPage({
                     </div>
                     <p style={{ margin: '0 0 10px 0', fontSize: '13.5px', color: 'var(--text-secondary)', lineHeight: 1.55 }}>
                       {failedExecutionInfo.isNoUnused
-                        ? 'No unused stories left for this selection. Switch to Custom Topic to write your own idea or Multi-Part Series to continue a storyline.'
+                        ? (failedExecutionInfo.templateId === 'what-actually-happens'
+                          ? 'No unused simulation topics left in the library for your account. Switch to Custom Topic to write your own scenario.'
+                          : 'No unused stories left for this selection. Switch to Custom Topic to write your own idea or Multi-Part Series to continue a storyline.')
                         : (failedExecutionInfo.errorMessage || "Our AI rendering engine encountered an unexpected hiccup while processing your video. Don't worry — your credit has been 100% preserved and restored to your account.")}
                     </p>
                     {failedExecutionInfo.isNoUnused && (
@@ -2639,37 +2721,42 @@ export default function TemplatesPage({
                           onClick={() => {
                             audioEngine.playSfx('click');
                             const tid = failedExecutionInfo.templateId || 'islamic-stories-60s';
-                            if (tid === 'islamic-stories-60s') setIslamic60sStoryMode('custom');
+                            if (tid === 'what-actually-happens') setWahStoryMode('custom');
+                            else if (tid === 'islamic-stories-60s') setIslamic60sStoryMode('custom');
                             else setIslamicStoryMode('custom');
                             setCustomizingId(tid);
                             setFailedExecutionInfo(null);
                           }}
                           style={{
                             padding: '7px 12px', borderRadius: '9px',
-                            background: 'rgba(13, 148, 136, 0.15)', border: '1px solid rgba(13, 148, 136, 0.45)',
-                            color: '#14b8a6', fontSize: '12px', fontWeight: 700, cursor: 'pointer'
+                            background: failedExecutionInfo.templateId === 'what-actually-happens' ? 'rgba(6, 182, 212, 0.15)' : 'rgba(13, 148, 136, 0.15)',
+                            border: failedExecutionInfo.templateId === 'what-actually-happens' ? '1px solid rgba(6, 182, 212, 0.45)' : '1px solid rgba(13, 148, 136, 0.45)',
+                            color: failedExecutionInfo.templateId === 'what-actually-happens' ? '#06b6d4' : '#14b8a6',
+                            fontSize: '12px', fontWeight: 700, cursor: 'pointer'
                           }}
                         >
                           ✍️ Try Custom Topic
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            audioEngine.playSfx('click');
-                            const tid = failedExecutionInfo.templateId || 'islamic-stories-60s';
-                            if (tid === 'islamic-stories-60s') setIslamic60sStoryMode('series');
-                            else setIslamicStoryMode('series');
-                            setCustomizingId(tid);
-                            setFailedExecutionInfo(null);
-                          }}
-                          style={{
-                            padding: '7px 12px', borderRadius: '9px',
-                            background: 'var(--bg-elevated)', border: '1px solid var(--border-medium)',
-                            color: 'var(--text-primary)', fontSize: '12px', fontWeight: 700, cursor: 'pointer'
-                          }}
-                        >
-                          📖 Open Multi-Part Series
-                        </button>
+                        {failedExecutionInfo.templateId !== 'what-actually-happens' && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              audioEngine.playSfx('click');
+                              const tid = failedExecutionInfo.templateId || 'islamic-stories-60s';
+                              if (tid === 'islamic-stories-60s') setIslamic60sStoryMode('series');
+                              else setIslamicStoryMode('series');
+                              setCustomizingId(tid);
+                              setFailedExecutionInfo(null);
+                            }}
+                            style={{
+                              padding: '7px 12px', borderRadius: '9px',
+                              background: 'var(--bg-elevated)', border: '1px solid var(--border-medium)',
+                              color: 'var(--text-primary)', fontSize: '12px', fontWeight: 700, cursor: 'pointer'
+                            }}
+                          >
+                            📖 Open Multi-Part Series
+                          </button>
+                        )}
                       </div>
                     )}
                     {failedExecutionInfo.topic && (
@@ -2786,6 +2873,7 @@ export default function TemplatesPage({
                   const isFamilyDrama = tpl.id === 'family-micro-drama';
                   const isIslamicStories = tpl.id === 'islamic-stories-hindi';
                   const isIslamicStories60s = tpl.id === 'islamic-stories-60s';
+                  const isWhatActuallyHappens = tpl.id === 'what-actually-happens' || !!tpl.isWhatActuallyHappens;
                   const isNativeAudio = isTimeTravel || isFamilyDrama || !!tpl.isNativeVoice;
                   const missingCast = GHAR_KI_KAHANI_CHARACTERS.filter(c => c.required && !castPhotos[c.id]);
                   const hasRequiredGkkCast = missingCast.length === 0;
@@ -2913,10 +3001,12 @@ export default function TemplatesPage({
                           </p>
                           <div style={{
                             display: 'inline-flex', alignItems: 'center', gap: '5px',
-                            marginTop: '6px', fontSize: '11px', color: '#f59e0b', fontWeight: 600
+                            marginTop: '6px', fontSize: '11px',
+                            color: isWhatActuallyHappens ? '#06b6d4' : '#f59e0b',
+                            fontWeight: 600
                           }}>
-                            <span>🇮🇳</span>
-                            <span>Produces Hindi language videos only</span>
+                            <span>{isWhatActuallyHappens ? '🇺🇸' : '🇮🇳'}</span>
+                            <span>{isWhatActuallyHappens ? 'Produces English language 3D simulation videos' : 'Produces Hindi language videos only'}</span>
                           </div>
 
                           {/* Specific badges if declared */}
@@ -2969,11 +3059,13 @@ export default function TemplatesPage({
                             📱 9:16 Shorts
                           </span>
                           <span style={{
-                            fontSize: '11px', fontWeight: 600, color: '#f59e0b',
-                            background: 'rgba(245, 158, 11, 0.08)', border: '1px solid rgba(245, 158, 11, 0.25)',
+                            fontSize: '11px', fontWeight: 600,
+                            color: isWhatActuallyHappens ? '#06b6d4' : '#f59e0b',
+                            background: isWhatActuallyHappens ? 'rgba(6, 182, 212, 0.1)' : 'rgba(245, 158, 11, 0.08)',
+                            border: isWhatActuallyHappens ? '1px solid rgba(6, 182, 212, 0.3)' : '1px solid rgba(245, 158, 11, 0.25)',
                             padding: '3px 8px', borderRadius: '6px'
                           }}>
-                            🇮🇳 Hindi Only
+                            {isWhatActuallyHappens ? '🇺🇸 English Only' : '🇮🇳 Hindi Only'}
                           </span>
                         </div>
 
@@ -3005,6 +3097,8 @@ export default function TemplatesPage({
                                   ? 'Customize Topic, Gender & Photo (Optional)'
                                   : (isIslamicStories || isIslamicStories60s)
                                   ? 'Customize Story Mode, Voice & Photo (Optional)'
+                                  : isWhatActuallyHappens
+                                  ? 'Customize Mode (Random / Custom) & Topic'
                                   : 'Customize Topic, Voice & Speed'}
                               </span>
                             </span>
@@ -3019,7 +3113,7 @@ export default function TemplatesPage({
                               display: 'flex', flexDirection: 'column', gap: '10px'
                             }}>
                               {/* Custom Topic Input (For standard narration templates only) */}
-                              {!isNativeAudio && !isIslamicStories && !isIslamicStories60s && (
+                              {!isNativeAudio && !isIslamicStories && !isIslamicStories60s && !isWhatActuallyHappens && (
                                 <div>
                                   <label style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px', marginBottom: '4px', textTransform: 'uppercase' }}>
                                     <Type size={11} /> Specific Topic (Optional)
@@ -3352,6 +3446,77 @@ export default function TemplatesPage({
                                     fontSize: '10.5px', color: '#0d9488'
                                   }}>
                                     ✨ 100% Devanagari Hindi narration, authentic Quran &amp; Sahih Hadith sources, and luminous white-light rule for sacred figures.
+                                  </div>
+                                </div>
+                              )}
+
+                              {isWhatActuallyHappens && (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                                  <div>
+                                    <label style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px', marginBottom: '6px', textTransform: 'uppercase' }}>
+                                      <span>🔬</span> Simulation Mode (Random or Custom)
+                                    </label>
+                                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+                                      {[
+                                        { id: 'random', label: '🎲 Random Library', sub: 'Anti-Repeat Sim Sheet' },
+                                        { id: 'custom', label: '✍️ Custom Topic', sub: 'Any "What If" Scenario' }
+                                      ].map(m => (
+                                        <button
+                                          key={m.id}
+                                          type="button"
+                                          onClick={() => {
+                                            if (typeof audioEngine !== 'undefined') audioEngine.playSfx('click');
+                                            setWahStoryMode(m.id);
+                                          }}
+                                          style={{
+                                            padding: '8px 10px', borderRadius: '8px', cursor: 'pointer',
+                                            background: wahStoryMode === m.id ? 'rgba(6, 182, 212, 0.15)' : 'var(--bg-card)',
+                                            border: wahStoryMode === m.id ? '1.5px solid #06b6d4' : '1px solid var(--border-subtle)',
+                                            color: wahStoryMode === m.id ? '#06b6d4' : 'var(--text-secondary)',
+                                            fontSize: '11px', fontWeight: wahStoryMode === m.id ? 700 : 500,
+                                            display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '2px',
+                                            transition: 'all 0.15s ease'
+                                          }}
+                                        >
+                                          <span>{m.label}</span>
+                                          <span style={{ fontSize: '9px', opacity: 0.8 }}>{m.sub}</span>
+                                        </button>
+                                      ))}
+                                    </div>
+                                  </div>
+
+                                  {wahStoryMode === 'custom' && (
+                                    <div>
+                                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
+                                        <label style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                                          ✍️ Custom 3D Simulation Topic (English)
+                                        </label>
+                                        <span style={{ fontSize: '10px', color: wahCustomTopic.length > 1400 ? '#ef4444' : 'var(--text-muted)', fontWeight: wahCustomTopic.length > 1400 ? 700 : 400 }}>
+                                          {wahCustomTopic.length}/1500
+                                        </span>
+                                      </div>
+                                      <textarea
+                                        value={wahCustomTopic}
+                                        onChange={e => setWahCustomTopic(e.target.value.slice(0, 1500))}
+                                        maxLength={1500}
+                                        rows={3}
+                                        placeholder="e.g. What actually happens if you hold a teaspoon of neutron star inside a kitchen, or if Earth stopped spinning for 1 second..."
+                                        style={{
+                                          width: '100%', padding: '8px 10px', borderRadius: '8px',
+                                          border: wahCustomTopic.trim() ? '1.5px solid #06b6d4' : '1px solid var(--border-subtle)',
+                                          background: 'var(--bg-card)', color: 'var(--text-primary)',
+                                          fontSize: '12px', outline: 'none', resize: 'vertical', boxSizing: 'border-box'
+                                        }}
+                                      />
+                                    </div>
+                                  )}
+
+                                  <div style={{
+                                    padding: '6px 8px', borderRadius: '6px',
+                                    background: 'rgba(6, 182, 212, 0.08)', border: '1px solid rgba(6, 182, 212, 0.22)',
+                                    fontSize: '10.5px', color: '#06b6d4'
+                                  }}>
+                                    🔬 English 45s 3D physics &amp; biology simulation across 4 scenes (16 rapid cuts) · 50 Credits.
                                   </div>
                                 </div>
                               )}
@@ -4303,14 +4468,18 @@ export default function TemplatesPage({
                                       islamic60sSeriesId: islamic60sSeriesId || islamic60sSeriesList[0]?.seriesId || '',
                                       islamic60sCustomTopic: islamic60sCustomTopic || '',
                                       islamic60sCharImageUrl: islamic60sCharImageUrl || ''
+                                    } : {}),
+                                    ...(tpl.id === 'what-actually-happens' ? {
+                                      whatActuallyHappensStoryMode: wahStoryMode === 'custom' ? 'custom' : 'random',
+                                      whatActuallyHappensCustomTopic: wahCustomTopic || ''
                                     } : {})
                                   });
                                 }}
                                 style={{
                                   padding: '10px 12px', borderRadius: '10px',
-                                  border: tpl.id === 'islamic-stories-hindi' ? '1px solid rgba(5, 150, 105, 0.4)' : (tpl.id === 'islamic-stories-60s' ? '1px solid rgba(13, 148, 136, 0.4)' : '1px solid rgba(255, 79, 0, 0.35)'),
-                                  background: tpl.id === 'islamic-stories-hindi' ? 'rgba(5, 150, 105, 0.1)' : (tpl.id === 'islamic-stories-60s' ? 'rgba(13, 148, 136, 0.1)' : 'rgba(255, 79, 0, 0.08)'),
-                                  color: tpl.id === 'islamic-stories-hindi' ? '#059669' : (tpl.id === 'islamic-stories-60s' ? '#0d9488' : 'var(--accent-primary, #ff4f00)'),
+                                  border: tpl.id === 'islamic-stories-hindi' ? '1px solid rgba(5, 150, 105, 0.4)' : (tpl.id === 'islamic-stories-60s' ? '1px solid rgba(13, 148, 136, 0.4)' : (tpl.id === 'what-actually-happens' ? '1px solid rgba(6, 182, 212, 0.4)' : '1px solid rgba(255, 79, 0, 0.35)')),
+                                  background: tpl.id === 'islamic-stories-hindi' ? 'rgba(5, 150, 105, 0.1)' : (tpl.id === 'islamic-stories-60s' ? 'rgba(13, 148, 136, 0.1)' : (tpl.id === 'what-actually-happens' ? 'rgba(6, 182, 212, 0.1)' : 'rgba(255, 79, 0, 0.08)')),
+                                  color: tpl.id === 'islamic-stories-hindi' ? '#059669' : (tpl.id === 'islamic-stories-60s' ? '#0d9488' : (tpl.id === 'what-actually-happens' ? '#06b6d4' : 'var(--accent-primary, #ff4f00)')),
                                   cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px'
                                 }}
                                 title={`Automate 24h Autopilot for ${tpl.title}`}
@@ -5245,7 +5414,8 @@ export default function TemplatesPage({
                   { id: 'time-travel-influencer', emoji: '⏳', title: 'Time Travel' },
                   { id: 'family-micro-drama', emoji: '🎭', title: 'Ghar Ki Kahani' },
                   { id: 'islamic-stories-hindi', emoji: '🕌', title: 'Islamic Stories' },
-                  { id: 'islamic-stories-60s', emoji: '🕌', title: 'Islamic Stories 60s' }
+                  { id: 'islamic-stories-60s', emoji: '🕌', title: 'Islamic Stories 60s' },
+                  { id: 'what-actually-happens', emoji: '🔬', title: 'What Actually Happens' }
                 ].map(t => {
                   const isSelected = automationConfig.templateId === t.id;
                   return (
@@ -5255,8 +5425,8 @@ export default function TemplatesPage({
                       onClick={() => setAutomationConfig(prev => ({ ...prev, templateId: t.id }))}
                       style={{
                         padding: '10px 12px', borderRadius: '10px', cursor: 'pointer',
-                        background: isSelected ? (t.id === 'islamic-stories-hindi' ? 'rgba(5, 150, 105, 0.12)' : (t.id === 'islamic-stories-60s' ? 'rgba(13, 148, 136, 0.12)' : 'rgba(255, 79, 0, 0.08)')) : 'var(--bg-elevated)',
-                        border: isSelected ? (t.id === 'islamic-stories-hindi' ? '1.5px solid #059669' : (t.id === 'islamic-stories-60s' ? '1.5px solid #0d9488' : '1.5px solid var(--accent-primary, #ff4f00)')) : '1px solid var(--border-subtle)',
+                        background: isSelected ? (t.id === 'islamic-stories-hindi' ? 'rgba(5, 150, 105, 0.12)' : (t.id === 'islamic-stories-60s' ? 'rgba(13, 148, 136, 0.12)' : (t.id === 'what-actually-happens' ? 'rgba(6, 182, 212, 0.12)' : 'rgba(255, 79, 0, 0.08)'))) : 'var(--bg-elevated)',
+                        border: isSelected ? (t.id === 'islamic-stories-hindi' ? '1.5px solid #059669' : (t.id === 'islamic-stories-60s' ? '1.5px solid #0d9488' : (t.id === 'what-actually-happens' ? '1.5px solid #06b6d4' : '1.5px solid var(--accent-primary, #ff4f00)'))) : '1px solid var(--border-subtle)',
                         color: isSelected ? 'var(--text-primary)' : 'var(--text-secondary)',
                         textAlign: 'left', display: 'flex', alignItems: 'center', gap: '8px',
                         transition: 'all 0.15s ease'
@@ -5286,8 +5456,14 @@ export default function TemplatesPage({
                     <span style={{ fontSize: '10px', fontWeight: 600, color: 'var(--text-muted)', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', padding: '2px 7px', borderRadius: '5px' }}>
                       📱 {selectedAutomationTpl.specs}
                     </span>
-                    <span style={{ fontSize: '10px', fontWeight: 600, color: '#f59e0b', background: 'rgba(245, 158, 11, 0.1)', border: '1px solid rgba(245, 158, 11, 0.25)', padding: '2px 7px', borderRadius: '5px' }}>
-                      🇮🇳 Hindi Only
+                    <span style={{
+                      fontSize: '10px', fontWeight: 600,
+                      color: selectedAutomationTpl.id === 'what-actually-happens' ? '#06b6d4' : '#f59e0b',
+                      background: selectedAutomationTpl.id === 'what-actually-happens' ? 'rgba(6, 182, 212, 0.12)' : 'rgba(245, 158, 11, 0.1)',
+                      border: selectedAutomationTpl.id === 'what-actually-happens' ? '1px solid rgba(6, 182, 212, 0.3)' : '1px solid rgba(245, 158, 11, 0.25)',
+                      padding: '2px 7px', borderRadius: '5px'
+                    }}>
+                      {selectedAutomationTpl.id === 'what-actually-happens' ? '🇺🇸 English Only' : '🇮🇳 Hindi Only'}
                     </span>
                   </div>
                 </div>
@@ -5295,7 +5471,83 @@ export default function TemplatesPage({
             </div>
 
             {/* Template Specific Customization & Topic Section */}
-            {automationConfig.templateId === 'islamic-stories-60s' ? (
+            {automationConfig.templateId === 'what-actually-happens' ? (
+              <div style={{
+                padding: '14px', borderRadius: '12px',
+                background: 'rgba(6, 182, 212, 0.04)', border: '1px solid rgba(6, 182, 212, 0.25)',
+                display: 'flex', flexDirection: 'column', gap: '12px'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <span style={{ fontSize: '12px', fontWeight: 800, color: '#06b6d4', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <span>🔬</span> What Actually Happens Autopilot Customizations
+                  </span>
+                  <span style={{ fontSize: '10px', fontWeight: 700, color: '#06b6d4', background: 'rgba(6, 182, 212, 0.12)', padding: '2px 8px', borderRadius: '99px', border: '1px solid rgba(6, 182, 212, 0.3)' }}>
+                    45s · 4 Scenes · English
+                  </span>
+                </div>
+
+                <div>
+                  <label style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px', marginBottom: '6px', textTransform: 'uppercase' }}>
+                    <span>🔬</span> Simulation Mode (Random or Custom)
+                  </label>
+                  <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: '6px' }}>
+                    {[
+                      { id: 'random', label: '🎲 Random Library', sub: 'Anti-Repeat Physics Library' },
+                      { id: 'custom', label: '✍️ Custom Topic', sub: 'Your Own Simulation Idea' }
+                    ].map(m => {
+                      const isModeSel = (automationConfig.whatActuallyHappensStoryMode || 'random') === m.id;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => {
+                            if (typeof audioEngine !== 'undefined') audioEngine.playSfx('click');
+                            setAutomationConfig(prev => ({ ...prev, whatActuallyHappensStoryMode: m.id }));
+                          }}
+                          style={{
+                            padding: '8px 10px', borderRadius: '8px', cursor: 'pointer',
+                            background: isModeSel ? 'rgba(6, 182, 212, 0.15)' : 'var(--bg-elevated)',
+                            border: isModeSel ? '1.5px solid #06b6d4' : '1px solid var(--border-subtle)',
+                            color: isModeSel ? '#06b6d4' : 'var(--text-secondary)',
+                            fontSize: '11px', fontWeight: isModeSel ? 700 : 500,
+                            display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '2px',
+                            transition: 'all 0.15s ease', textAlign: 'center'
+                          }}
+                        >
+                          <span>{m.label}</span>
+                          <span style={{ fontSize: '9px', opacity: 0.8 }}>{m.sub}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {automationConfig.whatActuallyHappensStoryMode === 'custom' && (
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
+                      <label style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                        ✍️ Custom Simulation Topic (English)
+                      </label>
+                      <span style={{ fontSize: '10px', color: (automationConfig.whatActuallyHappensCustomTopic || '').length > 1400 ? '#ef4444' : 'var(--text-muted)' }}>
+                        {(automationConfig.whatActuallyHappensCustomTopic || '').length}/1500
+                      </span>
+                    </div>
+                    <textarea
+                      value={automationConfig.whatActuallyHappensCustomTopic || ''}
+                      onChange={e => setAutomationConfig(prev => ({ ...prev, whatActuallyHappensCustomTopic: e.target.value.slice(0, 1500) }))}
+                      maxLength={1500}
+                      rows={3}
+                      placeholder="Enter custom 'What Actually Happens' topic in English..."
+                      style={{
+                        width: '100%', padding: '8px 10px', borderRadius: '8px',
+                        border: (automationConfig.whatActuallyHappensCustomTopic || '').trim() ? '1.5px solid #06b6d4' : '1px solid var(--border-medium)',
+                        background: 'var(--bg-input)', color: 'var(--text-primary)', fontSize: '12px', outline: 'none', resize: 'vertical', boxSizing: 'border-box'
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
+            ) : automationConfig.templateId === 'islamic-stories-60s' ? (
               <div style={{
                 padding: '14px', borderRadius: '12px',
                 background: 'rgba(13, 148, 136, 0.04)', border: '1px solid rgba(13, 148, 136, 0.25)',

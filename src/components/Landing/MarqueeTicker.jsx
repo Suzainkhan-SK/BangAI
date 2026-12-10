@@ -34,6 +34,11 @@ const STORY_REEL_STRIP = [
     thumb: '/template-islamic-stories.jpg'
   },
   {
+    title: 'What Actually Happens 3D Sims',
+    genre: '45S PHYSICS BREAKDOWN',
+    thumb: '/template-what-actually-happens.jpg'
+  },
+  {
     title: 'Cinematic High-CTR Thumbnails',
     genre: '4K KEYFRAME ART',
     thumb: '/landing/vision-nano-ultra.webp'

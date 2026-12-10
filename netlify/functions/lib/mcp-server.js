@@ -104,7 +104,7 @@ export const MCP_TOOLS = [
   {
     name: 'list_templates',
     title: 'List Autonomous Video Templates',
-    description: 'Lists all 7 autonomous 1080p Shorts templates with credit prices and tier availability.',
+    description: 'Lists all 8 autonomous 1080p Shorts templates with credit prices and tier availability.',
     requiredScope: 'read',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     route: { method: 'GET', path: '/templates' }
@@ -252,14 +252,14 @@ export const MCP_TOOLS = [
   {
     name: 'generate_template_short',
     title: 'Generate Autonomous 1080p Template Short',
-    description: 'Queues a 1-click autonomous 1080p vertical Short from one of the 7 Bang AI templates and returns a trackable jobId.',
+    description: 'Queues a 1-click autonomous 1080p vertical Short from one of the 8 Bang AI templates and returns a trackable jobId.',
     requiredScope: 'templates',
     inputSchema: {
       type: 'object',
       required: ['templateId'],
       properties: {
         templateId: { type: 'string', enum: Object.keys(PUBLIC_TEMPLATE_DETAILS) },
-        topic: { type: 'string', description: 'Story topic, prompt, or episode subject' },
+        topic: { type: 'string', description: 'Story topic, prompt, or episode subject (optional when storyMode is "random" on random-library templates such as what-actually-happens)' },
         voiceId: { type: 'string', description: 'Optional override voice ID (e.g. hi-IN-MadhurNeural, adam)' },
         voiceSpeed: { type: 'number', default: 1.2, minimum: 0.5, maximum: 4.0, description: 'Speech speed between 0.50x and 4.00x (pitch preserved)' },
         subtitleStyle: { type: 'string', description: 'Optional subtitle preset e.g. viral-pop, hormozi, neon-karaoke, progressive-bar' },
@@ -272,7 +272,7 @@ export const MCP_TOOLS = [
         autoUploadToYouTube: { type: 'boolean', default: false },
         selectedChannelId: { type: 'string' },
         youtubePrivacy: { type: 'string', enum: ['public', 'unlisted', 'private'], default: 'public' },
-        storyMode: { type: 'string', enum: ['random', 'custom', 'single'] },
+        storyMode: { type: 'string', enum: ['random', 'custom', 'single'], description: 'what-actually-happens supports random (library) and custom only (no series).' },
         webhookUrl: { type: 'string' }
       }
     },
@@ -616,7 +616,7 @@ export const MCP_RESOURCES = [
   {
     uri: 'bangai://catalog/templates',
     name: 'Autonomous Video Templates Catalog',
-    description: 'Live sanitized list of all 7 autonomous 1080p video templates and costs.',
+    description: 'Live sanitized list of all 8 autonomous 1080p video templates and costs.',
     mimeType: 'application/json'
   },
   {

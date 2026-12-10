@@ -298,7 +298,7 @@ export function resolveVisionModelTarget(requestedModel, rawModels = [], billing
 }
 
 /**
- * Public white-label metadata for the 7 autonomous video templates (zero upstream vendor exposure).
+ * Public white-label metadata for the 8 autonomous video templates (zero upstream vendor exposure).
  */
 export const PUBLIC_TEMPLATE_DETAILS = {
   'world-mysteries': {
@@ -363,6 +363,15 @@ export const PUBLIC_TEMPLATE_DETAILS = {
     resolution: '1080p',
     language: 'Hindi',
     description: 'Compact 4-scene 60-second historical Shorts optimized for YouTube Shorts completion rate.'
+  },
+  'what-actually-happens': {
+    category: 'Science & 3D Simulation',
+    scenes: 4,
+    durationSeconds: 45,
+    aspectRatio: '9:16',
+    resolution: '1080p',
+    language: 'English',
+    description: '4-scene 45s photorealistic 3D physics & biological simulation Shorts in English (16 rapid simulation cuts) with Random Library & Custom Topic modes.'
   }
 };
 

@@ -19,7 +19,8 @@ const TEMPLATE_WEBHOOKS = {
   'time-travel-influencer': 'https://cmpunktg36.app.n8n.cloud/webhook/template-time-travel-influencer',
   'family-micro-drama':     process.env.N8N_FAMILY_WEBHOOK_URL || 'https://cmpunktg36.app.n8n.cloud/webhook/ghar-ki-kahani',
   'islamic-stories-hindi':  'https://cmpunktg36.app.n8n.cloud/webhook/islamic-stories-hindi',
-  'islamic-stories-60s':    'https://cmpunktg36.app.n8n.cloud/webhook/islamic-stories-60s'
+  'islamic-stories-60s':    'https://cmpunktg36.app.n8n.cloud/webhook/islamic-stories-60s',
+  'what-actually-happens':  'https://cmpunktg36.app.n8n.cloud/webhook/what-actually-happens'
 };
 
 const TEMPLATE_META = {
@@ -71,6 +72,13 @@ const TEMPLATE_META = {
     musicId: 'cinematic',
     visualStyle: 'Cinematic Realistic Historical',
     language: 'Hindi'
+  },
+  'what-actually-happens': {
+    name: 'WHAT ACTUALLY HAPPENS [4 Direct Video Scenes - 45s] - Webhook Based',
+    title: 'What Actually Happens [3D Simulation]',
+    musicId: 'synth',
+    visualStyle: 'Photorealistic 3D Scientific Simulation',
+    language: 'English'
   }
 };
 
@@ -165,7 +173,8 @@ export const handler = async (event) => {
       'time-travel-influencer': n8nCfg.webhooks?.template_time_travel_influencer || n8nCfg.webhooks?.timeTravelInfluencer || TEMPLATE_WEBHOOKS['time-travel-influencer'],
       'family-micro-drama':     process.env.N8N_FAMILY_WEBHOOK_URL || n8nCfg.webhooks?.template_family_micro_drama || n8nCfg.webhooks?.familyMicroDrama || TEMPLATE_WEBHOOKS['family-micro-drama'],
       'islamic-stories-hindi':  n8nCfg.webhooks?.template_islamic_stories || n8nCfg.webhooks?.islamicStoriesHindi || n8nCfg.webhooks?.islamicStories || TEMPLATE_WEBHOOKS['islamic-stories-hindi'],
-      'islamic-stories-60s':    n8nCfg.webhooks?.template_islamic_stories_60s || n8nCfg.webhooks?.islamicStories60s || TEMPLATE_WEBHOOKS['islamic-stories-60s']
+      'islamic-stories-60s':    n8nCfg.webhooks?.template_islamic_stories_60s || n8nCfg.webhooks?.islamicStories60s || TEMPLATE_WEBHOOKS['islamic-stories-60s'],
+      'what-actually-happens':  n8nCfg.webhooks?.template_what_actually_happens || n8nCfg.webhooks?.whatActuallyHappens || TEMPLATE_WEBHOOKS['what-actually-happens']
     };
     const webhookUrl = tplGov.webhook || dynamicWebhooks[templateId];
 
@@ -342,6 +351,7 @@ export const handler = async (event) => {
       'family-micro-drama':     n8nCfg.productionWorkflows?.familyMicroDrama     || '3E6YwakGmqrXAmMG',
       'islamic-stories-hindi':  n8nCfg.productionWorkflows?.islamicStoriesHindi  || 'DVNFKAyjUfUvbWTY',
       'islamic-stories-60s':    n8nCfg.productionWorkflows?.islamicStories60s    || '5fOYDWSeMbzNNNZg',
+      'what-actually-happens':  n8nCfg.productionWorkflows?.whatActuallyHappens  || 'm17XL6azG7sQbxFP',
       'viral-shorts':           n8nCfg.productionWorkflows?.viralShorts          || '2ermdIJB2spqADin'
     };
     const workflowId = WORKFLOW_ID_MAP[templateId] || null;
@@ -563,6 +573,48 @@ export const handler = async (event) => {
           };
         }
       }
+    } else if (templateId === 'what-actually-happens') {
+      const rawModeWah = String(payload.storyMode || '').trim().toLowerCase();
+      if (rawModeWah === 'series' || rawModeWah === 'season') {
+        return {
+          statusCode: 400,
+          headers: corsHeaders,
+          body: JSON.stringify({
+            success: false,
+            error: 'INVALID_STORY_MODE',
+            message: 'What Actually Happens supports only "random" and "custom" modes (series/season modes are not available for this pipeline).'
+          })
+        };
+      }
+      const customTopicWah = String(payload.customEpisodeTopic || '').trim() || String(payload.prompt || payload.topic || '').trim();
+      const storyModeWah = rawModeWah === 'custom'
+        ? 'custom'
+        : (rawModeWah === 'random' ? 'random' : (customTopicWah ? 'custom' : 'random'));
+
+      if (storyModeWah === 'custom') {
+        if (!customTopicWah) {
+          return {
+            statusCode: 400,
+            headers: corsHeaders,
+            body: JSON.stringify({
+              success: false,
+              error: 'CUSTOM_TOPIC_REQUIRED',
+              message: 'Please enter a custom "What Actually Happens" simulation topic before generating.'
+            })
+          };
+        }
+        if (customTopicWah.length > 1500) {
+          return {
+            statusCode: 400,
+            headers: corsHeaders,
+            body: JSON.stringify({
+              success: false,
+              error: 'CUSTOM_TOPIC_TOO_LONG',
+              message: `Custom simulation topic must not exceed 1500 characters (received ${customTopicWah.length}).`
+            })
+          };
+        }
+      }
     }
 
     // 3. Atomically record the generation in MongoDB
@@ -572,6 +624,10 @@ export const handler = async (event) => {
           ? (effectiveEpisodeMode === 'custom' ? effectiveCustomTopic : 'Next Episode in Season')
           : (templateId === 'islamic-stories-hindi' || templateId === 'islamic-stories-60s')
           ? (payload.storyMode === 'custom' ? (payload.customEpisodeTopic || payload.prompt || '').trim() : `${(payload.storyMode || 'random').toUpperCase()} mode${payload.seasonTag ? ' (' + payload.seasonTag + ')' : ''}${payload.seriesId ? ' (' + payload.seriesId + ')' : ''}`)
+          : templateId === 'what-actually-happens'
+          ? ((payload.storyMode === 'custom' || (payload.storyMode !== 'random' && (payload.customEpisodeTopic || payload.prompt || payload.topic)))
+            ? String(payload.customEpisodeTopic || payload.prompt || payload.topic || '').trim()
+            : 'RANDOM mode (Curated 3D Simulation Library)')
           : (payload.prompt || '').trim();
 
         await db.collection('threads').updateOne(
@@ -789,6 +845,53 @@ export const handler = async (event) => {
         musicId: resolvedMusicId,
         musicTrackUrl: resolvedMusicUrl,
         musicVolume: resolvedMusicVol,
+        subtitleSettings: payload.subtitleSettings || null,
+        subtitleStyle: payload.subtitleStyle || payload.subtitlePreset || 'hormozi',
+        privacyStatus: payload.privacyStatus || 'public',
+        timestamp: new Date().toISOString()
+      };
+    } else if (templateId === 'what-actually-happens') {
+      const customTopic = String(payload.customEpisodeTopic || '').trim() || String(payload.prompt || payload.topic || '').trim();
+      const storyMode = (payload.storyMode === 'custom' || (payload.storyMode !== 'random' && customTopic.length > 0))
+        ? 'custom'
+        : 'random';
+      const displayPrompt = storyMode === 'custom' && customTopic
+        ? customTopic
+        : 'Random 3D Simulation Topic (Curated 45s Library)';
+
+      postPayload = {
+        storyMode,
+        templateId: 'what-actually-happens',
+        templateName: 'WHAT ACTUALLY HAPPENS [4 Direct Video Scenes - 45s] - Webhook Based',
+        showId: 'WAH-001',
+        ...(storyMode === 'custom' ? { customEpisodeTopic: customTopic, prompt: customTopic } : {}),
+        rawUserInput: displayPrompt,
+        userId: userId || 'anonymous',
+        userEmail: userEmail.toLowerCase(),
+        threadId,
+        sessionId,
+        callbackUrl,
+        webhookSecret,
+        autoUploadToYouTube,
+        userYouTubeAccessToken,
+        userYouTubeChannelId,
+        userYouTubeChannelTitle,
+        autoLogToSheet,
+        userSpreadsheetId,
+        userSheetAccessToken,
+        userSheetName: userSheetName || 'Production Log',
+        aspectRatio: '9:16',
+        language: 'English',
+        visualStyle: payload.visualStyle || meta.visualStyle || 'Photorealistic 3D Scientific Simulation',
+        voiceId: payload.voiceId || 'adam',
+        elevenLabsVoiceId: payload.elevenLabsVoiceId || '',
+        voiceSpeed: payload.voiceSpeed !== undefined ? Number(payload.voiceSpeed) : 1.20,
+        voiceVolume: payload.voiceVolume !== undefined ? Number(payload.voiceVolume) : 1.0,
+        musicId: resolvedMusicId,
+        musicTrackUrl: resolvedMusicUrl,
+        musicVolume: resolvedMusicVol,
+        uploadMode: payload.uploadMode === 'remix_ready' ? 'remix_ready' : 'standard',
+        musicDuration: payload.musicDuration !== undefined ? Number(payload.musicDuration) : 0,
         subtitleSettings: payload.subtitleSettings || null,
         subtitleStyle: payload.subtitleStyle || payload.subtitlePreset || 'hormozi',
         privacyStatus: payload.privacyStatus || 'public',

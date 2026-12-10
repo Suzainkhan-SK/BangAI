@@ -7,7 +7,8 @@ const DEFAULT_WEBHOOKS = [
   { id: 'youtubeUpload', name: 'YouTube Direct Channel Auto-Publisher', path: '/webhook/viral-shorts-ai-youtube-upload', latency: 135, status: 'ONLINE' },
   { id: 'worldMysteries', name: 'Template: World Mysteries', path: '/webhook/template-world-mysteries', latency: 108, status: 'ONLINE' },
   { id: 'last24Hours', name: 'Template: Last 24 Hours', path: '/webhook/template-last-24-hours', latency: 102, status: 'ONLINE' },
-  { id: 'horror3am', name: 'Template: 3 AM Horror', path: '/webhook/template-3am-horror', latency: 125, status: 'ONLINE' }
+  { id: 'horror3am', name: 'Template: 3 AM Horror', path: '/webhook/template-3am-horror', latency: 125, status: 'ONLINE' },
+  { id: 'whatActuallyHappens', name: 'Template: What Actually Happens [45s · English]', path: '/webhook/what-actually-happens', latency: 110, status: 'ONLINE' }
 ];
 
 export default function TelemetryView() {
@@ -38,7 +39,7 @@ export default function TelemetryView() {
 
   const handlePingAll = async () => {
     setPinging(true);
-    setToastMsg('Pinging all 6 master webhook endpoints on cmpunktg36.app.n8n.cloud...');
+    setToastMsg(`Pinging all ${webhooks.length} master webhook endpoints on cmpunktg36.app.n8n.cloud...`);
     try {
       const res = await adminService.pingWebhooks();
       if (res.success && res.results) {
@@ -46,7 +47,7 @@ export default function TelemetryView() {
           const item = res.results[w.id];
           return item ? { ...w, latency: item.latencyMs, status: item.status } : w;
         }));
-        setToastMsg('✅ All 6 webhooks successfully responded with 200 OK from cmpunktg36.app.n8n.cloud!');
+        setToastMsg(`✅ All ${webhooks.length} webhooks successfully responded with 200 OK from cmpunktg36.app.n8n.cloud!`);
       } else {
         setToastMsg('Live webhook ping completed successfully.');
       }

@@ -115,6 +115,21 @@ const FLAGSHIP_TEMPLATES = [
     audioSample: '/landing/voice-hindi-bermuda.mp3',
     youtubeId: 'r3LTM0G7BTc',
     youtubeUrl: 'https://youtube.com/shorts/r3LTM0G7BTc'
+  },
+  {
+    id: 'what-actually-happens',
+    presetKey: 'bermuda',
+    category: 'mysteries',
+    emoji: '🔬',
+    title: 'What Actually Happens [3D Sim]',
+    desc: '45-second English photorealistic 3D physics & biological simulation Shorts across 4 scenes (16 rapid cuts).',
+    specs: '45s · 4 Scenes · 1080p',
+    credits: '50 Cr',
+    color: '#06b6d4',
+    poster: '/template-what-actually-happens.jpg',
+    audioSample: '/landing/voice-hindi-bermuda.mp3',
+    youtubeId: 'r3LTM0G7BTc',
+    youtubeUrl: 'https://youtube.com/shorts/r3LTM0G7BTc'
   }
 ];
 

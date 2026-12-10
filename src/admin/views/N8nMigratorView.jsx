@@ -276,7 +276,7 @@ export default function N8nMigratorView() {
               className="admin-btn admin-btn-primary"
               style={{ padding: '8px 18px', fontSize: '13px' }}
             >
-              {publishing ? 'Publishing...' : `▶️ Publish All (${migrationResult.checklist?.length || 8}) Flagship Workflows`}
+              {publishing ? 'Publishing...' : `▶️ Publish All (${migrationResult.checklist?.length || 9}) Flagship Workflows`}
             </button>
           </div>
 
@@ -499,6 +499,11 @@ export default function N8nMigratorView() {
               <tr>
                 <td style={{ fontWeight: 700 }}>Template: Islamic Stories 60s [Hindi]</td>
                 <td><code>https://{cleanActiveHost}/webhook/islamic-stories-60s</code></td>
+                <td><span className="admin-badge admin-badge-success">● ACTIVE</span></td>
+              </tr>
+              <tr>
+                <td style={{ fontWeight: 700 }}>Template: What Actually Happens [45s · 3D Sim · English]</td>
+                <td><code>https://{cleanActiveHost}/webhook/what-actually-happens</code></td>
                 <td><span className="admin-badge admin-badge-success">● ACTIVE</span></td>
               </tr>
             </tbody>

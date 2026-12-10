@@ -774,6 +774,7 @@ function getFlagshipWorkflowsList(n8nDoc) {
   const familyDramaId = n8nDoc?.productionWorkflows?.familyMicroDrama || '3E6YwakGmqrXAmMG';
   const islamicStoriesId = n8nDoc?.productionWorkflows?.islamicStoriesHindi || 'DVNFKAyjUfUvbWTY';
   const islamicStories60sId = n8nDoc?.productionWorkflows?.islamicStories60s || '5fOYDWSeMbzNNNZg';
+  const whatActuallyHappensId = n8nDoc?.productionWorkflows?.whatActuallyHappens || 'm17XL6azG7sQbxFP';
 
   return [
     { id: studioId, name: 'Viral All-In-One AI [5 Direct Video Scenes - 75s]', key: 'viralShorts' },
@@ -783,7 +784,8 @@ function getFlagshipWorkflowsList(n8nDoc) {
     { id: timeTravelId, name: 'TIME TRAVEL INFLUENCER [5 Direct Video Scenes - 75s]', key: 'timeTravelInfluencer' },
     { id: familyDramaId, name: 'Ghar Ki Kahani - Family Drama - Webhook Based', key: 'familyMicroDrama' },
     { id: islamicStoriesId, name: 'ISLAMIC STORIES-HINDI [5 Direct Video Scenes - 75s] - Webhook Based', key: 'islamicStoriesHindi' },
-    { id: islamicStories60sId, name: 'ISLAMIC STORIES-HINDI [4 Direct Video Scenes - 60s] - Webhook Based', key: 'islamicStories60s' }
+    { id: islamicStories60sId, name: 'ISLAMIC STORIES-HINDI [4 Direct Video Scenes - 60s] - Webhook Based', key: 'islamicStories60s' },
+    { id: whatActuallyHappensId, name: 'WHAT ACTUALLY HAPPENS [4 Direct Video Scenes - 45s] - Webhook Based', key: 'whatActuallyHappens' }
   ];
 }
 
@@ -1241,7 +1243,7 @@ export async function handler(event) {
         }
 
         function extractFlagshipWorkflows(workflows) {
-          const map = { viralShorts: null, worldMysteries: null, last24Hours: null, horror3am: null, timeTravelInfluencer: null, familyMicroDrama: null, islamicStoriesHindi: null, islamicStories60s: null, errorHandler: null };
+          const map = { viralShorts: null, worldMysteries: null, last24Hours: null, horror3am: null, timeTravelInfluencer: null, familyMicroDrama: null, islamicStoriesHindi: null, islamicStories60s: null, whatActuallyHappens: null, errorHandler: null };
           const isIslamic60sName = (n) => /islamic\s*stories/i.test(n) && (/60s|4\s*direct\s*video\s*scenes/i.test(n));
           // Tier 1: Look specifically for 'Webhook Based' (exact production flagship pipelines)
           for (const wf of workflows) {
@@ -1255,6 +1257,7 @@ export async function handler(event) {
             else if (/ghar\s*ki\s*kahani|family\s*micro\s*drama/i.test(name) && /webhook\s*based/i.test(name)) map.familyMicroDrama = wf.id;
             else if (isIslamic60sName(name) && /webhook\s*based/i.test(name)) map.islamicStories60s = wf.id;
             else if (/islamic\s*stories/i.test(name) && !isIslamic60sName(name) && /webhook\s*based/i.test(name)) map.islamicStoriesHindi = wf.id;
+            else if (/what\s*actually\s*happens/i.test(name) && /webhook\s*based/i.test(name)) map.whatActuallyHappens = wf.id;
             else if (/universal\s*error\s*recovery\s*handler/i.test(name)) map.errorHandler = wf.id;
           }
           // Tier 2: Fallback if no Webhook Based match found
@@ -1269,6 +1272,7 @@ export async function handler(event) {
             if (!map.familyMicroDrama && /ghar\s*ki\s*kahani|family\s*micro\s*drama/i.test(name)) map.familyMicroDrama = wf.id;
             if (!map.islamicStories60s && isIslamic60sName(name)) map.islamicStories60s = wf.id;
             if (!map.islamicStoriesHindi && /islamic\s*stories/i.test(name) && !isIslamic60sName(name)) map.islamicStoriesHindi = wf.id;
+            if (!map.whatActuallyHappens && /what\s*actually\s*happens/i.test(name)) map.whatActuallyHappens = wf.id;
             if (!map.errorHandler && /error\s*recovery\s*handler/i.test(name)) map.errorHandler = wf.id;
           }
           return map;
@@ -1303,10 +1307,10 @@ export async function handler(event) {
                 const srcListData = await srcListRes.json();
                 const srcWorkflows = srcListData.data || srcListData || [];
 
-                // Sort so the 6 flagship workflows are created FIRST
+                // Sort so all flagship workflows are created FIRST
                 srcWorkflows.sort((a, b) => {
-                  const aFlag = /viral\s*all-in-one|world\s*mysteries|last\s*24\s*hours|3-?\s*am\s*horror|time\s*travel\s*influencer|ghar\s*ki\s*kahani|family\s*micro\s*drama/i.test(a.name || '');
-                  const bFlag = /viral\s*all-in-one|world\s*mysteries|last\s*24\s*hours|3-?\s*am\s*horror|time\s*travel\s*influencer|ghar\s*ki\s*kahani|family\s*micro\s*drama/i.test(b.name || '');
+                  const aFlag = /viral\s*all-in-one|world\s*mysteries|last\s*24\s*hours|3-?\s*am\s*horror|time\s*travel\s*influencer|ghar\s*ki\s*kahani|family\s*micro\s*drama|islamic\s*stories|what\s*actually\s*happens/i.test(a.name || '');
+                  const bFlag = /viral\s*all-in-one|world\s*mysteries|last\s*24\s*hours|3-?\s*am\s*horror|time\s*travel\s*influencer|ghar\s*ki\s*kahani|family\s*micro\s*drama|islamic\s*stories|what\s*actually\s*happens/i.test(b.name || '');
                   return (bFlag ? 1 : 0) - (aFlag ? 1 : 0);
                 });
 
@@ -1378,6 +1382,7 @@ export async function handler(event) {
                         else if (/ghar\s*ki\s*kahani|family\s*micro\s*drama/i.test(name) && !/before|copy|draft/i.test(name) && !flagshipMap.familyMicroDrama) flagshipMap.familyMicroDrama = newWf.id;
                         else if (/islamic\s*stories/i.test(name) && /60s|4\s*direct\s*video\s*scenes/i.test(name) && !/before|copy|draft/i.test(name) && !flagshipMap.islamicStories60s) flagshipMap.islamicStories60s = newWf.id;
                         else if (/islamic\s*stories/i.test(name) && !/60s|4\s*direct\s*video\s*scenes/i.test(name) && !/before|copy|draft/i.test(name) && !flagshipMap.islamicStoriesHindi) flagshipMap.islamicStoriesHindi = newWf.id;
+                        else if (/what\s*actually\s*happens/i.test(name) && !/before|copy|draft/i.test(name) && !flagshipMap.whatActuallyHappens) flagshipMap.whatActuallyHappens = newWf.id;
                       } else {
                         const errText = await createRes.text().catch(() => '');
                         console.warn(`[migrate-n8n] Create ${summary.name} failed (${createRes.status}):`, errText.slice(0, 200));
@@ -1443,6 +1448,7 @@ export async function handler(event) {
                   else if (tmpl.role === 'familyMicroDrama') flagshipMap.familyMicroDrama = newWf.id;
                   else if (tmpl.role === 'islamicStoriesHindi') flagshipMap.islamicStoriesHindi = newWf.id;
                   else if (tmpl.role === 'islamicStories60s') flagshipMap.islamicStories60s = newWf.id;
+                  else if (tmpl.role === 'whatActuallyHappens') flagshipMap.whatActuallyHappens = newWf.id;
                   else if (tmpl.role === 'errorHandler') flagshipMap.errorHandler = newWf.id;
                 } else {
                   const errText = await createRes.text().catch(() => '');
@@ -1484,6 +1490,7 @@ export async function handler(event) {
             if (preciseMap.familyMicroDrama) flagshipMap.familyMicroDrama = preciseMap.familyMicroDrama;
             if (preciseMap.islamicStoriesHindi) flagshipMap.islamicStoriesHindi = preciseMap.islamicStoriesHindi;
             if (preciseMap.islamicStories60s) flagshipMap.islamicStories60s = preciseMap.islamicStories60s;
+            if (preciseMap.whatActuallyHappens) flagshipMap.whatActuallyHappens = preciseMap.whatActuallyHappens;
             if (preciseMap.errorHandler) flagshipMap.errorHandler = preciseMap.errorHandler;
           }
         } catch (rescanErr) {
@@ -1500,6 +1507,7 @@ export async function handler(event) {
           familyMicroDrama: flagshipMap.familyMicroDrama || currentDoc?.productionWorkflows?.familyMicroDrama || '3E6YwakGmqrXAmMG',
           islamicStoriesHindi: flagshipMap.islamicStoriesHindi || currentDoc?.productionWorkflows?.islamicStoriesHindi || 'DVNFKAyjUfUvbWTY',
           islamicStories60s: flagshipMap.islamicStories60s || currentDoc?.productionWorkflows?.islamicStories60s || '5fOYDWSeMbzNNNZg',
+          whatActuallyHappens: flagshipMap.whatActuallyHappens || currentDoc?.productionWorkflows?.whatActuallyHappens || 'm17XL6azG7sQbxFP',
           errorHandler: flagshipMap.errorHandler || currentDoc?.productionWorkflows?.errorHandler || 'j1cODqhIcWmZGbTT'
         };
 
@@ -1525,7 +1533,9 @@ export async function handler(event) {
           islamicStoriesHindi: `${cleanDestBaseUrl}/webhook/islamic-stories-hindi`,
           islamicStories: `${cleanDestBaseUrl}/webhook/islamic-stories-hindi`,
           template_islamic_stories_60s: `${cleanDestBaseUrl}/webhook/islamic-stories-60s`,
-          islamicStories60s: `${cleanDestBaseUrl}/webhook/islamic-stories-60s`
+          islamicStories60s: `${cleanDestBaseUrl}/webhook/islamic-stories-60s`,
+          template_what_actually_happens: `${cleanDestBaseUrl}/webhook/what-actually-happens`,
+          whatActuallyHappens: `${cleanDestBaseUrl}/webhook/what-actually-happens`
         };
 
         // Update MongoDB configuration
@@ -1662,6 +1672,12 @@ export async function handler(event) {
                   id: newProductionWorkflows.islamicStories60s,
                   url: `${cleanDestBaseUrl}/workflow/${newProductionWorkflows.islamicStories60s}`,
                   creds: 'Google Sheets OAuth2, Mistral AI / Groq API, Kie.ai API, Zvid API, YouTube OAuth2'
+                },
+                {
+                  name: 'WHAT ACTUALLY HAPPENS [4 Direct Video Scenes - 45s] - Webhook Based',
+                  id: newProductionWorkflows.whatActuallyHappens,
+                  url: `${cleanDestBaseUrl}/workflow/${newProductionWorkflows.whatActuallyHappens}`,
+                  creds: 'Google Sheets OAuth2, xKiro LLM, Kie.ai API, CloudConvert, Zvid API, YouTube OAuth2'
                 }
               ]
             }
@@ -1759,6 +1775,8 @@ export async function handler(event) {
               detected.islamicStories60s = wf.id;
             } else if (/islamic\s*stories/i.test(name) && !(/60s|4\s*direct\s*video\s*scenes/i.test(name)) && !/before|copy|draft|backup|test/i.test(name) && !detected.islamicStoriesHindi) {
               detected.islamicStoriesHindi = wf.id;
+            } else if (/what\s*actually\s*happens/i.test(name) && !/before|copy|draft|backup|test/i.test(name) && !detected.whatActuallyHappens) {
+              detected.whatActuallyHappens = wf.id;
             } else if (/universal\s*error\s*recovery\s*handler/i.test(name) && !detected.errorHandler) {
               detected.errorHandler = wf.id;
             }
@@ -1777,6 +1795,7 @@ export async function handler(event) {
             familyMicroDrama: detected.familyMicroDrama || n8nDoc?.productionWorkflows?.familyMicroDrama || '3E6YwakGmqrXAmMG',
             islamicStoriesHindi: detected.islamicStoriesHindi || n8nDoc?.productionWorkflows?.islamicStoriesHindi || 'DVNFKAyjUfUvbWTY',
             islamicStories60s: detected.islamicStories60s || n8nDoc?.productionWorkflows?.islamicStories60s || '5fOYDWSeMbzNNNZg',
+            whatActuallyHappens: detected.whatActuallyHappens || n8nDoc?.productionWorkflows?.whatActuallyHappens || 'm17XL6azG7sQbxFP',
             errorHandler: detected.errorHandler || n8nDoc?.productionWorkflows?.errorHandler || n8nDoc?.errorWorkflowId || 'j1cODqhIcWmZGbTT'
           };
 
@@ -4788,7 +4807,8 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
           timeTravelInfluencer: 'https://cmpunktg36.app.n8n.cloud/webhook/template-time-travel-influencer',
           familyMicroDrama: 'https://cmpunktg36.app.n8n.cloud/webhook/ghar-ki-kahani',
           islamicStoriesHindi: 'https://cmpunktg36.app.n8n.cloud/webhook/islamic-stories-hindi',
-          islamicStories60s: 'https://cmpunktg36.app.n8n.cloud/webhook/islamic-stories-60s'
+          islamicStories60s: 'https://cmpunktg36.app.n8n.cloud/webhook/islamic-stories-60s',
+          whatActuallyHappens: 'https://cmpunktg36.app.n8n.cloud/webhook/what-actually-happens'
         };
 
         const results = {};
@@ -4908,6 +4928,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
         const familyDramaId = n8nDoc?.productionWorkflows?.familyMicroDrama || '3E6YwakGmqrXAmMG';
         const islamicStoriesId = n8nDoc?.productionWorkflows?.islamicStoriesHindi || n8nDoc?.productionWorkflows?.islamicStories || 'DVNFKAyjUfUvbWTY';
         const islamicStories60sId = n8nDoc?.productionWorkflows?.islamicStories60s || '5fOYDWSeMbzNNNZg';
+        const whatActuallyHappensId = n8nDoc?.productionWorkflows?.whatActuallyHappens || 'm17XL6azG7sQbxFP';
 
         const defaultWorkflows = [
           {
@@ -5002,6 +5023,18 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
             webhook: `${activeBaseUrl}/webhook/islamic-stories-60s`,
             n8nUrl: `${activeBaseUrl}/workflow/${islamicStories60sId}`,
             nodesCount: 245,
+            status: 'ACTIVE',
+            published: true,
+            category: 'Autonomous Niche Template'
+          },
+          {
+            id: whatActuallyHappensId,
+            key: 'whatActuallyHappens',
+            slug: 'what-actually-happens',
+            name: 'WHAT ACTUALLY HAPPENS [4 Direct Video Scenes - 45s] - Webhook Based',
+            webhook: `${activeBaseUrl}/webhook/what-actually-happens`,
+            n8nUrl: `${activeBaseUrl}/workflow/${whatActuallyHappensId}`,
+            nodesCount: 229,
             status: 'ACTIVE',
             published: true,
             category: 'Autonomous Niche Template'
@@ -5535,12 +5568,15 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
           const mysteriesMatch = list.find(w => w.name && /world\s*mysteries/i.test(w.name));
           const last24hMatch = list.find(w => w.name && /last\s*24\s*hours/i.test(w.name));
           const horrorMatch = list.find(w => w.name && /3-?\s*am\s*horror/i.test(w.name));
+          const whatActuallyHappensMatch = list.find(w => w.name && /what\s*actually\s*happens/i.test(w.name));
 
           const detectedWorkflows = {
+            ...(n8nDoc?.productionWorkflows || {}),
             viralShorts: viralMatch?.id || n8nDoc?.productionWorkflows?.viralShorts || '2ermdIJB2spqADin',
             worldMysteries: mysteriesMatch?.id || n8nDoc?.productionWorkflows?.worldMysteries || 'pZ6Kz20E9pR987QV',
             last24Hours: last24hMatch?.id || n8nDoc?.productionWorkflows?.last24Hours || 'RsPaEiz5bi1Q2w8z',
-            horror3am: horrorMatch?.id || n8nDoc?.productionWorkflows?.horror3am || 'AtjlnH3GuFelvkou'
+            horror3am: horrorMatch?.id || n8nDoc?.productionWorkflows?.horror3am || 'AtjlnH3GuFelvkou',
+            whatActuallyHappens: whatActuallyHappensMatch?.id || n8nDoc?.productionWorkflows?.whatActuallyHappens || 'm17XL6azG7sQbxFP'
           };
 
           await sysCol.updateOne(
@@ -7273,7 +7309,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
 
               // F. CloudConvert Audio Bridge
               if ((service === 'all' || service === 'cloudconvert') && node.name === 'Config: CloudConvert Master') {
-                const match = code.match(/const\s+cloudConvertTokens\s*=\s*\[([\s\S]*?)\];/);
+                const match = code.match(/const\s+(?:cloudConvertApiKeys|cloudConvertTokens)\s*=\s*\[([\s\S]*?)\];/);
                 if (match) {
                   const km = match[1].match(/["']([^"']+)["']/g);
                   if (km) {
@@ -8555,6 +8591,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
             { id: 'family-micro-drama', name: 'Ghar Ki Kahani [Family Drama]', category: 'Serial Drama', icon: '🎭', webhook: 'https://cmpunktg36.app.n8n.cloud/webhook/ghar-ki-kahani', active: true, tier: 'Pro', promptFormula: 'Pune serial micro-drama with locked cast character references' },
             { id: 'islamic-stories-hindi', name: 'Islamic Stories [Hindi]', category: 'Historical Stories', icon: '🕌', webhook: 'https://cmpunktg36.app.n8n.cloud/webhook/islamic-stories-hindi', active: true, tier: 'Free', promptFormula: 'Verified 75s 5-scene Devanagari Hindi Islamic stories with luminous sacred guard' },
             { id: 'islamic-stories-60s', name: 'Islamic Stories 60s [Hindi]', category: 'Historical Stories', icon: '🕌', webhook: 'https://cmpunktg36.app.n8n.cloud/webhook/islamic-stories-60s', active: true, tier: 'Free', promptFormula: 'Autonomous 4-scene 60s Hindi Islamic shorts with anti-repeat library' },
+            { id: 'what-actually-happens', name: 'What Actually Happens [3D Simulation]', category: 'Science', icon: '🔬', webhook: 'https://cmpunktg36.app.n8n.cloud/webhook/what-actually-happens', active: true, tier: 'Free', promptFormula: 'Autonomous 4-scene 45s 16-cut 3D physics & biology simulation Shorts in English' },
             { id: 'ancient-history', name: 'Ancient History & Lost Civilizations', category: 'History', icon: '🏛️', webhook: 'https://cmpunktg36.app.n8n.cloud/webhook/template-ancient-history', active: true, tier: 'Pro', promptFormula: 'Forgotten dynasties, ancient monoliths, and lost technological wonders' },
             { id: 'dark-psychology', name: 'Dark Psychology & Human Behavior', category: 'Science', icon: '🧠', webhook: 'https://cmpunktg36.app.n8n.cloud/webhook/template-dark-psychology', active: true, tier: 'Pro', promptFormula: 'Subconscious micro-signals, cognitive quirks, and psychological principles' },
             { id: 'cosmic-space', name: 'Deep Space & Cosmic Wonders', category: 'Science', icon: '🌌', webhook: 'https://cmpunktg36.app.n8n.cloud/webhook/template-cosmic-space', active: false, tier: 'Pro', promptFormula: 'Black hole anomalies, quantum paradoxes, and deep cosmos discoveries' },
@@ -8576,6 +8613,24 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
           if (tplDoc.enforceDailyLimit === undefined) { patch.enforceDailyLimit = true; needsUpdate = true; }
           if (tplDoc.maintenanceMode === undefined) { patch.maintenanceMode = false; needsUpdate = true; }
           if (!tplDoc.maintenanceNotice) { patch.maintenanceNotice = defaultGovernance.maintenanceNotice; needsUpdate = true; }
+          if (Array.isArray(tplDoc.templates) && !tplDoc.templates.some(t => t && t.id === 'what-actually-happens')) {
+            const insertIdx = tplDoc.templates.findIndex(t => t && t.id === 'ancient-history');
+            const wahEntry = {
+              id: 'what-actually-happens',
+              name: 'What Actually Happens [3D Simulation]',
+              category: 'Science',
+              icon: '🔬',
+              webhook: 'https://cmpunktg36.app.n8n.cloud/webhook/what-actually-happens',
+              active: true,
+              tier: 'Free',
+              promptFormula: 'Autonomous 4-scene 45s 16-cut 3D physics & biology simulation Shorts in English'
+            };
+            const nextList = [...tplDoc.templates];
+            if (insertIdx >= 0) nextList.splice(insertIdx, 0, wahEntry);
+            else nextList.push(wahEntry);
+            patch.templates = nextList;
+            needsUpdate = true;
+          }
 
           if (needsUpdate) {
             await sysCol.updateOne({ _id: 'templates_configuration' }, { $set: patch });
@@ -8993,6 +9048,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
           'family-micro-drama': 'Ghar Ki Kahani [Family Drama]',
           'islamic-stories-hindi': 'Islamic Stories [Hindi]',
           'islamic-stories-60s': 'Islamic Stories 60s [Hindi]',
+          'what-actually-happens': 'What Actually Happens [3D Simulation]',
           'ancient-history': 'Ancient History & Lost Civilizations',
           'dark-psychology': 'Dark Psychology & Human Behavior',
           'cosmic-space': 'Deep Space & Cosmic Wonders',
@@ -9467,6 +9523,8 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
           'islamicStoryMode', 'islamicSeasonTag', 'islamicSeriesId', 'islamicCustomTopic', 'islamicCharImageUrl',
           // Islamic Stories 60s
           'islamic60sStoryMode', 'islamic60sSeriesId', 'islamic60sCustomTopic', 'islamic60sCharImageUrl',
+          // What Actually Happens
+          'whatActuallyHappensStoryMode', 'whatActuallyHappensCustomTopic',
           // Time Travel Influencer
           'timeTravelStoryMode', 'timeTravelTopic', 'timeTravelSeriesMode', 'timeTravelSeriesId', 'timeTravelCharacterMode', 'timeTravelCharImageUrl', 'timeTravelGender',
           // Ghar Ki Kahani
