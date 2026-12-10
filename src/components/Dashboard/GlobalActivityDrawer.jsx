@@ -168,6 +168,21 @@ export default function GlobalActivityDrawer({ isOpen, onClose, onNavigate, loca
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
             <button
               type="button"
+              onClick={() => {
+                audioEngine.playSfx('click');
+                onClose?.();
+                if (typeof onNavigate === 'function') onNavigate('activities');
+                else window.location.hash = '#/activities';
+              }}
+              className="btn-outline"
+              style={{ padding: '5px 9px', fontSize: '11px', display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#ff4f00', borderColor: 'rgba(255, 79, 0, 0.35)' }}
+              title="Open full-screen Recent Activities page"
+            >
+              <span>Full Page</span>
+              <ExternalLink size={11} />
+            </button>
+            <button
+              type="button"
               onClick={fetchActivities}
               className="btn-outline"
               style={{ padding: '6px 8px', fontSize: '11px' }}
@@ -207,7 +222,7 @@ export default function GlobalActivityDrawer({ isOpen, onClose, onNavigate, loca
             }}
           />
           <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
-            {['ALL', 'video', 'chat', 'arena', 'thumbnail', 'stock', 'template', 'export'].map((cat) => {
+            {['ALL', 'template', 'video', 'chat', 'arena', 'thumbnail', 'stock', 'export', 'billing'].map((cat) => {
               const active = filterCat === cat;
               const meta = CATEGORY_META[cat];
               return (

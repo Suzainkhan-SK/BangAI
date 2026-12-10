@@ -1506,7 +1506,11 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
         }}>
           <button
             type="button"
-            onClick={() => setActivityDrawerOpen(true)}
+            onClick={() => {
+              audioEngine.playSfx('click');
+              if (typeof onNavigate === 'function') onNavigate('activities');
+              else window.location.hash = '#/activities';
+            }}
             style={{
               width: '100%',
               display: 'flex',
@@ -1514,9 +1518,9 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
               justifyContent: 'space-between',
               padding: '6px 8px',
               borderRadius: '8px',
-              background: 'var(--bg-input)',
-              border: '1px solid var(--border-subtle)',
-              color: 'var(--text-secondary)',
+              background: 'rgba(255, 79, 0, 0.08)',
+              border: '1px solid rgba(255, 79, 0, 0.25)',
+              color: 'var(--text-primary)',
               fontSize: '11.5px',
               fontWeight: 650,
               cursor: 'pointer'
@@ -1524,9 +1528,9 @@ export default function ChatPage({ user, theme, onToggleTheme, onNavigate }) {
           >
             <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
               <Activity size={12} color="#ff4f00" />
-              <span>Global Activity</span>
+              <span>Recent Activities</span>
             </span>
-            <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>All</span>
+            <span style={{ fontSize: '9.5px', color: '#ff4f00', fontWeight: 800 }}>GLOBAL</span>
           </button>
 
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 2px' }}>

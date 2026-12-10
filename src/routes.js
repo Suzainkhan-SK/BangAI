@@ -26,6 +26,8 @@ export const ROUTES = [
   { path: 'chat/:chatId',          view: 'chat',             private: true, param: 'chatId' },
   { path: 'profile',               view: 'profile',          private: true  },
   { path: 'wallet',                view: 'wallet',           private: true  },
+  { path: 'activities',            view: 'activities',       private: true  },
+  { path: 'recent-activities',     view: 'activities',       private: true, redirect: 'activities' },
   { path: 'settings',              view: 'settings',         private: true  },
   { path: 'admin',                 view: 'admin',            private: false },
   { path: 'admin/:adminPage',      view: 'admin',            private: false, param: 'adminPage' },

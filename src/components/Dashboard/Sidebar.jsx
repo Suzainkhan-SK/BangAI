@@ -128,6 +128,9 @@ export default function Sidebar({
     if (path === 'thumbnails') {
       return currentRoutePath === 'thumbnails' || currentRoutePath === 'thumbnail-studio';
     }
+    if (path === 'activities') {
+      return currentRoutePath === 'activities' || currentRoutePath === 'recent-activities';
+    }
     return currentRoutePath === path || currentRoutePath.startsWith(path + '/');
   };
 
@@ -395,29 +398,31 @@ export default function Sidebar({
             <BangAILogo size={20} rounded={6} shadow={false} />
           </button>
 
-          {typeof onOpenGlobalActivities === 'function' && (
-            <button
-              type="button"
-              onClick={() => { audioEngine.playSfx('click'); onOpenGlobalActivities(); }}
-              title="Global Recent Activities"
-              aria-label="Global Recent Activities"
-              style={{
-                width: '36px',
-                height: '36px',
-                borderRadius: '8px',
-                background: 'transparent',
-                border: '1px solid transparent',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'var(--text-muted)',
-                transition: 'all 0.15s ease'
-              }}
-            >
-              <Activity size={16} color="#ff4f00" />
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => {
+              navigateTo('activities');
+              if (isMobileDrawer && typeof onCloseDrawer === 'function') onCloseDrawer();
+            }}
+            title="Global Recent Activities"
+            aria-label="Global Recent Activities"
+            aria-current={isItemActive('activities') ? 'page' : undefined}
+            style={{
+              width: '36px',
+              height: '36px',
+              borderRadius: '8px',
+              background: isItemActive('activities') ? 'rgba(255, 79, 0, 0.16)' : 'transparent',
+              border: `1.5px solid ${isItemActive('activities') ? '#ff4f00' : 'transparent'}`,
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              color: isItemActive('activities') ? '#ff4f00' : 'var(--text-muted)',
+              transition: 'all 0.15s ease'
+            }}
+          >
+            <Activity size={16} color="#ff4f00" />
+          </button>
 
           {/* Design Studio */}
           <button
@@ -839,33 +844,36 @@ export default function Sidebar({
           </button>
         </div>
 
-        {/* Global Recent Activities Trigger */}
-        {typeof onOpenGlobalActivities === 'function' && (
-          <button
-            type="button"
-            onClick={() => { audioEngine.playSfx('click'); onOpenGlobalActivities(); }}
-            style={{
-              width: '100%',
-              padding: '6px 8px',
-              borderRadius: '8px',
-              background: 'rgba(255, 79, 0, 0.08)',
-              border: '1px solid rgba(255, 79, 0, 0.25)',
-              color: 'var(--text-primary)',
-              fontSize: '11.5px',
-              fontWeight: 650,
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between'
-            }}
-          >
-            <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <Activity size={13} color="#ff4f00" />
-              <span>Recent Activities</span>
-            </span>
-            <span style={{ fontSize: '9.5px', color: '#ff4f00', fontWeight: 800 }}>GLOBAL</span>
-          </button>
-        )}
+        {/* Global Recent Activities Trigger (Visible Across All Pages) */}
+        <button
+          type="button"
+          onClick={() => {
+            navigateTo('activities');
+            if (isMobileDrawer && typeof onCloseDrawer === 'function') onCloseDrawer();
+          }}
+          aria-current={isItemActive('activities') ? 'page' : undefined}
+          style={{
+            width: '100%',
+            padding: '6px 8px',
+            borderRadius: '8px',
+            background: isItemActive('activities') ? 'rgba(255, 79, 0, 0.16)' : 'rgba(255, 79, 0, 0.08)',
+            border: isItemActive('activities') ? '1px solid rgba(255, 79, 0, 0.5)' : '1px solid rgba(255, 79, 0, 0.25)',
+            color: 'var(--text-primary)',
+            fontSize: '11.5px',
+            fontWeight: isItemActive('activities') ? 700 : 650,
+            cursor: 'pointer',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            transition: 'all 0.12s ease'
+          }}
+        >
+          <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <Activity size={13} color="#ff4f00" />
+            <span>Recent Activities</span>
+          </span>
+          <span style={{ fontSize: '9.5px', color: '#ff4f00', fontWeight: 800 }}>GLOBAL</span>
+        </button>
 
         {/* Search Bar */}
         <div style={{ position: 'relative', marginTop: '2px' }}>

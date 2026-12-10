@@ -1958,7 +1958,10 @@ export default function DashboardApp({
           onNewShort={() => { handleNewShort(); setIsMobileSidebarOpen(false); }}
           onDeleteShort={handleDeleteShort}
           onTogglePinShort={handleTogglePinShort}
-          onOpenGlobalActivities={() => setActivityDrawerOpen(true)}
+          onOpenGlobalActivities={() => {
+            if (typeof onNavigate === 'function') onNavigate('activities');
+            else window.location.hash = '#/activities';
+          }}
           collapsed={isMobile ? false : sidebarCollapsed}
           onToggleCollapse={onToggleSidebar}
           user={user}

@@ -15,6 +15,7 @@ import DeveloperDocsPage from './pages/DeveloperDocsPage';
 import OAuthConsentPage from './pages/OAuthConsentPage';
 import PricingPage from './pages/PricingPage';
 import WalletPage from './pages/WalletPage';
+import RecentActivitiesPage from './pages/RecentActivitiesPage';
 import ChatPage from './pages/ChatPage';
 import AdminApp from './admin/AdminApp';
 import PrivacyPolicyPage from './pages/PrivacyPolicyPage';
@@ -215,7 +216,7 @@ function AppContent() {
     // Ensure document body scroll lock is always cleared on route change
     if (typeof document !== 'undefined') {
       document.body.classList.remove('no-scroll');
-      const isScrollable = ['landing', 'login', 'register', 'pricing', 'api', 'docs', 'oauth-authorize', 'admin', 'privacy', 'terms', 'compliance', 'about', 'profile', 'settings', 'wallet'].includes(currentRoute?.view);
+      const isScrollable = ['landing', 'login', 'register', 'pricing', 'api', 'docs', 'oauth-authorize', 'admin', 'privacy', 'terms', 'compliance', 'about', 'profile', 'settings', 'wallet', 'activities'].includes(currentRoute?.view);
       if (isScrollable) {
         document.body.style.overflow = '';
         document.documentElement.style.overflow = '';
@@ -320,7 +321,7 @@ function AppContent() {
   const { isMobile } = useBreakpoint();
   const currentView = currentRoute?.view || 'landing';
   const currentRoutePath = currentRoute?.path || '';
-  const isScrollPage = ['landing', 'login', 'register', 'pricing', 'api', 'docs', 'oauth-authorize', 'admin', 'privacy', 'terms', 'compliance', 'about', 'profile', 'settings', 'wallet'].includes(currentView);
+  const isScrollPage = ['landing', 'login', 'register', 'pricing', 'api', 'docs', 'oauth-authorize', 'admin', 'privacy', 'terms', 'compliance', 'about', 'profile', 'settings', 'wallet', 'activities'].includes(currentView);
   const lockViewport = !isScrollPage && !isMobile;
   const hideGlobalNavbar = ['admin', 'docs', 'oauth-authorize'].includes(currentView);
 
@@ -586,6 +587,21 @@ function AppContent() {
         {currentView === 'wallet' && (
           user ? (
             <WalletPage
+              user={user}
+              onNavigate={handleNavigate}
+            />
+          ) : (
+            <LoginPage
+              onLoginSuccess={handleLoginSuccess}
+              onNavigateToRegister={() => handleNavigate('register')}
+              onNavigateToLanding={() => handleNavigate('')}
+            />
+          )
+        )}
+
+        {currentView === 'activities' && (
+          user ? (
+            <RecentActivitiesPage
               user={user}
               onNavigate={handleNavigate}
             />

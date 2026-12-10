@@ -731,17 +731,65 @@ export const handler = async (event, context) => {
         ...(emailLower ? [{ userEmail: emailLower }, { email: emailLower }] : [])
       ];
       const ownerQuery = ownerOr.length > 0 ? { $or: ownerOr } : { userId: uid };
-      const limit = Math.min(80, Math.max(15, Number(event.queryStringParameters?.limit || 40)));
+      const limit = Math.min(200, Math.max(20, Number(event.queryStringParameters?.limit || 80)));
 
       const [threads, chats, thumbs, stockJobs, tmplRuns, customActs, creditTxs] = await Promise.all([
-        db.collection('threads').find(ownerQuery).sort({ updatedAt: -1 }).limit(25).toArray().catch(() => []),
-        db.collection('chat_sessions').find(ownerQuery).sort({ updatedAt: -1 }).limit(25).toArray().catch(() => []),
-        db.collection('thumbnail_jobs').find(ownerQuery).sort({ createdAt: -1 }).limit(15).toArray().catch(() => []),
-        db.collection('stock_studio_jobs').find(ownerQuery).sort({ createdAt: -1 }).limit(15).toArray().catch(() => []),
-        db.collection('template_generations').find(ownerQuery).sort({ createdAt: -1 }).limit(15).toArray().catch(() => []),
-        db.collection('user_activities').find(ownerQuery).sort({ timestamp: -1 }).limit(20).toArray().catch(() => []),
-        db.collection('credit_transactions').find(ownerQuery).sort({ timestamp: -1, createdAt: -1 }).limit(15).toArray().catch(() => [])
+        db.collection('threads').find(ownerQuery).sort({ updatedAt: -1, createdAt: -1 }).limit(50).toArray().catch(() => []),
+        db.collection('chat_sessions').find(ownerQuery).sort({ updatedAt: -1, createdAt: -1 }).limit(50).toArray().catch(() => []),
+        db.collection('thumbnail_jobs').find(ownerQuery).sort({ createdAt: -1 }).limit(40).toArray().catch(() => []),
+        db.collection('stock_studio_jobs').find(ownerQuery).sort({ createdAt: -1 }).limit(40).toArray().catch(() => []),
+        db.collection('template_generations').find(ownerQuery).sort({ updatedAt: -1, createdAt: -1 }).limit(50).toArray().catch(() => []),
+        db.collection('user_activities').find(ownerQuery).sort({ timestamp: -1, createdAt: -1 }).limit(40).toArray().catch(() => []),
+        db.collection('credit_transactions').find(ownerQuery).sort({ timestamp: -1, createdAt: -1 }).limit(50).toArray().catch(() => [])
       ]);
+
+      const TEMPLATE_LABELS = {
+        'world-mysteries': 'World Mysteries & Paranormal',
+        'last-24-hours': 'Last 24 Hours [True Stories]',
+        '3am-horror': '3-AM Horror & Paranormal',
+        'time-travel-influencer': 'Time Travel Influencer',
+        'family-micro-drama': 'Ghar Ki Kahani [Drama]',
+        'islamic-stories-hindi': 'Islamic Stories [Hindi]',
+        'islamic-stories-60s': 'Islamic Stories 60s',
+        'what-actually-happens': 'What Actually Happens [3D Sim]'
+      };
+
+      const humanizeFeature = (featureRaw, descRaw) => {
+        if (descRaw && !/^[a-z0-9_-]+$/i.test(descRaw.trim())) return String(descRaw).trim();
+        const key = String(featureRaw || descRaw || 'Credit Transaction').trim();
+        if (key.startsWith('template_')) {
+          const tplKey = key.replace(/^template_/, '');
+          return `AI Template · ${TEMPLATE_LABELS[tplKey] || tplKey.replace(/-/g, ' ')}`;
+        }
+        const map = {
+          thumbnail_generation: 'Thumbnail Studio Render',
+          thumbnail_upscale: 'Thumbnail Upscale',
+          stock_studio: 'Stock Video Studio Render',
+          stock_studio_autopilot: 'Stock Studio Autopilot',
+          director_generation: 'AI Video Director Production',
+          director_refine: 'Director Scene Refine',
+          chat: 'Bang AI Chat Usage',
+          topup: 'Credit Wallet Top-Up',
+          subscription_grant: 'Monthly Plan Credit Grant',
+          refund: 'Automatic Credit Refund'
+        };
+        if (map[key]) return map[key];
+        return key.replace(/[_-]+/g, ' ').replace(/\b\w/g, (m) => m.toUpperCase());
+      };
+
+      const humanizeTxType = (typeRaw) => {
+        const map = {
+          debit_reserve: 'Reserved',
+          debit_commit: 'Settled',
+          shadow_debit: 'Tracked Usage',
+          credit_refund: 'Refunded',
+          refund: 'Refunded',
+          topup: 'Top-Up',
+          subscription_grant: 'Plan Grant',
+          admin_adjust: 'Admin Adjustment'
+        };
+        return map[String(typeRaw || '').toLowerCase()] || String(typeRaw || 'DEBIT').toUpperCase();
+      };
 
       const activities = [];
       const toMs = (v) => {
@@ -756,72 +804,130 @@ export const handler = async (event, context) => {
         const sid = s.id || s.sessionId;
         if (!sid) continue;
         seenChatIds.add(sid);
-        const lastMsg = Array.isArray(s.messages) && s.messages.length > 0 ? s.messages[s.messages.length - 1] : null;
+        const msgs = Array.isArray(s.messages) ? s.messages : [];
+        const lastMsg = msgs.length > 0 ? msgs[msgs.length - 1] : null;
+        const msgPreview = lastMsg?.content
+          ? String(lastMsg.content).replace(/[#*`]/g, '').replace(/\s+/g, ' ').trim().slice(0, 140)
+          : `${msgs.length} messages`;
         activities.push({
           id: `chat-${sid}`,
           category: s.source === 'chat_arena' ? 'arena' : 'chat',
-          title: s.title || 'Bang AI Chat',
-          subtitle: lastMsg?.content ? String(lastMsg.content).replace(/[#*`]/g, '').slice(0, 95) : `${(s.messages || []).length} messages`,
-          status: s.pinned ? 'PINNED' : 'ACTIVE',
+          title: s.title || (s.source === 'chat_arena' ? 'Model Arena Comparison' : 'Bang AI Chat'),
+          subtitle: msgPreview,
+          status: s.pinned ? 'PINNED' : 'COMPLETED',
           pinned: Boolean(s.pinned),
-          model: s.model || 'bang-ai-auto',
+          model: s.model || '',
+          thinkingLevel: s.thinkingLevel || '',
+          messageCount: msgs.length,
           route: `chat/${sid}`,
           timestamp: toMs(s.updatedAt || s.createdAt)
         });
       }
 
+      const threadById = new Map();
       for (const t of threads) {
         const tid = t.threadId || t.id;
-        if (!tid) continue;
+        if (tid) threadById.set(tid, t);
+      }
+
+      const mergedThreadIds = new Set();
+      for (const tg of tmplRuns) {
+        const thr = tg.threadId ? threadById.get(tg.threadId) : null;
+        if (tg.threadId && thr) mergedThreadIds.add(tg.threadId);
+        const tplId = tg.templateId || thr?.templateId || '';
+        const tplLabel = tg.templateName || thr?.templateName || TEMPLATE_LABELS[tplId] || 'AI Template Video';
+        const ytUrl = tg.youtubeUrl || thr?.youtubeUrl || '';
+        const videoUrl = tg.videoUrl || thr?.videoUrl || '';
+        const chTitle = thr?.channelTitle || tg.channelTitle || '';
+        const topic = tg.topic || thr?.rawUserInput || '';
+        const thumbUrl = tg.customThumbnailUrl || thr?.scenes?.[0]?.imageUrl || '';
+        const rawStatus = String(thr?.status || tg.status || 'COMPLETED').toUpperCase();
+        const uploadStatus = String(tg.uploadStatus || thr?.uploadStatus || (ytUrl ? 'UPLOADED' : '')).toUpperCase();
+
+        activities.push({
+          id: `tmpl-${tg.threadId || tg._id || tg.jobId}`,
+          category: 'template',
+          title: thr?.title || tg.title || topic || tplLabel,
+          subtitle: `${tplLabel}${chTitle ? ` • 📺 ${chTitle}` : ''}${tg.source === 'autopilot' ? ' • 24h Autopilot' : ''}`,
+          topic,
+          templateId: tplId,
+          templateName: tplLabel,
+          channelTitle: chTitle,
+          youtubeUrl: ytUrl,
+          videoUrl,
+          thumbnailUrl: thumbUrl,
+          creditCost: tg.creditCost ?? thr?.creditCost ?? null,
+          uploadStatus: uploadStatus || null,
+          status: uploadStatus === 'FAILED' ? 'UPLOAD_FAILED' : rawStatus,
+          errorMessage: tg.errorMessage || thr?.errorMessage || thr?.detailedError || '',
+          route: tg.threadId ? `dashboard/t/${tg.threadId}` : 'templates',
+          timestamp: toMs(thr?.updatedAt || tg.updatedAt || tg.createdAt)
+        });
+      }
+
+      for (const t of threads) {
+        const tid = t.threadId || t.id;
+        if (!tid || mergedThreadIds.has(tid)) continue;
         const isChat = t.mode === 'CHAT' || t.status === 'CHAT';
         if (isChat && seenChatIds.has(tid)) continue;
+        const isTemplate = Boolean(t.templateId);
+        const tplLabel = t.templateName || TEMPLATE_LABELS[t.templateId] || '';
         activities.push({
           id: `thread-${tid}`,
-          category: isChat ? 'chat' : 'video',
-          title: t.name || t.title || t.rawUserInput || (isChat ? 'Dashboard Chat' : 'Viral Video Generation'),
+          category: isChat ? 'chat' : (isTemplate ? 'template' : 'video'),
+          title: t.name || t.title || t.rawUserInput || (isChat ? 'Dashboard Chat' : (tplLabel || 'Viral Video Production')),
           subtitle: isChat
             ? `${(t.messages || []).length} messages • Dashboard Chat`
-            : `${t.language || 'English'} • ${t.visualStyleId || 'Cinematic'}${t.youtubeUrl ? ' • Uploaded to YouTube' : ''}`,
-          status: t.status || (isChat ? 'CHAT' : 'GENERATING'),
+            : `${tplLabel ? `${tplLabel} • ` : ''}${t.language || 'English'} • ${t.visualStyleId || 'Cinematic'}${t.channelTitle ? ` • 📺 ${t.channelTitle}` : ''}${t.youtubeUrl ? ' • YouTube Live' : ''}`,
+          topic: t.rawUserInput || '',
+          templateId: t.templateId || '',
+          channelTitle: t.channelTitle || '',
+          youtubeUrl: t.youtubeUrl || '',
+          videoUrl: t.videoUrl || '',
+          thumbnailUrl: t.scenes?.[0]?.imageUrl || '',
+          scenesCount: Array.isArray(t.scenes) ? t.scenes.length : 0,
+          creditCost: t.creditCost ?? null,
           pinned: Boolean(t.pinned),
+          status: (t.status || (isChat ? 'CHAT' : 'GENERATING')).toUpperCase(),
+          errorMessage: t.errorMessage || t.detailedError || '',
           route: `dashboard/t/${tid}`,
           timestamp: toMs(t.updatedAt || t.createdAt)
         });
       }
 
       for (const th of thumbs) {
+        const modelLabel = th.resolvedModel || th.modelId || 'Thumbnail AI';
         activities.push({
-          id: `thumb-${th.jobId || th._id}`,
+          id: `thumb-${th.taskId || th.jobId || th._id}`,
           category: 'thumbnail',
-          title: th.prompt || th.title || 'Thumbnail Generation',
-          subtitle: `Thumbnail Studio • ${th.style || 'Ultra HD'}`,
+          title: th.prompt ? String(th.prompt).slice(0, 120) : (th.title || 'Ultra-HD YouTube Thumbnail'),
+          subtitle: `${modelLabel}${th.providerUsed ? ` • ${th.providerUsed}` : ''}${th.resolution ? ` • ${th.resolution}` : ''}`,
+          topic: th.prompt || '',
+          model: modelLabel,
+          provider: th.providerUsed || '',
+          thumbnailUrl: th.resultUrl || '',
+          creditCost: th.creditCost ?? null,
           status: (th.status || 'COMPLETED').toUpperCase(),
+          errorMessage: th.errorMessage || '',
           route: 'thumbnails',
-          timestamp: toMs(th.updatedAt || th.createdAt)
+          timestamp: toMs(th.settledAt || th.updatedAt || th.createdAt)
         });
       }
 
       for (const st of stockJobs) {
         activities.push({
-          id: `stock-${st.jobId || st._id}`,
+          id: `stock-${st.taskId || st.jobId || st._id}`,
           category: 'stock',
-          title: st.title || st.topic || st.prompt || 'Stock Studio Render',
-          subtitle: `Stock Video Studio • ${st.mode || 'Modal Pipeline'}`,
+          title: st.topic || st.title || st.prompt || 'Stock Video Studio Render',
+          subtitle: `Stock Studio${st.paragraphCount ? ` • ${st.paragraphCount} scenes` : ''}${st.durationSeconds ? ` • ${Math.round(st.durationSeconds)}s` : ''}`,
+          topic: st.topic || st.prompt || '',
+          youtubeUrl: st.youtubeUrl || '',
+          videoUrl: st.videoUrl || '',
+          creditCost: st.creditCost ?? null,
           status: (st.status || 'COMPLETED').toUpperCase(),
+          errorMessage: st.errorMessage || '',
           route: 'basic-templates',
-          timestamp: toMs(st.updatedAt || st.createdAt)
-        });
-      }
-
-      for (const tg of tmplRuns) {
-        activities.push({
-          id: `tmpl-${tg._id || tg.jobId}`,
-          category: 'template',
-          title: tg.title || tg.templateName || tg.topic || 'AI Template 75s Run',
-          subtitle: `AI Templates • ${tg.templateId || 'Automated'}`,
-          status: (tg.status || 'COMPLETED').toUpperCase(),
-          route: 'templates',
-          timestamp: toMs(tg.updatedAt || tg.createdAt)
+          timestamp: toMs(st.settledAt || st.updatedAt || st.createdAt)
         });
       }
 
@@ -830,34 +936,65 @@ export const handler = async (event, context) => {
           id: ca.id || `act-${ca._id}`,
           category: ca.category || 'export',
           title: ca.title,
-          subtitle: ca.subtitle || 'Bang AI Studio',
-          status: ca.status || 'COMPLETED',
+          subtitle: ca.subtitle || 'Bang AI Studio Export',
+          status: String(ca.status || 'COMPLETED').toUpperCase(),
+          metadata: ca.metadata || null,
           route: ca.route || 'chat',
           timestamp: toMs(ca.timestamp || ca.createdAt)
         });
       }
 
       for (const tx of creditTxs) {
+        const amt = Number(tx.amount ?? 0);
+        const isRefund = /refund/i.test(tx.type || '');
+        const isTopup = /topup|grant/i.test(tx.type || '');
+        const cleanTitle = humanizeFeature(tx.feature, tx.description);
+        const typeLabel = humanizeTxType(tx.type);
+        const signedCredits = `${amt > 0 ? '+' : ''}${amt} Credits`;
         activities.push({
-          id: `tx-${tx.referenceId || tx._id}`,
+          id: `tx-${tx.referenceId || tx._id}-${tx.type || ''}`,
           category: 'billing',
-          title: tx.description || tx.feature || 'Credit Transaction',
-          subtitle: `${tx.type || 'DEBIT'} • ${tx.amount ?? 0} credits`,
-          status: (tx.status || 'SETTLED').toUpperCase(),
+          title: cleanTitle,
+          subtitle: `${typeLabel} • ${signedCredits}${tx.balanceAfter !== undefined && tx.balanceAfter !== null ? ` • Balance: ${tx.balanceAfter}` : ''}`,
+          creditDelta: amt,
+          balanceAfter: tx.balanceAfter ?? null,
+          txType: tx.type || '',
+          feature: tx.feature || '',
+          referenceId: tx.referenceId || '',
+          status: isRefund ? 'REFUNDED' : (isTopup ? 'CREDITED' : typeLabel.toUpperCase()),
           route: 'wallet',
           timestamp: toMs(tx.timestamp || tx.createdAt)
         });
       }
 
-      const sorted = activities
+      const sortedAll = activities
         .filter(a => a.timestamp > 0)
-        .sort((a, b) => b.timestamp - a.timestamp)
-        .slice(0, limit);
+        .sort((a, b) => b.timestamp - a.timestamp);
+
+      const summary = sortedAll.reduce((acc, a) => {
+        acc.total += 1;
+        acc.byCategory[a.category] = (acc.byCategory[a.category] || 0) + 1;
+        if (a.pinned) acc.pinned += 1;
+        if (a.youtubeUrl) acc.youtubePublished += 1;
+        if (['COMPLETED', 'UPLOADED', 'PINNED', 'CREDITED'].includes(a.status)) acc.completed += 1;
+        if (['FAILED', 'RENDER_FAILED', 'UPLOAD_FAILED', 'EXECUTION_TIMEOUT'].includes(a.status)) acc.failed += 1;
+        if (a.category === 'billing') {
+          if ((a.creditDelta || 0) < 0 && a.txType !== 'debit_reserve') {
+            acc.creditsSpent += Math.abs(a.creditDelta || 0);
+          } else if (a.txType === 'debit_reserve' && a.status === 'RESERVED') {
+            // Avoid double counting reserve + commit when both appear in recent ledger
+          }
+          if ((a.creditDelta || 0) > 0 && /refund/i.test(a.txType || '')) {
+            acc.creditsRefunded += a.creditDelta;
+          }
+        }
+        return acc;
+      }, { total: 0, byCategory: {}, pinned: 0, youtubePublished: 0, completed: 0, failed: 0, creditsSpent: 0, creditsRefunded: 0 });
 
       return {
         statusCode: 200,
         headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
-        body: JSON.stringify({ success: true, activities: sorted })
+        body: JSON.stringify({ success: true, activities: sortedAll.slice(0, limit), summary })
       };
     } catch (err) {
       return { statusCode: 500, headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify({ error: err.message, activities: [] }) };

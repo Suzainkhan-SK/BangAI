@@ -4,7 +4,7 @@ import {
   ChevronDown, Menu, LogOut, Settings as SettingsIcon,
   Video, LayoutDashboard, X, PanelLeft, Film, Bot,
   Mic2, Type, Music, Code2, BookOpen, CreditCard, Image as ImageIcon,
-  Palette, Wallet
+  Palette, Wallet, Activity
 } from 'lucide-react';
 import { audioEngine } from '../audio/audioEngine';
 import { navbarMusicPlayer, DEFAULT_NAVBAR_MUSIC_SETTINGS } from '../audio/navbarMusicPlayer';
@@ -553,12 +553,13 @@ export default function Navbar({
 
                     {/* Account Links */}
                     {[
+                      { icon: Activity, label: 'Recent Activities', view: 'activities', accent: '#ff4f00' },
                       { icon: Wallet, label: 'Credit Wallet', view: 'wallet' },
                       { icon: User, label: 'Profile', view: 'profile' },
                       { icon: SettingsIcon, label: 'Settings', view: 'settings' },
                       { icon: Code2, label: 'API Keys & Docs', view: 'api' },
                       { icon: CreditCard, label: 'Plans & Pricing', view: 'pricing' },
-                    ].map(({ icon: Icon, label, view }) => (
+                    ].map(({ icon: Icon, label, view, accent }) => (
                       <button
                         key={view}
                         type="button"
@@ -567,22 +568,22 @@ export default function Navbar({
                           width: '100%',
                           padding: '7px 9px',
                           border: 'none',
-                          background: 'transparent',
+                          background: currentView === view ? 'rgba(255, 79, 0, 0.08)' : 'transparent',
                           borderRadius: '8px',
                           display: 'flex',
                           alignItems: 'center',
                           gap: '8px',
                           cursor: 'pointer',
                           fontSize: '12px',
-                          color: 'var(--text-secondary)',
+                          color: currentView === view ? 'var(--text-primary)' : 'var(--text-secondary)',
                           fontFamily: 'Space Grotesk, sans-serif',
-                          fontWeight: 500,
+                          fontWeight: currentView === view ? 700 : 500,
                           transition: 'all 0.12s ease'
                         }}
-                        onMouseEnter={e => { e.currentTarget.style.background = 'var(--bg-card)'; e.currentTarget.style.color = 'var(--text-primary)'; }}
-                        onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--text-secondary)'; }}
+                        onMouseEnter={e => { if (currentView !== view) { e.currentTarget.style.background = 'var(--bg-card)'; e.currentTarget.style.color = 'var(--text-primary)'; } }}
+                        onMouseLeave={e => { if (currentView !== view) { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--text-secondary)'; } }}
                       >
-                        <Icon size={14} />
+                        <Icon size={14} color={accent || (currentView === view ? '#ff4f00' : undefined)} />
                         <span>{label}</span>
                       </button>
                     ))}
@@ -763,6 +764,7 @@ export default function Navbar({
               <>
                 <div style={{ height: '1px', background: 'var(--border-subtle)', margin: '4px 2px' }} />
                 {[
+                  { label: 'Recent Activities', view: 'activities' },
                   { label: 'Credit Wallet', view: 'wallet' },
                   { label: 'Thumbnail Studio', view: 'thumbnails' },
                   { label: 'Voice Matrix', view: 'studio/voices' },
