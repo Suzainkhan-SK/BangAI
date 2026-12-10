@@ -83,6 +83,16 @@ const NETLIFY_SITE_ID = 'b90bd60d-9556-434d-ac57-b32eaf76233e';
 // Retired providers removed permanently from defaults
 const LEGACY_REMOVED_PROVIDERS = new Set(['fal.ai', 'replicate', 'together']);
 
+// Shared JSON2Video /v2/account parser (plan metadata lives under account.plan_info)
+function parseJson2VideoAccountInfo(payload = {}) {
+  const planInfo = payload?.account?.plan_info || {};
+  const seconds = Number(payload?.remaining_quota?.time ?? 0);
+  const planId = Number(planInfo?.plan_id ?? payload?.plan_id ?? 0);
+  const paid = Boolean(planInfo?.paid || planId > 0);
+  const planName = planInfo?.plan_name || payload?.plan_name || (paid ? 'Paid' : 'Free');
+  return { seconds, planId, paid, planName };
+}
+
 // Shared helper: Verify API key & read live credit/USD balance across all 14 built-in + custom providers
 async function checkProviderKeyBalanceHelper({ db, provider = 'kovapi.com', key, overrideConfig = {} }) {
   const trimmedKey = String(key || '').trim();
@@ -1130,6 +1140,9 @@ export async function handler(event) {
 
         const activeHost = n8nDoc?.activeInstance || 'https://cmpunktg36.app.n8n.cloud';
         const cleanHost = activeHost.replace(/^https?:\/\//, '').replace(/\/$/, '');
+        const j2vTotalSeconds = Array.isArray(j2vDoc?.keyMeta)
+          ? j2vDoc.keyMeta.reduce((acc, m) => acc + Math.max(0, Number(m?.seconds || 0)), 0)
+          : 0;
 
         return {
           statusCode: 200,
@@ -1140,7 +1153,7 @@ export async function handler(event) {
               activeN8nInstance: cleanHost,
               activeN8nUrl: activeHost,
               n8nTrialRemaining: '13 Days',
-              j2vTotalSeconds: 3268,
+              j2vTotalSeconds,
               activeModalCluster: modalDoc?.activeCluster || 'cmpunktg',
               modalWorkersActive: 3,
               modalMaxWorkers: modalDoc?.maxWorkers || 20,
@@ -2121,9 +2134,7 @@ export async function handler(event) {
               });
               if (resp.statusCode === 200) {
                 const parsed = JSON.parse(resp.data || '{}');
-                const remSecs = Number(parsed?.remaining_quota?.time ?? 0);
-                const planId = Number(parsed?.plan_id || 0);
-                const planName = parsed?.plan_name || (planId > 0 ? 'Paid' : 'Free');
+                const { seconds: remSecs, planId, planName } = parseJson2VideoAccountInfo(parsed);
                 resObj.balance = remSecs;
                 resObj.max = Math.max(600, remSecs);
                 resObj.unit = 'seconds';
@@ -6528,22 +6539,32 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
           }
         }
 
-        if (masterCombinedKeys.length > 0) {
+        const addedKeyStrings = parsedNewEntries.map(e => e.apiKey);
+        if (addedKeyStrings.length > 0 || masterCombinedKeys.length > 0) {
           try {
             const keysCol = db.collection('api_keys');
+            const existingJ2vDoc = await keysCol.findOne({ _id: 'json2video_keys' });
+            const mergedKeys = [...new Set([
+              ...addedKeyStrings,
+              ...(existingJ2vDoc?.pool || []),
+              ...(existingJ2vDoc?.keys || []),
+              ...masterCombinedKeys
+            ].map(k => typeof k === 'string' ? k : k?.key).filter(Boolean))];
             await keysCol.updateOne(
               { _id: 'json2video_keys' },
               {
                 $set: {
                   provider: 'json2video',
                   title: 'json2video Voiceover Engine API Keys',
-                  keys: masterCombinedKeys,
-                  pool: masterCombinedKeys,
+                  keys: mergedKeys,
+                  pool: mergedKeys,
                   updatedAt: new Date().toISOString()
                 }
               },
               { upsert: true }
             );
+            addedKeyStrings.forEach(k => clearQuarantine(k));
+            await refreshKeyPools(true);
           } catch (dbErr) {
             console.warn('[admin.js] MongoDB json2video sync warning:', dbErr.message);
           }
@@ -6657,19 +6678,29 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
 
         try {
           const keysCol = db.collection('api_keys');
+          const existingJ2vDoc = await keysCol.findOne({ _id: 'json2video_keys' });
+          const nextPool = [...new Set([
+            ...(existingJ2vDoc?.pool || []),
+            ...(existingJ2vDoc?.keys || [])
+          ].map(k => typeof k === 'string' ? k : k?.key).filter(k => k && !deleteSet.has(k)))];
+          const nextMeta = (existingJ2vDoc?.keyMeta || []).filter(m => m?.key && !deleteSet.has(m.key));
           await keysCol.updateOne(
             { _id: 'json2video_keys' },
             {
               $set: {
                 provider: 'json2video',
                 title: 'json2video Voiceover Engine API Keys',
-                keys: masterRemainingKeys,
-                pool: masterRemainingKeys,
+                keys: nextPool,
+                pool: nextPool,
+                keyMeta: nextMeta,
+                hasPaidKey: nextMeta.some(m => (Boolean(m?.paid) || Number(m?.planId || 0) > 0) && Number(m?.seconds ?? 0) >= 5),
                 updatedAt: new Date().toISOString()
               }
             },
             { upsert: true }
           );
+          keysToDelete.forEach(k => clearQuarantine(k));
+          await refreshKeyPools(true);
         } catch (dbErr) {
           console.warn('[admin.js] MongoDB json2video remove sync warning:', dbErr.message);
         }
@@ -7509,9 +7540,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
               });
               if (res.status === 200) {
                 const pJson = await res.json().catch(() => ({}));
-                const remSeconds = Number(pJson?.remaining_quota?.time ?? 0);
-                const planId = Number(pJson?.plan_id || 0);
-                const planName = pJson?.plan_name || (planId > 0 ? 'Paid' : 'Free');
+                const { seconds: remSeconds, planId, planName } = parseJson2VideoAccountInfo(pJson);
                 baseResult.balance = remSeconds;
                 baseResult.balanceFormatted = `${remSeconds}s (${planName})`;
                 baseResult.balanceUnit = 'seconds';
@@ -7519,7 +7548,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
                 baseResult.planName = planName;
                 baseResult.status = remSeconds >= 30 ? 'active' : (remSeconds > 0 ? 'low' : 'exhausted');
                 baseResult.details = `Plan: ${planName} • Quota: ${remSeconds}s${pJson?.paused_reason ? ` • Note: ${pJson.paused_reason}` : ''}`;
-              } else if (res.status === 401 || res.status === 403) {
+              } else if (res.status === 400 || res.status === 401 || res.status === 403 || res.status === 404) {
                 baseResult.status = 'invalid';
                 baseResult.balance = 0;
                 baseResult.balanceFormatted = 'Invalid API Key';
@@ -11504,6 +11533,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
             keys: {
               json2video: {
                 total: rawJ2vPool.length,
+                totalSeconds: rawJ2vPool.reduce((sum, k) => sum + Math.max(0, Number(j2vMetaMap.get(k)?.seconds || 0)), 0),
                 hasPaidKey: Boolean(j2vDoc?.hasPaidKey),
                 lastCleanedAt: j2vDoc?.lastCleanedAt || null,
                 purgedCount: (j2vDoc?.purgedLog || []).length,
@@ -11515,6 +11545,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
                     key: k,
                     seconds: meta.seconds ?? null,
                     planId: meta.planId ?? 0,
+                    paid: Boolean(meta.paid || Number(meta.planId || 0) > 0),
                     planName: meta.planName || 'Free',
                     status: meta.seconds === 0 ? 'exhausted' : (meta.seconds != null && meta.seconds < 5 ? 'low' : 'active')
                   };
@@ -11634,24 +11665,30 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
                   headers: { 'x-api-key': k },
                   signal: AbortSignal.timeout(7500)
                 });
-                if (r.status === 401 || r.status === 403) {
+                if (!r.ok) {
                   deadJ.push({ key: k, seconds: 0, reason: `HTTP_${r.status}` });
                   return;
                 }
                 const d = await r.json().catch(() => ({}));
-                const sec = Number(d?.remaining_quota?.time ?? 0);
-                const planId = Number(d?.plan_id || 0);
-                if (planId > 0) hasPaidKey = true;
-                const entry = { key: k, seconds: sec, planId, planName: d?.plan_name || (planId > 0 ? 'Paid' : 'Free') };
+                const { seconds: sec, planId, paid, planName } = parseJson2VideoAccountInfo(d);
+                if (paid && sec >= 5) hasPaidKey = true;
+                const entry = { key: k, seconds: sec, planId, paid, planName };
                 if (sec <= 0) deadJ.push(entry);
                 else if (sec < 5) lowJ.push(entry);
                 else healthyJ.push(entry);
               } catch (e) {
-                lowJ.push({ key: k, seconds: 5, planId: 0, planName: 'Timeout' });
+                const prev = (jDoc?.keyMeta || []).find(m => m.key === k);
+                lowJ.push({
+                  key: k,
+                  seconds: prev?.seconds != null ? Number(prev.seconds) : 15,
+                  planId: prev?.planId || 0,
+                  paid: Boolean(prev?.paid),
+                  planName: prev?.planName || 'Timeout'
+                });
               }
             }));
           }
-          healthyJ.sort((a, b) => (b.planId - a.planId) || (b.seconds - a.seconds));
+          healthyJ.sort((a, b) => (Number(b.paid) - Number(a.paid)) || (b.planId - a.planId) || (b.seconds - a.seconds));
           lowJ.sort((a, b) => b.seconds - a.seconds);
           const finalList = purgeDead ? [...healthyJ, ...lowJ] : [...healthyJ, ...lowJ, ...deadJ];
           const finalPool = finalList.map(x => x.key);

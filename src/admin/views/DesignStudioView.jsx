@@ -490,10 +490,14 @@ export default function DesignStudioView() {
   const j2vEntries = adminData?.keys?.json2video?.entries || [];
   const zvidEntries = adminData?.keys?.zvid?.entries || [];
   const totalZvidCredits = zvidEntries.reduce((acc, k) => acc + (Number(k.balance) || 0), 0);
+  const totalJ2vSeconds = Number(
+    adminData?.keys?.json2video?.totalSeconds ??
+    j2vEntries.reduce((acc, k) => acc + Math.max(0, Number(k.seconds) || 0), 0)
+  );
   const j2vStats = useMemo(() => {
     let active = 0, low = 0, exhausted = 0, paid = 0;
     for (const k of j2vEntries) {
-      if (k.planId > 0) paid++;
+      if (k.paid || k.planId > 0) paid++;
       if (k.status === 'active') active++;
       else if (k.status === 'low') low++;
       else exhausted++;
@@ -504,7 +508,7 @@ export default function DesignStudioView() {
   const filteredJ2vEntries = useMemo(() => {
     const q = keySearch.trim().toLowerCase();
     return j2vEntries.filter(entry => {
-      if (keyFilter === 'paid' && !(entry.planId > 0)) return false;
+      if (keyFilter === 'paid' && !(entry.paid || entry.planId > 0)) return false;
       if (['active', 'low', 'exhausted'].includes(keyFilter) && entry.status !== keyFilter) return false;
       if (q && !`${entry.masked} ${entry.key} ${entry.planName}`.toLowerCase().includes(q)) return false;
       return true;
@@ -612,6 +616,7 @@ export default function DesignStudioView() {
             {j2vStats.active} <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--admin-text-sub)' }}>/ {j2vStats.total} active</span>
           </div>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <span className="admin-badge admin-badge-cyan">{totalJ2vSeconds.toLocaleString()}s (~{Math.round(totalJ2vSeconds / 60)}m)</span>
             <span className="admin-badge admin-badge-amber">Low: {j2vStats.low}</span>
             <span className="admin-badge admin-badge-red">0s: {j2vStats.exhausted}</span>
             <span className="admin-badge admin-badge-purple">{adminData?.keys?.json2video?.hasPaidKey ? `Paid (${j2vStats.paid})` : 'Free Mode'}</span>

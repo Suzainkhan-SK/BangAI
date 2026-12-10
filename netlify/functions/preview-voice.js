@@ -7,7 +7,13 @@
 import crypto from 'crypto';
 import { getDb } from './db.js';
 import { extractUserFromAuthHeader } from './lib/auth.js';
-import { withJson2VideoRetry, getJson2VideoPool, JSON2VIDEO_KEYS } from './api-keys.js';
+import {
+  withJson2VideoRetry,
+  getJson2VideoPool,
+  JSON2VIDEO_KEYS,
+  markJson2VideoKeyDepleted,
+  isKeyExhaustedOrBlocked
+} from './api-keys.js';
 import { authorizeDesignPreview, findUserByIdentity, assertUserActive } from './lib/billing-engine.js';
 import { resolveVoiceSpecAsync } from './lib/voice-tiers.js';
 
@@ -318,13 +324,96 @@ export const handler = async (event) => {
       }
 
       if (movie.status === 'error') {
+        const providerErrMsg = movie.message || 'Voice preview rendering failed on provider.';
+        if (isKeyExhaustedOrBlocked({ message: providerErrMsg })) {
+          await markJson2VideoKeyDepleted(matchedKey || storedKey, providerErrMsg, { persist: true }).catch(() => {});
+
+          if (previewDoc?.text && previewDoc?.voiceId && Number(previewDoc?.retryDepth || 0) < 3) {
+            try {
+              const estMinSec = Math.max(
+                4,
+                Math.ceil((String(previewDoc.text).length || 30) / (11 * Math.max(0.75, Math.min(2.5, Number(previewDoc.speed) || 1))))
+              );
+              const requeued = await withJson2VideoRetry(async (retryKey) => {
+                const retryRes = await fetch('https://api.json2video.com/v2/movies', {
+                  method: 'POST',
+                  headers: { 'x-api-key': retryKey, 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    resolution: 'preview',
+                    quality: 'low',
+                    scenes: [
+                      {
+                        elements: [
+                          {
+                            type: 'voice',
+                            voice: previewDoc.voiceId,
+                            model: previewDoc.model || 'elevenlabs',
+                            text: previewDoc.text,
+                            speed: Number(previewDoc.speed) || 1.1
+                          }
+                        ]
+                      }
+                    ]
+                  }),
+                  signal: AbortSignal.timeout(10000)
+                });
+                const retryData = await retryRes.json().catch(() => ({}));
+                if (!retryRes.ok || !retryData.success || !retryData.project) {
+                  const rErr = new Error(retryData.message || retryData.error || `JSON2Video HTTP ${retryRes.status}`);
+                  rErr.status = retryRes.status;
+                  throw rErr;
+                }
+                return { project: retryData.project, apiKey: retryKey };
+              }, 15, { minRequiredSec: estMinSec });
+
+              if (requeued?.project) {
+                if (db) {
+                  await db.collection('previews').updateOne(
+                    { project: requeued.project },
+                    {
+                      $set: {
+                        project: requeued.project,
+                        apiKey: requeued.apiKey,
+                        cacheKey: previewDoc.cacheKey,
+                        voiceId: previewDoc.voiceId,
+                        model: previewDoc.model,
+                        text: previewDoc.text,
+                        speed: previewDoc.speed,
+                        userId: previewDoc.userId,
+                        email: previewDoc.email,
+                        billingCommitted: false,
+                        retryDepth: Number(previewDoc.retryDepth || 0) + 1,
+                        retriedFrom: projectId,
+                        createdAt: new Date()
+                      }
+                    },
+                    { upsert: true }
+                  ).catch(() => {});
+                }
+                return {
+                  statusCode: 200,
+                  headers: HEADERS,
+                  body: JSON.stringify({
+                    success: true,
+                    status: 'running',
+                    project: requeued.project,
+                    replaceProject: requeued.project,
+                    retriedFrom: projectId
+                  })
+                };
+              }
+            } catch (requeueErr) {
+              console.warn('[preview-voice GET] Fallback requeue failed:', requeueErr.message);
+            }
+          }
+        }
         return {
           statusCode: 200,
           headers: HEADERS,
           body: JSON.stringify({
             success: false,
             status: 'error',
-            error: movie.message || 'Voice preview rendering failed on provider.',
+            error: providerErrMsg,
             project: projectId
           })
         };
@@ -435,7 +524,11 @@ export const handler = async (event) => {
       }
     }
 
-    // Step 2c: Dispatch TTS render cleanly via smart JSON2Video key rotation (up to 10 healthy keys)
+    // Step 2c: Dispatch TTS render cleanly via smart JSON2Video key rotation (skipping depleted/short-quota keys)
+    const estimatedVoiceSec = Math.max(
+      4,
+      Math.ceil((j2vText.length || 30) / (11 * Math.max(0.75, Math.min(2.5, voiceSpeed || 1))))
+    );
     const json2VideoResult = await withJson2VideoRetry(async (apiKey) => {
       const createRes = await fetch('https://api.json2video.com/v2/movies', {
         method: 'POST',
@@ -472,28 +565,8 @@ export const handler = async (event) => {
       }
 
       const projectId = createData.project;
-      if (db) {
-        await db.collection('previews').updateOne(
-          { project: projectId },
-          {
-            $set: {
-              project: projectId,
-              apiKey,
-              cacheKey,
-              voiceId: voiceSpec.resolvedId,
-              model: voiceSpec.model,
-              speed: voiceSpeed,
-              userId: authPayload.userId,
-              email: authPayload.email,
-              billingCommitted: false,
-              createdAt: new Date()
-            }
-          },
-          { upsert: true }
-        ).catch(() => {});
-      }
 
-      // Fast server-side poll up to 7.5s so short samples resolve in a single HTTP request!
+      // Fast server-side poll up to 7.5s so short samples AND async insufficient-credit rejections resolve in one request!
       const start = Date.now();
       let movieUrl = null;
       while (Date.now() - start < 7500) {
@@ -509,11 +582,37 @@ export const handler = async (event) => {
             break;
           }
           if (statusData?.movie?.status === 'error') {
-            throw new Error(statusData.movie.message || 'Voice synthesis failed during render');
+            const renderErr = new Error(statusData.movie.message || 'Voice synthesis failed during render');
+            renderErr.fatalRender = true;
+            throw renderErr;
           }
         } catch (pollErr) {
-          if (String(pollErr.message || '').includes('Voice synthesis failed')) throw pollErr;
+          if (pollErr?.fatalRender) throw pollErr;
         }
+      }
+
+      if (db) {
+        await db.collection('previews').updateOne(
+          { project: projectId },
+          {
+            $set: {
+              project: projectId,
+              apiKey,
+              cacheKey,
+              voiceId: voiceSpec.resolvedId,
+              model: voiceSpec.model,
+              text: j2vText,
+              speed: voiceSpeed,
+              userId: authPayload.userId,
+              email: authPayload.email,
+              billingCommitted: false,
+              retryDepth: 0,
+              createdAt: new Date(),
+              ...(movieUrl ? { audioUrl: movieUrl, updatedAt: new Date() } : {})
+            }
+          },
+          { upsert: true }
+        ).catch(() => {});
       }
 
       if (!movieUrl) {
@@ -526,10 +625,6 @@ export const handler = async (event) => {
       const base64Audio = await fetchMediaAsBase64(movieUrl);
       if (db) {
         await savePreviewCache(db, { cacheKey, voiceId: voiceSpec.resolvedId, model: voiceSpec.model, speed: voiceSpeed }, movieUrl, base64Audio);
-        await db.collection('previews').updateOne(
-          { project: projectId },
-          { $set: { audioUrl: movieUrl, updatedAt: new Date() } }
-        ).catch(() => {});
       }
       return {
         status: 'done',
@@ -539,7 +634,7 @@ export const handler = async (event) => {
         streamUrl: `/.netlify/functions/preview-voice?stream=${encodeURIComponent(projectId)}`,
         mimeType: 'audio/mp4'
       };
-    }, 10);
+    }, 25, { minRequiredSec: estimatedVoiceSec });
 
     let finalBilling = preAuth.billing || null;
     if (json2VideoResult.status === 'done') {

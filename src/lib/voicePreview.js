@@ -234,7 +234,7 @@ export async function synthesizeVoicePreview({
   }
 
   if (data.project) {
-    const projectId = data.project;
+    let projectId = data.project;
     const startTime = Date.now();
 
     while (Date.now() - startTime < maxPollMs) {
@@ -256,6 +256,11 @@ export async function synthesizeVoicePreview({
             updateStoredUserBilling(pollData.billing);
           }
 
+          if (pollData.replaceProject && pollData.replaceProject !== projectId) {
+            projectId = pollData.replaceProject;
+            continue;
+          }
+
           if (pollData.success && (pollData.audio || pollData.audioUrl || pollData.streamUrl) && pollData.status !== 'running' && pollData.status !== 'rendering') {
             const src = await resolveItemPlayableUrl(pollData, authToken);
             if (src) {
@@ -265,11 +270,13 @@ export async function synthesizeVoicePreview({
           }
 
           if (pollData.status === 'error') {
-            throw new Error(pollData.error || 'Voice rendering failed on server');
+            const termErr = new Error(pollData.error || 'Voice rendering failed on server');
+            termErr.terminal = true;
+            throw termErr;
           }
         }
       } catch (err) {
-        if (signal?.aborted || err.name === 'AbortError') {
+        if (signal?.aborted || err.name === 'AbortError' || err.terminal) {
           throw err;
         }
         console.warn('[VoicePreview] Poll ping hiccup, retrying...', err.message);

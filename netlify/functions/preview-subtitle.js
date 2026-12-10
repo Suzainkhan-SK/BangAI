@@ -38,6 +38,7 @@ async function resolveNarrationAudioUrl({ db, voiceId, elevenLabsVoiceId, text, 
     }
   }
 
+  const estimatedSec = Math.max(4, Math.ceil((String(text || '').length || 30) / (11 * Math.max(0.75, Math.min(2.5, speed || 1)))));
   try {
     const ttsRes = await withJson2VideoRetry(async (apiKey) => {
       const createRes = await fetch('https://api.json2video.com/v2/movies', {
@@ -85,11 +86,13 @@ async function resolveNarrationAudioUrl({ db, voiceId, elevenLabsVoiceId, text, 
           };
         }
         if (stJson?.movie?.status === 'error') {
-          throw new Error(stJson.movie.message || 'TTS render failed');
+          const rErr = new Error(stJson.movie.message || 'TTS render failed');
+          rErr.fatalRender = true;
+          throw rErr;
         }
       }
       throw new Error('TTS fast window elapsed');
-    }, 5);
+    }, 15, { minRequiredSec: estimatedSec });
 
     if (db && ttsRes?.url) {
       await db.collection('voice_preview_cache').updateOne(

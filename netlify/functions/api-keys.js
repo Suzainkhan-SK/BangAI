@@ -1,33 +1,24 @@
 import { getDb } from './db.js';
 
-const JSON2VIDEO_KEYS = [
-  '5RBJDXZfAjfT1CSJ6F18DlZ7hvACfw7hfCtEdC1p',
-  'tA9Kml9h7e08F425E2l0d5N6n2d9k5n1s1v2M4a2',
-  'i8s6k2N0b8f0Q5P2O4A4a9O5s9F8v8b2r7n2L9Q5',
-  'k4f2J2y1m7b8V6M2G7A7P7j2Z2t6J5e4C3Q7I8M2',
-  'M8x1o0S8Q9j3M3T4X9t1d3F0x1W5G3z1U0p0d8Z7',
-  'x2e4z3A3F5H2R3P7A2y0U4T7P7O4R4U6v3d9y3O1',
-  'u3f0b6K3D4E9c2x3T5V0N3T7a2e2U3G3X8Z5T6B9',
-  'Z7f1x5z2O6c7R7R0Y8B5m2w3J3R4C4e4J3o0a6D9',
-  'z1Z9t5W3K8c7T9X4O5Z1O7d8z7W5N9R2w4v7T6H4',
-  'U6c8O8e7L6V8W4Y4H9C5w0L1y2k4V7R5Y3Q9D6J9',
-  'X0v4d8C2X4X9d5H1T1W7D6E1C7G4W8v0c7Y4C4Z8',
-  'f8Z1p4R4N9Z2b3X7K6E0V0H4b3Y3H7L1I2t9D4f9'
-];
+// Direct JSON2Video keys are managed live in MongoDB (api_keys._id = "json2video_keys") via Admin Vault.
+// Kept empty intentionally so expired legacy keys never poison key rotation when DB pool refreshes.
+const JSON2VIDEO_KEYS = [];
 
 // Direct ElevenLabs API keys have been retired in favor of JSON2Video unified voices.
 const ELEVENLABS_KEYS = [];
 
 // Live pools synced with MongoDB api_keys collection (populated cleanly by refreshKeyPools)
-let activeJson2VideoPool = [...JSON2VIDEO_KEYS];
+let activeJson2VideoPool = [];
 let activeZvidPool = [];
 let hasPaidJ2VKeyFlag = false;
 let lastPoolFetchTime = 0;
 const POOL_TTL_MS = 60 * 1000;
 
-// Per-container health quarantine so exhausted / 0s / suspended keys are skipped automatically
+// Per-container health quarantine & balance cache so exhausted / 0s / suspended / low-credit keys are skipped cleanly
 const quarantinedKeys = new Map(); // key -> { until: number, reason: string }
+const j2vMetaMap = new Map(); // key -> { seconds, planId, planName, paid }
 const QUARANTINE_MS = 10 * 60 * 1000;
+const DEPLETED_QUARANTINE_MS = 30 * 60 * 1000;
 
 let j2vCursor = 0;
 let zvidCursor = 0;
@@ -69,9 +60,118 @@ function filterHealthyKeys(pool) {
   return healthy.length > 0 ? healthy : [...pool];
 }
 
+function parseRemainingCreditsFromError(err) {
+  const status = err?.status || err?.statusCode || 0;
+  const msg = String(err?.message || '');
+  const m = msg.match(/needs?\s+\d+\s+credits?\s+and\s+has\s+(\d+)/i);
+  if (m) return Math.max(0, Number(m[1]));
+  if (
+    [401, 402, 403].includes(status) ||
+    /out of credits|account_suspended|no time left|expired|api key.*not associated|invalid api key|0 credits/i.test(msg)
+  ) {
+    return 0;
+  }
+  return null;
+}
+
+function getKeyTierScore(meta) {
+  const sec = meta?.seconds;
+  if (sec != null && Number(sec) <= 0) return -1;
+  const isPaid = Boolean(meta?.paid || Number(meta?.planId || 0) > 0);
+  if (isPaid && (sec == null || Number(sec) >= 5)) return 3;
+  if (sec != null && Number(sec) >= 20) return 2;
+  if (sec == null || Number(sec) >= 5) return 1;
+  return 0; // 1s–4s keys: last resort before 0s
+}
+
+function sortJson2VideoPool(keys) {
+  return [...keys].sort((a, b) => {
+    const ma = j2vMetaMap.get(a);
+    const mb = j2vMetaMap.get(b);
+    const ta = getKeyTierScore(ma);
+    const tb = getKeyTierScore(mb);
+    if (tb !== ta) return tb - ta;
+    const sa = ma?.seconds != null ? Number(ma.seconds) : 15;
+    const sb = mb?.seconds != null ? Number(mb.seconds) : 15;
+    return sb - sa;
+  });
+}
+
+function getCandidateSeconds(key) {
+  const m = j2vMetaMap.get(key);
+  return m?.seconds != null ? Number(m.seconds) : null;
+}
+
+function filterHealthyJson2VideoKeys(pool, minRequiredSec = 0) {
+  const now = Date.now();
+  const nonQuarantined = [];
+  for (const k of pool) {
+    const q = quarantinedKeys.get(k);
+    if (q && q.until > now) continue;
+    if (q) quarantinedKeys.delete(k);
+    const sec = getCandidateSeconds(k);
+    if (sec !== null && sec <= 0) continue; // skip known 0s keys
+    nonQuarantined.push(k);
+  }
+  const base = nonQuarantined.length > 0 ? nonQuarantined : filterHealthyKeys(pool);
+  if (minRequiredSec > 0) {
+    const sufficient = base.filter(k => {
+      const sec = getCandidateSeconds(k);
+      return sec === null || sec >= minRequiredSec;
+    });
+    const shortKnown = base.filter(k => {
+      const sec = getCandidateSeconds(k);
+      return sec !== null && sec > 0 && sec < minRequiredSec;
+    });
+    if (sufficient.length > 0) return [...sufficient, ...shortKnown];
+  }
+  return base;
+}
+
+export async function markJson2VideoKeyDepleted(apiKey, errOrMessage = '', { persist = true } = {}) {
+  if (!apiKey) return;
+  const errObj = typeof errOrMessage === 'string' ? { message: errOrMessage } : (errOrMessage || {});
+  const parsedRemaining = parseRemainingCreditsFromError(errObj);
+  const prevMeta = j2vMetaMap.get(apiKey) || { key: apiKey, planId: 0, planName: 'Free' };
+  const nextSeconds = parsedRemaining !== null ? parsedRemaining : 0;
+
+  j2vMetaMap.set(apiKey, { ...prevMeta, key: apiKey, seconds: nextSeconds });
+  activeJson2VideoPool = sortJson2VideoPool(activeJson2VideoPool);
+
+  const ttlMs = nextSeconds <= 4 ? DEPLETED_QUARANTINE_MS : 3 * 60 * 1000;
+  quarantineKey(apiKey, String(errObj.message || `quota_${nextSeconds}s`).slice(0, 80), ttlMs);
+
+  if (!persist) return;
+  try {
+    const db = await getDb();
+    if (!db) return;
+    const upd = await db.collection('api_keys').updateOne(
+      { _id: 'json2video_keys', 'keyMeta.key': apiKey },
+      {
+        $set: {
+          'keyMeta.$.seconds': nextSeconds,
+          'keyMeta.$.lastRuntimeCheck': new Date(),
+          updatedAt: new Date()
+        }
+      }
+    );
+    if (!upd?.matchedCount) {
+      await db.collection('api_keys').updateOne(
+        { _id: 'json2video_keys' },
+        {
+          $push: { keyMeta: { key: apiKey, seconds: nextSeconds, planId: prevMeta.planId || 0, planName: prevMeta.planName || 'Free', lastRuntimeCheck: new Date() } },
+          $set: { updatedAt: new Date() }
+        }
+      );
+    }
+  } catch (dbErr) {
+    console.warn('[api-keys.js] Failed persisting key quota demotion:', dbErr.message);
+  }
+}
+
 export async function refreshKeyPools(force = false) {
   const now = Date.now();
-  if (!force && now - lastPoolFetchTime < POOL_TTL_MS && activeZvidPool.length > 0) return;
+  if (!force && now - lastPoolFetchTime < POOL_TTL_MS && activeJson2VideoPool.length > 0 && activeZvidPool.length > 0) return;
 
   try {
     const db = await getDb();
@@ -84,19 +184,20 @@ export async function refreshKeyPools(force = false) {
 
     const j2vKeys = extractKeyStrings(j2vDoc);
     if (j2vKeys.length > 0) {
-      // Order keys so high-balance/healthy keyMeta keys appear first, skipping <5s keys when metadata exists
-      const metaMap = new Map((j2vDoc?.keyMeta || []).map(m => [m.key, m]));
-      const ordered = [...j2vKeys].sort((a, b) => {
-        const ma = metaMap.get(a);
-        const mb = metaMap.get(b);
-        const sa = ma?.seconds ?? 100;
-        const sb = mb?.seconds ?? 100;
-        return (Number(mb?.planId || 0) - Number(ma?.planId || 0)) || (sb - sa);
-      });
-      activeJson2VideoPool = ordered;
+      for (const m of (j2vDoc?.keyMeta || [])) {
+        if (!m?.key) continue;
+        const existing = j2vMetaMap.get(m.key);
+        const dbSec = m?.seconds != null ? Number(m.seconds) : null;
+        // Keep freshest lower in-memory quota if it was just demoted in this container within TTL
+        const finalSec = (existing?.seconds != null && dbSec != null && existing.seconds < dbSec && quarantinedKeys.has(m.key))
+          ? existing.seconds
+          : dbSec;
+        j2vMetaMap.set(m.key, { ...m, seconds: finalSec });
+      }
+      activeJson2VideoPool = sortJson2VideoPool(j2vKeys);
       hasPaidJ2VKeyFlag = Boolean(
         j2vDoc?.hasPaidKey ||
-        (j2vDoc?.keyMeta || []).some(m => Number(m?.planId || 0) > 0)
+        [...j2vMetaMap.values()].some(m => (Boolean(m?.paid) || Number(m?.planId || 0) > 0) && (m?.seconds == null || Number(m.seconds) >= 5))
       );
     }
 
@@ -145,16 +246,26 @@ function isKeyExhaustedOrBlocked(err) {
   const status = err?.status || err?.statusCode || 0;
   const msg = String(err?.message || '').toLowerCase();
   if ([401, 402, 403, 429].includes(status)) return true;
-  return /quota|credit|exhaust|limit|insufficient|suspended|unauthorized|forbidden|credit_wall|no time left|expired/.test(msg);
+  return /quota|credit|exhaust|limit|insufficient|doesn['’]t have enough|not enough|suspended|unauthorized|forbidden|credit_wall|no time left|expired|not associated with any account|invalid api key/.test(msg);
 }
 
 /**
- * Execute an async JSON2Video call with automatic key rotation & quarantine across the live MongoDB pool.
+ * Execute an async JSON2Video call with automatic key rotation, quota demotion & quarantine across the live MongoDB pool.
  */
-export async function withJson2VideoRetry(apiCallFn, maxRetries = 8) {
-  await refreshKeyPools();
-  const candidates = filterHealthyKeys(activeJson2VideoPool);
-  const startOffset = candidates.length > 1 ? (j2vCursor++ % Math.min(candidates.length, 5)) : 0;
+export async function withJson2VideoRetry(apiCallFn, maxRetries = 20, options = {}) {
+  const minRequiredSec = Number(options?.minRequiredSec || 0);
+  await refreshKeyPools(activeJson2VideoPool.length === 0);
+  const candidates = filterHealthyJson2VideoKeys(activeJson2VideoPool, minRequiredSec);
+  if (candidates.length === 0) {
+    throw new Error('No healthy JSON2Video API keys available in pool (json2video_keys).');
+  }
+  // Spread concurrent load only across the top healthy keys so we never intentionally pick a low-balance key first
+  const highPoolCount = candidates.filter(k => {
+    const sec = getCandidateSeconds(k);
+    return sec === null ? false : sec >= Math.max(minRequiredSec, 30);
+  }).length;
+  const rotateWindow = highPoolCount > 1 ? Math.min(highPoolCount, 6) : Math.min(candidates.length, 2);
+  const startOffset = candidates.length > 1 ? (j2vCursor++ % rotateWindow) : 0;
   const rotated = [...candidates.slice(startOffset), ...candidates.slice(0, startOffset)];
   const attempts = Math.min(Math.max(maxRetries, 1), rotated.length);
 
@@ -168,15 +279,16 @@ export async function withJson2VideoRetry(apiCallFn, maxRetries = 8) {
       lastError = err;
       const msg = String(err?.message || '');
       const status = err?.status || err?.statusCode || 0;
-      const shouldRotate = isKeyExhaustedOrBlocked(err) || status >= 500 || /timeout|aborted|fetch failed/i.test(msg);
+      const quotaBlocked = isKeyExhaustedOrBlocked(err);
+      const shouldRotate = quotaBlocked || Boolean(err?.fatalRender) || status >= 500 || /timeout|aborted|fetch failed/i.test(msg);
 
-      if (isKeyExhaustedOrBlocked(err)) {
-        quarantineKey(apiKey, msg.slice(0, 80));
+      if (quotaBlocked) {
+        await markJson2VideoKeyDepleted(apiKey, err, { persist: true }).catch(() => {});
       }
       if (!shouldRotate) {
         throw err;
       }
-      console.warn(`[JSON2Video] Key attempt ${i + 1}/${attempts} failed (${msg.slice(0, 100)}), rotating...`);
+      console.warn(`[JSON2Video] Key attempt ${i + 1}/${attempts} failed (${msg.slice(0, 120)}), rotating...`);
     }
   }
   throw lastError || new Error('All JSON2Video API keys exhausted or busy.');
@@ -277,4 +389,4 @@ export async function json2videoPollUntilDone(projectId, apiKey, pollIntervalMs 
   return { status: 'processing', projectId };
 }
 
-export { JSON2VIDEO_KEYS, ELEVENLABS_KEYS };
+export { JSON2VIDEO_KEYS, ELEVENLABS_KEYS, isKeyExhaustedOrBlocked };
