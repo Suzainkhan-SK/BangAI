@@ -2706,9 +2706,18 @@ export default function TemplatesPage({
                 )}
               </div>
             ) : (
-              /* ── Desktop Toolbar Layout: Spacious Single Row ── */
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px', marginBottom: '10px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              /* ── Desktop Toolbar Layout: Clean Single-Row Alignment ── */
+              <div style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '12px',
+                flexWrap: 'wrap',
+                marginBottom: '16px',
+                paddingBottom: '12px',
+                borderBottom: '1px solid var(--border-subtle)'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                   <span style={{
                     display: 'inline-flex', alignItems: 'center', gap: '5px',
                     padding: '4px 10px', borderRadius: '99px',
@@ -2716,33 +2725,39 @@ export default function TemplatesPage({
                     fontSize: '11px', fontWeight: 700, color: 'var(--text-secondary)'
                   }}>
                     <Sparkles size={11} color="var(--accent-primary, #ff4f00)" />
-                    Autonomous Video Workflows (75s+)
+                    Autonomous Workflows
                   </span>
-                  <span style={{ fontSize: '11px', fontWeight: 600, color: '#10b981', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                  <span style={{
+                    fontSize: '11px', fontWeight: 600, color: '#10b981',
+                    display: 'inline-flex', alignItems: 'center', gap: '5px',
+                    padding: '4px 10px', borderRadius: '99px',
+                    background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.22)'
+                  }}>
                     <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#10b981' }} />
-                    Autonomous Engine Connected
+                    Engine Online
                   </span>
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginLeft: 'auto' }}>
                   {/* YouTube connection indicator in header */}
                   {user && (
                     <div style={{
-                      display: 'inline-flex', alignItems: 'center', gap: '8px',
+                      display: 'inline-flex', alignItems: 'center', gap: '7px',
                       padding: '5px 12px', borderRadius: '99px',
                       background: 'var(--bg-card)', border: '1px solid var(--border-subtle)',
+                      boxShadow: '0 1px 2px rgba(0, 0, 0, 0.04)',
                       fontSize: '12px', color: 'var(--text-secondary)'
                     }}>
                       <YouTubeIcon size={15} />
                       {loadingChannels ? (
                         <span style={{ color: 'var(--text-muted)' }}>Loading YouTube...</span>
                       ) : channels.length > 0 ? (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
                           {channels.length > 1 ? (
                             <select
                               value={selectedChannel?.channelId || ''}
                               onChange={(e) => setSelectedChannelId(e.target.value)}
-                              title="Active YouTube Upload Channel"
+                              title="Default Global YouTube Upload Channel"
                               style={{
                                 background: 'transparent',
                                 border: 'none',
@@ -2751,7 +2766,7 @@ export default function TemplatesPage({
                                 fontWeight: 700,
                                 outline: 'none',
                                 cursor: 'pointer',
-                                maxWidth: '190px'
+                                maxWidth: '235px'
                               }}
                             >
                               {channels.map((c) => (
@@ -2761,7 +2776,7 @@ export default function TemplatesPage({
                               ))}
                             </select>
                           ) : (
-                            <span style={{ fontWeight: 600, color: 'var(--text-primary)', maxWidth: '160px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            <span style={{ fontWeight: 600, color: 'var(--text-primary)', maxWidth: '215px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                               {selectedChannel?.channelTitle || selectedChannel?.title || 'YouTube Connected'}
                             </span>
                           )}
@@ -2777,7 +2792,16 @@ export default function TemplatesPage({
                               Reconnect
                             </button>
                           ) : (
-                            <span style={{ fontSize: '10.5px', color: '#10b981', fontWeight: 600 }}>✓ Auto-Upload Active</span>
+                            <span
+                              title="Auto-Upload Active"
+                              style={{
+                                display: 'inline-flex', alignItems: 'center', gap: '4px',
+                                fontSize: '10.5px', color: '#10b981', fontWeight: 700,
+                                padding: '1px 6px', borderRadius: '99px', background: 'rgba(16, 185, 129, 0.1)'
+                              }}
+                            >
+                              ✓ Active
+                            </span>
                           )}
                         </div>
                       ) : (
@@ -2839,7 +2863,7 @@ export default function TemplatesPage({
                       ) : (
                         <>
                           <Zap size={13} fill="#10b981" />
-                          <span>Daily Quota: {quotaStatus.remaining}/{quotaStatus.dailyLimit} Video{quotaStatus.dailyLimit > 1 ? 's' : ''} Left</span>
+                          <span>Quota: {quotaStatus.remaining}/{quotaStatus.dailyLimit} Left</span>
                         </>
                       )}
                     </button>
@@ -2862,7 +2886,7 @@ export default function TemplatesPage({
                           borderRadius: '99px',
                           background: hasActiveAuto
                             ? 'linear-gradient(135deg, rgba(16, 185, 129, 0.18), rgba(6, 182, 212, 0.15))'
-                            : 'linear-gradient(135deg, rgba(255, 79, 0, 0.15), rgba(139, 92, 246, 0.12))',
+                            : 'linear-gradient(135deg, rgba(255, 79, 0, 0.14), rgba(139, 92, 246, 0.12))',
                           border: hasActiveAuto
                             ? '1px solid rgba(16, 185, 129, 0.5)'
                             : '1px solid rgba(255, 79, 0, 0.4)',
@@ -2870,7 +2894,7 @@ export default function TemplatesPage({
                           fontSize: '12px',
                           fontWeight: 700,
                           cursor: 'pointer',
-                          boxShadow: hasActiveAuto ? '0 0 16px rgba(16, 185, 129, 0.2)' : 'none',
+                          boxShadow: hasActiveAuto ? '0 0 14px rgba(16, 185, 129, 0.2)' : '0 1px 3px rgba(255, 79, 0, 0.1)',
                           transition: 'all 0.2s ease'
                         }}
                       >
@@ -2884,10 +2908,10 @@ export default function TemplatesPage({
                         <span>⚡ Automate</span>
                         <span style={{
                           padding: '1px 7px',
-                          borderRadius: '6px',
+                          borderRadius: '99px',
                           fontSize: '10px',
                           fontWeight: 800,
-                          background: hasActiveAuto ? 'rgba(16,185,129,0.2)' : 'rgba(255,79,0,0.15)',
+                          background: hasActiveAuto ? 'rgba(16,185,129,0.2)' : 'rgba(255,79,0,0.16)',
                           color: hasActiveAuto ? '#10b981' : '#ff4f00'
                         }}>
                           {hasActiveAuto
@@ -2901,33 +2925,46 @@ export default function TemplatesPage({
               </div>
             )}
 
-            <h1 className="font-display" style={{
-              fontSize: isMobile ? '22px' : 'clamp(26px, 3.5vw, 34px)',
-              fontWeight: 800,
-              color: 'var(--text-primary)',
-              letterSpacing: '-0.025em',
-              margin: '0 0 6px 0',
-              lineHeight: 1.25
-            }}>
-              Autonomous AI Templates
-            </h1>
-            <p style={{
-              fontSize: isMobile ? '12.5px' : '14px',
-              color: 'var(--text-secondary)',
-              margin: 0,
-              lineHeight: isMobile ? 1.5 : 1.55,
-              maxWidth: '680px'
-            }}>
-              Instant 1-click video creation. Researches compelling unrepeated stories, crafts high-retention 5-act screenplays, renders 1080p AI video scenes, and publishes directly to YouTube Shorts.
-            </p>
-            <div style={{
-              display: 'flex', alignItems: 'flex-start', gap: '8px',
-              marginTop: '10px', padding: isMobile ? '7px 10px' : '4px 10px', borderRadius: '8px',
-              background: 'rgba(245, 158, 11, 0.08)', border: '1px solid rgba(245, 158, 11, 0.25)',
-              color: '#f59e0b', fontSize: isMobile ? '11px' : '11.5px', fontWeight: 600, lineHeight: 1.4
-            }}>
-              <span style={{ flexShrink: 0 }}>🇮🇳</span>
-              <span>Note: These autonomous templates only produce Hindi language videos (Hindi narration & subtitles).</span>
+            <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' }}>
+              <div>
+                <h1 className="font-display" style={{
+                  fontSize: isMobile ? '22px' : 'clamp(25px, 3vw, 32px)',
+                  fontWeight: 800,
+                  color: 'var(--text-primary)',
+                  letterSpacing: '-0.025em',
+                  margin: '0 0 6px 0',
+                  lineHeight: 1.2
+                }}>
+                  Autonomous AI Templates
+                </h1>
+                <p style={{
+                  fontSize: isMobile ? '12.5px' : '13.5px',
+                  color: 'var(--text-secondary)',
+                  margin: 0,
+                  lineHeight: 1.55,
+                  maxWidth: '680px'
+                }}>
+                  Instant 1-click video creation. Researches unrepeated stories, crafts high-retention screenplays, renders 1080p AI scenes, and publishes directly to YouTube Shorts.
+                </p>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                <span style={{
+                  display: 'inline-flex', alignItems: 'center', gap: '5px',
+                  padding: '4px 10px', borderRadius: '99px',
+                  background: 'rgba(245, 158, 11, 0.09)', border: '1px solid rgba(245, 158, 11, 0.25)',
+                  color: '#d97706', fontSize: '11px', fontWeight: 700
+                }}>
+                  🇮🇳 7 Hindi Pipelines
+                </span>
+                <span style={{
+                  display: 'inline-flex', alignItems: 'center', gap: '5px',
+                  padding: '4px 10px', borderRadius: '99px',
+                  background: 'rgba(6, 182, 212, 0.1)', border: '1px solid rgba(6, 182, 212, 0.28)',
+                  color: '#0891b2', fontSize: '11px', fontWeight: 700
+                }}>
+                  🇺🇸 English 3D Sim
+                </span>
+              </div>
             </div>
 
             {/* Maintenance Mode Banner */}
@@ -2979,9 +3016,10 @@ export default function TemplatesPage({
           {/* ── Search & Filter Controls ── */}
           <div style={{
             display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-            flexWrap: 'wrap', gap: '12px', marginBottom: isMobile ? '20px' : '28px',
-            padding: isMobile ? '10px 12px' : '12px 16px', borderRadius: '14px',
-            background: 'var(--bg-card)', border: '1px solid var(--border-subtle)'
+            flexWrap: 'wrap', gap: '10px', marginBottom: isMobile ? '14px' : '16px',
+            padding: isMobile ? '10px 12px' : '10px 14px', borderRadius: '14px',
+            background: 'var(--bg-card)', border: '1px solid var(--border-subtle)',
+            boxShadow: '0 2px 8px rgba(0, 0, 0, 0.04)'
           }}>
             {/* Category pills */}
             <div
@@ -3001,11 +3039,11 @@ export default function TemplatesPage({
                     key={cat.id}
                     onClick={() => { audioEngine.playSfx('click'); setActiveCategory(cat.id); }}
                     style={{
-                      padding: '6px 14px', borderRadius: '8px', cursor: 'pointer',
-                      border: `1px solid ${active ? 'var(--text-primary)' : 'transparent'}`,
+                      padding: '6px 13px', borderRadius: '99px', cursor: 'pointer',
+                      border: `1px solid ${active ? 'var(--text-primary)' : 'var(--border-subtle)'}`,
                       background: active ? 'var(--text-primary)' : 'var(--bg-input)',
                       color: active ? 'var(--bg-app)' : 'var(--text-secondary)',
-                      fontSize: '12px', fontWeight: active ? 700 : 500, transition: 'all 0.15s ease',
+                      fontSize: '12px', fontWeight: active ? 700 : 600, transition: 'all 0.15s ease',
                       whiteSpace: 'nowrap', flexShrink: 0
                     }}
                   >
@@ -5867,7 +5905,7 @@ export default function TemplatesPage({
                         color: isSel ? 'var(--text-primary)' : 'var(--text-secondary)',
                         fontSize: '11px', fontWeight: isSel ? 700 : 500,
                         display: 'inline-flex', alignItems: 'center', gap: '6px',
-                        maxWidth: '280px'
+                        maxWidth: '330px'
                       }}
                     >
                       <span style={{
@@ -5875,14 +5913,14 @@ export default function TemplatesPage({
                         background: isAct ? '#10b981' : 'var(--text-muted)'
                       }} />
                       <span>{tplMeta?.emoji || '⚡'}</span>
-                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '130px' }}>
                         {item.name || tplMeta?.title || 'Schedule'}
                       </span>
                       {slotChTitle && (
                         <span style={{
-                          fontSize: '9.5px', fontWeight: 600, padding: '1px 5px', borderRadius: '5px',
+                          fontSize: '9.5px', fontWeight: 600, padding: '1px 6px', borderRadius: '99px',
                           background: 'rgba(16, 185, 129, 0.12)', color: '#10b981',
-                          maxWidth: '90px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flexShrink: 0
+                          maxWidth: '115px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flexShrink: 0
                         }}>
                           📺 {slotChTitle}
                         </span>

@@ -1523,7 +1523,7 @@ export const handler = async (event) => {
         const musicId = isExplicitNone ? 'none' : (rawMusicId || 'none');
         const musicVolume = isExplicitNone ? 0 : (payload.musicVolume !== undefined ? Number(payload.musicVolume) : (autoDoc?.musicVolume ?? 0.08));
         const musicTrackUrl = isExplicitNone ? '' : (payload.musicTrackUrl ?? autoDoc?.musicTrackUrl ?? '');
-        const tplDefaultChId = userDoc?.settings?.templateOverrides?.[templateId]?.selectedChannelId || userDoc?.mcpPreferences?.templateOverrides?.[templateId]?.selectedChannelId || '';
+        const tplDefaultChId = authUserDoc?.settings?.templateOverrides?.[templateId]?.selectedChannelId || authUserDoc?.mcpPreferences?.templateOverrides?.[templateId]?.selectedChannelId || '';
         const selectedChannelId = payload.selectedChannelId !== undefined ? payload.selectedChannelId : (autoDoc?.selectedChannelId || tplDefaultChId || '');
         const autoUploadToYouTube = payload.autoUploadToYouTube !== false;
         const requestedStatus = payload.status || autoDoc?.status || 'ACTIVE';
@@ -1950,7 +1950,7 @@ export const handler = async (event) => {
             musicId: payload.musicId || 'none',
             musicTrackUrl: payload.musicTrackUrl || '',
             musicVolume: payload.musicVolume !== undefined ? Number(payload.musicVolume) : 0,
-            selectedChannelId: payload.selectedChannelId || userDoc?.settings?.templateOverrides?.[runTemplateId]?.selectedChannelId || userDoc?.mcpPreferences?.templateOverrides?.[runTemplateId]?.selectedChannelId || primaryChannel?.channelId || '',
+            selectedChannelId: payload.selectedChannelId || (userDocForInit || authUserDoc)?.settings?.templateOverrides?.[runTemplateId]?.selectedChannelId || (userDocForInit || authUserDoc)?.mcpPreferences?.templateOverrides?.[runTemplateId]?.selectedChannelId || primaryChannel?.channelId || '',
             autoUploadToYouTube: payload.autoUploadToYouTube !== false,
             topicsHistory: [],
             executionLogs: [{
