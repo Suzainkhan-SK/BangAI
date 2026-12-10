@@ -665,6 +665,28 @@ export default function TemplatesPage({
   const [channels, setChannels] = useState([]);
   const [loadingChannels, setLoadingChannels] = useState(true);
   const [selectedChannelId, setSelectedChannelId] = useState('');
+  const [showHeaderChannelMenu, setShowHeaderChannelMenu] = useState(false);
+  const headerChannelMenuRef = useRef(null);
+
+  useEffect(() => {
+    if (!showHeaderChannelMenu) return;
+    const handleOutside = (e) => {
+      if (headerChannelMenuRef.current && !headerChannelMenuRef.current.contains(e.target)) {
+        setShowHeaderChannelMenu(false);
+      }
+    };
+    const handleKey = (e) => {
+      if (e.key === 'Escape') setShowHeaderChannelMenu(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('touchstart', handleOutside);
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('touchstart', handleOutside);
+      window.removeEventListener('keydown', handleKey);
+    };
+  }, [showHeaderChannelMenu]);
 
   useEffect(() => {
     const fetchChannels = async () => {
@@ -2570,39 +2592,53 @@ export default function TemplatesPage({
                 {user && (
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
                     {/* YouTube Chip */}
-                    <div style={{
-                      display: 'flex', alignItems: 'center', gap: '6px',
-                      padding: '6px 10px', borderRadius: '10px',
-                      background: 'var(--bg-input)', border: '1px solid var(--border-subtle)',
-                      fontSize: '11px', color: 'var(--text-secondary)', minWidth: 0
-                    }}>
+                    <div
+                      ref={headerChannelMenuRef}
+                      style={{
+                        position: 'relative',
+                        display: 'flex', alignItems: 'center', gap: '6px',
+                        padding: '6px 10px', borderRadius: '10px',
+                        background: 'var(--bg-input)',
+                        border: showHeaderChannelMenu ? '1px solid var(--accent-primary, #ff4f00)' : '1px solid var(--border-subtle)',
+                        fontSize: '11px', color: 'var(--text-secondary)', minWidth: 0
+                      }}
+                    >
                       <YouTubeIcon size={14} />
                       {loadingChannels ? (
                         <span style={{ color: 'var(--text-muted)', fontSize: '10.5px' }}>Loading...</span>
                       ) : channels.length > 0 ? (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', minWidth: 0, flex: 1, overflow: 'hidden' }}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            audioEngine.playSfx('click');
+                            if (channels.length > 0) setShowHeaderChannelMenu(prev => !prev);
+                          }}
+                          style={{
+                            display: 'flex', alignItems: 'center', gap: '4px', minWidth: 0, flex: 1,
+                            background: 'none', border: 'none', padding: 0, cursor: 'pointer', outline: 'none'
+                          }}
+                        >
                           <span style={{
                             fontWeight: 600, color: 'var(--text-primary)',
                             overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-                            fontSize: '11px', flex: 1
+                            fontSize: '11px', flex: 1, textAlign: 'left'
                           }}>
                             {selectedChannel?.channelTitle || selectedChannel?.title || 'YouTube'}
                           </span>
                           {isChannelTokenExpired ? (
-                            <button
-                              type="button"
-                              onClick={() => { audioEngine.playSfx('shimmer'); openGoogleOAuthPopup('templates'); }}
+                            <span
+                              onClick={(e) => { e.stopPropagation(); audioEngine.playSfx('shimmer'); openGoogleOAuthPopup('templates'); }}
                               style={{
                                 background: 'rgba(239, 68, 68, 0.15)', border: '1px solid rgba(239, 68, 68, 0.4)',
                                 color: '#ef4444', padding: '1px 5px', borderRadius: '4px', fontSize: '9px', fontWeight: 700, cursor: 'pointer', flexShrink: 0
                               }}
                             >
                               Fix
-                            </button>
+                            </span>
                           ) : (
-                            <span style={{ fontSize: '9.5px', color: '#10b981', fontWeight: 700, flexShrink: 0 }}>✓</span>
+                            <ChevronDown size={12} style={{ color: 'var(--text-muted)', flexShrink: 0, transform: showHeaderChannelMenu ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s ease' }} />
                           )}
-                        </div>
+                        </button>
                       ) : (
                         <button
                           type="button"
@@ -2611,6 +2647,76 @@ export default function TemplatesPage({
                         >
                           Connect YT
                         </button>
+                      )}
+
+                      {showHeaderChannelMenu && channels.length > 0 && (
+                        <div style={{
+                          position: 'absolute', top: 'calc(100% + 6px)', left: 0, zIndex: 250,
+                          width: '260px', maxWidth: '88vw',
+                          background: 'var(--bg-card)', border: '1px solid var(--border-medium)',
+                          borderRadius: '14px', padding: '6px',
+                          boxShadow: '0 16px 38px rgba(0, 0, 0, 0.28)'
+                        }}>
+                          <div style={{ fontSize: '9.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', padding: '4px 8px 6px' }}>
+                            Header Upload Channel
+                          </div>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', maxHeight: '220px', overflowY: 'auto' }}>
+                            {channels.map(ch => {
+                              const isSel = selectedChannel?.channelId === ch.channelId;
+                              return (
+                                <button
+                                  key={ch.channelId}
+                                  type="button"
+                                  onClick={() => {
+                                    audioEngine.playSfx('click');
+                                    setSelectedChannelId(ch.channelId);
+                                    setShowHeaderChannelMenu(false);
+                                  }}
+                                  style={{
+                                    display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px',
+                                    width: '100%', padding: '7px 8px', borderRadius: '9px', border: 'none', cursor: 'pointer',
+                                    background: isSel ? 'rgba(255, 79, 0, 0.1)' : 'transparent',
+                                    color: 'var(--text-primary)', textAlign: 'left', outline: 'none'
+                                  }}
+                                >
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                                    {ch.avatarUrl ? (
+                                      <img src={ch.avatarUrl} alt="" style={{ width: '24px', height: '24px', borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} />
+                                    ) : (
+                                      <div style={{ width: '24px', height: '24px', borderRadius: '50%', background: 'rgba(239, 68, 68, 0.12)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                                        <YouTubeIcon size={12} />
+                                      </div>
+                                    )}
+                                    <div style={{ minWidth: 0 }}>
+                                      <div style={{ fontSize: '12px', fontWeight: isSel ? 700 : 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                        {ch.channelTitle || ch.title || 'YouTube Channel'}
+                                      </div>
+                                      {ch.isDefault && <div style={{ fontSize: '9.5px', color: 'var(--text-muted)' }}>Default</div>}
+                                    </div>
+                                  </div>
+                                  {isSel && <Check size={14} color="var(--accent-primary, #ff4f00)" style={{ flexShrink: 0 }} />}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <div style={{ borderTop: '1px solid var(--border-subtle)', marginTop: '5px', paddingTop: '5px' }}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowHeaderChannelMenu(false);
+                                audioEngine.playSfx('shimmer');
+                                openGoogleOAuthPopup('templates');
+                              }}
+                              style={{
+                                width: '100%', padding: '6px 8px', borderRadius: '8px', border: 'none',
+                                background: 'transparent', color: 'var(--accent-primary, #ff4f00)',
+                                fontSize: '11.5px', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px'
+                              }}
+                            >
+                              <Plus size={13} /> Connect YouTube Channel
+                            </button>
+                          </div>
+                        </div>
                       )}
                     </div>
 
@@ -2739,79 +2845,227 @@ export default function TemplatesPage({
                 </div>
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginLeft: 'auto' }}>
-                  {/* YouTube connection indicator in header */}
+                  {/* Custom YouTube Channel Dropdown Popover in Header */}
                   {user && (
-                    <div style={{
-                      display: 'inline-flex', alignItems: 'center', gap: '7px',
-                      padding: '5px 12px', borderRadius: '99px',
-                      background: 'var(--bg-card)', border: '1px solid var(--border-subtle)',
-                      boxShadow: '0 1px 2px rgba(0, 0, 0, 0.04)',
-                      fontSize: '12px', color: 'var(--text-secondary)'
-                    }}>
-                      <YouTubeIcon size={15} />
-                      {loadingChannels ? (
-                        <span style={{ color: 'var(--text-muted)' }}>Loading YouTube...</span>
-                      ) : channels.length > 0 ? (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
-                          {channels.length > 1 ? (
-                            <select
-                              value={selectedChannel?.channelId || ''}
-                              onChange={(e) => setSelectedChannelId(e.target.value)}
-                              title="Default Global YouTube Upload Channel"
-                              style={{
-                                background: 'transparent',
-                                border: 'none',
-                                color: 'var(--text-primary)',
-                                fontSize: '12px',
-                                fontWeight: 700,
-                                outline: 'none',
-                                cursor: 'pointer',
-                                maxWidth: '235px'
-                              }}
-                            >
-                              {channels.map((c) => (
-                                <option key={c.channelId} value={c.channelId} style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)' }}>
-                                  {c.channelTitle || c.title || 'Channel'}{c.isDefault ? ' (Default)' : ''}
-                                </option>
-                              ))}
-                            </select>
-                          ) : (
-                            <span style={{ fontWeight: 600, color: 'var(--text-primary)', maxWidth: '215px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <div ref={headerChannelMenuRef} style={{ position: 'relative' }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!loadingChannels && channels.length > 0) {
+                            audioEngine.playSfx('click');
+                            setShowHeaderChannelMenu(prev => !prev);
+                          } else if (!loadingChannels && channels.length === 0) {
+                            audioEngine.playSfx('shimmer');
+                            openGoogleOAuthPopup('templates');
+                          }
+                        }}
+                        title="Select Default Global YouTube Upload Channel"
+                        style={{
+                          display: 'inline-flex', alignItems: 'center', gap: '8px',
+                          padding: '5px 11px 5px 10px', borderRadius: '99px',
+                          background: 'var(--bg-card)',
+                          border: `1px solid ${showHeaderChannelMenu ? 'rgba(255, 79, 0, 0.65)' : 'var(--border-subtle)'}`,
+                          boxShadow: showHeaderChannelMenu
+                            ? '0 0 0 3px rgba(255, 79, 0, 0.12), 0 4px 12px rgba(0, 0, 0, 0.08)'
+                            : '0 1px 2px rgba(0, 0, 0, 0.04)',
+                          fontSize: '12px', color: 'var(--text-primary)',
+                          cursor: loadingChannels ? 'default' : 'pointer',
+                          outline: 'none', transition: 'all 0.15s ease'
+                        }}
+                      >
+                        {selectedChannel?.avatarUrl ? (
+                          <img
+                            src={selectedChannel.avatarUrl}
+                            alt=""
+                            onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                            style={{ width: '18px', height: '18px', borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }}
+                          />
+                        ) : (
+                          <YouTubeIcon size={15} />
+                        )}
+
+                        {loadingChannels ? (
+                          <span style={{ color: 'var(--text-muted)', fontWeight: 500 }}>Loading YouTube...</span>
+                        ) : channels.length > 0 ? (
+                          <>
+                            <span style={{ fontWeight: 700, maxWidth: '220px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                               {selectedChannel?.channelTitle || selectedChannel?.title || 'YouTube Connected'}
+                              {selectedChannel?.isDefault ? ' (Default)' : ''}
                             </span>
-                          )}
-                          {isChannelTokenExpired ? (
+                            {isChannelTokenExpired ? (
+                              <span
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  audioEngine.playSfx('shimmer');
+                                  openGoogleOAuthPopup('templates');
+                                }}
+                                style={{
+                                  background: 'rgba(239, 68, 68, 0.15)', border: '1px solid rgba(239, 68, 68, 0.4)',
+                                  color: '#ef4444', padding: '1px 7px', borderRadius: '99px', fontSize: '10px', fontWeight: 700, cursor: 'pointer'
+                                }}
+                              >
+                                Reconnect
+                              </span>
+                            ) : (
+                              <span
+                                style={{
+                                  display: 'inline-flex', alignItems: 'center', gap: '3px',
+                                  fontSize: '10.5px', color: '#10b981', fontWeight: 700,
+                                  padding: '1px 7px', borderRadius: '99px', background: 'rgba(16, 185, 129, 0.12)'
+                                }}
+                              >
+                                ✓ Active
+                              </span>
+                            )}
+                            <ChevronDown
+                              size={13}
+                              style={{
+                                color: 'var(--text-muted)',
+                                transition: 'transform 0.18s ease',
+                                transform: showHeaderChannelMenu ? 'rotate(180deg)' : 'rotate(0deg)'
+                              }}
+                            />
+                          </>
+                        ) : (
+                          <span style={{ color: 'var(--accent-primary, #ff4f00)', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                            Connect YouTube <ChevronRight size={12} />
+                          </span>
+                        )}
+                      </button>
+
+                      {showHeaderChannelMenu && channels.length > 0 && (
+                        <div style={{
+                          position: 'absolute', top: 'calc(100% + 8px)', right: 0, zIndex: 250,
+                          width: '305px', maxWidth: '90vw',
+                          background: 'var(--bg-card)',
+                          border: '1px solid var(--border-medium)',
+                          borderRadius: '14px',
+                          padding: '8px',
+                          boxShadow: '0 18px 44px rgba(0, 0, 0, 0.22)'
+                        }}>
+                          <div style={{
+                            display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                            padding: '4px 8px 6px', fontSize: '10px', fontWeight: 700,
+                            color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em'
+                          }}>
+                            <span>Default Header Upload Channel</span>
+                            <span>{channels.length} Connected</span>
+                          </div>
+
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', maxHeight: '240px', overflowY: 'auto' }}>
+                            {channels.map((c) => {
+                              const isSel = selectedChannel?.channelId === c.channelId;
+                              const isExpired = c.needsReconnect || c.isTokenExpired || c.tokens?.needsReconnect;
+                              return (
+                                <button
+                                  key={c.channelId}
+                                  type="button"
+                                  onClick={() => {
+                                    audioEngine.playSfx('click');
+                                    setSelectedChannelId(c.channelId);
+                                    setShowHeaderChannelMenu(false);
+                                  }}
+                                  style={{
+                                    width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px',
+                                    padding: '8px 10px', borderRadius: '10px', border: 'none', cursor: 'pointer',
+                                    background: isSel ? 'rgba(255, 79, 0, 0.09)' : 'transparent',
+                                    color: 'var(--text-primary)', textAlign: 'left', outline: 'none',
+                                    transition: 'background 0.14s ease'
+                                  }}
+                                  onMouseEnter={(e) => { if (!isSel) e.currentTarget.style.background = 'var(--bg-elevated)'; }}
+                                  onMouseLeave={(e) => { if (!isSel) e.currentTarget.style.background = 'transparent'; }}
+                                >
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '9px', minWidth: 0 }}>
+                                    {c.avatarUrl ? (
+                                      <img
+                                        src={c.avatarUrl}
+                                        alt={c.channelTitle || c.title || 'Channel'}
+                                        onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                                        style={{ width: '28px', height: '28px', borderRadius: '50%', objectFit: 'cover', flexShrink: 0, border: isSel ? '1.5px solid var(--accent-primary, #ff4f00)' : '1px solid var(--border-subtle)' }}
+                                      />
+                                    ) : (
+                                      <div style={{
+                                        width: '28px', height: '28px', borderRadius: '50%',
+                                        background: 'rgba(239, 68, 68, 0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0
+                                      }}>
+                                        <YouTubeIcon size={13} />
+                                      </div>
+                                    )}
+                                    <div style={{ minWidth: 0 }}>
+                                      <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                                        <span style={{
+                                          fontSize: '12.5px', fontWeight: isSel ? 700 : 600,
+                                          overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
+                                        }}>
+                                          {c.channelTitle || c.title || 'YouTube Channel'}
+                                        </span>
+                                        {c.isDefault && (
+                                          <span style={{
+                                            fontSize: '9px', fontWeight: 700, padding: '1px 5px', borderRadius: '99px',
+                                            background: 'var(--bg-elevated)', color: 'var(--text-muted)', flexShrink: 0
+                                          }}>
+                                            Default
+                                          </span>
+                                        )}
+                                      </div>
+                                      {c.customUrl && (
+                                        <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                          {c.customUrl}
+                                        </div>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  {isExpired ? (
+                                    <span
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setShowHeaderChannelMenu(false);
+                                        audioEngine.playSfx('shimmer');
+                                        openGoogleOAuthPopup('templates');
+                                      }}
+                                      style={{
+                                        padding: '2px 7px', borderRadius: '6px', background: 'rgba(239, 68, 68, 0.12)',
+                                        color: '#ef4444', fontSize: '10px', fontWeight: 700, flexShrink: 0
+                                      }}
+                                    >
+                                      Reconnect
+                                    </span>
+                                  ) : isSel ? (
+                                    <div style={{
+                                      width: '20px', height: '20px', borderRadius: '50%',
+                                      background: 'rgba(255, 79, 0, 0.14)', color: 'var(--accent-primary, #ff4f00)',
+                                      display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0
+                                    }}>
+                                      <Check size={12} strokeWidth={3} />
+                                    </div>
+                                  ) : null}
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          <div style={{ borderTop: '1px solid var(--border-subtle)', marginTop: '6px', paddingTop: '6px' }}>
                             <button
                               type="button"
-                              onClick={() => { audioEngine.playSfx('shimmer'); openGoogleOAuthPopup('templates'); }}
-                              style={{
-                                background: 'rgba(239, 68, 68, 0.15)', border: '1px solid rgba(239, 68, 68, 0.4)',
-                                color: '#ef4444', padding: '2px 8px', borderRadius: '6px', fontSize: '10.5px', fontWeight: 700, cursor: 'pointer'
+                              onClick={() => {
+                                setShowHeaderChannelMenu(false);
+                                audioEngine.playSfx('shimmer');
+                                openGoogleOAuthPopup('templates');
                               }}
+                              style={{
+                                width: '100%', padding: '7px 10px', borderRadius: '9px', border: 'none',
+                                background: 'transparent', color: 'var(--accent-primary, #ff4f00)',
+                                fontSize: '12px', fontWeight: 700, cursor: 'pointer',
+                                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px'
+                              }}
+                              onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255, 79, 0, 0.08)'; }}
+                              onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
                             >
-                              Reconnect
+                              <Plus size={13} /> Connect Another Channel
                             </button>
-                          ) : (
-                            <span
-                              title="Auto-Upload Active"
-                              style={{
-                                display: 'inline-flex', alignItems: 'center', gap: '4px',
-                                fontSize: '10.5px', color: '#10b981', fontWeight: 700,
-                                padding: '1px 6px', borderRadius: '99px', background: 'rgba(16, 185, 129, 0.1)'
-                              }}
-                            >
-                              ✓ Active
-                            </span>
-                          )}
+                          </div>
                         </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => { audioEngine.playSfx('click'); if (typeof onNavigate === 'function') onNavigate('profile'); }}
-                          style={{ background: 'none', border: 'none', padding: 0, color: 'var(--accent-primary, #ff4f00)', fontSize: '11.5px', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
-                        >
-                          Connect YouTube Channel <ChevronRight size={12} />
-                        </button>
                       )}
                     </div>
                   )}
