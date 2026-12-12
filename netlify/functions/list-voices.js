@@ -1,4 +1,4 @@
-import { CORE_HERO_VOICES, FEATURED_HINDI_VOICES, getAdminCustomVoices } from './lib/voice-tiers.js';
+import { CORE_HERO_VOICES, FEATURED_HINDI_VOICES, getAdminCustomVoices, VOICE_MODEL_CATALOG, DEFAULT_VOICE_MODEL } from './lib/voice-tiers.js';
 
 const HEADERS = {
   'Content-Type': 'application/json',
@@ -16,6 +16,8 @@ function normalizeVoiceItem(v, tierDefault = 'free') {
     id: v.slug || v.id,
     slug: v.slug || v.id,
     elevenLabsId: provider === 'elevenlabs' ? v.id : '',
+    defaultVoiceModel: provider === 'azure' ? 'azure' : DEFAULT_VOICE_MODEL,
+    supportsAudioTags: provider !== 'azure',
     name: v.name,
     category: v.category || 'general',
     tier,
@@ -80,6 +82,8 @@ export const handler = async (event) => {
       body: JSON.stringify({
         voices: merged,
         count: merged.length,
+        defaultVoiceModel: DEFAULT_VOICE_MODEL,
+        voiceModels: VOICE_MODEL_CATALOG,
         source: 'json2video_unified',
         liveCatalogueNote: 'Full 23,800+ JSON2Video Azure & ElevenLabs catalog available at /data/json2videoVoices.json'
       })

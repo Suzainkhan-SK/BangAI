@@ -5,6 +5,8 @@
 //   -> user.mcpPreferences.templateOverrides[templateId]
 //   -> user.settings (Global Studio) -> user.mcpPreferences (Global) -> templateMeta defaults
 
+import { resolveVoiceModel, parseAudioTagsFlag, isAzureVoiceId, DEFAULT_VOICE_MODEL } from './voice-tiers.js';
+
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 export function clampVoiceSpeedBackend(val, fallback = 1.10) {
@@ -31,6 +33,16 @@ export function sanitizeTemplateOverride(input = {}) {
   }
   if (typeof input.voiceName === 'string' && input.voiceName.trim()) {
     out.voiceName = input.voiceName.trim().slice(0, 160);
+  }
+  if (input.voiceModel !== undefined && input.voiceModel !== null && String(input.voiceModel).trim()) {
+    const voiceHint = out.elevenLabsVoiceId || out.voiceId || input.voiceProvider || '';
+    out.voiceModel = resolveVoiceModel(input.voiceModel, voiceHint);
+  }
+  if (input.enableAudioTags !== undefined || input.audioTags !== undefined) {
+    out.enableAudioTags = parseAudioTagsFlag(
+      input.enableAudioTags !== undefined ? input.enableAudioTags : input.audioTags,
+      true
+    );
   }
   if (input.voiceSpeed !== undefined && input.voiceSpeed !== null && input.voiceSpeed !== '') {
     out.voiceSpeed = clampVoiceSpeedBackend(input.voiceSpeed);
@@ -130,6 +142,17 @@ export function sanitizeUserSettingsPayload(raw = {}, existing = {}) {
   if (merged.voiceSpeed !== undefined) {
     merged.voiceSpeed = clampVoiceSpeedBackend(merged.voiceSpeed);
   }
+  if (merged.voiceModel !== undefined) {
+    const voiceHint = merged.elevenLabsVoiceId || merged.voiceId || merged.voiceProvider || '';
+    merged.voiceModel = resolveVoiceModel(merged.voiceModel, voiceHint);
+  }
+  if (merged.enableAudioTags !== undefined || merged.audioTags !== undefined) {
+    merged.enableAudioTags = parseAudioTagsFlag(
+      merged.enableAudioTags !== undefined ? merged.enableAudioTags : merged.audioTags,
+      true
+    );
+    delete merged.audioTags;
+  }
   if (merged.musicVolume !== undefined) {
     merged.musicVolume = clampMusicVolumeBackend(merged.musicVolume);
   }
@@ -224,6 +247,28 @@ export function resolveTemplateExecutionSettings({
     ? clampVoiceSpeedBackend(rawSpeed, 1.20)
     : 1.20;
 
+  const isAzureSelected = isAzureVoiceId(resolvedElevenLabsVoiceId || resolvedVoiceId) || exp.voiceProvider === 'azure';
+  const rawVoiceModel = exp.voiceModel
+    || exp.model
+    || tplOverride.voiceModel
+    || us.voiceModel
+    || mp.defaultVoiceModel
+    || DEFAULT_VOICE_MODEL;
+  const resolvedVoiceModel = isAzureSelected
+    ? 'azure'
+    : resolveVoiceModel(rawVoiceModel, 'elevenlabs');
+
+  const rawEnableAudioTags = exp.enableAudioTags !== undefined
+    ? exp.enableAudioTags
+    : (exp.audioTags !== undefined
+      ? exp.audioTags
+      : (tplOverride.enableAudioTags !== undefined
+        ? tplOverride.enableAudioTags
+        : (us.enableAudioTags !== undefined
+          ? us.enableAudioTags
+          : (mp.defaultEnableAudioTags !== undefined ? mp.defaultEnableAudioTags : true))));
+  const resolvedEnableAudioTags = parseAudioTagsFlag(rawEnableAudioTags, true);
+
   const expHasMusic = exp.musicId !== undefined && exp.musicId !== null && exp.musicId !== '';
   const tplHasMusic = tplOverride.musicId !== undefined && tplOverride.musicId !== null && tplOverride.musicId !== '';
   const globalMusicId = us.musicId || mp.defaultMusicId || '';
@@ -272,6 +317,9 @@ export function resolveTemplateExecutionSettings({
     voiceId: resolvedVoiceId,
     elevenLabsVoiceId: resolvedElevenLabsVoiceId,
     voiceName: resolvedVoiceName,
+    voiceModel: resolvedVoiceModel,
+    voiceProvider: resolvedVoiceModel === 'azure' ? 'azure' : 'elevenlabs',
+    enableAudioTags: resolvedEnableAudioTags,
     voiceSpeed: resolvedVoiceSpeed,
     voiceVolume: exp.voiceVolume !== undefined ? Number(exp.voiceVolume) : 1.0,
     subtitleSettings: resolvedSubtitleSettings,

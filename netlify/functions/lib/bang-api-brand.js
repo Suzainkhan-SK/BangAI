@@ -409,11 +409,14 @@ export function sanitizeVoicesForApi(voices = []) {
     const voiceId = String(v.voice_id || v.voiceId || v.id || '').trim();
     const rawPreview = String(v.preview_url || v.previewUrl || '').trim();
     const hasThirdPartyDomain = /elevenlabs|eleven-public-prod/i.test(rawPreview);
+    const isAzure = v.provider === 'azure' || v.source === 'azure' || /^[a-z]{2,3}-[A-Z]{2,}-.*Neural$/i.test(voiceId);
     return {
       voiceId,
       slug: v.slug || v.id || voiceId,
       name: sanitizeVendorBrand(v.name || voiceId),
-      provider: v.provider === 'azure' || v.source === 'azure' ? 'azure' : 'studio',
+      provider: isAzure ? 'azure' : 'studio',
+      defaultVoiceModel: v.defaultVoiceModel || (isAzure ? 'azure' : 'elevenlabs-v4'),
+      supportsAudioTags: typeof v.supportsAudioTags === 'boolean' ? v.supportsAudioTags : !isAzure,
       tier: v.tier || v.labels?.tier || 'free',
       category: v.category || 'premade',
       gender: v.gender || v.labels?.gender || 'unknown',

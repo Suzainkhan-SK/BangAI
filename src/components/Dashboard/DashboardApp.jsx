@@ -6,7 +6,7 @@ import ResultThreadCard from './ResultThreadCard';
 import StoryApprovalCard from './StoryApprovalCard';
 import GenerationThinkingAnimation from './GenerationThinkingAnimation';
 import { PRESETS } from '../../data/presets';
-import { VOICES, getVoiceById, decodeVoiceName } from '../../data/voices';
+import { VOICES, getVoiceById, decodeVoiceName, DEFAULT_VOICE_MODEL, resolveVoiceModelClient } from '../../data/voices';
 import { useVoiceCatalog } from '../../hooks/useVoiceCatalog';
 import { VISUAL_STYLES } from '../../data/visualStyles';
 import { MUSIC_TRACKS, DEFAULT_MUSIC_ID, resolveMusicId, getMusicTrackById } from '../../data/musicTracks';
@@ -142,6 +142,11 @@ export default function DashboardApp({
   };
   const voiceSpeed = videoSettings.voiceSpeed;
   const setVoiceSpeed = (s) => updateVideoSettings({ voiceSpeed: s });
+  const isAzVoiceDash = /^[a-z]{2,3}-[A-Z]{2,}-.*Neural$/i.test(voiceId || '');
+  const voiceModel = isAzVoiceDash ? 'azure' : resolveVoiceModelClient(videoSettings.voiceModel, 'elevenlabs');
+  const setVoiceModel = (m) => updateVideoSettings({ voiceModel: m });
+  const enableAudioTags = videoSettings.enableAudioTags !== false;
+  const setEnableAudioTags = (b) => updateVideoSettings({ enableAudioTags: b !== false });
   const styleId = videoSettings.styleId;
   const setStyleId = (st) => updateVideoSettings({ styleId: st });
   const musicId = videoSettings.musicId;
@@ -1041,6 +1046,8 @@ export default function DashboardApp({
       rawUserInput: messageText,
       voiceId: voiceId,
       elevenLabsVoiceId: videoSettings?.elevenLabsVoiceId || '',
+      voiceModel: voiceModel,
+      enableAudioTags: enableAudioTags,
       voiceSpeed: videoSettings?.voiceSpeed ?? 1.10,
       visualStyleId: styleId,
       musicId: musicId,
@@ -1265,6 +1272,8 @@ export default function DashboardApp({
             return {
               voiceId,
               elevenLabsVoiceId: isAzure ? '' : (matchedV?.elevenLabsId || voiceId),
+              voiceModel: isAzure ? 'azure' : resolveVoiceModelClient(videoSettings?.voiceModel, 'elevenlabs'),
+              enableAudioTags: videoSettings?.enableAudioTags !== false,
               voiceSpeed,
               voiceVolume: videoSettings?.voiceVolume ?? 1.0,
               visualStyle: styleId,
@@ -1625,6 +1634,8 @@ export default function DashboardApp({
           language: activeThread.story?.language || language || 'English',
           voiceId: customSettings?.voiceId || activeThread?.finalSettings?.voiceId || activeThread.voiceId || voiceId || 'adam',
           elevenLabsVoiceId: customSettings?.elevenLabsVoiceId || activeThread?.finalSettings?.elevenLabsVoiceId || '',
+          voiceModel: customSettings?.voiceModel || activeThread?.finalSettings?.voiceModel || activeThread.voiceModel || voiceModel,
+          enableAudioTags: customSettings?.enableAudioTags !== undefined ? customSettings.enableAudioTags : (activeThread?.finalSettings?.enableAudioTags !== undefined ? activeThread.finalSettings.enableAudioTags : enableAudioTags),
           voiceSpeed: customSettings?.voiceSpeed ?? activeThread?.finalSettings?.voiceSpeed ?? activeThread.voiceSpeed ?? voiceSpeed,
           visualStyle: customSettings?.visualStyle || activeThread?.visualStyleId || styleId || 'cinematic',
           subtitleSettings: customSettings?.subtitleSettings || activeThread?.finalSettings?.subtitleSettings || subtitleSettings,
@@ -1701,6 +1712,13 @@ export default function DashboardApp({
     const chosenMusicTrackUrl = customSettings.musicTrackUrl || getMusicTrackById(chosenMusicId).audioUrl || '';
     const chosenMusicVolume = customSettings.musicVolume ?? musicVolume ?? 0.08;
     const chosenVoiceSpeed = customSettings.voiceSpeed ?? activeThread?.voiceSpeed ?? voiceSpeed ?? 1.10;
+    const isChosenAzApprove = /^[a-z]{2,3}-[A-Z]{2,}-.*Neural$/i.test(chosenVoiceId || '');
+    const chosenVoiceModel = isChosenAzApprove
+      ? 'azure'
+      : resolveVoiceModelClient(customSettings.voiceModel || activeThread?.finalSettings?.voiceModel || activeThread?.voiceModel || voiceModel || DEFAULT_VOICE_MODEL, 'elevenlabs');
+    const chosenEnableAudioTags = customSettings.enableAudioTags !== undefined
+      ? customSettings.enableAudioTags !== false
+      : (activeThread?.finalSettings?.enableAudioTags !== undefined ? activeThread.finalSettings.enableAudioTags !== false : enableAudioTags);
     const chosenVoiceVolume = customSettings.voiceVolume ?? videoSettings?.voiceVolume ?? 1.0;
     const chosenPrivacyStatus = customSettings.privacyStatus || privacyStatus || 'public';
 
@@ -1729,6 +1747,8 @@ export default function DashboardApp({
           language: activeThread?.story?.language || language || 'English',
           voiceId: chosenVoiceId,
           elevenLabsVoiceId: chosenElevenLabsVoiceId,
+          voiceModel: chosenVoiceModel,
+          enableAudioTags: chosenEnableAudioTags,
           voiceSpeed: (function () { const v = Number(chosenVoiceSpeed); return isFinite(v) && v > 0 ? Math.max(0.5, Math.min(4, v)) : 1.10; })(),
           visualStyle: activeThread?.visualStyleId || styleId || 'cinematic',
           subtitleSettings: normalizedSubtitles,
@@ -1793,6 +1813,8 @@ export default function DashboardApp({
                 ...(t.finalSettings || {}),
                 voiceId: chosenVoiceId,
                 elevenLabsVoiceId: chosenElevenLabsVoiceId,
+                voiceModel: chosenVoiceModel,
+                enableAudioTags: chosenEnableAudioTags,
                 voiceSpeed: chosenVoiceSpeed,
                 visualStyle: activeThread?.visualStyleId || styleId || 'cinematic',
                 subtitleSettings: normalizedSubtitles,
@@ -1820,6 +1842,8 @@ export default function DashboardApp({
                 ...(t.finalSettings || {}),
                 voiceId: chosenVoiceId,
                 elevenLabsVoiceId: chosenElevenLabsVoiceId,
+                voiceModel: chosenVoiceModel,
+                enableAudioTags: chosenEnableAudioTags,
                 voiceSpeed: chosenVoiceSpeed,
                 visualStyle: activeThread?.visualStyleId || styleId || 'cinematic',
                 subtitleSettings: normalizedSubtitles,
@@ -2368,6 +2392,7 @@ export default function DashboardApp({
                   return decodeVoiceName(found?.name || activeThread?.finalSettings?.voiceName || (vid === 'adam' ? 'Adam' : vid)) || undefined;
                 })(),
                 voiceSpeed: activeThread?.finalSettings?.voiceSpeed || voiceSpeed,
+                voiceModel: activeThread?.finalSettings?.voiceModel || voiceModel,
                 language: activeThread?.finalSettings?.language || activeThread?.language || language,
                 visualStyle: activeThread?.finalSettings?.visualStyle || activeThread?.visualStyleId || styleId,
                 channelTitle: activeChannel?.channelTitle || activeThread?.channelTitle || undefined,
@@ -2488,6 +2513,8 @@ export default function DashboardApp({
                 scenes={activeThread.scenes}
                 threadLanguage={activeThread.language || language}
                 initialVoiceId={activeThread.finalSettings?.voiceId || activeThread.story?.finalSettings?.voiceId || voiceId}
+                initialVoiceModel={activeThread.finalSettings?.voiceModel || activeThread.story?.finalSettings?.voiceModel || voiceModel}
+                initialEnableAudioTags={activeThread.finalSettings?.enableAudioTags ?? activeThread.story?.finalSettings?.enableAudioTags ?? enableAudioTags}
                 initialVoiceSpeed={activeThread.finalSettings?.voiceSpeed ?? activeThread.story?.finalSettings?.voiceSpeed ?? voiceSpeed}
                 initialSubtitleSettings={activeThread.finalSettings?.subtitleSettings || activeThread.story?.finalSettings?.subtitleSettings || subtitleSettings}
                 initialMusicId={activeThread.finalSettings?.musicId || activeThread.story?.finalSettings?.musicId || musicId}
@@ -2749,6 +2776,10 @@ export default function DashboardApp({
 
               voiceId={voiceId}
               setVoiceId={setVoiceId}
+              voiceModel={voiceModel}
+              setVoiceModel={setVoiceModel}
+              enableAudioTags={enableAudioTags}
+              setEnableAudioTags={setEnableAudioTags}
               selectedVoice={voiceId}
               onVoiceChange={setVoiceId}
               styleId={styleId}

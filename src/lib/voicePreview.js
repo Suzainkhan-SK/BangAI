@@ -8,6 +8,12 @@
  */
 
 import { getAuthToken, updateStoredUserBilling } from '../utils/authClient';
+import {
+  DEFAULT_VOICE_MODEL,
+  resolveVoiceModelClient,
+  supportsVoiceAudioTags,
+  stripVoiceAudioTags
+} from '../data/voices';
 
 // 44-byte silent WAV data URI
 const SILENT_AUDIO = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
@@ -186,6 +192,9 @@ export async function synthesizeVoicePreview({
   text,
   speed = 1.10,
   provider,
+  voiceModel,
+  model,
+  enableAudioTags = true,
   maxPollMs = 90000,
   pollIntervalMs = 1100,
   signal
@@ -195,7 +204,10 @@ export async function synthesizeVoicePreview({
   }
 
   const trimmedText = String(text).trim().substring(0, 520);
-  const cacheKey = `${voiceId}:${Number(speed || 1).toFixed(2)}:${trimmedText}`;
+  const resolvedModel = resolveVoiceModelClient(voiceModel || model, provider === 'azure' ? 'azure' : voiceId);
+  const allowTags = enableAudioTags !== false && supportsVoiceAudioTags(resolvedModel, voiceId);
+  const synthText = allowTags ? trimmedText : (stripVoiceAudioTags(trimmedText) || trimmedText);
+  const cacheKey = `${resolvedModel}:${voiceId}:${Number(speed || 1).toFixed(2)}:${allowTags ? 'tags' : 'plain'}:${synthText}`;
   if (VOICE_CLIENT_CACHE.has(cacheKey)) {
     return VOICE_CLIENT_CACHE.get(cacheKey);
   }
@@ -210,8 +222,10 @@ export async function synthesizeVoicePreview({
     },
     body: JSON.stringify({
       voiceId,
-      text: trimmedText,
+      text: synthText,
       speed,
+      voiceModel: resolvedModel,
+      enableAudioTags: enableAudioTags !== false,
       ...(provider ? { provider } : {})
     }),
     signal
@@ -294,26 +308,28 @@ export async function synthesizeVoicePreview({
  * - Azure CDN (*.mp3): plays directly (CORS clean + audio/mpeg)
  * - GCS / ElevenLabs / broken 401/404/text-plain URLs: fetches via authenticated CORS-clean proxy or auto-synthesizes & caches!
  */
-export async function fetchVoiceSampleAudio(voice, { speed = 1.05 } = {}) {
+export async function fetchVoiceSampleAudio(voice, { speed = 1.05, voiceModel, enableAudioTags = true, text } = {}) {
   if (!voice) throw new Error('Voice object required');
   const voiceKey = voice.provider === 'azure' ? voice.id : (voice.elevenLabsId || voice.id);
   const provider = voice.provider || (voice.elevenLabsId === '' && /^[a-z]{2,3}-[A-Z]{2,}/.test(voice.id) ? 'azure' : 'elevenlabs');
-  const cacheId = `${voiceKey}:${voice.previewUrl || ''}`;
+  const resolvedModel = resolveVoiceModelClient(voiceModel, provider === 'azure' ? 'azure' : voiceKey);
+  const hasCustomOverride = Boolean(text) || (resolvedModel !== DEFAULT_VOICE_MODEL && resolvedModel !== 'azure') || enableAudioTags === false;
+  const cacheId = `${resolvedModel}:${enableAudioTags !== false ? '1' : '0'}:${voiceKey}:${Number(speed || 1.05).toFixed(2)}:${text || voice.previewUrl || ''}`;
 
   if (VOICE_SAMPLE_CACHE.has(cacheId)) {
     return VOICE_SAMPLE_CACHE.get(cacheId);
   }
 
   const rawUrl = String(voice.previewUrl || '').trim();
-  if (rawUrl.startsWith('https://cdn.json2video.com/')) {
+  if (!hasCustomOverride && rawUrl.startsWith('https://cdn.json2video.com/')) {
     VOICE_SAMPLE_CACHE.set(cacheId, rawUrl);
     return rawUrl;
   }
 
   const authToken = getAuthToken();
 
-  // Check cache / CORS-safe same-origin binary sample proxy if GCS or known voice
-  if (authToken) {
+  // Check cache / CORS-safe same-origin binary sample proxy if GCS or known voice (when no custom model/tag override)
+  if (authToken && !hasCustomOverride) {
     const qs = new URLSearchParams({ sampleVoiceId: voiceKey });
     if (rawUrl.startsWith('https://storage.googleapis.com/eleven-public-prod/')) {
       qs.set('sampleUrl', rawUrl);
@@ -335,9 +351,9 @@ export async function fetchVoiceSampleAudio(voice, { speed = 1.05 } = {}) {
     } catch (_) {}
   }
 
-  // Fallback for broken 401 api.us.elevenlabs.io or dead GCS 404 samples: synthesize stock sample line
+  // Fallback or custom engine/tag audition: synthesize via JSON2Video elevenlabs-v4 / selected model
   const isIndic = /hindi|marathi|nepali/i.test(voice.language || '') || String(voice.flag || '').includes('🇮🇳');
-  const sampleText = String(voice.sampleText || '').trim() || (
+  const sampleText = String(text || voice.sampleText || '').trim() || (
     isIndic
       ? 'नमस्ते, यह बैंग एआई स्टूडियो की आवाज़ का एक सैंपल है।'
       : 'Hi there, experience studio-quality AI narration powered by Bang AI.'
@@ -347,7 +363,9 @@ export async function fetchVoiceSampleAudio(voice, { speed = 1.05 } = {}) {
     voiceId: voiceKey,
     text: sampleText,
     speed,
-    provider
+    provider,
+    voiceModel: resolvedModel,
+    enableAudioTags
   });
   if (synthUrl) {
     VOICE_SAMPLE_CACHE.set(cacheId, synthUrl);

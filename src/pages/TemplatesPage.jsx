@@ -13,7 +13,7 @@ import GenerationThinkingAnimation from '../components/Dashboard/GenerationThink
 import { audioEngine } from '../audio/audioEngine';
 import { getAuthToken, openGoogleOAuthPopup, updateStoredUserBilling, verifySession } from '../utils/authClient';
 import { fetchPublicBillingCatalog } from '../utils/billingCatalog';
-import { VOICES, getVoiceById } from '../data/voices';
+import { VOICES, getVoiceById, DEFAULT_VOICE_MODEL, resolveVoiceModelClient } from '../data/voices';
 import { MUSIC_TRACKS, getMusicTrackById } from '../data/musicTracks';
 import { SUBTITLE_STYLES } from '../data/subtitleStyles';
 import { useDesignStudioCatalog } from '../hooks/useDesignStudioCatalog';
@@ -25,6 +25,7 @@ import {
 } from '../state/videoSettings';
 import { useBreakpoint } from '../hooks/useMediaQuery';
 import VoiceSpeedControl from '../components/Studio/VoiceSpeedControl';
+import VoiceEngineControls from '../components/Studio/VoiceEngineControls';
 
 const ACTIVE_TEMPLATE_IDS = [
   'world-mysteries',
@@ -779,6 +780,8 @@ export default function TemplatesPage({
       voiceId: defaultVoice,
       elevenLabsVoiceId: defaultElVoice,
       voiceName: effVoice.activeVoiceDisplayName || '',
+      voiceModel: tplEff.effectiveVoiceModel || tplEff.voiceModel || DEFAULT_VOICE_MODEL,
+      enableAudioTags: tplEff.enableAudioTags !== false,
       voiceSpeed: tplEff.voiceSpeed ?? 1.20,
       subtitleSettings: tplEff.subtitleSettings || null,
       subtitleStyle: tplEff.subtitleSettings?.presetId || 'mrbeast-viral',
@@ -835,6 +838,11 @@ export default function TemplatesPage({
       ? (raw.elevenLabsVoiceId || '')
       : (tplEff.elevenLabsVoiceId || raw.elevenLabsVoiceId || '');
     const resolvedVoiceName = raw.voiceName || tplEff.voiceName || '';
+    const isResAz = /^[a-z]{2,3}-[A-Z]{2,}-.*Neural$/i.test(resolvedVoiceId || '');
+    const resolvedVoiceModel = isResAz
+      ? 'azure'
+      : resolveVoiceModelClient(raw.voiceModel && raw.voiceModel !== 'azure' ? raw.voiceModel : (tplEff.voiceModel || DEFAULT_VOICE_MODEL), 'elevenlabs');
+    const resolvedEnableAudioTags = raw.enableAudioTags !== undefined ? raw.enableAudioTags !== false : (tplEff.enableAudioTags !== false);
     const resolvedVoiceSpeed = raw.voiceSpeed !== undefined ? Number(raw.voiceSpeed) : (tplEff.voiceSpeed ?? 1.20);
     const resolvedSubSettings = raw.subtitleSettings || tplEff.subtitleSettings || null;
     const resolvedSubStyle = raw.subtitleStyle || resolvedSubSettings?.presetId || tplEff.subtitleSettings?.presetId || 'mrbeast-viral';
@@ -882,6 +890,8 @@ export default function TemplatesPage({
       voiceId: resolvedVoiceId,
       elevenLabsVoiceId: resolvedElVoiceId,
       voiceName: resolvedVoiceName,
+      voiceModel: resolvedVoiceModel,
+      enableAudioTags: resolvedEnableAudioTags,
       voiceSpeed: resolvedVoiceSpeed,
       subtitleSettings: resolvedSubSettings,
       subtitleStyle: resolvedSubStyle,
@@ -1121,6 +1131,13 @@ export default function TemplatesPage({
       const chosenVoiceId = overrides.voiceId || automationConfig.voiceId || tplEff.voiceId || 'adam';
       const effVoiceMeta = resolveVoiceMeta({ ...tplEff, voiceId: chosenVoiceId, elevenLabsVoiceId: overrides.elevenLabsVoiceId || automationConfig.elevenLabsVoiceId || tplEff.elevenLabsVoiceId });
       const chosenElVoiceId = overrides.elevenLabsVoiceId || automationConfig.elevenLabsVoiceId || effVoiceMeta.activeVoiceObj?.elevenLabsId || '';
+      const isAutoChosenAz = effVoiceMeta.activeVoiceObj?.provider === 'azure' || /^[a-z]{2,3}-[A-Z]{2,}-.*Neural$/i.test(chosenVoiceId || '');
+      const chosenVoiceModel = isAutoChosenAz
+        ? 'azure'
+        : resolveVoiceModelClient(overrides.voiceModel || automationConfig.voiceModel || tplEff.voiceModel || DEFAULT_VOICE_MODEL, 'elevenlabs');
+      const chosenEnableAudioTags = overrides.enableAudioTags !== undefined
+        ? overrides.enableAudioTags !== false
+        : (automationConfig.enableAudioTags !== undefined ? automationConfig.enableAudioTags !== false : tplEff.enableAudioTags !== false);
       const chosenMusicId = overrides.musicId || automationConfig.musicId || tplEff.musicId || 'none';
       const isNoMusic = chosenMusicId === 'none';
       const chosenMusicVol = isNoMusic ? 0 : (overrides.musicVolume ?? automationConfig.musicVolume ?? tplEff.musicVolume ?? 0.08);
@@ -1151,6 +1168,8 @@ export default function TemplatesPage({
         voiceId: chosenVoiceId,
         elevenLabsVoiceId: chosenElVoiceId,
         voiceName: effVoiceMeta.activeVoiceDisplayName || (chosenVoiceId === 'adam' ? 'Adam' : ''),
+        voiceModel: chosenVoiceModel,
+        enableAudioTags: chosenEnableAudioTags,
         subtitleSettings: chosenSubSettings,
         subtitleStyle: chosenSubStyle,
         musicId: chosenMusicId,
@@ -1309,6 +1328,13 @@ export default function TemplatesPage({
       const chosenVoiceId = automationConfig.voiceId || tplEff.voiceId || 'adam';
       const effVoiceMeta = resolveVoiceMeta({ ...tplEff, voiceId: chosenVoiceId, elevenLabsVoiceId: automationConfig.elevenLabsVoiceId || tplEff.elevenLabsVoiceId });
       const chosenElVoiceId = automationConfig.elevenLabsVoiceId || effVoiceMeta.activeVoiceObj?.elevenLabsId || '';
+      const isRunChosenAz = effVoiceMeta.activeVoiceObj?.provider === 'azure' || /^[a-z]{2,3}-[A-Z]{2,}-.*Neural$/i.test(chosenVoiceId || '');
+      const runVoiceModel = isRunChosenAz
+        ? 'azure'
+        : resolveVoiceModelClient(automationConfig.voiceModel || tplEff.voiceModel || DEFAULT_VOICE_MODEL, 'elevenlabs');
+      const runEnableAudioTags = automationConfig.enableAudioTags !== undefined
+        ? automationConfig.enableAudioTags !== false
+        : (tplEff.enableAudioTags !== false);
       const runMusicId = automationConfig.musicId || tplEff.musicId || 'none';
       const isNoMusic = runMusicId === 'none';
       const runMusicVol = isNoMusic ? 0 : (automationConfig.musicVolume ?? tplEff.musicVolume ?? 0.08);
@@ -1378,6 +1404,8 @@ export default function TemplatesPage({
           voiceId: chosenVoiceId,
           elevenLabsVoiceId: chosenElVoiceId,
           voiceName: effVoiceMeta.activeVoiceDisplayName || (chosenVoiceId === 'adam' ? 'Adam' : ''),
+          voiceModel: runVoiceModel,
+          enableAudioTags: runEnableAudioTags,
           voiceSpeed: automationConfig.voiceSpeed || tplEff.voiceSpeed || 1.20,
           subtitleSettings: runSubSettings,
           subtitleStyle: runSubStyle,
@@ -2094,6 +2122,10 @@ export default function TemplatesPage({
       const elevenLabsVoiceId = isChosenAzure
         ? ''
         : (effectiveVoiceMeta.activeVoiceObj?.elevenLabsId || effectiveSettings.elevenLabsVoiceId || (chosenVoiceId === 'adam' ? 'pNInz6obpgDQGcFmaJgB' : chosenVoiceId));
+      const chosenVoiceModel = isChosenAzure
+        ? 'azure'
+        : resolveVoiceModelClient(effectiveSettings.effectiveVoiceModel || effectiveSettings.voiceModel || DEFAULT_VOICE_MODEL, 'elevenlabs');
+      const chosenEnableAudioTags = effectiveSettings.enableAudioTags !== false;
       const clampedSpeed = Math.max(SPEED_MIN, Math.min(SPEED_MAX, Number(effectiveSettings.voiceSpeed ?? SPEED_DEF)));
       flushSettingsSync().catch(() => { });
 
@@ -2109,6 +2141,8 @@ export default function TemplatesPage({
             voiceId: chosenVoiceId,
             elevenLabsVoiceId,
             voiceName: effectiveVoiceMeta.activeVoiceDisplayName,
+            voiceModel: chosenVoiceModel,
+            enableAudioTags: chosenEnableAudioTags,
             voiceSpeed: clampedSpeed,
             language: targetTpl.language || 'Hindi'
           },
@@ -2180,6 +2214,8 @@ export default function TemplatesPage({
           voiceId: chosenVoiceId,
           elevenLabsVoiceId,
           voiceName: effectiveVoiceMeta.activeVoiceDisplayName,
+          voiceModel: chosenVoiceModel,
+          enableAudioTags: chosenEnableAudioTags,
           voiceSpeed: clampedSpeed,
           voiceVolume: effectiveSettings.voiceVolume ?? 1.0,
           musicId: chosenMusicId,
@@ -2213,6 +2249,8 @@ export default function TemplatesPage({
           voiceId: chosenVoiceId,
           elevenLabsVoiceId,
           voiceName: effectiveVoiceMeta.activeVoiceDisplayName,
+          voiceModel: chosenVoiceModel,
+          enableAudioTags: chosenEnableAudioTags,
           voiceSpeed: clampedSpeed,
           voiceVolume: effectiveSettings.voiceVolume ?? 1.0,
           musicId: resolvedWahMusicId,
@@ -2244,6 +2282,8 @@ export default function TemplatesPage({
           voiceId: isTargetNativeVoice ? '' : chosenVoiceId,
           elevenLabsVoiceId: isTargetNativeVoice ? '' : elevenLabsVoiceId,
           voiceName: isTargetNativeVoice ? '' : effectiveVoiceMeta.activeVoiceDisplayName,
+          voiceModel: isTargetNativeVoice ? undefined : chosenVoiceModel,
+          enableAudioTags: chosenEnableAudioTags,
           voiceSpeed: clampedSpeed,
           voiceVolume: effectiveSettings.voiceVolume ?? 1.0,
           subtitleSettings: effectiveSettings.subtitleSettings || null,
@@ -3993,6 +4033,7 @@ export default function TemplatesPage({
                                         Custom for this template ({[
                                           tplSettings.overrideGroups?.channel && 'Channel',
                                           tplSettings.overrideGroups?.voice && 'Voice',
+                                          tplSettings.overrideGroups?.voiceEngine && 'Voice Engine',
                                           tplSettings.overrideGroups?.speed && 'Speed',
                                           tplSettings.overrideGroups?.subtitles && 'Subtitles',
                                           tplSettings.overrideGroups?.music && 'Music',
@@ -4018,6 +4059,8 @@ export default function TemplatesPage({
                                           voiceId: tplVoiceMeta.voiceId,
                                           elevenLabsVoiceId: tplVoiceMeta.activeVoiceObj?.elevenLabsId || tplSettings.elevenLabsVoiceId || '',
                                           voiceName: tplVoiceMeta.activeVoiceDisplayName,
+                                          voiceModel: tplSettings.voiceModel || DEFAULT_VOICE_MODEL,
+                                          enableAudioTags: tplSettings.enableAudioTags !== false,
                                           voiceSpeed: tplVoiceSpeed,
                                           subtitleSettings: tplSettings.subtitleSettings,
                                           musicId: tplMusicId,
@@ -5265,6 +5308,24 @@ export default function TemplatesPage({
                                     compact
                                     accentColor="#ff4f00"
                                     label={`Narration Speed ${tplSettings.overrideGroups?.speed ? '· ★ Custom' : '· Global'}`}
+                                  />
+
+                                  {/* Voice Engine (elevenlabs-v4 default) + Expressive Audio Tags (Per-Template Scoped) */}
+                                  <VoiceEngineControls
+                                    voiceId={tplVoiceMeta.activeVoiceObj?.id || tplVoiceMeta.voiceId}
+                                    voiceModel={tplSettings.voiceModel || DEFAULT_VOICE_MODEL}
+                                    onVoiceModelChange={(val) => {
+                                      audioEngine.playSfx('click');
+                                      updateTemplateSettings(tpl.id, { voiceModel: val });
+                                    }}
+                                    enableAudioTags={tplSettings.enableAudioTags !== false}
+                                    onEnableAudioTagsChange={(val) => {
+                                      audioEngine.playSfx('click');
+                                      updateTemplateSettings(tpl.id, { enableAudioTags: val });
+                                    }}
+                                    compact
+                                    accentColor="#ff4f00"
+                                    title={`Voice Engine & Audio Tags ${tplSettings.overrideGroups?.voiceEngine ? '· ★ Custom' : '· Global'}`}
                                   />
                                 </>
                               )}
@@ -6598,6 +6659,8 @@ export default function TemplatesPage({
                             voiceId: nextEff.voiceId || 'adam',
                             elevenLabsVoiceId: nextV.activeVoiceObj?.elevenLabsId || nextEff.elevenLabsVoiceId || '',
                             voiceName: nextV.activeVoiceDisplayName || '',
+                            voiceModel: nextEff.effectiveVoiceModel || nextEff.voiceModel || DEFAULT_VOICE_MODEL,
+                            enableAudioTags: nextEff.enableAudioTags !== false,
                             voiceSpeed: nextEff.voiceSpeed ?? 1.20,
                             subtitleSettings: nextEff.subtitleSettings || null,
                             subtitleStyle: nextEff.subtitleSettings?.presetId || 'mrbeast-viral',
@@ -7573,6 +7636,7 @@ export default function TemplatesPage({
               const autoOverrideLabels = [
                 autoTplSettings.overrideGroups?.channel && 'Channel',
                 autoTplSettings.overrideGroups?.voice && 'Voice',
+                autoTplSettings.overrideGroups?.voiceEngine && 'Voice Engine',
                 autoTplSettings.overrideGroups?.speed && 'Speed',
                 autoTplSettings.overrideGroups?.subtitles && 'Subtitles',
                 autoTplSettings.overrideGroups?.music && 'Music',
@@ -7611,6 +7675,8 @@ export default function TemplatesPage({
                           voiceId: tV.voiceId || 'adam',
                           elevenLabsVoiceId: tIsAz ? '' : (tV.activeVoiceObj?.elevenLabsId || tEff.elevenLabsVoiceId || tV.voiceId),
                           voiceName: tV.activeVoiceDisplayName || '',
+                          voiceModel: tEff.effectiveVoiceModel || tEff.voiceModel || DEFAULT_VOICE_MODEL,
+                          enableAudioTags: tEff.enableAudioTags !== false,
                           voiceSpeed: tEff.voiceSpeed ?? 1.20,
                           subtitleSettings: tEff.subtitleSettings || null,
                           subtitleStyle: tEff.subtitleSettings?.presetId || 'mrbeast-viral',
@@ -7730,6 +7796,24 @@ export default function TemplatesPage({
                         accentColor="#ff4f00"
                         label="Narration Speed"
                       />
+
+                      <div style={{ gridColumn: isMobile ? 'auto' : '1 / -1' }}>
+                        <VoiceEngineControls
+                          voiceId={autoVoiceMeta.activeVoiceObj?.id || autoVoiceMeta.voiceId}
+                          voiceModel={automationConfig.voiceModel || DEFAULT_VOICE_MODEL}
+                          onVoiceModelChange={(val) => {
+                            audioEngine.playSfx('click');
+                            setAutomationConfig(prev => ({ ...prev, voiceModel: val }));
+                          }}
+                          enableAudioTags={automationConfig.enableAudioTags !== false}
+                          onEnableAudioTagsChange={(val) => {
+                            audioEngine.playSfx('click');
+                            setAutomationConfig(prev => ({ ...prev, enableAudioTags: val }));
+                          }}
+                          compact
+                          accentColor="#ff4f00"
+                        />
+                      </div>
                     </div>
                   )}
 

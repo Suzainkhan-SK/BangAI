@@ -662,6 +662,9 @@ export const handler = async (event) => {
                 voiceId: resolvedStudio.voiceId || '',
                 elevenLabsVoiceId: resolvedStudio.elevenLabsVoiceId || '',
                 ...(resolvedStudio.voiceName ? { voiceName: resolvedStudio.voiceName } : {}),
+                voiceProvider: resolvedStudio.voiceProvider || 'elevenlabs',
+                voiceModel: resolvedStudio.voiceModel || 'elevenlabs-v4',
+                enableAudioTags: resolvedStudio.enableAudioTags !== false,
                 voiceSpeed: resolvedStudio.voiceSpeed,
                 musicId: resolvedStudio.musicId,
                 musicVolume: resolvedStudio.musicVolume,
@@ -736,6 +739,8 @@ export const handler = async (event) => {
         musicVolume: resolvedMusicVol,
         privacyStatus: resolvedStudio.privacyStatus,
         uploadMode: resolvedStudio.uploadMode,
+        voiceModel: resolvedStudio.voiceModel || 'elevenlabs-v4',
+        enableAudioTags: resolvedStudio.enableAudioTags !== false,
         aspectRatio: '9:16',
         language: 'Hindi',
         timestamp: new Date().toISOString(),
@@ -797,6 +802,9 @@ export const handler = async (event) => {
         visualStyle: payload.visualStyle || meta.visualStyle || 'Cinematic Realistic Historical',
         voiceId: resolvedStudio.voiceId || 'adam',
         elevenLabsVoiceId: resolvedStudio.elevenLabsVoiceId || '',
+        voiceProvider: resolvedStudio.voiceProvider || 'elevenlabs',
+        voiceModel: resolvedStudio.voiceModel || 'elevenlabs-v4',
+        enableAudioTags: resolvedStudio.enableAudioTags !== false,
         voiceSpeed: resolvedStudio.voiceSpeed,
         voiceVolume: resolvedStudio.voiceVolume,
         musicId: resolvedMusicId,
@@ -856,6 +864,9 @@ export const handler = async (event) => {
         visualStyle: payload.visualStyle || meta.visualStyle || 'Cinematic Realistic Historical',
         voiceId: resolvedStudio.voiceId || 'adam',
         elevenLabsVoiceId: resolvedStudio.elevenLabsVoiceId || '',
+        voiceProvider: resolvedStudio.voiceProvider || 'elevenlabs',
+        voiceModel: resolvedStudio.voiceModel || 'elevenlabs-v4',
+        enableAudioTags: resolvedStudio.enableAudioTags !== false,
         voiceSpeed: resolvedStudio.voiceSpeed,
         voiceVolume: resolvedStudio.voiceVolume,
         musicId: resolvedMusicId,
@@ -902,6 +913,9 @@ export const handler = async (event) => {
         visualStyle: payload.visualStyle || meta.visualStyle || 'Photorealistic 3D Scientific Simulation',
         voiceId: resolvedStudio.voiceId || 'adam',
         elevenLabsVoiceId: resolvedStudio.elevenLabsVoiceId || '',
+        voiceProvider: resolvedStudio.voiceProvider || 'elevenlabs',
+        voiceModel: resolvedStudio.voiceModel || 'elevenlabs-v4',
+        enableAudioTags: resolvedStudio.enableAudioTags !== false,
         voiceSpeed: resolvedStudio.voiceSpeed,
         voiceVolume: resolvedStudio.voiceVolume,
         musicId: resolvedMusicId,
@@ -954,6 +968,9 @@ export const handler = async (event) => {
       if (templateId !== 'time-travel-influencer') {
         postPayload.voiceId = resolvedStudio.voiceId || 'adam';
         postPayload.elevenLabsVoiceId = resolvedStudio.elevenLabsVoiceId || '';
+        postPayload.voiceProvider = resolvedStudio.voiceProvider || 'elevenlabs';
+        postPayload.voiceModel = resolvedStudio.voiceModel || 'elevenlabs-v4';
+        postPayload.enableAudioTags = resolvedStudio.enableAudioTags !== false;
         postPayload.voiceSpeed = resolvedStudio.voiceSpeed;
         postPayload.voiceVolume = resolvedStudio.voiceVolume;
       } else {

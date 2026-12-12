@@ -51,7 +51,7 @@ export const BANG_AI_PLATFORM_GUIDE = {
       name: 'Design Studio Audio & Kinetic Subtitle Catalogs',
       endpoint: 'GET /api/v1/voices + POST /api/v1/voices/preview + GET /api/v1/music + GET /api/v1/subtitles/presets + POST /api/v1/subtitles/preview',
       mcpTool: 'list_voices / preview_voice / list_music_tracks / upload_custom_music / list_subtitle_presets / preview_subtitle',
-      summary: 'Browse & audition 23,800+ tiered voices, manage BYOM & CC0 background tracks, inspect all 16+ verified kinetic subtitle presets (12 animations, 12 fonts), and render live 1080x1920 subtitle previews.'
+      summary: 'Browse & audition 23,800+ tiered voices (elevenlabs-v4 flagship default with Expressive Audio Tags toggle + Azure Neural auto-routing), manage BYOM & CC0 background tracks, inspect all 16+ verified kinetic subtitle presets (12 animations, 12 fonts), and render live 1080x1920 subtitle previews.'
     }
   ],
   n8nIntegrationTips: [
@@ -297,7 +297,7 @@ export function buildN8nWorkflowBlueprint({
             headerParameters: { parameters: baseHeaders },
             sendBody: true,
             specifyBody: 'json',
-            jsonBody: `={{ JSON.stringify({ templateId: "${templateId}", topic: ${topicExpression.startsWith('=') ? `"${topicExpression.replace(/^=\{\{|\}\}$/g, '').trim()}"` : JSON.stringify(topicExpression)}, autoUploadToYouTube: ${Boolean(autoUploadToYouTube)}, selectedChannelId: "${channelId}", youtubePrivacy: "public" }) }}`
+            jsonBody: `={{ JSON.stringify({ templateId: "${templateId}", topic: ${topicExpression.startsWith('=') ? `"${topicExpression.replace(/^=\{\{|\}\}$/g, '').trim()}"` : JSON.stringify(topicExpression)}, voiceModel: "elevenlabs-v4", enableAudioTags: true, autoUploadToYouTube: ${Boolean(autoUploadToYouTube)}, selectedChannelId: "${channelId}", youtubePrivacy: "public" }) }}`
           },
           id: 'tpl_2',
           name: 'Bang AI Create Short',

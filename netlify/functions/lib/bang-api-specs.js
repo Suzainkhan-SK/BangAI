@@ -34,9 +34,9 @@ Connect using **1-Click OAuth 2.1** (Claude.ai, Google Gemini, ChatGPT Connector
 - \`GET ${base}/api/v1/health\` — Public API health check (no auth required)
 - \`GET ${base}/api/v1/me\` — Account tier, credit buckets, allowed scopes, RPM limits
 - \`GET ${base}/api/v1/usage\` — Monthly credit consumption, refunds, quotas, and recent ledger entries
-- \`GET ${base}/api/v1/models\` — Sanitized Bang AI Vision (\`bang/...\`) and Bang AI 5.0 Chat models (\`thinkingConfig\` + resolution pricing)
+- \`GET ${base}/api/v1/models\` — Sanitized Bang AI Vision (\`bang/...\`), Bang AI 5.0 Chat models (\`thinkingConfig\`), & Studio Voice Engine models (\`elevenlabs-v4\` default + Expressive Audio Tags)
 - \`GET ${base}/api/v1/templates\` — All 8 autonomous 1080p video templates & pricing
-- \`GET ${base}/api/v1/voices\` — Unified 23,800+ Neural & Studio voices (\`?language=\`, \`?provider=\`, \`?tier=\`, \`?q=\`, \`?all=true\`)
+- \`GET ${base}/api/v1/voices\` — Unified 23,800+ Neural & Studio voices (\`elevenlabs-v4\` default with Expressive Audio Tags; \`?language=\`, \`?provider=\`, \`?tier=\`, \`?q=\`, \`?all=true\`)
 - \`POST ${base}/api/v1/voices/preview\` & \`GET ${base}/api/v1/voices/:voiceId/preview\` — Audition / synthesize live spoken audio samples for any voice
 - \`GET ${base}/api/v1/subtitles/presets\` — List all 16+ verified kinetic subtitle presets, 12 animation modes, 12 fonts & 9 positions
 - \`POST ${base}/api/v1/subtitles/preview\` — Render or poll a real 1080×1920 kinetic subtitle MP4 preview clip
@@ -188,6 +188,8 @@ export function generateOpenApiSpec(origin = 'https://bangai.netlify.app', { tem
                   required: ['voiceId'],
                   properties: {
                     voiceId: { type: 'string' },
+                    voiceModel: { type: 'string', enum: ['elevenlabs-v4', 'elevenlabs-v3', 'elevenlabs-flash-v2-5', 'elevenlabs-v2', 'azure'], default: 'elevenlabs-v4', description: 'Voice synthesis engine (elevenlabs-v4 default supports inline Expressive Audio Tags)' },
+                    enableAudioTags: { type: 'boolean', default: true, description: 'Enable expressive inline audio tags ([whispering], [tense], [excited]) during synthesis when supported' },
                     text: { type: 'string' },
                     speed: { type: 'number', default: 1.05, minimum: 0.5, maximum: 4.0, description: 'Speech pacing rate (0.50x to 4.00x, pitch preserved)' },
                     includeBase64: { type: 'boolean', default: false }
@@ -241,6 +243,8 @@ export function generateOpenApiSpec(origin = 'https://bangai.netlify.app', { tem
                     subtitleSettings: { type: 'object', description: 'Optional kinetic styling object (supports wordSpacing: compact|normal|wide|extra)' },
                     text: { type: 'string' },
                     voiceId: { type: 'string' },
+                    voiceModel: { type: 'string', enum: ['elevenlabs-v4', 'elevenlabs-v3', 'elevenlabs-flash-v2-5', 'elevenlabs-v2', 'azure'], default: 'elevenlabs-v4' },
+                    enableAudioTags: { type: 'boolean', default: true, description: 'Keeps audio tags on voice synthesis while cleanly stripping [tags] from rendered captions' },
                     voiceSpeed: { type: 'number', default: 1.1, minimum: 0.5, maximum: 4.0 },
                     backgroundColor: { type: 'string', default: '#0F172A' }
                   }
@@ -338,6 +342,8 @@ export function generateOpenApiSpec(origin = 'https://bangai.netlify.app', { tem
                     storyMode: { type: 'string', enum: ['random', 'custom', 'series', 'season', 'single'], description: 'what-actually-happens accepts "random" or "custom" (no series).' },
                     topic: { type: 'string' },
                     voiceId: { type: 'string' },
+                    voiceModel: { type: 'string', enum: ['elevenlabs-v4', 'elevenlabs-v3', 'elevenlabs-flash-v2-5', 'elevenlabs-v2', 'azure'], default: 'elevenlabs-v4', description: 'Studio voice model (elevenlabs-v4 default with Expressive Audio Tags)' },
+                    enableAudioTags: { type: 'boolean', default: true, description: 'Allow expressive inline audio tags in narration while keeping subtitles clean' },
                     voiceSpeed: { type: 'number', default: 1.2, minimum: 0.5, maximum: 4.0 },
                     subtitleStyle: { type: 'string' },
                     subtitleSettings: { type: 'object' },
@@ -374,6 +380,8 @@ export function generateOpenApiSpec(origin = 'https://bangai.netlify.app', { tem
                     aspectRatio: { type: 'string', enum: ['9:16', '16:9', '1:1'], default: '9:16' },
                     resolution: { type: 'string', enum: ['1080p', '4K'], default: '1080p' },
                     voiceId: { type: 'string' },
+                    voiceModel: { type: 'string', enum: ['elevenlabs-v4', 'elevenlabs-v3', 'elevenlabs-flash-v2-5', 'elevenlabs-v2', 'azure'], default: 'elevenlabs-v4', description: 'Studio voice model (elevenlabs-v4 default with Expressive Audio Tags)' },
+                    enableAudioTags: { type: 'boolean', default: true, description: 'Allow expressive inline audio tags in narration while keeping subtitles clean' },
                     voiceSpeed: { type: 'number', default: 1.1, minimum: 0.5, maximum: 4.0 },
                     visualStyle: { type: 'string' },
                     subtitleStyle: { type: 'string' },
@@ -412,7 +420,11 @@ export function generateOpenApiSpec(origin = 'https://bangai.netlify.app', { tem
                     threadId: { type: 'string' },
                     action: { type: 'string', enum: ['APPROVE', 'APPROVE_SCENES', 'REFINE_STORY', 'REFINE_SCENES', 'CANCEL'] },
                     feedback: { type: 'string' },
-                    editedScenes: { type: 'array', items: { type: 'object' } }
+                    editedScenes: { type: 'array', items: { type: 'object' } },
+                    voiceId: { type: 'string' },
+                    voiceModel: { type: 'string', enum: ['elevenlabs-v4', 'elevenlabs-v3', 'elevenlabs-flash-v2-5', 'elevenlabs-v2', 'azure'] },
+                    enableAudioTags: { type: 'boolean' },
+                    voiceSpeed: { type: 'number', minimum: 0.5, maximum: 4.0 }
                   }
                 }
               }
@@ -711,6 +723,8 @@ export function generateOpenApiSpec(origin = 'https://bangai.netlify.app', { tem
                     resetTemplateToGlobal: { type: 'boolean' },
                     syncAllToGlobal: { type: 'boolean' },
                     defaultVoiceId: { type: 'string' },
+                    defaultVoiceModel: { type: 'string', enum: ['elevenlabs-v4', 'elevenlabs-v3', 'elevenlabs-flash-v2-5', 'elevenlabs-v2', 'azure'], default: 'elevenlabs-v4' },
+                    defaultEnableAudioTags: { type: 'boolean', default: true },
                     defaultVoiceSpeed: { type: 'number' },
                     defaultSubtitleStyle: { type: 'string' },
                     defaultMusicId: { type: 'string' },

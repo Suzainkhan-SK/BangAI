@@ -9,7 +9,13 @@ import crypto from 'node:crypto';
 import { ObjectId } from 'mongodb';
 import { getDb } from './db.js';
 import { verifyToken } from './google-oauth.js';
-import { resolveVoiceSpecAsync } from './lib/voice-tiers.js';
+import {
+  DEFAULT_VOICE_MODEL,
+  VOICE_MODEL_CATALOG,
+  resolveVoiceSpecAsync,
+  resolveVoiceModel,
+  parseAudioTagsFlag
+} from './lib/voice-tiers.js';
 import {
   PLAN_ORDER,
   verifyApiPrincipal,
@@ -265,6 +271,8 @@ function loadFullVoicesCatalog() {
       slug: v.slug || v.id || '',
       name: sanitizeVendorBrand(v.name || v.id || ''),
       provider: v.provider === 'azure' ? 'azure' : 'studio',
+      defaultVoiceModel: v.provider === 'azure' ? 'azure' : DEFAULT_VOICE_MODEL,
+      supportsAudioTags: v.provider !== 'azure',
       tier: v.tier || 'pro',
       category: v.category || 'general',
       gender: v.gender || 'unknown',
@@ -834,7 +842,8 @@ async function executeAuthenticatedRoute({
       parsed: {
         success: true,
         ...(typeFilter !== 'chat' ? { totalVisionModels: visionModels.length, visionModels: visionModels.slice(0, limit) } : {}),
-        ...(typeFilter !== 'vision' ? { totalChatModels: chatModels.length, chatModels, thinkingConfig: snap.thinkingConfig } : {})
+        ...(typeFilter !== 'vision' ? { totalChatModels: chatModels.length, chatModels, thinkingConfig: snap.thinkingConfig } : {}),
+        ...(typeFilter === 'all' || typeFilter === 'voice' ? { defaultVoiceModel: DEFAULT_VOICE_MODEL, voiceModels: VOICE_MODEL_CATALOG } : {})
       }
     };
   }
@@ -895,6 +904,8 @@ async function executeAuthenticatedRoute({
         total: sliced.length,
         totalAvailable: pool.length,
         totalMatched,
+        defaultVoiceModel: DEFAULT_VOICE_MODEL,
+        voiceModels: VOICE_MODEL_CATALOG,
         voices: sliced
       }
     };
@@ -1006,6 +1017,8 @@ async function executeAuthenticatedRoute({
           text: String(body.text || body.sampleText || 'Watch how kinetic subtitles boost short-form viewer retention!').trim(),
           voiceId: body.voiceId || 'adam',
           elevenLabsVoiceId: voiceSpec?.provider === 'azure' ? '' : (voiceSpec?.resolvedId || body.elevenLabsVoiceId || ''),
+          voiceModel: body.voiceModel || body.model || voiceSpec?.model || DEFAULT_VOICE_MODEL,
+          enableAudioTags: body.enableAudioTags !== undefined ? parseAudioTagsFlag(body.enableAudioTags, true) : true,
           language: body.language || '',
           voiceSpeed: body.voiceSpeed || 1.1,
           backgroundColor: body.backgroundColor || '#0F172A'
@@ -1021,6 +1034,7 @@ async function executeAuthenticatedRoute({
           success: true,
           jobId: out.parsed.project || null,
           engine: 'bang_kinetic_v2',
+          voiceModel: out.parsed.voiceModel || body.voiceModel || DEFAULT_VOICE_MODEL,
           status: out.parsed.videoUrl ? 'COMPLETED' : 'PROCESSING',
           videoUrl: out.parsed.videoUrl || null,
           statusEndpoint: out.parsed.project ? `/api/v1/subtitles/preview?jobId=${encodeURIComponent(out.parsed.project)}` : null,
@@ -1055,6 +1069,7 @@ async function executeAuthenticatedRoute({
           jobId: out.parsed.project || proj,
           status: out.parsed.status === 'done' ? 'COMPLETED' : 'PROCESSING',
           voiceId: targetVoiceId || out.parsed.voiceId || null,
+          voiceModel: out.parsed.voiceModel || out.parsed.model || null,
           audioUrl: out.parsed.audioUrl || null,
           streamUrl: out.parsed.streamUrl ? `${origin}${out.parsed.streamUrl}` : null,
           mimeType: out.parsed.mimeType || 'audio/mp4',
@@ -1076,7 +1091,9 @@ async function executeAuthenticatedRoute({
           voiceId: targetVoiceId,
           text,
           speed: body.speed || 1.05,
-          provider: body.provider === 'studio' ? 'elevenlabs' : body.provider
+          provider: body.provider === 'studio' ? 'elevenlabs' : body.provider,
+          ...(body.voiceModel || body.model ? { voiceModel: body.voiceModel || body.model } : {}),
+          ...(body.enableAudioTags !== undefined ? { enableAudioTags: parseAudioTagsFlag(body.enableAudioTags, true) } : {})
         }
       });
       if (out.statusCode >= 400 || !out.parsed?.success) {
@@ -1089,6 +1106,8 @@ async function executeAuthenticatedRoute({
         parsed: {
           success: true,
           voiceId: out.parsed.voiceId || targetVoiceId,
+          voiceModel: out.parsed.voiceModel || out.parsed.model || resolveVoiceModel(body.voiceModel || body.model, targetVoiceId),
+          enableAudioTags: out.parsed.enableAudioTags !== false,
           tier: out.parsed.tier || 'starter',
           cached: Boolean(out.parsed.cached),
           jobId: out.parsed.project || null,
@@ -1290,6 +1309,8 @@ async function executeAuthenticatedRoute({
         ...(body.uploadMode ? { uploadMode: body.uploadMode === 'remix_ready' ? 'remix_ready' : 'standard' } : {}),
         ...(body.voiceId ? { voiceId: body.voiceId } : {}),
         ...(tplVoiceSpec?.resolvedId ? { elevenLabsVoiceId: tplVoiceSpec.resolvedId, voiceProvider: tplVoiceSpec.provider } : (body.elevenLabsVoiceId ? { elevenLabsVoiceId: body.elevenLabsVoiceId } : {})),
+        ...(body.voiceModel || body.model ? { voiceModel: resolveVoiceModel(body.voiceModel || body.model, tplVoiceSpec?.resolvedId || body.elevenLabsVoiceId || body.voiceId, tplVoiceSpec?.provider) } : {}),
+        ...(body.enableAudioTags !== undefined ? { enableAudioTags: parseAudioTagsFlag(body.enableAudioTags, true) } : {}),
         ...(body.voiceSpeed !== undefined ? { voiceSpeed: body.voiceSpeed } : {}),
         ...(body.subtitleStyle ? { subtitleStyle: body.subtitleStyle } : {}),
         ...(body.subtitleSettings ? { subtitleSettings: body.subtitleSettings } : {}),
@@ -1355,6 +1376,8 @@ async function executeAuthenticatedRoute({
         resolution: body.resolution || '1080p',
         voiceId: body.voiceId || 'adam',
         elevenLabsVoiceId: body.elevenLabsVoiceId || body.voiceId || '',
+        ...(body.voiceModel || body.model ? { voiceModel: body.voiceModel || body.model } : {}),
+        ...(body.enableAudioTags !== undefined ? { enableAudioTags: parseAudioTagsFlag(body.enableAudioTags, true) } : {}),
         voiceSpeed: body.voiceSpeed,
         voiceVolume: body.voiceVolume,
         visualStyle: body.visualStyle || 'cinematic',
@@ -1434,6 +1457,8 @@ async function executeAuthenticatedRoute({
         refineRound: body.refineRound || 1,
         voiceId: body.voiceId,
         elevenLabsVoiceId: body.elevenLabsVoiceId,
+        ...(body.voiceModel || body.model ? { voiceModel: body.voiceModel || body.model } : {}),
+        ...(body.enableAudioTags !== undefined ? { enableAudioTags: parseAudioTagsFlag(body.enableAudioTags, true) } : {}),
         voiceSpeed: body.voiceSpeed,
         musicId: body.musicId,
         musicTrackUrl: body.musicTrackUrl,
@@ -2597,6 +2622,8 @@ async function executeAuthenticatedRoute({
           studioDefaults: {
             voiceId: us.voiceId || mp.defaultVoiceId || 'adam',
             elevenLabsVoiceId: us.elevenLabsVoiceId || '',
+            voiceModel: resolveVoiceModel(us.voiceModel || mp.defaultVoiceModel, us.elevenLabsVoiceId || us.voiceId || mp.defaultVoiceId || 'adam', us.voiceProvider),
+            enableAudioTags: parseAudioTagsFlag(us.enableAudioTags ?? mp.defaultEnableAudioTags, true),
             voiceSpeed: us.voiceSpeed ?? mp.defaultVoiceSpeed ?? 1.10,
             musicId: us.musicId || mp.defaultMusicId || 'none',
             musicTrackUrl: us.musicTrackUrl || mp.defaultMusicTrackUrl || '',
@@ -2638,6 +2665,8 @@ async function executeAuthenticatedRoute({
             ...(nextOverrides[targetTemplateId] || {}),
             ...(body.voiceId || body.defaultVoiceId ? { voiceId: String(body.voiceId || body.defaultVoiceId).trim() } : {}),
             ...(body.elevenLabsVoiceId !== undefined ? { elevenLabsVoiceId: String(body.elevenLabsVoiceId || '').trim() } : {}),
+            ...(body.voiceModel || body.defaultVoiceModel ? { voiceModel: resolveVoiceModel(body.voiceModel || body.defaultVoiceModel, body.elevenLabsVoiceId || body.voiceId || nextOverrides[targetTemplateId]?.voiceId || nextSettings.voiceId) } : {}),
+            ...(body.enableAudioTags !== undefined || body.defaultEnableAudioTags !== undefined ? { enableAudioTags: parseAudioTagsFlag(body.enableAudioTags ?? body.defaultEnableAudioTags, true) } : {}),
             ...(body.voiceSpeed !== undefined || body.defaultVoiceSpeed !== undefined ? { voiceSpeed: body.voiceSpeed ?? body.defaultVoiceSpeed } : {}),
             ...(body.subtitleSettings || body.defaultSubtitleSettings ? { subtitleSettings: body.subtitleSettings || body.defaultSubtitleSettings } : {}),
             ...(body.subtitleStyle || body.defaultSubtitleStyle ? {
@@ -2680,6 +2709,12 @@ async function executeAuthenticatedRoute({
         if (body.defaultVoiceSpeed !== undefined && Number.isFinite(Number(body.defaultVoiceSpeed)) && Number(body.defaultVoiceSpeed) > 0) {
           nextMcp.defaultVoiceSpeed = Math.max(0.5, Math.min(4.0, Number(Number(body.defaultVoiceSpeed).toFixed(2))));
         }
+        if (body.defaultVoiceModel !== undefined || body.voiceModel !== undefined) {
+          nextMcp.defaultVoiceModel = resolveVoiceModel(body.defaultVoiceModel ?? body.voiceModel, body.defaultVoiceId || body.voiceId || nextMcp.defaultVoiceId || nextSettings.voiceId || 'adam');
+        }
+        if (body.defaultEnableAudioTags !== undefined || body.enableAudioTags !== undefined) {
+          nextMcp.defaultEnableAudioTags = parseAudioTagsFlag(body.defaultEnableAudioTags ?? body.enableAudioTags, true);
+        }
         if (body.defaultSubtitleSettings && typeof body.defaultSubtitleSettings === 'object') {
           nextMcp.defaultSubtitleSettings = body.defaultSubtitleSettings;
         }
@@ -2687,6 +2722,8 @@ async function executeAuthenticatedRoute({
         const globalPatch = {
           ...(body.defaultVoiceId || body.voiceId ? { voiceId: String(body.defaultVoiceId || body.voiceId).trim() } : {}),
           ...(body.elevenLabsVoiceId !== undefined ? { elevenLabsVoiceId: String(body.elevenLabsVoiceId || '').trim() } : {}),
+          ...(nextMcp.defaultVoiceModel ? { voiceModel: nextMcp.defaultVoiceModel } : {}),
+          ...(nextMcp.defaultEnableAudioTags !== undefined ? { enableAudioTags: nextMcp.defaultEnableAudioTags } : {}),
           ...(nextMcp.defaultVoiceSpeed !== undefined ? { voiceSpeed: nextMcp.defaultVoiceSpeed } : {}),
           ...(body.preferredLanguage ? { language: String(body.preferredLanguage).trim() } : {}),
           ...(body.defaultVisualStyle ? { visualStyle: String(body.defaultVisualStyle).trim() } : {}),

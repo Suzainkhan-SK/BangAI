@@ -8,6 +8,7 @@ import { getDb } from './db.js';
 import { extractUserFromAuthHeader } from './lib/auth.js';
 import { hasPaidJson2VideoKey, getFreesoundApiKey } from './api-keys.js';
 import { getR2Config, MAX_BLOBS_UPLOAD_BYTES, MAX_R2_UPLOAD_BYTES } from './lib/r2-storage.js';
+import { DEFAULT_VOICE_MODEL, VOICE_MODEL_CATALOG } from './lib/voice-tiers.js';
 
 const HEADERS = {
   'Content-Type': 'application/json',
@@ -37,6 +38,8 @@ export const handler = async (event) => {
     let byomTracks = [];
     let settings = {
       defaultVoiceId: 'pNInz6obpgDQGcFmaJgB',
+      defaultVoiceModel: DEFAULT_VOICE_MODEL,
+      defaultEnableAudioTags: true,
       defaultVoiceSpeed: 1.10,
       defaultMusicId: 'mystery2',
       defaultSubtitlePresetId: 'viral-hormozi',
@@ -87,25 +90,30 @@ export const handler = async (event) => {
         source: 'admin_vault'
       }));
 
-      adminVoices = voiceDocs.map(v => ({
-        id: v.id,
-        elevenLabsId: v.provider === 'elevenlabs' ? (v.elevenLabsId || v.id) : '',
-        name: v.name,
-        provider: v.provider || 'elevenlabs',
-        category: v.category || 'storytelling',
-        tier: v.tier || 'starter',
-        freeAllowed: v.freeAllowed !== false && v.tier !== 'vip',
-        gender: v.gender || 'Universal',
-        language: v.language || 'English',
-        accent: v.accent || 'Standard',
-        badge: v.badge || 'Curated',
-        useCase: v.useCase || 'YouTube Shorts',
-        description: v.description || '',
-        previewUrl: v.previewUrl || '',
-        flag: v.flag || '🌍 Studio',
-        color: v.color || '#6366F1',
-        source: 'admin_vault'
-      }));
+      adminVoices = voiceDocs.map(v => {
+        const prov = v.provider || 'elevenlabs';
+        return {
+          id: v.id,
+          elevenLabsId: prov === 'elevenlabs' ? (v.elevenLabsId || v.id) : '',
+          defaultVoiceModel: prov === 'azure' ? 'azure' : DEFAULT_VOICE_MODEL,
+          supportsAudioTags: prov !== 'azure',
+          name: v.name,
+          provider: prov,
+          category: v.category || 'storytelling',
+          tier: v.tier || 'starter',
+          freeAllowed: v.freeAllowed !== false && v.tier !== 'vip',
+          gender: v.gender || 'Universal',
+          language: v.language || 'English',
+          accent: v.accent || 'Standard',
+          badge: v.badge || 'Curated',
+          useCase: v.useCase || 'YouTube Shorts',
+          description: v.description || '',
+          previewUrl: v.previewUrl || '',
+          flag: v.flag || '🌍 Studio',
+          color: v.color || '#6366F1',
+          source: 'admin_vault'
+        };
+      });
 
       adminSubtitles = subtitleDocs;
 
@@ -151,6 +159,7 @@ export const handler = async (event) => {
         byomMusic: byomTracks,
         voices: adminVoices,
         subtitlePresets: adminSubtitles,
+        voiceModels: VOICE_MODEL_CATALOG,
         settings,
         capabilities: {
           hasPaidVoiceKey,

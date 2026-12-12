@@ -8,7 +8,7 @@ import { getDb } from './db.js';
 import { extractUserFromAuthHeader } from './lib/auth.js';
 import { withZvidRetry, withJson2VideoRetry, getZvidPool, getJson2VideoPool, JSON2VIDEO_KEYS } from './api-keys.js';
 import { authorizeDesignPreview, findUserByIdentity, assertUserActive } from './lib/billing-engine.js';
-import { resolveVoiceSpecAsync } from './lib/voice-tiers.js';
+import { resolveVoiceSpecAsync, prepareTtsText, stripAudioTags } from './lib/voice-tiers.js';
 import { toZvidSubtitleSettings, detectSubtitleLanguage, normalizeHex6 } from '../../src/lib/json2videoSubtitles.js';
 
 const HEADERS = {
@@ -25,20 +25,21 @@ function makeVoiceCacheKey(resolvedId, model, speed, text) {
     .digest('hex');
 }
 
-async function resolveNarrationAudioUrl({ db, voiceId, elevenLabsVoiceId, text, voiceSpeed }) {
-  const voiceSpec = await resolveVoiceSpecAsync(elevenLabsVoiceId || voiceId);
+async function resolveNarrationAudioUrl({ db, voiceId, elevenLabsVoiceId, text, voiceSpeed, voiceModel = null, enableAudioTags = true }) {
+  const voiceSpec = await resolveVoiceSpecAsync(elevenLabsVoiceId || voiceId, null, voiceModel);
   const rawSpd = parseFloat(voiceSpeed);
   const speed = Number.isFinite(rawSpd) && rawSpd > 0 ? Math.min(Math.max(Number(rawSpd.toFixed(2)), 0.5), 4.0) : 1.15;
-  const cacheKey = makeVoiceCacheKey(voiceSpec.resolvedId, voiceSpec.model, speed, text);
+  const ttsText = prepareTtsText(text, { voiceModel: voiceSpec.model, enableAudioTags });
+  const cacheKey = makeVoiceCacheKey(voiceSpec.resolvedId, voiceSpec.model, speed, ttsText);
 
   if (db) {
     const cached = await db.collection('voice_preview_cache').findOne({ _id: cacheKey }).catch(() => null);
     if (cached?.audioUrl) {
-      return { url: cached.audioUrl, durationSec: Number(cached.durationSec || 0) || Math.max(3.5, Math.min(7, text.split(/\s+/).length * 0.45)) };
+      return { url: cached.audioUrl, durationSec: Number(cached.durationSec || 0) || Math.max(3.5, Math.min(7, stripAudioTags(ttsText).split(/\s+/).length * 0.45)) };
     }
   }
 
-  const estimatedSec = Math.max(4, Math.ceil((String(text || '').length || 30) / (11 * Math.max(0.75, Math.min(2.5, speed || 1)))));
+  const estimatedSec = Math.max(4, Math.ceil((String(ttsText || '').length || 30) / (11 * Math.max(0.75, Math.min(2.5, speed || 1)))));
   try {
     const ttsRes = await withJson2VideoRetry(async (apiKey) => {
       const createRes = await fetch('https://api.json2video.com/v2/movies', {
@@ -54,7 +55,7 @@ async function resolveNarrationAudioUrl({ db, voiceId, elevenLabsVoiceId, text, 
                   type: 'voice',
                   voice: voiceSpec.resolvedId,
                   model: voiceSpec.model,
-                  text,
+                  text: ttsText,
                   speed
                 }
               ]
@@ -296,7 +297,7 @@ export const handler = async (event) => {
   // ─── 2. POST: SUBMIT NATIVE ZVID.IO SUBTITLE VIDEO PREVIEW ──────────────────
   if (event.httpMethod === 'POST') {
     try {
-      const { subtitleSettings, text, voiceId, elevenLabsVoiceId, language, voiceSpeed, backgroundColor } = JSON.parse(event.body || '{}');
+      const { subtitleSettings, text, voiceId, elevenLabsVoiceId, language, voiceSpeed, backgroundColor, voiceModel, model, enableAudioTags } = JSON.parse(event.body || '{}');
 
       if (!subtitleSettings) {
         return {
@@ -332,17 +333,20 @@ export const handler = async (event) => {
         };
       }
 
-      const detectedLang = language || detectSubtitleLanguage(previewText);
+      const spokenSubtitleText = stripAudioTags(previewText) || previewText;
+      const detectedLang = language || detectSubtitleLanguage(spokenSubtitleText);
       const narration = await resolveNarrationAudioUrl({
         db,
         voiceId: voiceId || 'adam',
         elevenLabsVoiceId,
         text: previewText,
-        voiceSpeed
+        voiceSpeed,
+        voiceModel: voiceModel || model || null,
+        enableAudioTags: enableAudioTags !== undefined ? enableAudioTags : true
       });
 
       const dur = Number(Math.max(3.5, Math.min(12.0, narration.durationSec || 4.5)).toFixed(2));
-      const zvidSubtitle = toZvidSubtitleSettings(subtitleSettings, previewText, dur, detectedLang);
+      const zvidSubtitle = toZvidSubtitleSettings(subtitleSettings, spokenSubtitleText, dur, detectedLang);
       const safeBg = normalizeHex6(backgroundColor, '#0F172A').slice(0, 7);
 
       const isVideoContainer = /\.mp4(?:$|\?)/i.test(narration.url);

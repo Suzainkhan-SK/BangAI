@@ -8,7 +8,7 @@ import { getDb } from './db.js';
 import { verifyToken, getFreshGoogleToken } from './google-oauth.js';
 import { getN8nConfig } from './n8n-config.js';
 import { authorizeDirectorGeneration, reconcileGenerationRefund } from './lib/billing-engine.js';
-import { resolveVoiceSpecAsync } from './lib/voice-tiers.js';
+import { resolveVoiceSpecAsync, resolveVoiceModel, parseAudioTagsFlag } from './lib/voice-tiers.js';
 
 const N8N_WEBHOOK_URL = process.env.N8N_WEBHOOK_URL || 'https://cmpunktg36.app.n8n.cloud/webhook/viral-shorts-ai';
 const CACHE_FILE = path.join('/tmp', 'latest_story.json');
@@ -215,10 +215,20 @@ export const handler = async (event, context) => {
     console.log(`[Netlify] Dynamic YouTube Channel: "${userYouTubeChannelTitle || 'Master Default'}", Auto-Upload: ${autoUploadToYouTube}`);
     console.log(`[Netlify] Dynamic Google Sheet: "${userSpreadsheetId || 'Master Default'}", Auto-Log: ${autoLogToSheet}`);
 
-    const voiceSpec = await resolveVoiceSpecAsync(payload.elevenLabsVoiceId || payload.voiceId || 'adam').catch(() => ({
+    const voiceSpec = await resolveVoiceSpecAsync(
+      payload.elevenLabsVoiceId || payload.voiceId || 'adam',
+      payload.voiceProvider || null,
+      payload.voiceModel || payload.model || null
+    ).catch(() => ({
       resolvedId: payload.elevenLabsVoiceId || payload.voiceId || 'pNInz6obpgDQGcFmaJgB',
-      provider: 'elevenlabs'
+      provider: 'elevenlabs',
+      model: resolveVoiceModel(payload.voiceModel || payload.model, payload.elevenLabsVoiceId || payload.voiceId || 'elevenlabs')
     }));
+    const resolvedVoiceModel = voiceSpec.model || resolveVoiceModel(payload.voiceModel || payload.model, voiceSpec.provider);
+    const resolvedEnableAudioTags = parseAudioTagsFlag(
+      payload.enableAudioTags !== undefined ? payload.enableAudioTags : payload.audioTags,
+      true
+    );
     const safePrivacyStatus = ['public', 'private', 'unlisted'].includes(String(payload.privacyStatus || '').toLowerCase())
       ? String(payload.privacyStatus).toLowerCase()
       : 'public';
@@ -232,6 +242,8 @@ export const handler = async (event, context) => {
       voiceId: payload.voiceId || voiceSpec.resolvedId || 'adam',
       elevenLabsVoiceId: voiceSpec.resolvedId || payload.elevenLabsVoiceId || payload.voiceId || '',
       voiceProvider: voiceSpec.provider || 'elevenlabs',
+      voiceModel: resolvedVoiceModel,
+      enableAudioTags: resolvedEnableAudioTags,
       voiceSpeed: payload.voiceSpeed !== undefined ? Number(payload.voiceSpeed) : 1.10,
       voiceVolume: payload.voiceVolume !== undefined ? Number(payload.voiceVolume) : 1.0,
       visualStyle: payload.visualStyle || 'Cinematic Realistic',

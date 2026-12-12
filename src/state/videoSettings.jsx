@@ -1,15 +1,18 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { DEFAULT_MUSIC_ID, resolveMusicId } from '../data/musicTracks.js';
+import { DEFAULT_VOICE_MODEL, resolveVoiceModelClient } from '../data/voices.js';
 import { migrateSubtitleSettings } from '../lib/json2videoSubtitles.js';
 import { getAuthToken, getStoredUser, updateUserSettings } from '../utils/authClient.js';
 
 const STORAGE_KEY = 'bangai_video_settings_v1';
 
 export const DEFAULT_VIDEO_SETTINGS = {
-  settingsVersion: 5,
+  settingsVersion: 6,
   voiceId: 'adam',
   elevenLabsVoiceId: '',
   voiceName: 'Adam',
+  voiceModel: DEFAULT_VOICE_MODEL,
+  enableAudioTags: true,
   voiceSpeed: 1.10,
   styleId: 'cinematic',
   visualStyle: 'Cinematic Realistic',
@@ -64,6 +67,17 @@ export function sanitizeTemplateOverride(input, baseSettings = DEFAULT_VIDEO_SET
   }
   if (typeof input.voiceName === 'string' && input.voiceName.trim()) {
     ov.voiceName = input.voiceName.trim();
+  }
+  if (typeof input.voiceModel === 'string' && input.voiceModel.trim()) {
+    const reqModel = input.voiceModel.trim().toLowerCase();
+    if (reqModel === 'azure' && /^[a-z]{2,3}-[A-Z]{2,}-.*Neural$/i.test(ov.voiceId || input.voiceId || '')) {
+      ov.voiceModel = 'azure';
+    } else if (reqModel !== 'azure') {
+      ov.voiceModel = resolveVoiceModelClient(reqModel, 'elevenlabs');
+    }
+  }
+  if (input.enableAudioTags !== undefined && input.enableAudioTags !== null && input.enableAudioTags !== '') {
+    ov.enableAudioTags = !(input.enableAudioTags === false || input.enableAudioTags === 'false' || input.enableAudioTags === 0 || input.enableAudioTags === '0');
   }
 
   if (input.voiceSpeed !== undefined && input.voiceSpeed !== null && input.voiceSpeed !== '') {
@@ -166,10 +180,12 @@ export function sanitizeVideoSettings(input) {
   });
 
   const base = {
-    settingsVersion: Number(raw.settingsVersion) || 5,
+    settingsVersion: Number(raw.settingsVersion) || 6,
     voiceId: raw.voiceId || DEFAULT_VIDEO_SETTINGS.voiceId,
     elevenLabsVoiceId: raw.elevenLabsVoiceId || '',
     voiceName: raw.voiceName || '',
+    voiceModel: resolveVoiceModelClient(raw.voiceModel, raw.voiceModel === 'azure' ? raw.voiceId : 'elevenlabs'),
+    enableAudioTags: raw.enableAudioTags === undefined ? true : !(raw.enableAudioTags === false || raw.enableAudioTags === 'false' || raw.enableAudioTags === 0 || raw.enableAudioTags === '0'),
     voiceSpeed,
     styleId: raw.styleId || DEFAULT_VIDEO_SETTINGS.styleId,
     visualStyle: raw.visualStyle || DEFAULT_VIDEO_SETTINGS.visualStyle,
@@ -210,18 +226,21 @@ export function resolveEffectiveTemplateSettings(settings, templateId) {
       override: null,
       overrideGroups: {
         voice: false,
+        voiceEngine: false,
         speed: false,
         subtitles: false,
         music: false,
         publish: false,
         channel: false
       },
+      effectiveVoiceModel: /^[a-z]{2,3}-[A-Z]{2,}-.*Neural$/i.test(safeGlobal.voiceId || '') ? 'azure' : (safeGlobal.voiceModel || DEFAULT_VOICE_MODEL),
       selectedChannelId: '',
       channelTitle: ''
     };
   }
 
   const hasVoiceOv = Boolean(ov.voiceId);
+  const hasVoiceEngineOv = ov.voiceModel !== undefined || ov.enableAudioTags !== undefined;
   const hasSpeedOv = ov.voiceSpeed !== undefined && ov.voiceSpeed !== null;
   const hasSubOv = Boolean(ov.subtitleSettings && typeof ov.subtitleSettings === 'object');
   const hasMusicOv = Boolean(ov.musicId !== undefined || ov.musicVolume !== undefined || ov.uploadMode === 'remix_ready');
@@ -234,12 +253,21 @@ export function resolveEffectiveTemplateSettings(settings, templateId) {
     : (ov.musicId !== undefined ? ov.musicId : safeGlobal.musicId);
   const effectiveIsNone = effectiveMusicId === 'none';
 
+  const effectiveVoiceId = hasVoiceOv ? ov.voiceId : safeGlobal.voiceId;
+  const isEffAzure = /^[a-z]{2,3}-[A-Z]{2,}-.*Neural$/i.test(effectiveVoiceId || '');
+  const effectiveVoiceModel = isEffAzure
+    ? 'azure'
+    : resolveVoiceModelClient(ov.voiceModel || safeGlobal.voiceModel, 'elevenlabs');
+
   return {
     ...safeGlobal,
     templateId: cleanId,
-    voiceId: hasVoiceOv ? ov.voiceId : safeGlobal.voiceId,
+    voiceId: effectiveVoiceId,
     elevenLabsVoiceId: hasVoiceOv ? (ov.elevenLabsVoiceId || '') : safeGlobal.elevenLabsVoiceId,
     voiceName: hasVoiceOv ? (ov.voiceName || '') : (safeGlobal.voiceName || ''),
+    voiceModel: ov.voiceModel || safeGlobal.voiceModel || DEFAULT_VOICE_MODEL,
+    effectiveVoiceModel,
+    enableAudioTags: ov.enableAudioTags !== undefined ? ov.enableAudioTags : (safeGlobal.enableAudioTags !== false),
     voiceSpeed: hasSpeedOv ? ov.voiceSpeed : safeGlobal.voiceSpeed,
     subtitleSettings: hasSubOv ? ov.subtitleSettings : safeGlobal.subtitleSettings,
     musicId: effectiveMusicId,
@@ -249,10 +277,11 @@ export function resolveEffectiveTemplateSettings(settings, templateId) {
     privacyStatus: ov.privacyStatus || safeGlobal.privacyStatus,
     selectedChannelId: hasChannelOv ? ov.selectedChannelId : '',
     channelTitle: hasChannelOv ? (ov.channelTitle || '') : '',
-    hasOverride: hasVoiceOv || hasSpeedOv || hasSubOv || hasMusicOv || hasPublishOv || hasChannelOv,
+    hasOverride: hasVoiceOv || hasVoiceEngineOv || hasSpeedOv || hasSubOv || hasMusicOv || hasPublishOv || hasChannelOv,
     override: ov,
     overrideGroups: {
       voice: hasVoiceOv,
+      voiceEngine: hasVoiceEngineOv,
       speed: hasSpeedOv,
       subtitles: hasSubOv,
       music: hasMusicOv,
@@ -302,6 +331,8 @@ function buildRemoteSettingsPayload(sanitized) {
     voiceId,
     elevenLabsVoiceId,
     voiceName,
+    voiceModel,
+    enableAudioTags,
     voiceSpeed,
     styleId,
     visualStyle,
@@ -320,6 +351,8 @@ function buildRemoteSettingsPayload(sanitized) {
     voiceId,
     elevenLabsVoiceId,
     voiceName,
+    voiceModel: voiceModel || DEFAULT_VOICE_MODEL,
+    enableAudioTags: enableAudioTags !== false,
     voiceSpeed,
     styleId,
     visualStyle,
@@ -349,7 +382,7 @@ function loadInitialSettings() {
         if (storedVer < 3 && parsed.subtitleSettings) {
           delete parsed.subtitleSettings.position;
         }
-        parsed.settingsVersion = Math.max(storedVer, 5);
+        parsed.settingsVersion = Math.max(storedVer, 6);
         const sanitized = sanitizeVideoSettings(parsed);
         try {
           localStorage.setItem(STORAGE_KEY, JSON.stringify(sanitized));
@@ -576,6 +609,10 @@ export function VideoSettingsProvider({ children }) {
           delete nextOv.voiceId;
           delete nextOv.elevenLabsVoiceId;
           delete nextOv.voiceName;
+        }
+        if (groups.includes('voiceEngine') || groups.includes('voice')) {
+          delete nextOv.voiceModel;
+          delete nextOv.enableAudioTags;
         }
         if (groups.includes('speed')) {
           delete nextOv.voiceSpeed;

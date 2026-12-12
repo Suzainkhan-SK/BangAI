@@ -39,8 +39,11 @@ import {
 } from 'lucide-react';
 import { audioEngine } from '../../audio/audioEngine';
 import VoiceSpeedControl from '../Studio/VoiceSpeedControl';
-import { 
-  VOICES, 
+import VoiceEngineControls from '../Studio/VoiceEngineControls';
+import {
+  VOICES,
+  DEFAULT_VOICE_MODEL,
+  resolveVoiceModelClient,
   JSON2VIDEO_VOICES, 
   VOICE_PROVIDERS, 
   VOICE_CATEGORIES, 
@@ -186,6 +189,8 @@ export default function StoryApprovalCard({
   scenes, 
   threadLanguage = 'English', 
   initialVoiceId = 'adam',
+  initialVoiceModel = DEFAULT_VOICE_MODEL,
+  initialEnableAudioTags = true,
   initialVoiceSpeed = 1.10,
   initialSubtitleSettings = null,
   initialMusicId = DEFAULT_MUSIC_ID,
@@ -242,6 +247,31 @@ export default function StoryApprovalCard({
     const next = seedSpeed();
     if (next !== voiceSpeed) setVoiceSpeed(next);
   }, [story?.finalSettings?.voiceSpeed, story?.voiceSpeed, initialVoiceSpeed]);
+
+  // 2b. Voice Engine Model & Expressive Audio Tags
+  const seedVoiceModel = () => resolveVoiceModelClient(
+    story?.finalSettings?.voiceModel || story?.voiceModel || initialVoiceModel || DEFAULT_VOICE_MODEL,
+    'elevenlabs'
+  );
+  const [voiceModel, setVoiceModel] = useState(seedVoiceModel);
+  const voiceModelTouchedRef = useRef(false);
+  useEffect(() => {
+    if (voiceModelTouchedRef.current) return;
+    const next = seedVoiceModel();
+    if (next !== voiceModel) setVoiceModel(next);
+  }, [story?.finalSettings?.voiceModel, story?.voiceModel, initialVoiceModel]);
+
+  const seedAudioTags = () => {
+    const raw = story?.finalSettings?.enableAudioTags ?? story?.enableAudioTags ?? initialEnableAudioTags;
+    return raw !== false && raw !== 'false';
+  };
+  const [enableAudioTags, setEnableAudioTags] = useState(seedAudioTags);
+  const audioTagsTouchedRef = useRef(false);
+  useEffect(() => {
+    if (audioTagsTouchedRef.current) return;
+    const next = seedAudioTags();
+    if (next !== enableAudioTags) setEnableAudioTags(next);
+  }, [story?.finalSettings?.enableAudioTags, story?.enableAudioTags, initialEnableAudioTags]);
 
   const [voiceProviderFilter, setVoiceProviderFilter] = useState('all');
   const [voiceCategoryFilter, setVoiceCategoryFilter] = useState('all');
@@ -629,7 +659,11 @@ export default function StoryApprovalCard({
     setLoadingVoiceSampleId(voice.id);
 
     try {
-      const sampleSrc = await fetchVoiceSampleAudio(voice, { speed: Number(voiceSpeed) || 1.05 });
+      const sampleSrc = await fetchVoiceSampleAudio(voice, {
+        speed: Number(voiceSpeed) || 1.05,
+        voiceModel,
+        enableAudioTags
+      });
       if (!sampleSrc) throw new Error('Sample audio unavailable');
       setLoadingVoiceSampleId(null);
       setPlayingVoiceSampleId(voice.id);
@@ -758,7 +792,9 @@ function splitPitchTextIntoChunks(text, maxChars = 480) {
               voiceId: chosenVoice.provider === 'azure' ? chosenVoice.id : (chosenVoice.elevenLabsId || chosenVoice.id),
               text: chunkText,
               speed: voiceSpeedNum,
-              provider: chosenVoice.provider || (chosenVoice.elevenLabsId === '' && /^[a-z]{2,3}-[A-Z]{2,}/.test(chosenVoice.id) ? 'azure' : 'elevenlabs')
+              provider: chosenVoice.provider || (chosenVoice.elevenLabsId === '' && /^[a-z]{2,3}-[A-Z]{2,}/.test(chosenVoice.id) ? 'azure' : 'elevenlabs'),
+              voiceModel: chosenVoice.provider === 'azure' ? 'azure' : voiceModel,
+              enableAudioTags
             }).then(src => {
               if (src) {
                 setSceneAudioMap(prev => ({ ...prev, [chunkKey]: src }));
@@ -1117,6 +1153,8 @@ function splitPitchTextIntoChunks(text, maxChars = 480) {
           text: sampleText,
           voiceId: chosenVoice?.id || 'adam',
           elevenLabsVoiceId: isAzureV ? '' : (chosenVoice?.elevenLabsId || ''),
+          voiceModel: isAzureV ? 'azure' : resolveVoiceModelClient(voiceModel, 'elevenlabs'),
+          enableAudioTags,
           language: threadLanguage || '',
           voiceSpeed: Number(voiceSpeed) || 1.10,
           backgroundColor: subtitleBackdropBg || '#0F172A'
@@ -1175,6 +1213,8 @@ function splitPitchTextIntoChunks(text, maxChars = 480) {
       onApprove(story.approveUrl, {
         voiceId: selectedVoiceId,
         elevenLabsVoiceId: isAzureV ? '' : (chosenVoice?.elevenLabsId || chosenVoice?.id || selectedVoiceId),
+        voiceModel: isAzureV ? 'azure' : resolveVoiceModelClient(voiceModel, 'elevenlabs'),
+        enableAudioTags,
         voiceSpeed: (function () { const v = Number(voiceSpeed); return isFinite(v) && v > 0 ? Math.max(0.5, Math.min(4, v)) : 1.10; })(),
         voiceVolume: (isFinite(Number(voiceVolume)) ? Math.max(0, Math.min(2.0, Number(voiceVolume))) : 1.0),
         subtitleSettings: cleanSubs,
@@ -1235,6 +1275,8 @@ function splitPitchTextIntoChunks(text, maxChars = 480) {
         customSettings: {
           voiceId: selectedVoiceId,
           elevenLabsVoiceId: chosenVoice?.elevenLabsId || chosenVoice?.id || selectedVoiceId,
+          voiceModel: (/^[a-z]{2,3}-[A-Z]{2,}-.*Neural$/i.test(selectedVoiceId || '') || chosenVoice?.provider === 'azure') ? 'azure' : resolveVoiceModelClient(voiceModel, 'elevenlabs'),
+          enableAudioTags,
           voiceSpeed: (function () { const v = Number(voiceSpeed); return isFinite(v) && v > 0 ? Math.max(0.5, Math.min(4, v)) : 1.10; })(),
           voiceVolume: (isFinite(Number(voiceVolume)) ? Math.max(0, Math.min(2.0, Number(voiceVolume))) : 1.0),
           subtitleSettings: cleanSubs,
@@ -1603,11 +1645,20 @@ function splitPitchTextIntoChunks(text, maxChars = 480) {
           {/* TAB 1: VOICES */}
           {activeMediaTab === 'voice' && (
             <div>
-              {/* Voiceover Speed Selector (Full JSON2Video 0.50x–4.00x) */}
-              <div style={{ marginBottom: '12px' }}>
+              {/* Voiceover Speed & Engine Selector */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '12px' }}>
                 <VoiceSpeedControl
                   value={voiceSpeed}
                   onChange={(val) => { speedTouchedRef.current = true; setVoiceSpeed(val); }}
+                  compact={isMobile}
+                  accentColor="#6366f1"
+                />
+                <VoiceEngineControls
+                  voiceId={selectedVoiceId}
+                  voiceModel={voiceModel}
+                  onVoiceModelChange={(val) => { voiceModelTouchedRef.current = true; setVoiceModel(val); }}
+                  enableAudioTags={enableAudioTags}
+                  onEnableAudioTagsChange={(val) => { audioTagsTouchedRef.current = true; setEnableAudioTags(val); }}
                   compact={isMobile}
                   accentColor="#6366f1"
                 />

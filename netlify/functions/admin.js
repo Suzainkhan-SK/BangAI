@@ -45,7 +45,7 @@ import {
   withJson2VideoRetry,
   getZvidPool
 } from './api-keys.js';
-import { clearVoiceTierCaches, resolveVoiceSpecSync, resolveVoiceSpecAsync } from './lib/voice-tiers.js';
+import { clearVoiceTierCaches, DEFAULT_VOICE_MODEL, resolveVoiceSpecSync, resolveVoiceSpecAsync, resolveVoiceModel, parseAudioTagsFlag, prepareTtsText } from './lib/voice-tiers.js';
 import {
   getR2Config,
   createR2PresignedPutUrl,
@@ -9546,7 +9546,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
         }
 
         const validFields = [
-          'name', 'templateId', 'totalDays', 'completedDays', 'voiceId', 'elevenLabsVoiceId', 'voiceSpeed', 'musicId', 'musicVolume',
+          'name', 'templateId', 'totalDays', 'completedDays', 'voiceId', 'elevenLabsVoiceId', 'voiceModel', 'enableAudioTags', 'voiceSpeed', 'musicId', 'musicVolume',
           'status', 'upcomingTopics', 'topic', 'intervalHours', 'scheduleTime', 'timezone', 'selectedChannelId', 'autoUploadToYouTube',
           // Islamic Stories
           'islamicStoryMode', 'islamicSeasonTag', 'islamicSeriesId', 'islamicCustomTopic', 'islamicCharImageUrl',
@@ -11575,6 +11575,8 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
             subtitlePresets: subtitleDocs,
             settings: settingsDoc || {
               defaultVoiceId: 'pNInz6obpgDQGcFmaJgB',
+              defaultVoiceModel: DEFAULT_VOICE_MODEL,
+              defaultEnableAudioTags: true,
               defaultVoiceSpeed: 1.10,
               defaultMusicId: 'mystery2',
               defaultSubtitlePresetId: 'mrbeast-viral',
@@ -11731,6 +11733,8 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
         const clean = {
           _id: 'design_studio',
           defaultVoiceId: String(settings.defaultVoiceId || 'pNInz6obpgDQGcFmaJgB').trim(),
+          defaultVoiceModel: resolveVoiceModel(settings.defaultVoiceModel, String(settings.defaultVoiceId || '')),
+          defaultEnableAudioTags: parseAudioTagsFlag(settings.defaultEnableAudioTags, true),
           defaultVoiceSpeed: Number.isFinite(rawDefSpeed) && rawDefSpeed > 0 ? Math.min(Math.max(Number(rawDefSpeed.toFixed(2)), 0.5), 4.0) : 1.10,
           defaultMusicId: String(settings.defaultMusicId || 'mystery2').trim(),
           defaultSubtitlePresetId: String(settings.defaultSubtitlePresetId || 'mrbeast-viral').trim(),
@@ -11896,10 +11900,12 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
         const spec = resolveVoiceSpecSync(voiceId, v.provider);
         const doc = {
           id: spec.resolvedId,
-          elevenLabsId: spec.model === 'elevenlabs' ? spec.resolvedId : '',
+          elevenLabsId: spec.provider === 'elevenlabs' ? spec.resolvedId : '',
           slug: String(v.slug || voiceId.toLowerCase().replace(/[^a-z0-9]/g, '_')),
           name: String(v.name).trim(),
-          provider: v.provider || spec.model,
+          provider: v.provider || spec.provider,
+          defaultVoiceModel: spec.model,
+          supportsAudioTags: Boolean(spec.supportsAudioTags),
           category: String(v.category || 'storytelling'),
           tier: ['free', 'starter', 'pro', 'vip'].includes(v.tier) ? v.tier : spec.tier,
           freeAllowed: v.tier !== 'vip' && v.freeAllowed !== false,
@@ -12087,25 +12093,45 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
         const previewUrl = String(body.previewUrl || '').trim();
         const rawSpd = parseFloat(body.speed);
         const auditionSpeed = Number.isFinite(rawSpd) && rawSpd > 0 ? Math.min(Math.max(Number(rawSpd.toFixed(2)), 0.5), 4.0) : 1.05;
-        const voiceSpec = await resolveVoiceSpecAsync(rawVoiceId, body.provider).catch(() => ({ resolvedId: rawVoiceId, model: body.provider === 'azure' ? 'azure' : 'elevenlabs' }));
+        const requestedModel = body.voiceModel || body.model || null;
+        const enableAudioTags = parseAudioTagsFlag(body.enableAudioTags, true);
+        const voiceSpec = await resolveVoiceSpecAsync(rawVoiceId, body.provider, requestedModel).catch(() => {
+          const fallbackProvider = body.provider === 'azure' || /^[a-z]{2,3}-[A-Z]{2,}-.*Neural$/i.test(rawVoiceId) ? 'azure' : 'elevenlabs';
+          return { resolvedId: rawVoiceId, provider: fallbackProvider, model: resolveVoiceModel(requestedModel, fallbackProvider) };
+        });
+        const rawSampleText = String(body.text || 'Hi there, experience crystal clear Bang AI narration.').trim().slice(0, 240);
+        const synthText = prepareTtsText(rawSampleText, { voiceModel: voiceSpec.model, enableAudioTags }) || 'Hi there, experience crystal clear Bang AI narration.';
+        const cacheKey = crypto.createHash('sha256').update(`${voiceSpec.model}:${voiceSpec.resolvedId}:${auditionSpeed.toFixed(2)}:${synthText}`).digest('hex');
 
-        // 1. Check Mongo cache first (only when using default preview speed ~1.05)
-        if (Math.abs(auditionSpeed - 1.05) < 0.02) {
+        // 1. Check Mongo exact cache first
+        const exactCached = await db.collection('voice_preview_cache').findOne(
+          { _id: cacheKey, audioBase64: { $type: 'string', $ne: '' } }
+        ).catch(() => null);
+        if (exactCached?.audioBase64) {
+          return {
+            statusCode: 200,
+            headers: corsHeaders,
+            body: JSON.stringify({ success: true, source: 'cache', voiceModel: voiceSpec.model, enableAudioTags, mimeType: exactCached.mimeType === 'audio/mpeg' ? 'audio/mpeg' : 'audio/mp4', audio: exactCached.audioBase64 })
+          };
+        }
+
+        // Legacy fallback cache only when using default speed, default model, and no custom script
+        if (!body.text && !requestedModel && Math.abs(auditionSpeed - 1.05) < 0.02) {
           const cached = await db.collection('voice_preview_cache').findOne(
-            { voiceId: { $in: [rawVoiceId, voiceSpec.resolvedId] }, audioBase64: { $type: 'string', $ne: '' } },
+            { voiceId: { $in: [rawVoiceId, voiceSpec.resolvedId] }, model: { $in: [voiceSpec.model, 'elevenlabs', 'azure'] }, audioBase64: { $type: 'string', $ne: '' } },
             { sort: { updatedAt: -1 } }
           ).catch(() => null);
           if (cached?.audioBase64) {
             return {
               statusCode: 200,
               headers: corsHeaders,
-              body: JSON.stringify({ success: true, source: 'cache', mimeType: cached.mimeType === 'audio/mpeg' ? 'audio/mpeg' : 'audio/mp4', audio: cached.audioBase64 })
+              body: JSON.stringify({ success: true, source: 'cache', voiceModel: voiceSpec.model, enableAudioTags, mimeType: cached.mimeType === 'audio/mpeg' ? 'audio/mpeg' : 'audio/mp4', audio: cached.audioBase64 })
             };
           }
         }
 
-        // 2. Proxy trusted GCS / Azure CDN URL cleanly if valid and default speed
-        if (Math.abs(auditionSpeed - 1.05) < 0.02 && (previewUrl.startsWith('https://storage.googleapis.com/eleven-public-prod/') || previewUrl.startsWith('https://cdn.json2video.com/'))) {
+        // 2. Proxy trusted GCS / Azure CDN URL cleanly if valid and default speed without custom text/model
+        if (!body.text && !requestedModel && Math.abs(auditionSpeed - 1.05) < 0.02 && (previewUrl.startsWith('https://storage.googleapis.com/eleven-public-prod/') || previewUrl.startsWith('https://cdn.json2video.com/'))) {
           try {
             const up = await fetch(previewUrl, { signal: AbortSignal.timeout(7000) });
             if (up.ok) {
@@ -12116,7 +12142,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
                 return {
                   statusCode: 200,
                   headers: corsHeaders,
-                  body: JSON.stringify({ success: true, source: 'sample_proxy', mimeType: 'audio/mpeg', audio: buf.toString('base64') })
+                  body: JSON.stringify({ success: true, source: 'sample_proxy', voiceModel: voiceSpec.model, enableAudioTags, mimeType: 'audio/mpeg', audio: buf.toString('base64') })
                 };
               }
             }
@@ -12124,7 +12150,6 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
         }
 
         // 3. Fallback synthesis via JSON2Video
-        const sampleText = String(body.text || 'Hi there, experience crystal clear Bang AI narration.').trim().slice(0, 240);
         const ttsOut = await withJson2VideoRetry(async (apiKey) => {
           const cr = await fetch('https://api.json2video.com/v2/movies', {
             method: 'POST',
@@ -12132,7 +12157,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
               body: JSON.stringify({
                 resolution: 'preview',
                 quality: 'low',
-                scenes: [{ elements: [{ type: 'voice', voice: voiceSpec.resolvedId, model: voiceSpec.model, text: sampleText, speed: auditionSpeed }] }]
+                scenes: [{ elements: [{ type: 'voice', voice: voiceSpec.resolvedId, model: voiceSpec.model, text: synthText, speed: auditionSpeed }] }]
               }),
             signal: AbortSignal.timeout(9000)
           });
@@ -12154,7 +12179,6 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
               const mr = await fetch(pd.movie.url, { signal: AbortSignal.timeout(8000) });
               if (mr.ok) {
                 const b64 = Buffer.from(await mr.arrayBuffer()).toString('base64');
-                const cacheKey = crypto.createHash('sha256').update(`${voiceSpec.model}:${voiceSpec.resolvedId}:${auditionSpeed.toFixed(2)}:${sampleText}`).digest('hex');
                 await db.collection('voice_preview_cache').updateOne(
                   { _id: cacheKey },
                   { $set: { _id: cacheKey, voiceId: voiceSpec.resolvedId, model: voiceSpec.model, speed: auditionSpeed, audioUrl: pd.movie.url, audioBase64: b64, mimeType: 'audio/mp4', updatedAt: new Date() } },
@@ -12171,7 +12195,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
         return {
           statusCode: 200,
           headers: corsHeaders,
-          body: JSON.stringify({ success: true, source: 'synthesized', ...ttsOut })
+          body: JSON.stringify({ success: true, source: 'synthesized', voiceModel: voiceSpec.model, enableAudioTags, ...ttsOut })
         };
       }
 

@@ -186,6 +186,9 @@ export default function ResultThreadCard({
     const elevenLabsVoiceId = pick(fs.elevenLabsVoiceId, stFs.elevenLabsVoiceId, shortData.elevenLabsVoiceId, st.elevenLabsVoiceId);
     const rawVoiceName = pick(fs.voiceName, stFs.voiceName, shortData.voiceName, st.voiceName, voiceName);
     const voiceSpeed = pick(fs.voiceSpeed, stFs.voiceSpeed, shortData.voiceSpeed, st.voiceSpeed);
+    const voiceModel = pick(fs.voiceModel, stFs.voiceModel, shortData.voiceModel, st.voiceModel);
+    const enableAudioTagsRaw = pick(fs.enableAudioTags, stFs.enableAudioTags, shortData.enableAudioTags, st.enableAudioTags);
+    const enableAudioTags = enableAudioTagsRaw === null || enableAudioTagsRaw === undefined ? null : (enableAudioTagsRaw !== false && enableAudioTagsRaw !== 'false');
     const visualStyle = pick(visualStyleName, fs.visualStyle, stFs.visualStyle, shortData.visualStyle, shortData.visualStyleId, st.visualStyle);
     const language = pick(fs.language, stFs.language, shortData.language, st.language);
     const musicId = pick(fs.musicId, stFs.musicId, shortData.musicId, st.musicId);
@@ -251,6 +254,8 @@ export default function ResultThreadCard({
       voiceId,
       elevenLabsVoiceId,
       voiceSpeed,
+      voiceModel,
+      enableAudioTags,
       voiceDisplayName,
       visualStyle,
       language,
@@ -341,7 +346,9 @@ export default function ResultThreadCard({
   }, [scenes, videoMeta, shortData, resolved]);
 
   const PENDING = shortData.videoUrl ? 'Reading video metadata…' : 'Pending render';
-  const voiceEngineLabel = (stats.elevenId || resolved.voiceId) ? 'Bang AI Neural Voice' : 'Bang AI Studio Voice';
+  const voiceEngineLabel = resolved.voiceModel
+    ? (resolved.voiceModel === 'azure' ? 'Azure Neural HD' : `${resolved.voiceModel}${resolved.enableAudioTags === false ? ' (Tags Off)' : ''}`)
+    : ((stats.elevenId || resolved.voiceId) ? 'Bang AI Neural Voice' : 'Bang AI Studio Voice');
   const downloadTier = stats.tier ? `${stats.tier} MP4` : 'HD MP4';
 
   // ── 3. Truthful Quality Audit Checks ────────────────────────────────
@@ -1108,7 +1115,7 @@ export default function ResultThreadCard({
                     <div className="spec-item">
                       <span className="spec-label">Voiceover</span>
                       <span className="spec-value" title={resolved.elevenLabsVoiceId || resolved.voiceId || undefined}>
-                        🎙️ {resolved.voiceDisplayName}{resolved.voiceSpeed ? ` (${resolved.voiceSpeed}x)` : ''}
+                        🎙️ {resolved.voiceDisplayName}{resolved.voiceSpeed ? ` (${resolved.voiceSpeed}x)` : ''}{resolved.voiceModel ? ` · ${resolved.voiceModel}` : ''}
                       </span>
                     </div>
                     <div className="spec-item">

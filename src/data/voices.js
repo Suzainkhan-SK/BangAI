@@ -20,6 +20,106 @@ export const VOICE_SPEED_MAX = 4.00;
 export const VOICE_SPEED_DEFAULT = 1.10;
 export const VOICE_SPEED_STEP = 0.05;
 
+// Canonical JSON2Video Studio Voice Models (elevenlabs-v4 default + Expressive Audio Tags)
+export const DEFAULT_VOICE_MODEL = 'elevenlabs-v4';
+export const ELEVENLABS_VOICE_MODELS = [
+  'elevenlabs-v4',
+  'elevenlabs-v3',
+  'elevenlabs-flash-v2-5',
+  'elevenlabs-v2'
+];
+export const ALL_VOICE_MODELS = [...ELEVENLABS_VOICE_MODELS, 'azure'];
+export const AUDIO_TAG_CAPABLE_MODELS = new Set(['elevenlabs-v4', 'elevenlabs-v3']);
+
+export const VOICE_MODEL_OPTIONS = [
+  {
+    id: 'elevenlabs-v4',
+    label: 'ElevenLabs v4',
+    shortLabel: 'EL v4',
+    badge: 'Flagship • Audio Tags',
+    desc: 'Latest 74-language expressive AI narration engine supporting inline Audio Tags ([whispering], [tense], [excited]).',
+    supportsAudioTags: true
+  },
+  {
+    id: 'elevenlabs-v3',
+    label: 'ElevenLabs v3',
+    shortLabel: 'EL v3',
+    badge: 'Expressive + Tags',
+    desc: 'High-emotion Studio voice engine with inline Audio Tags and expressive dramatic timing.',
+    supportsAudioTags: true
+  },
+  {
+    id: 'elevenlabs-flash-v2-5',
+    label: 'ElevenLabs Flash v2.5',
+    shortLabel: 'Flash v2.5',
+    badge: 'Ultra-Fast',
+    desc: 'Low-latency synthesis optimized for fast previews and high-volume runs (audio tags stripped).',
+    supportsAudioTags: false
+  },
+  {
+    id: 'elevenlabs-v2',
+    label: 'ElevenLabs Multilingual v2',
+    shortLabel: 'EL v2',
+    badge: 'Legacy',
+    desc: 'Classic Multilingual v2 voice model without inline audio tag direction.',
+    supportsAudioTags: false
+  },
+  {
+    id: 'azure',
+    label: 'Microsoft Azure Neural',
+    shortLabel: 'Azure Neural',
+    badge: 'Auto for *Neural',
+    desc: 'Free-tier Microsoft Azure Neural HD voices (automatically engaged when a Neural voice is chosen).',
+    supportsAudioTags: false,
+    azureOnly: true
+  }
+];
+
+export const EXPRESSIVE_AUDIO_TAG_PRESETS = [
+  { tag: '[whispering]', label: 'Whispering', sample: '[whispering] Nobody was supposed to open that locked door at midnight.' },
+  { tag: '[tense]', label: 'Tense', sample: '[tense] Three seconds left on the timer—every wire looks the same.' },
+  { tag: '[excited]', label: 'Excited', sample: '[excited] Wait until you see what happens inside this 3D simulation!' },
+  { tag: '[sighs]', label: 'Sighs', sample: '[sighs] We warned them before they crossed the bridge.' },
+  { tag: '[dramatic]', label: 'Dramatic', sample: '[dramatic] Then everything on Earth stopped spinning for one second.' },
+  { tag: '[chuckles]', label: 'Chuckles', sample: '[chuckles] Turns out the ancient map was upside down the whole time.' }
+];
+
+const AZURE_VOICE_NAME_RE = /^[a-z]{2,3}-[A-Z]{2,}-.*Neural$/i;
+
+export function resolveVoiceModelClient(requestedModel = null, voiceIdOrProvider = null) {
+  const hint = String(voiceIdOrProvider || '').trim();
+  if (hint.toLowerCase() === 'azure' || AZURE_VOICE_NAME_RE.test(hint)) {
+    return 'azure';
+  }
+  const raw = String(requestedModel || '').trim().toLowerCase();
+  if (!raw || raw === 'elevenlabs' || raw === 'studio' || raw === 'v4' || raw === 'eleven_v4') {
+    return DEFAULT_VOICE_MODEL;
+  }
+  if (raw === 'v3' || raw === 'eleven_v3') return 'elevenlabs-v3';
+  if (raw === 'flash' || raw === 'eleven_flash_v2_5') return 'elevenlabs-flash-v2-5';
+  if (raw === 'v2' || raw === 'eleven_multilingual_v2') return 'elevenlabs-v2';
+  if (ELEVENLABS_VOICE_MODELS.includes(raw)) return raw;
+  return DEFAULT_VOICE_MODEL;
+}
+
+export function supportsVoiceAudioTags(voiceModel = DEFAULT_VOICE_MODEL, voiceIdOrProvider = null) {
+  const m = resolveVoiceModelClient(voiceModel, voiceIdOrProvider);
+  return AUDIO_TAG_CAPABLE_MODELS.has(m);
+}
+
+export function stripVoiceAudioTags(text = '') {
+  return String(text || '')
+    .replace(/\[[^\[\]\r\n]{1,40}\]/g, ' ')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\s+([,.!?;:])/g, '$1')
+    .trim();
+}
+
+export function getVoiceModelMeta(modelId = DEFAULT_VOICE_MODEL) {
+  const clean = String(modelId || '').trim().toLowerCase();
+  return VOICE_MODEL_OPTIONS.find(m => m.id === clean) || VOICE_MODEL_OPTIONS[0];
+}
+
 export const VOICE_SPEED_PRESETS = [
   { val: 0.75, label: '0.75x', tag: 'Slow' },
   { val: 1.00, label: '1.00x', tag: 'Natural' },

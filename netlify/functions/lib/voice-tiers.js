@@ -1,6 +1,106 @@
 import fs from 'fs';
 import { getDb } from '../db.js';
 
+export const DEFAULT_VOICE_MODEL = 'elevenlabs-v4';
+export const ELEVENLABS_VOICE_MODELS = [
+  'elevenlabs-v4',
+  'elevenlabs-v3',
+  'elevenlabs-flash-v2-5',
+  'elevenlabs-v2'
+];
+export const ALL_VOICE_MODELS = [...ELEVENLABS_VOICE_MODELS, 'azure'];
+export const AUDIO_TAG_CAPABLE_MODELS = new Set(['elevenlabs-v4', 'elevenlabs-v3']);
+
+export const VOICE_MODEL_CATALOG = [
+  {
+    id: 'elevenlabs-v4',
+    label: 'ElevenLabs v4 (Expressive + Audio Tags)',
+    shortLabel: 'ElevenLabs v4',
+    provider: 'elevenlabs',
+    supportsAudioTags: true,
+    isDefault: true,
+    description: 'Latest JSON2Video flagship voice model with inline emotional Audio Tags ([whispering], [tense], [excited], [sighs]).'
+  },
+  {
+    id: 'elevenlabs-v3',
+    label: 'ElevenLabs v3 (Expressive + Audio Tags)',
+    shortLabel: 'ElevenLabs v3',
+    provider: 'elevenlabs',
+    supportsAudioTags: true,
+    isDefault: false,
+    description: 'Expressive multilingual synthesis with inline Audio Tag emotion cues.'
+  },
+  {
+    id: 'elevenlabs-flash-v2-5',
+    label: 'ElevenLabs Flash v2.5 (Ultra Fast)',
+    shortLabel: 'Flash v2.5',
+    provider: 'elevenlabs',
+    supportsAudioTags: false,
+    isDefault: false,
+    description: 'Ultra-low latency voice synthesis (Audio Tags automatically stripped).'
+  },
+  {
+    id: 'elevenlabs-v2',
+    label: 'ElevenLabs Multilingual v2 (Classic)',
+    shortLabel: 'Multilingual v2',
+    provider: 'elevenlabs',
+    supportsAudioTags: false,
+    isDefault: false,
+    description: 'Legacy multilingual model for backward compatibility (Audio Tags automatically stripped).'
+  },
+  {
+    id: 'azure',
+    label: 'Azure Neural HD (Auto for Neural Voices)',
+    shortLabel: 'Azure Neural',
+    provider: 'azure',
+    supportsAudioTags: false,
+    isDefault: false,
+    description: 'Microsoft Azure Neural HD voices (automatically selected for Neural voice IDs).'
+  }
+];
+
+export function parseAudioTagsFlag(val, fallback = true) {
+  if (val === undefined || val === null || val === '') return fallback;
+  if (typeof val === 'boolean') return val;
+  const s = String(val).trim().toLowerCase();
+  if (['false', '0', 'no', 'off'].includes(s)) return false;
+  if (['true', '1', 'yes', 'on'].includes(s)) return true;
+  return fallback;
+}
+
+export function stripAudioTags(text) {
+  return String(text || '')
+    .replace(/\s*\[[a-zA-Z][a-zA-Z0-9\s,'\-]{0,42}\]\s*/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/\s+([,.!?;:\u0964])/g, '$1')
+    .trim();
+}
+
+export function resolveVoiceModel(requestedModel = null, voiceIdOrProvider = null) {
+  const hint = String(voiceIdOrProvider || '').trim();
+  const hintLower = hint.toLowerCase();
+  if (hintLower === 'azure' || isAzureVoiceId(hint)) {
+    return 'azure';
+  }
+  const req = String(requestedModel || '').trim().toLowerCase();
+  if (ELEVENLABS_VOICE_MODELS.includes(req)) {
+    return req;
+  }
+  return DEFAULT_VOICE_MODEL;
+}
+
+export function supportsAudioTags(voiceModel = DEFAULT_VOICE_MODEL, enableAudioTags = true) {
+  const enabled = parseAudioTagsFlag(enableAudioTags, true);
+  if (!enabled) return false;
+  return AUDIO_TAG_CAPABLE_MODELS.has(String(voiceModel || '').trim().toLowerCase());
+}
+
+export function prepareTtsText(text, { voiceModel = DEFAULT_VOICE_MODEL, enableAudioTags = true } = {}) {
+  const raw = String(text || '').trim();
+  if (!raw) return '';
+  return supportsAudioTags(voiceModel, enableAudioTags) ? raw : stripAudioTags(raw);
+}
+
 export const CORE_HERO_VOICES = [
   { slug: 'adam', id: 'pNInz6obpgDQGcFmaJgB', name: 'Adam', provider: 'elevenlabs', category: 'viral', gender: 'Male', language: 'English', accent: 'American', badge: 'Trending', useCase: 'Viral Hooks & Narration', flag: '🇺🇸 English' },
   { slug: 'laura', id: 'FGY2WhTYpPnrIDTdsKH5', name: 'Laura', provider: 'elevenlabs', category: 'viral', gender: 'Female', language: 'English', accent: 'American', badge: 'Viral', useCase: 'Social Media & Stories', flag: '🇺🇸 English' },
@@ -103,11 +203,12 @@ export function resolveCanonicalVoiceId(voiceId) {
   return raw;
 }
 
-export function resolveVoiceSpecSync(voiceId, explicitProvider = null) {
+export function resolveVoiceSpecSync(voiceId, explicitProvider = null, requestedModel = null) {
   const idx = loadTierIndex();
   const resolvedId = resolveCanonicalVoiceId(voiceId);
   const isAzure = explicitProvider === 'azure' || isAzureVoiceId(resolvedId, idx.azureSet);
-  const model = isAzure ? 'azure' : 'elevenlabs';
+  const provider = isAzure ? 'azure' : 'elevenlabs';
+  const model = resolveVoiceModel(requestedModel, provider);
 
   let tier = 'pro';
   if (idx.vipSet.has(resolvedId)) {
@@ -122,8 +223,10 @@ export function resolveVoiceSpecSync(voiceId, explicitProvider = null) {
     rawId: String(voiceId || '').trim(),
     resolvedId,
     model,
-    provider: model,
-    elevenLabsId: model === 'elevenlabs' ? resolvedId : '',
+    voiceModel: model,
+    provider,
+    elevenLabsId: provider === 'elevenlabs' ? resolvedId : '',
+    supportsAudioTags: AUDIO_TAG_CAPABLE_MODELS.has(model),
     tier,
     freeAllowed: tier !== 'vip'
   };
@@ -148,21 +251,24 @@ export async function getAdminCustomVoices(force = false) {
   }
 }
 
-export async function resolveVoiceSpecAsync(voiceId, explicitProvider = null) {
-  const base = resolveVoiceSpecSync(voiceId, explicitProvider);
+export async function resolveVoiceSpecAsync(voiceId, explicitProvider = null, requestedModel = null) {
+  const base = resolveVoiceSpecSync(voiceId, explicitProvider, requestedModel);
   const customVoices = await getAdminCustomVoices();
   const custom = customVoices.find(
     v => v.id === base.resolvedId || v.id === base.rawId || v.slug === base.rawId?.toLowerCase()
   );
   if (custom) {
-    const model = (explicitProvider || custom.provider) === 'azure' || isAzureVoiceId(custom.id) ? 'azure' : 'elevenlabs';
+    const provider = (explicitProvider || custom.provider) === 'azure' || isAzureVoiceId(custom.id) ? 'azure' : 'elevenlabs';
+    const model = resolveVoiceModel(requestedModel, provider);
     const tier = custom.tier || base.tier;
     return {
       ...base,
       resolvedId: custom.id || base.resolvedId,
       model,
-      provider: model,
-      elevenLabsId: model === 'elevenlabs' ? (custom.id || base.resolvedId) : '',
+      voiceModel: model,
+      provider,
+      elevenLabsId: provider === 'elevenlabs' ? (custom.id || base.resolvedId) : '',
+      supportsAudioTags: AUDIO_TAG_CAPABLE_MODELS.has(model),
       tier,
       freeAllowed: tier !== 'vip' && custom.freeAllowed !== false
     };

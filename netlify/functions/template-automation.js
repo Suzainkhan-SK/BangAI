@@ -26,6 +26,7 @@ import {
   getBillingConfig
 } from './lib/billing-engine.js';
 import { resolveTemplateExecutionSettings } from './lib/studio-settings.js';
+import { resolveVoiceModel, parseAudioTagsFlag } from './lib/voice-tiers.js';
 
 function resolveWorkflowId(n8nCfg, templateId) {
   const pw = n8nCfg?.productionWorkflows || {};
@@ -644,6 +645,9 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
     const chosenElevenLabsVoiceId = isAzureChosenVoice
       ? ''
       : (resolvedStudio.elevenLabsVoiceId || NATIVE_ELEVENLABS_VOICE_MAP[chosenVoiceId] || chosenVoiceId);
+    const chosenVoiceProvider = isAzureChosenVoice ? 'azure' : (resolvedStudio.voiceProvider || 'elevenlabs');
+    const chosenVoiceModel = resolveVoiceModel(resolvedStudio.voiceModel, chosenVoiceId, chosenVoiceProvider);
+    const chosenEnableAudioTags = resolvedStudio.enableAudioTags !== false;
 
     // 3. Pick Next Topic & Resolve Mode-Specific Prompts
     let nextTopic = '';
@@ -735,6 +739,9 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
       // Voice & Visual Settings
       voiceId: chosenVoiceId,
       elevenLabsVoiceId: chosenElevenLabsVoiceId,
+      voiceProvider: chosenVoiceProvider,
+      voiceModel: chosenVoiceModel,
+      enableAudioTags: chosenEnableAudioTags,
       voiceSpeed: resolvedStudio.voiceSpeed,
       voiceVolume: resolvedStudio.voiceVolume,
       visualStyle: meta.visualStyle,
@@ -902,6 +909,9 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
             finalSettings: {
               voiceId: chosenVoiceId,
               elevenLabsVoiceId: chosenElevenLabsVoiceId,
+              voiceProvider: chosenVoiceProvider,
+              voiceModel: chosenVoiceModel,
+              enableAudioTags: chosenEnableAudioTags,
               ...(automation.voiceName ? { voiceName: String(automation.voiceName).trim() } : {}),
               voiceSpeed: automation.voiceSpeed !== undefined ? Number(automation.voiceSpeed) : 1.20,
               musicId: chosenMusicId,
@@ -1228,6 +1238,8 @@ export const handler = async (event) => {
           scheduleTime: '09:00',
           timezone: 'Asia/Kolkata',
           voiceId: 'adam',
+          voiceModel: 'elevenlabs-v4',
+          enableAudioTags: true,
           voiceSpeed: 1.20,
           musicId: 'none',
           musicVolume: 0,
@@ -1512,6 +1524,8 @@ export const handler = async (event) => {
         const voiceId = payload.voiceId || autoDoc?.voiceId || 'adam';
         const elevenLabsVoiceId = payload.elevenLabsVoiceId !== undefined ? payload.elevenLabsVoiceId : (autoDoc?.elevenLabsVoiceId || '');
         const voiceName = payload.voiceName !== undefined ? String(payload.voiceName || '').trim() : (autoDoc?.voiceName || '');
+        const voiceModel = resolveVoiceModel(payload.voiceModel !== undefined ? payload.voiceModel : autoDoc?.voiceModel, elevenLabsVoiceId || voiceId);
+        const enableAudioTags = parseAudioTagsFlag(payload.enableAudioTags !== undefined ? payload.enableAudioTags : autoDoc?.enableAudioTags, true);
         const voiceSpeed = payload.voiceSpeed !== undefined ? Number(payload.voiceSpeed) : (autoDoc?.voiceSpeed ?? 1.20);
         const subtitleSettings = (payload.subtitleSettings && typeof payload.subtitleSettings === 'object') ? payload.subtitleSettings : (autoDoc?.subtitleSettings || null);
         const subtitleStyle = payload.subtitleStyle || subtitleSettings?.presetId || autoDoc?.subtitleStyle || 'mrbeast-viral';
@@ -1627,6 +1641,8 @@ export const handler = async (event) => {
           voiceId,
           elevenLabsVoiceId,
           voiceName,
+          voiceModel,
+          enableAudioTags,
           voiceSpeed,
           subtitleSettings,
           subtitleStyle,
@@ -1942,6 +1958,8 @@ export const handler = async (event) => {
             voiceId: payload.voiceId || 'adam',
             elevenLabsVoiceId: payload.elevenLabsVoiceId || '',
             voiceName: payload.voiceName || '',
+            voiceModel: resolveVoiceModel(payload.voiceModel, payload.elevenLabsVoiceId || payload.voiceId || 'adam'),
+            enableAudioTags: parseAudioTagsFlag(payload.enableAudioTags, true),
             voiceSpeed: payload.voiceSpeed !== undefined ? Number(payload.voiceSpeed) : 1.20,
             subtitleSettings: payload.subtitleSettings || null,
             subtitleStyle: payload.subtitleStyle || payload.subtitleSettings?.presetId || 'mrbeast-viral',
@@ -1998,6 +2016,8 @@ export const handler = async (event) => {
           voiceId: payload.voiceId || autoDoc.voiceId,
           elevenLabsVoiceId: payload.elevenLabsVoiceId !== undefined ? payload.elevenLabsVoiceId : autoDoc.elevenLabsVoiceId,
           voiceName: payload.voiceName !== undefined ? payload.voiceName : (autoDoc.voiceName || ''),
+          voiceModel: resolveVoiceModel(payload.voiceModel !== undefined ? payload.voiceModel : autoDoc.voiceModel, (payload.elevenLabsVoiceId !== undefined ? payload.elevenLabsVoiceId : autoDoc.elevenLabsVoiceId) || payload.voiceId || autoDoc.voiceId),
+          enableAudioTags: parseAudioTagsFlag(payload.enableAudioTags !== undefined ? payload.enableAudioTags : autoDoc.enableAudioTags, true),
           voiceSpeed: payload.voiceSpeed !== undefined ? Number(payload.voiceSpeed) : (autoDoc.voiceSpeed ?? 1.20),
           subtitleSettings: payload.subtitleSettings !== undefined ? payload.subtitleSettings : (autoDoc.subtitleSettings || null),
           subtitleStyle: payload.subtitleStyle || payload.subtitleSettings?.presetId || autoDoc.subtitleStyle || 'mrbeast-viral',

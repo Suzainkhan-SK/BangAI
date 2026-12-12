@@ -11,7 +11,9 @@ import {
   VOICES,
   VOICE_SPEED_DEFAULT,
   clampVoiceSpeed,
-  getVoiceById
+  getVoiceById,
+  DEFAULT_VOICE_MODEL,
+  resolveVoiceModelClient
 } from '../data/voices';
 import { VISUAL_STYLES } from '../data/visualStyles';
 import { SUBTITLE_ANIMATIONS } from '../data/subtitleStyles';
@@ -29,6 +31,7 @@ import {
   playPrimedAudio
 } from '../lib/voicePreview';
 import VoiceSpeedControl from '../components/Studio/VoiceSpeedControl';
+import VoiceEngineControls from '../components/Studio/VoiceEngineControls';
 import SubtitleLivePreview from '../components/Studio/SubtitleLivePreview';
 import { useVoiceCatalog } from '../hooks/useVoiceCatalog';
 import { useDesignStudioCatalog } from '../hooks/useDesignStudioCatalog';
@@ -101,6 +104,11 @@ export default function SettingsPage({
   // ── 1. Studio & Audio Defaults (synced live with VideoSettingsProvider + MongoDB)
   const [voiceId, setVoiceId] = useState(() => videoSettings.voiceId || us.voiceId || DEFAULT_VIDEO_SETTINGS.voiceId);
   const [elevenLabsVoiceId, setElevenLabsVoiceId] = useState(() => videoSettings.elevenLabsVoiceId || us.elevenLabsVoiceId || '');
+  const [voiceModel, setVoiceModel] = useState(() => resolveVoiceModelClient(videoSettings.voiceModel || us.voiceModel || mp.defaultVoiceModel, 'elevenlabs'));
+  const [enableAudioTags, setEnableAudioTags] = useState(() => {
+    const raw = videoSettings.enableAudioTags ?? us.enableAudioTags ?? mp.defaultEnableAudioTags;
+    return raw === undefined ? true : !(raw === false || raw === 'false' || raw === 0);
+  });
   const [voiceSpeed, setVoiceSpeed] = useState(() => clampVoiceSpeed(videoSettings.voiceSpeed ?? us.voiceSpeed, VOICE_SPEED_DEFAULT));
   const [language, setLanguage] = useState(() => videoSettings.language || us.language || mp.preferredLanguage || DEFAULT_VIDEO_SETTINGS.language);
   const [styleId, setStyleId] = useState(() => videoSettings.styleId || us.styleId || us.visualStyle || DEFAULT_VIDEO_SETTINGS.styleId);
@@ -320,10 +328,13 @@ export default function SettingsPage({
       const sampleText = language === 'Hindi' || language === 'Hinglish'
         ? 'नमस्ते! बैंग एआई स्टूडियो आपकी आवाज़ और तेज़ी से वीडियो तैयार करता है।'
         : 'Welcome to Bang AI Studio. Here is how your narrator sounds at this pacing.';
-      const audioSrc = await synthesizeVoicePreview(targetId, {
+      const audioSrc = await synthesizeVoicePreview({
+        voiceId: targetId,
         speed: voiceSpeed,
         text: sampleText,
-        provider: activeVoiceObj?.provider
+        provider: activeVoiceObj?.provider,
+        voiceModel,
+        enableAudioTags
       });
       setPlayingVoiceDemo(true);
       await playPrimedAudio(primed, audioSrc, {
@@ -526,6 +537,8 @@ export default function SettingsPage({
       updateVideoSettings({
         voiceId,
         elevenLabsVoiceId,
+        voiceModel,
+        enableAudioTags,
         voiceSpeed: cleanSpeed,
         styleId: visualMeta.id,
         visualStyle: visualMeta.name,
@@ -544,6 +557,8 @@ export default function SettingsPage({
       const settingsPayload = {
         voiceId,
         elevenLabsVoiceId,
+        voiceModel,
+        enableAudioTags,
         voiceSpeed: cleanSpeed,
         styleId: visualMeta.id,
         visualStyle: visualMeta.name,
@@ -566,6 +581,8 @@ export default function SettingsPage({
         niche: mcpNiche.trim(),
         defaultTemplateId: mcpTemplateId,
         defaultVoiceId: voiceId,
+        defaultVoiceModel: resolveVoiceModelClient(voiceModel, /^[a-z]{2,3}-[A-Z]{2,}-.*Neural$/i.test(voiceId || '') ? 'azure' : 'elevenlabs'),
+        defaultEnableAudioTags: enableAudioTags !== false,
         defaultVoiceSpeed: cleanSpeed,
         defaultVisualStyle: visualMeta.id,
         defaultThumbnailResolution: mcpThumbRes,
@@ -601,6 +618,8 @@ export default function SettingsPage({
       const def = DEFAULT_VIDEO_SETTINGS;
       setVoiceId(def.voiceId);
       setElevenLabsVoiceId(def.elevenLabsVoiceId);
+      setVoiceModel(def.voiceModel || DEFAULT_VOICE_MODEL);
+      setEnableAudioTags(def.enableAudioTags !== false);
       setVoiceSpeed(def.voiceSpeed);
       setLanguage(def.language);
       setStyleId(def.styleId);
@@ -617,6 +636,8 @@ export default function SettingsPage({
         {
           voiceId: def.voiceId,
           elevenLabsVoiceId: '',
+          voiceModel: def.voiceModel || DEFAULT_VOICE_MODEL,
+          enableAudioTags: def.enableAudioTags !== false,
           voiceSpeed: def.voiceSpeed,
           styleId: def.styleId,
           visualStyle: def.visualStyle,
@@ -975,6 +996,15 @@ export default function SettingsPage({
                   accentColor="#ff4f00"
                   label="Default Narration Speed (0.50x–4.00x)"
                 />
+                <VoiceEngineControls
+                  voiceId={voiceId}
+                  voiceModel={voiceModel}
+                  onVoiceModelChange={(val) => { setVoiceModel(val); markDirty(); }}
+                  enableAudioTags={enableAudioTags}
+                  onEnableAudioTagsChange={(val) => { setEnableAudioTags(val); markDirty(); }}
+                  compact
+                  accentColor="#ff4f00"
+                />
                 <div>
                   <label style={labelStyle}>Default Script &amp; Narration Language</label>
                   <select
@@ -1184,6 +1214,8 @@ export default function SettingsPage({
                     syncAllTemplatesToGlobal({
                       voiceId,
                       elevenLabsVoiceId,
+                      voiceModel,
+                      enableAudioTags,
                       voiceSpeed: clampVoiceSpeed(voiceSpeed, VOICE_SPEED_DEFAULT),
                       musicId,
                       musicTrackUrl,
@@ -1243,7 +1275,7 @@ export default function SettingsPage({
                         </span>
                       </div>
                       <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', marginTop: '3px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        {tp.isNativeVoice ? 'Native Voice' : `${eff.voiceName || eff.voiceId} (${Number(eff.voiceSpeed).toFixed(2)}x)`} · {subName} · {musicName}{channelLabel}
+                        {tp.isNativeVoice ? 'Native Voice' : `${eff.voiceName || eff.voiceId} (${Number(eff.voiceSpeed).toFixed(2)}x · ${eff.effectiveVoiceModel || eff.voiceModel || DEFAULT_VOICE_MODEL})`} · {subName} · {musicName}{channelLabel}
                       </div>
                     </div>
 

@@ -58,6 +58,8 @@ export const MCP_TOOLS = [
         niche: { type: 'string' },
         defaultTemplateId: { type: 'string' },
         defaultVoiceId: { type: 'string' },
+        defaultVoiceModel: { type: 'string', enum: ['elevenlabs-v4', 'elevenlabs-v3', 'elevenlabs-flash-v2-5', 'elevenlabs-v2', 'azure'], default: 'elevenlabs-v4', description: 'Voice synthesis engine model (default elevenlabs-v4 with Expressive Audio Tags; auto azure for Neural voices)' },
+        defaultEnableAudioTags: { type: 'boolean', default: true, description: 'Enable expressive inline audio tags ([whispering], [tense], [excited]) across narration when supported' },
         defaultVoiceSpeed: { type: 'number', minimum: 0.5, maximum: 4.0, description: 'Speech pacing speed (0.50x to 4.00x, pitch preserved, default 1.10)' },
         defaultVisualStyle: { type: 'string' },
         defaultAspectRatio: { type: 'string', enum: ['9:16', '16:9', '1:1'] },
@@ -164,7 +166,9 @@ export const MCP_TOOLS = [
       type: 'object',
       properties: {
         voiceId: { type: 'string', description: 'Voice ID or slug from list_voices (e.g. hi-IN-MadhurNeural, adam, 4BoDaQ6aygOP6fpsUmJe)' },
-        text: { type: 'string', description: 'Line to synthesize (up to 520 characters)' },
+        voiceModel: { type: 'string', enum: ['elevenlabs-v4', 'elevenlabs-v3', 'elevenlabs-flash-v2-5', 'elevenlabs-v2', 'azure'], default: 'elevenlabs-v4', description: 'Voice synthesis model (elevenlabs-v4 default supports expressive audio tags)' },
+        enableAudioTags: { type: 'boolean', default: true, description: 'Keep expressive inline audio tags ([whispering], [tense], etc.) during synthesis when supported' },
+        text: { type: 'string', description: 'Line to synthesize (up to 520 characters; supports [whispering], [excited] audio tags on elevenlabs-v4)' },
         speed: { type: 'number', default: 1.05, minimum: 0.5, maximum: 4.0, description: 'Speech speed between 0.50x and 4.00x (pitch preserved)' },
         provider: { type: 'string', enum: ['azure', 'studio'] },
         jobId: { type: 'string', description: 'Pass jobId/project to poll an async voice synthesis job instead of creating a new one' }
@@ -192,6 +196,8 @@ export const MCP_TOOLS = [
         subtitleSettings: { type: 'object', description: 'Optional custom kinetic subtitle configuration object (animation, fontFamily, fontSize, wordColor, lineColor, wordSpacing, position, maxWordsPerLine, etc.)' },
         text: { type: 'string', description: 'Caption text to render (Hindi or English supported, up to 220 characters)' },
         voiceId: { type: 'string', description: 'Optional narrator voice ID from list_voices' },
+        voiceModel: { type: 'string', enum: ['elevenlabs-v4', 'elevenlabs-v3', 'elevenlabs-flash-v2-5', 'elevenlabs-v2', 'azure'], default: 'elevenlabs-v4' },
+        enableAudioTags: { type: 'boolean', default: true, description: 'Applies tags to TTS when supported while cleanly stripping [tags] from rendered captions' },
         voiceSpeed: { type: 'number', default: 1.1, minimum: 0.5, maximum: 4.0, description: 'Narration speed between 0.50x and 4.00x' },
         backgroundColor: { type: 'string', default: '#0F172A' },
         jobId: { type: 'string', description: 'Pass jobId to poll a running subtitle preview job' }
@@ -270,6 +276,8 @@ export const MCP_TOOLS = [
         templateId: { type: 'string', enum: Object.keys(PUBLIC_TEMPLATE_DETAILS) },
         topic: { type: 'string', description: 'Story topic, prompt, or episode subject (optional when storyMode is "random" on random-library templates such as what-actually-happens)' },
         voiceId: { type: 'string', description: 'Optional override voice ID (e.g. hi-IN-MadhurNeural, adam)' },
+        voiceModel: { type: 'string', enum: ['elevenlabs-v4', 'elevenlabs-v3', 'elevenlabs-flash-v2-5', 'elevenlabs-v2', 'azure'], default: 'elevenlabs-v4', description: 'Voice synthesis engine model (elevenlabs-v4 default with Expressive Audio Tags)' },
+        enableAudioTags: { type: 'boolean', default: true, description: 'Enable expressive audio tags ([whispering], [tense], [sighs]) in narration; always stripped from subtitles' },
         voiceSpeed: { type: 'number', default: 1.2, minimum: 0.5, maximum: 4.0, description: 'Speech speed between 0.50x and 4.00x (pitch preserved)' },
         subtitleStyle: { type: 'string', description: 'Optional subtitle preset e.g. viral-pop, hormozi, neon-karaoke, progressive-bar' },
         subtitleSettings: { type: 'object', description: 'Optional kinetic subtitle configuration object' },
@@ -300,6 +308,8 @@ export const MCP_TOOLS = [
         aspectRatio: { type: 'string', enum: ['9:16', '16:9', '1:1'], default: '9:16' },
         resolution: { type: 'string', enum: ['1080p', '4K'], default: '1080p' },
         voiceId: { type: 'string', description: 'Azure Neural or Studio voice ID from list_voices' },
+        voiceModel: { type: 'string', enum: ['elevenlabs-v4', 'elevenlabs-v3', 'elevenlabs-flash-v2-5', 'elevenlabs-v2', 'azure'], default: 'elevenlabs-v4', description: 'Voice synthesis model (elevenlabs-v4 default with Expressive Audio Tags)' },
+        enableAudioTags: { type: 'boolean', default: true, description: 'Allow expressive inline audio tags ([whispering], [tense], [excited]) in narration while stripping from subtitles' },
         voiceSpeed: { type: 'number', default: 1.1, minimum: 0.5, maximum: 4.0, description: 'Speech speed between 0.50x and 4.00x (pitch preserved)' },
         visualStyle: { type: 'string' },
         language: { type: 'string', default: 'English' },
@@ -331,7 +341,11 @@ export const MCP_TOOLS = [
         threadId: { type: 'string' },
         action: { type: 'string', enum: ['APPROVE', 'APPROVE_SCENES', 'REFINE_STORY', 'REFINE_SCENES', 'CANCEL'] },
         feedback: { type: 'string' },
-        editedScenes: { type: 'array', items: { type: 'object' } }
+        editedScenes: { type: 'array', items: { type: 'object' } },
+        voiceId: { type: 'string' },
+        voiceModel: { type: 'string', enum: ['elevenlabs-v4', 'elevenlabs-v3', 'elevenlabs-flash-v2-5', 'elevenlabs-v2', 'azure'] },
+        enableAudioTags: { type: 'boolean' },
+        voiceSpeed: { type: 'number', minimum: 0.5, maximum: 4.0 }
       }
     },
     route: { method: 'POST', path: '/videos/approve' }
@@ -823,7 +837,7 @@ async function handleSingleMcpMessage(msg, ctx) {
       instructions: [
         'Welcome to Bang AI MCP Server — an end-to-end AI Shorts, Interactive Video Director, Design Studio (23,800+ tiered voices, curated + BYOM music + CC0 audio, 16+ verified kinetic subtitle presets), 4K Neural Thumbnail Studio (with context-aware AI Prompt Architect & Video-to-Thumbnail crafting), Bang AI 5.0 Chat (Thinking Levels, live web search, agentic tools, persistent cross-session memory), Daily Autopilot, n8n Automation, and YouTube Publishing platform.',
         'IMPORTANT: MCP has NO artificial API-tier or scope barriers — users have full workspace access limited ONLY by their Bang AI subscription tier entitlements and Bang Credits.',
-        'Use list_voices + preview_voice, list_music_tracks + upload_custom_music, and list_subtitle_presets + preview_subtitle before triggering renders when customizing Design Studio styles or Remix Ready mode.',
+        'Use list_voices + preview_voice, list_music_tracks + upload_custom_music, and list_subtitle_presets + preview_subtitle before triggering renders when customizing Design Studio styles or Remix Ready mode. Studio narration defaults to elevenlabs-v4 with inline Expressive Audio Tags (enableAudioTags: true, automatically stripped from subtitles).',
         'When users ask about ANY previously generated video, Short, thumbnail, MP4 link, or YouTube upload (including items created on the Bang AI Web Studio dashboard, Templates UI, AI Director, Thumbnail Studio, or Autopilot), call get_latest_assets or list_jobs — both return unified Web + API + MCP + Autopilot creations!',
         'For conversational AI workflows, check get_chat_memory / bangai://user/chat-memory for creator context and use bang_ai_chat with thinkingLevel (off|low|medium|high) and webSearch when needed.',
         'Use get_job_status to retrieve full details, MP4 videoUrl, youtubeUrl, and complete scene-by-scene narration/prompts for any jobId/threadId/thumb_id.',

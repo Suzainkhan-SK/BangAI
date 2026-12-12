@@ -9,8 +9,9 @@ import {
   Pause, Trash2, Edit3, Zap, Calendar, ListOrdered
 } from 'lucide-react';
 import { adminService } from '../adminService';
-import { VOICES } from '../../data/voices';
+import { VOICES, DEFAULT_VOICE_MODEL } from '../../data/voices';
 import VoiceSpeedControl from '../../components/Studio/VoiceSpeedControl';
+import VoiceEngineControls from '../../components/Studio/VoiceEngineControls';
 
 // Real BangAI Templates matching TemplatesPage.jsx
 export const OFFICIAL_TEMPLATES = [
@@ -469,6 +470,8 @@ export default function TemplatesManagerView() {
         completedDays: Number(d.completedDays ?? 0),
         voiceId: d.voiceId || 'adam',
         elevenLabsVoiceId: d.elevenLabsVoiceId || '',
+        voiceModel: d.voiceModel || DEFAULT_VOICE_MODEL,
+        enableAudioTags: d.enableAudioTags !== false,
         voiceSpeed: Number(d.voiceSpeed || 1.20),
         musicId: d.musicId || 'none',
         musicVolume: d.musicId === 'none' ? 0 : (d.musicVolume !== undefined ? Number(d.musicVolume) : 0.08),
@@ -2611,7 +2614,7 @@ export default function TemplatesManagerView() {
                                   background: 'var(--admin-bg-dark)', border: '1px solid var(--admin-border-glass)',
                                   fontWeight: 700, color: 'var(--admin-text-main)', width: 'fit-content'
                                 }}>
-                                  🎙️ {voiceObj?.name || auto.voiceId || 'adam'} · {auto.voiceSpeed || 1.20}x
+                                  🎙️ {voiceObj?.name || auto.voiceId || 'adam'} · {auto.voiceSpeed || 1.20}x · {auto.voiceModel || DEFAULT_VOICE_MODEL}
                                 </span>
                                 <span style={{ color: 'var(--admin-text-sub)' }}>
                                   🎵 {auto.musicId && auto.musicId !== 'none' ? `${auto.musicId} (${Math.round((auto.musicVolume ?? 0.08) * 100)}%)` : 'Voiceover Only'}
@@ -3401,6 +3404,24 @@ export default function TemplatesManagerView() {
                     label="Narration Speed (0.50x–4.00x)"
                   />
                 </div>
+              </div>
+
+              <div style={{ marginTop: '-2px' }}>
+                <VoiceEngineControls
+                  voiceId={editAutoModal.data.voiceId || ''}
+                  voiceModel={editAutoModal.data.voiceModel || DEFAULT_VOICE_MODEL}
+                  onVoiceModelChange={(val) => setEditAutoModal(prev => ({
+                    ...prev,
+                    data: { ...prev.data, voiceModel: val }
+                  }))}
+                  enableAudioTags={editAutoModal.data.enableAudioTags !== false}
+                  onEnableAudioTagsChange={(val) => setEditAutoModal(prev => ({
+                    ...prev,
+                    data: { ...prev.data, enableAudioTags: val }
+                  }))}
+                  compact
+                  accentColor="#06b6d4"
+                />
               </div>
 
               {/* Background Music & Volume */}

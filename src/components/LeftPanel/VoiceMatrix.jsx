@@ -25,13 +25,25 @@ import {
   filterVoices,
   getAllVoices,
   getVoiceById,
-  loadJson2VideoVoices
+  loadJson2VideoVoices,
+  DEFAULT_VOICE_MODEL,
+  resolveVoiceModelClient
 } from '../../data/voices';
 import { useDesignStudioCatalog } from '../../hooks/useDesignStudioCatalog';
 import { synthesizeVoicePreview, fetchVoiceSampleAudio, createPrimedAudio, playPrimedAudio } from '../../lib/voicePreview';
 import VoiceSpeedControl from '../Studio/VoiceSpeedControl';
+import VoiceEngineControls from '../Studio/VoiceEngineControls';
 
-export default function VoiceMatrix({ selectedVoiceId, onSelectVoice, voiceSpeed = 1.10, onVoiceSpeedChange }) {
+export default function VoiceMatrix({
+  selectedVoiceId,
+  onSelectVoice,
+  voiceSpeed = 1.10,
+  onVoiceSpeedChange,
+  voiceModel = DEFAULT_VOICE_MODEL,
+  onVoiceModelChange,
+  enableAudioTags = true,
+  onEnableAudioTagsChange
+}) {
   // Provider: 'all' | 'elevenlabs' | 'json2video'
   const [providerFilter, setProviderFilter] = useState('all');
   const [categoryFilter, setCategoryFilter] = useState('all');
@@ -45,6 +57,8 @@ export default function VoiceMatrix({ selectedVoiceId, onSelectVoice, voiceSpeed
   const [loadingSampleId, setLoadingSampleId] = useState(null);
   const [generatingVoiceId, setGeneratingVoiceId] = useState(null);
   const [speed, setSpeed] = useState(Number(voiceSpeed) || 1.10);
+  const [activeVoiceModel, setActiveVoiceModel] = useState(() => resolveVoiceModelClient(voiceModel, selectedVoiceId));
+  const [audioTagsEnabled, setAudioTagsEnabled] = useState(() => enableAudioTags !== false);
   const [stability, setStability] = useState(75);
   const [customText, setCustomText] = useState('');
   const [showCustomInput, setShowCustomInput] = useState(false);
@@ -59,12 +73,24 @@ export default function VoiceMatrix({ selectedVoiceId, onSelectVoice, voiceSpeed
     }
   }, [providerFilter, searchQuery]);
 
-  // Sync speed prop
+  // Sync speed & engine props
   useEffect(() => {
     if (voiceSpeed !== undefined) {
       setSpeed(Number(voiceSpeed) || 1.10);
     }
   }, [voiceSpeed]);
+
+  useEffect(() => {
+    if (voiceModel !== undefined) {
+      setActiveVoiceModel(resolveVoiceModelClient(voiceModel, voiceModel === 'azure' ? selectedVoiceId : 'elevenlabs'));
+    }
+  }, [voiceModel]);
+
+  useEffect(() => {
+    if (enableAudioTags !== undefined) {
+      setAudioTagsEnabled(enableAudioTags !== false);
+    }
+  }, [enableAudioTags]);
 
   // Cleanup audio on unmount
   useEffect(() => {
@@ -122,7 +148,11 @@ export default function VoiceMatrix({ selectedVoiceId, onSelectVoice, voiceSpeed
     setLoadingSampleId(voice.id);
 
     try {
-      const sampleSrc = await fetchVoiceSampleAudio(voice, { speed });
+      const sampleSrc = await fetchVoiceSampleAudio(voice, {
+        speed,
+        voiceModel: activeVoiceModel,
+        enableAudioTags: audioTagsEnabled
+      });
       if (!sampleSrc) throw new Error('Sample audio unavailable');
       setLoadingSampleId(null);
       setPlayingVoiceId(voice.id);
@@ -165,7 +195,9 @@ export default function VoiceMatrix({ selectedVoiceId, onSelectVoice, voiceSpeed
         voiceId: voice.provider === 'azure' ? voice.id : (voice.elevenLabsId || voice.id),
         text: textToSpeak,
         speed: speed,
-        provider: voice.provider || (voice.elevenLabsId === '' && /^[a-z]{2,3}-[A-Z]{2,}/.test(voice.id) ? 'azure' : 'elevenlabs')
+        provider: voice.provider || (voice.elevenLabsId === '' && /^[a-z]{2,3}-[A-Z]{2,}/.test(voice.id) ? 'azure' : 'elevenlabs'),
+        voiceModel: activeVoiceModel,
+        enableAudioTags: audioTagsEnabled
       });
 
       if (audioSrc) {
@@ -618,8 +650,23 @@ export default function VoiceMatrix({ selectedVoiceId, onSelectVoice, voiceSpeed
         )}
       </div>
 
-      {/* Speed & Stability Sliders */}
+      {/* Voice Engine, Expressive Audio Tags, Speed & Stability Controls */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', paddingTop: '6px', borderTop: '1px solid var(--border-subtle)' }}>
+        <VoiceEngineControls
+          voiceId={selectedVoiceId}
+          voiceModel={activeVoiceModel}
+          onVoiceModelChange={(val) => {
+            setActiveVoiceModel(val);
+            if (typeof onVoiceModelChange === 'function') onVoiceModelChange(val);
+          }}
+          enableAudioTags={audioTagsEnabled}
+          onEnableAudioTagsChange={(val) => {
+            setAudioTagsEnabled(val);
+            if (typeof onEnableAudioTagsChange === 'function') onEnableAudioTagsChange(val);
+          }}
+          compact
+          accentColor="#6366f1"
+        />
         <VoiceSpeedControl
           value={speed}
           onChange={(val) => {

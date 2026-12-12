@@ -2480,7 +2480,7 @@ export default function WorkflowManagerView() {
                   color: '#ec4899',
                   border: '1px solid rgba(236, 72, 153, 0.35)'
                 }}>
-                  json2video + ElevenLabs
+                  json2video + elevenlabs-v4
                 </span>
               </div>
               <p style={{ fontSize: '12px', color: 'var(--admin-text-sub)', margin: '4px 0 0 0' }}>
@@ -4247,7 +4247,7 @@ export default function WorkflowManagerView() {
                 { id: 'youbot', name: 'Backup Video (You.bot)', icon: '🛡️', role: 'Failover Video Engine' },
                 { id: 'xkiro', name: 'Primary LLM (xKiro)', icon: '🧠', role: 'Primary Script & Plot' },
                 { id: 'rapidapi', name: 'Backup LLM (RapidAPI)', icon: '🤖', role: 'Failover LLM Engine' },
-                { id: 'j2v', name: 'Voiceover (json2video)', icon: '🎙️', role: 'ElevenLabs Narration' },
+                { id: 'j2v', name: 'Voiceover (json2video)', icon: '🎙️', role: 'elevenlabs-v4 Narration' },
                 { id: 'cloudconvert', name: 'Audio Bridge (CloudConvert)', icon: '🔄', role: 'Audio Levels & Mix' },
                 { id: 'zvid', name: 'Cloud Render (Zvid.io)', icon: '🎬', role: 'Master Video Sticher' }
               ].map(prov => {
@@ -4979,7 +4979,7 @@ export default function WorkflowManagerView() {
             <span style={{ fontSize: '18px', flexShrink: 0 }}>🎙️</span>
             <div>
               <span style={{ fontWeight: 700, color: 'var(--admin-text-main)' }}>Voiceover Engine Architecture: </span>
-              Credentials in <code>Config: json2video Keys</code> drive ElevenLabs narration and caption generation across all 5 scenes.
+              Credentials in <code>Config: json2video Keys</code> drive <code>elevenlabs-v4</code> expressive narration (with Audio Tags) and caption generation across all scenes.
               You can paste pure API keys (one per line) or <code>apiKey,projectId</code> pairs.
               The system automatically parses and injects rotation objects into n8n Cloud and MongoDB Atlas.
             </div>

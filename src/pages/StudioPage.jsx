@@ -200,6 +200,10 @@ export default function StudioPage({
           }}
           voiceSpeed={effectiveSettings.voiceSpeed}
           onVoiceSpeedChange={(voiceSpeed) => writeForActiveScope({ voiceSpeed })}
+          voiceModel={effectiveSettings.voiceModel}
+          onVoiceModelChange={(voiceModel) => writeForActiveScope({ voiceModel })}
+          enableAudioTags={effectiveSettings.enableAudioTags}
+          onEnableAudioTagsChange={(enableAudioTags) => writeForActiveScope({ enableAudioTags })}
           subtitleSettings={effectiveSettings.subtitleSettings}
           onSubtitleChange={(subtitleSettings) => writeForActiveScope({ subtitleSettings })}
           selectedMusicId={effectiveSettings.musicId}

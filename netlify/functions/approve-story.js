@@ -12,7 +12,7 @@ import {
   assertUserActive,
   getBillingConfig
 } from './lib/billing-engine.js';
-import { resolveVoiceSpecAsync } from './lib/voice-tiers.js';
+import { resolveVoiceSpecAsync, resolveVoiceModel, parseAudioTagsFlag } from './lib/voice-tiers.js';
 
 function buildResumeUrl(rawUrl, action, extraParams = {}) {
   if (!rawUrl) return null;
@@ -57,6 +57,8 @@ function buildResumeUrl(rawUrl, action, extraParams = {}) {
     if (extraParams.privacyStatus) u.searchParams.set('privacyStatus', extraParams.privacyStatus);
     if (extraParams.uploadMode) u.searchParams.set('uploadMode', extraParams.uploadMode);
     if (extraParams.voiceProvider) u.searchParams.set('voiceProvider', extraParams.voiceProvider);
+    if (extraParams.voiceModel) u.searchParams.set('voiceModel', extraParams.voiceModel);
+    if (extraParams.enableAudioTags !== undefined) u.searchParams.set('enableAudioTags', String(extraParams.enableAudioTags));
     if (extraParams.subtitleStyle) u.searchParams.set('subtitleStyle', extraParams.subtitleStyle);
     if (extraParams.subtitleSettings) {
       u.searchParams.set('subtitleSettings', typeof extraParams.subtitleSettings === 'string' ? extraParams.subtitleSettings : JSON.stringify(extraParams.subtitleSettings));
@@ -166,6 +168,10 @@ export const handler = async (event, context) => {
       language = 'English',
       voiceId = 'adam',
       elevenLabsVoiceId = '',
+      voiceModel = null,
+      model = null,
+      enableAudioTags = undefined,
+      audioTags = undefined,
       voiceSpeed = 1.10,
       visualStyle = 'Cinematic Realistic',
       subtitleSettings = null,
@@ -178,12 +184,22 @@ export const handler = async (event, context) => {
       uploadMode = 'standard'
     } = payload;
 
-    const voiceSpec = await resolveVoiceSpecAsync(elevenLabsVoiceId || voiceId || 'adam').catch(() => ({
+    const voiceSpec = await resolveVoiceSpecAsync(
+      elevenLabsVoiceId || voiceId || 'adam',
+      payload.voiceProvider || null,
+      voiceModel || model || null
+    ).catch(() => ({
       resolvedId: elevenLabsVoiceId || voiceId || 'pNInz6obpgDQGcFmaJgB',
-      provider: 'elevenlabs'
+      provider: 'elevenlabs',
+      model: resolveVoiceModel(voiceModel || model, elevenLabsVoiceId || voiceId || 'elevenlabs')
     }));
     const resolvedElId = voiceSpec.resolvedId || elevenLabsVoiceId || voiceId || '';
     const resolvedVoiceProvider = voiceSpec.provider || 'elevenlabs';
+    const resolvedVoiceModel = voiceSpec.model || resolveVoiceModel(voiceModel || model, resolvedVoiceProvider);
+    const resolvedEnableAudioTags = parseAudioTagsFlag(
+      enableAudioTags !== undefined ? enableAudioTags : audioTags,
+      true
+    );
     const safeUploadMode = uploadMode === 'remix_ready' ? 'remix_ready' : 'standard';
     const effectiveMusicId = safeUploadMode === 'remix_ready' ? 'none' : musicId;
     const effectiveMusicTrackUrl = safeUploadMode === 'remix_ready' ? '' : musicTrackUrl;
@@ -316,6 +332,8 @@ export const handler = async (event, context) => {
       voiceId,
       elevenLabsVoiceId: resolvedElId,
       voiceProvider: resolvedVoiceProvider,
+      voiceModel: resolvedVoiceModel,
+      enableAudioTags: resolvedEnableAudioTags,
       voiceSpeed: safeVoiceSpeed,
       subtitleStyle,
       subtitleSettings,
@@ -433,6 +451,8 @@ export const handler = async (event, context) => {
         voiceId,
         elevenLabsVoiceId: resolvedElId,
         voiceProvider: resolvedVoiceProvider,
+        voiceModel: resolvedVoiceModel,
+        enableAudioTags: resolvedEnableAudioTags,
         voiceSpeed: safeVoiceSpeed,
         visualStyle,
         subtitleStyle,
@@ -485,6 +505,8 @@ export const handler = async (event, context) => {
               'finalSettings.voiceId': voiceId,
               'finalSettings.elevenLabsVoiceId': resolvedElId,
               'finalSettings.voiceProvider': resolvedVoiceProvider,
+              'finalSettings.voiceModel': resolvedVoiceModel,
+              'finalSettings.enableAudioTags': resolvedEnableAudioTags,
               'finalSettings.voiceSpeed': safeVoiceSpeed,
               'finalSettings.visualStyle': visualStyle,
               'finalSettings.subtitleStyle': subtitleStyle,
@@ -572,6 +594,8 @@ export const handler = async (event, context) => {
         voiceId,
         elevenLabsVoiceId: resolvedElId,
         voiceProvider: resolvedVoiceProvider,
+        voiceModel: resolvedVoiceModel,
+        enableAudioTags: resolvedEnableAudioTags,
         voiceSpeed: safeVoiceSpeed,
         visualStyle,
         subtitleStyle,
@@ -626,6 +650,8 @@ export const handler = async (event, context) => {
               'finalSettings.voiceId': voiceId,
               'finalSettings.elevenLabsVoiceId': resolvedElId,
               'finalSettings.voiceProvider': resolvedVoiceProvider,
+              'finalSettings.voiceModel': resolvedVoiceModel,
+              'finalSettings.enableAudioTags': resolvedEnableAudioTags,
               'finalSettings.voiceSpeed': safeVoiceSpeed,
               'finalSettings.visualStyle': visualStyle,
               'finalSettings.subtitleStyle': subtitleStyle,
@@ -681,6 +707,8 @@ export const handler = async (event, context) => {
         voiceId,
         elevenLabsVoiceId: resolvedElId,
         voiceProvider: resolvedVoiceProvider,
+        voiceModel: resolvedVoiceModel,
+        enableAudioTags: resolvedEnableAudioTags,
         voiceSpeed: safeVoiceSpeed,
         visualStyle,
         subtitleStyle,
@@ -731,6 +759,8 @@ export const handler = async (event, context) => {
               'finalSettings.voiceId': voiceId,
               'finalSettings.elevenLabsVoiceId': resolvedElId,
               'finalSettings.voiceProvider': resolvedVoiceProvider,
+              'finalSettings.voiceModel': resolvedVoiceModel,
+              'finalSettings.enableAudioTags': resolvedEnableAudioTags,
               'finalSettings.voiceSpeed': safeVoiceSpeed,
               'finalSettings.visualStyle': visualStyle,
               'finalSettings.subtitleStyle': subtitleStyle,
@@ -778,6 +808,8 @@ export const handler = async (event, context) => {
       voiceId,
       elevenLabsVoiceId: resolvedElId,
       voiceProvider: resolvedVoiceProvider,
+      voiceModel: resolvedVoiceModel,
+      enableAudioTags: resolvedEnableAudioTags,
       voiceSpeed: safeVoiceSpeed,
       visualStyle,
       subtitleStyle,
@@ -831,6 +863,8 @@ export const handler = async (event, context) => {
               'finalSettings.voiceId': voiceId,
               'finalSettings.elevenLabsVoiceId': resolvedElId,
               'finalSettings.voiceProvider': resolvedVoiceProvider,
+              'finalSettings.voiceModel': resolvedVoiceModel,
+              'finalSettings.enableAudioTags': resolvedEnableAudioTags,
               'finalSettings.voiceSpeed': safeVoiceSpeed,
               'finalSettings.visualStyle': visualStyle,
               'finalSettings.subtitleStyle': subtitleStyle,

@@ -603,6 +603,8 @@ export const DOC_PAGES = [
       { name: 'storyMode', type: 'string', required: false, desc: 'Mode selector (e.g. "random" or "custom" for what-actually-happens; no series mode on 3D sim).' },
       { name: 'topic', type: 'string', required: false, desc: 'Topic or story premise (required in custom mode; optional when storyMode is "random" on random-library templates).' },
       { name: 'voiceId', type: 'string', required: false, desc: 'Optional Azure Neural (e.g. hi-IN-MadhurNeural) or Studio voice ID from GET /voices.' },
+      { name: 'voiceModel', type: 'string', required: false, desc: 'Voice synthesis engine: elevenlabs-v4 (default, Expressive Audio Tags), elevenlabs-v3, elevenlabs-flash-v2-5, elevenlabs-v2, or azure.' },
+      { name: 'enableAudioTags', type: 'boolean', required: false, desc: 'Enable inline Expressive Audio Tags ([whispering], [tense], [excited]) in narration (default true; always stripped cleanly from subtitles).' },
       { name: 'subtitleStyle', type: 'string', required: false, desc: 'Optional kinetic subtitle preset (e.g. mrbeast-viral, ali-abdaal, hindi-story-bold) from GET /subtitles/presets.' },
       { name: 'musicId', type: 'string', required: false, desc: 'Track ID from GET /music or "none" for YouTube Shorts Remix Ready mode.' },
       { name: 'musicTrackUrl', type: 'string', required: false, desc: 'Optional custom BYOM or HTTPS MP3 URL from POST /music/upload.' },
@@ -615,6 +617,8 @@ export const DOC_PAGES = [
     sampleBody: {
       templateId: 'world-mysteries',
       topic: 'What happened to the Flannan Isles lighthouse keepers in 1900',
+      voiceModel: 'elevenlabs-v4',
+      enableAudioTags: true,
       autoUploadToYouTube: false,
       youtubePrivacy: 'public'
     },
@@ -642,6 +646,8 @@ export const DOC_PAGES = [
       { name: 'aspectRatio', type: 'string', required: false, desc: '9:16 (Vertical), 16:9 (Landscape), or 1:1 (Square).' },
       { name: 'resolution', type: 'string', required: false, desc: '1080p or 4K.' },
       { name: 'voiceId', type: 'string', required: false, desc: 'Azure Neural or Studio voice ID from GET /voices.' },
+      { name: 'voiceModel', type: 'string', required: false, desc: 'Studio voice model: elevenlabs-v4 (default, Audio Tags), elevenlabs-v3, elevenlabs-flash-v2-5, elevenlabs-v2, or azure.' },
+      { name: 'enableAudioTags', type: 'boolean', required: false, desc: 'Preserve expressive inline [audio tags] in TTS synthesis while stripping them from subtitles (default true).' },
       { name: 'visualStyle', type: 'string', required: false, desc: 'Visual aesthetic e.g. cinematic, anime, noir.' },
       { name: 'subtitleStyle', type: 'string', required: false, desc: 'Kinetic subtitle preset slug from GET /subtitles/presets.' },
       { name: 'subtitleSettings', type: 'object', required: false, desc: 'Custom kinetic subtitle settings object (12 animations, activeWord pill, box opacity, 9-grid position).' },
@@ -658,6 +664,8 @@ export const DOC_PAGES = [
       aspectRatio: '9:16',
       resolution: '1080p',
       voiceId: 'adam',
+      voiceModel: 'elevenlabs-v4',
+      enableAudioTags: true,
       visualStyle: 'cinematic',
       language: 'English',
       autoApprove: false
@@ -685,7 +693,9 @@ export const DOC_PAGES = [
       { name: 'threadId', type: 'string', required: true, desc: 'Director threadId (or provide jobId).' },
       { name: 'action', type: 'string', required: true, desc: 'APPROVE | APPROVE_SCENES | REFINE_STORY | REFINE_SCENES | CANCEL' },
       { name: 'feedback', type: 'string', required: false, desc: 'Revision instructions when refining story or scenes.' },
-      { name: 'editedScenes', type: 'array', required: false, desc: 'Custom edited scenes list when refining scenes.' }
+      { name: 'editedScenes', type: 'array', required: false, desc: 'Custom edited scenes list when refining scenes.' },
+      { name: 'voiceModel', type: 'string', required: false, desc: 'Optional Studio voice engine override (elevenlabs-v4 default).' },
+      { name: 'enableAudioTags', type: 'boolean', required: false, desc: 'Optional override to keep/strip inline [audio tags] during narration.' }
     ],
     sampleBody: {
       threadId: 'api_1764893000_fa12be',
@@ -983,17 +993,23 @@ export const DOC_PAGES = [
     tier: 'All Plans',
     params: [
       { name: 'voiceId', type: 'string', required: true, desc: 'Voice ID or slug from GET /voices.' },
-      { name: 'text', type: 'string', required: false, desc: 'Custom spoken test line (up to 520 characters).' },
+      { name: 'voiceModel', type: 'string', required: false, desc: 'Voice model: elevenlabs-v4 (default), elevenlabs-v3, elevenlabs-flash-v2-5, elevenlabs-v2, or azure.' },
+      { name: 'enableAudioTags', type: 'boolean', required: false, desc: 'Audition inline expressive tags like [whispering] or [excited] (default true).' },
+      { name: 'text', type: 'string', required: false, desc: 'Custom spoken test line (up to 520 characters; supports [whispering], [tense] tags on v4/v3).' },
       { name: 'speed', type: 'number', required: false, desc: 'Speech rate 0.50x - 4.00x (pitch preserved, default 1.05).' }
     ],
     sampleBody: {
-      voiceId: 'hi-IN-MadhurNeural',
-      text: 'Welcome to Bang AI Studio neural narration.',
+      voiceId: 'adam',
+      voiceModel: 'elevenlabs-v4',
+      enableAudioTags: true,
+      text: '[tense] Welcome to Bang AI Studio neural narration.',
       speed: 1.05
     },
     responseExample: {
       success: true,
-      voiceId: 'hi-IN-MadhurNeural',
+      voiceId: 'adam',
+      voiceModel: 'elevenlabs-v4',
+      enableAudioTags: true,
       status: 'COMPLETED',
       audioUrl: 'https://bangai.netlify.app/.netlify/functions/preview-voice?stream=proj_123',
       mimeType: 'audio/mp4'
@@ -1029,6 +1045,8 @@ export const DOC_PAGES = [
       { name: 'subtitleSettings', type: 'object', required: false, desc: 'Custom kinetic subtitle configuration JSON (supports wordSpacing: compact | normal | wide | extra, animation, fontFamily, fontSize, position, colors).' },
       { name: 'text', type: 'string', required: false, desc: 'Caption script to render (Hindi or English, up to 220 characters).' },
       { name: 'voiceId', type: 'string', required: false, desc: 'Optional narrator voiceId.' },
+      { name: 'voiceModel', type: 'string', required: false, desc: 'Optional Studio voice model (elevenlabs-v4 default; audio tags auto-stripped on captions).' },
+      { name: 'enableAudioTags', type: 'boolean', required: false, desc: 'Applies inline [audio tags] to narration while rendering clean captions (default true).' },
       { name: 'voiceSpeed', type: 'number', required: false, desc: 'Narration speed 0.50x - 4.00x (default 1.10).' }
     ],
     sampleBody: {
@@ -1142,6 +1160,8 @@ export const DOC_PAGES = [
       { name: 'niche', type: 'string', required: false, desc: 'Channel focus e.g. History Mysteries, Tech Breakdown.' },
       { name: 'defaultTemplateId', type: 'string', required: false, desc: 'Default template slug.' },
       { name: 'defaultVoiceId', type: 'string', required: false, desc: 'Default narrator voiceId.' },
+      { name: 'defaultVoiceModel', type: 'string', required: false, desc: 'Default Studio voice model (elevenlabs-v4, elevenlabs-v3, elevenlabs-flash-v2-5, elevenlabs-v2, azure).' },
+      { name: 'defaultEnableAudioTags', type: 'boolean', required: false, desc: 'Enable expressive inline audio tags across narration by default (true).' },
       { name: 'defaultSubtitleStyle', type: 'string', required: false, desc: 'Default kinetic subtitle preset slug.' },
       { name: 'defaultMusicId', type: 'string', required: false, desc: 'Default soundtrack ID or "none".' },
       { name: 'defaultMusicVolume', type: 'number', required: false, desc: 'Default BGM level (0.0 - 0.6).' },

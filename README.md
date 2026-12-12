@@ -62,7 +62,8 @@ By unifying **serverless frontend orchestrators**, **n8n Cloud production pipeli
   - *Ghar Ki Kahani [Family Drama]* (Hindi, 75s, 45 Cr)
   - *Islamic Stories [Hindi]* (75s 70 Cr) & *Islamic Stories 60s [Hindi]* (60s · 4 Scenes, 60 Cr)
 - **Mathematical 5-Act Pacing:** Scene 1 Hook (25–27 words @ 1.30x), Scene 2 Tension, Scene 3 Peak Climax, Scene 4 Resolution, Scene 5 CTA.
-- **Smart-Paced Subtitles:** Real-time phrase chunking (4–8 words) calibrated for natural speech rates (`12.2` chars/s Hindi, `15.0` chars/s English).
+- **Smart-Paced Subtitles:** Real-time phrase chunking (4–8 words) calibrated for natural speech rates (`12.2` chars/s Hindi, `15.0` chars/s English), automatically stripping inline `[audio]` tags from rendered captions.
+- **Expressive `elevenlabs-v4` Voice Engine:** Defaults to JSON2Video **`elevenlabs-v4`** with toggleable **Expressive Audio Tags** (`[whispering]`, `[tense]`, `[excited]`, `[sighs]`) across AI Templates, AI Director, Design Studio, 24h Automations, REST API v1, and MCP (auto-routing Azure `*Neural` voices to `'azure'`).
 - **Strategy Brain:** Autonomously chooses fresh viral topics or accepts custom creator prompts.
 
 </td>

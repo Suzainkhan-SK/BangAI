@@ -38,6 +38,7 @@ import {
   executeServerTool
 } from './lib/chat-tools.js';
 import { createMcpTurnInvoker } from './api-v1.js';
+import { resolveVoiceModel, parseAudioTagsFlag } from './lib/voice-tiers.js';
 
 export { BANG_AI_MODELS };
 
@@ -1345,6 +1346,7 @@ CRITICAL RULES:
     let userSpreadsheetId = '';
     let userSheetName = 'Production Log';
     let targetChannel = null;
+    let userSettingsFallback = {};
 
     if (user && db) {
       try {
@@ -1359,6 +1361,7 @@ CRITICAL RULES:
         });
 
         if (userDoc) {
+          userSettingsFallback = (userDoc.settings && typeof userDoc.settings === 'object') ? userDoc.settings : {};
           // Channel
           const selectedChannelId = settings.selectedChannelId || settings.channelId;
           const channels = userDoc.youtubeChannels || [];
@@ -1457,11 +1460,24 @@ CRITICAL RULES:
         : 'public');
 
     const webhookSecret = process.env.SHORTSAI_WEBHOOK_SECRET || 's-vshorts-sec-9a8b7c6d5e4f3a2b1c0';
+    const resolvedVoiceModel = resolveVoiceModel(
+      rawSettings.voiceModel || rawSettings.model || userSettingsFallback.voiceModel,
+      rawSettings.voiceProvider || settings.elevenLabsVoiceId || settings.voiceId || userSettingsFallback.voiceId
+    );
+    const resolvedEnableAudioTags = parseAudioTagsFlag(
+      rawSettings.enableAudioTags !== undefined
+        ? rawSettings.enableAudioTags
+        : (rawSettings.audioTags !== undefined ? rawSettings.audioTags : userSettingsFallback.enableAudioTags),
+      true
+    );
     const n8nPayload = {
       prompt: message.trim(),
       rawUserInput: message.trim(),
       voiceId: settings.voiceId || 'adam',
       elevenLabsVoiceId: settings.elevenLabsVoiceId || '',
+      voiceProvider: resolvedVoiceModel === 'azure' ? 'azure' : 'elevenlabs',
+      voiceModel: resolvedVoiceModel,
+      enableAudioTags: resolvedEnableAudioTags,
       voiceSpeed: (function () {
         const v = Number(settings.voiceSpeed);
         return isFinite(v) && v > 0 ? Math.max(0.5, Math.min(4, v)) : 1.10;
@@ -1582,6 +1598,9 @@ CRITICAL RULES:
               finalSettings: {
                 voiceId: n8nPayload.voiceId,
                 elevenLabsVoiceId: n8nPayload.elevenLabsVoiceId,
+                voiceProvider: n8nPayload.voiceProvider,
+                voiceModel: n8nPayload.voiceModel,
+                enableAudioTags: n8nPayload.enableAudioTags,
                 voiceSpeed: n8nPayload.voiceSpeed,
                 musicId: n8nPayload.musicId,
                 musicTrackUrl: n8nPayload.musicTrackUrl,

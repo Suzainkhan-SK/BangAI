@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { adminService } from '../adminService';
 import voiceCatalogMeta from '../../data/voiceCatalogMeta.json';
-import { getAllVoices, loadJson2VideoVoices } from '../../data/voices';
+import { getAllVoices, loadJson2VideoVoices, DEFAULT_VOICE_MODEL } from '../../data/voices';
 import { MUSIC_TRACKS } from '../../data/musicTracks';
 import {
   SUBTITLE_STYLES,
@@ -25,6 +25,7 @@ import {
 import { base64ToBlobUrl } from '../../lib/voicePreview';
 import SubtitleLivePreview from '../../components/Studio/SubtitleLivePreview';
 import VoiceSpeedControl from '../../components/Studio/VoiceSpeedControl';
+import VoiceEngineControls from '../../components/Studio/VoiceEngineControls';
 import { invalidateDesignStudioCatalog } from '../../hooks/useDesignStudioCatalog';
 
 export default function DesignStudioView() {
@@ -80,6 +81,8 @@ export default function DesignStudioView() {
   const [savingSubPreset, setSavingSubPreset] = useState(false);
   const [studioSettings, setStudioSettings] = useState({
     defaultVoiceId: 'pNInz6obpgDQGcFmaJgB',
+    defaultVoiceModel: DEFAULT_VOICE_MODEL,
+    defaultEnableAudioTags: true,
     defaultVoiceSpeed: 1.10,
     defaultMusicId: 'mystery2',
     defaultSubtitlePresetId: 'mrbeast-viral',
@@ -350,7 +353,7 @@ export default function DesignStudioView() {
     setPlayingVoiceId(null);
     try {
       const urlStr = String(v.previewUrl || '');
-      if (Math.abs(adminAuditionSpeed - 1.05) < 0.02 && urlStr.startsWith('https://cdn.json2video.com/')) {
+      if (Math.abs(adminAuditionSpeed - 1.05) < 0.02 && urlStr.startsWith('https://cdn.json2video.com/') && (studioSettings.defaultVoiceModel || DEFAULT_VOICE_MODEL) === DEFAULT_VOICE_MODEL) {
         const a = new Audio(urlStr);
         a.volume = 0.85;
         audioRef.current = a;
@@ -364,7 +367,9 @@ export default function DesignStudioView() {
         voiceId: v.provider === 'azure' ? v.id : (v.elevenLabsId || v.id),
         provider: v.provider,
         previewUrl: urlStr,
-        speed: adminAuditionSpeed
+        speed: adminAuditionSpeed,
+        voiceModel: studioSettings.defaultVoiceModel || DEFAULT_VOICE_MODEL,
+        enableAudioTags: studioSettings.defaultEnableAudioTags !== false
       });
       if (!res?.success || (!res.audio && !res.audioUrl)) {
         throw new Error(res?.error || 'Could not audition voice');
@@ -1807,6 +1812,17 @@ export default function DesignStudioView() {
                 </div>
               </div>
             </div>
+
+            <VoiceEngineControls
+              voiceId={studioSettings.defaultVoiceId}
+              voiceModel={studioSettings.defaultVoiceModel || DEFAULT_VOICE_MODEL}
+              onVoiceModelChange={(val) => setStudioSettings(prev => ({ ...prev, defaultVoiceModel: val }))}
+              enableAudioTags={studioSettings.defaultEnableAudioTags !== false}
+              onEnableAudioTagsChange={(val) => setStudioSettings(prev => ({ ...prev, defaultEnableAudioTags: val }))}
+              compact
+              accentColor="#06b6d4"
+              title="Default Studio Voice Model & Expressive Audio Tags"
+            />
 
             <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', alignItems: 'center', paddingTop: 4 }}>
               <div style={{ minWidth: 210 }}>

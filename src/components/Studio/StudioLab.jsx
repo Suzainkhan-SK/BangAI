@@ -47,9 +47,12 @@ import {
   filterVoices,
   getAllVoices, 
   getVoiceById,
-  clampVoiceSpeed
+  clampVoiceSpeed,
+  DEFAULT_VOICE_MODEL,
+  resolveVoiceModelClient
 } from '../../data/voices';
 import VoiceSpeedControl from './VoiceSpeedControl';
+import VoiceEngineControls from './VoiceEngineControls';
 import { useVoiceCatalog } from '../../hooks/useVoiceCatalog';
 import { useDesignStudioCatalog, invalidateDesignStudioCatalog } from '../../hooks/useDesignStudioCatalog';
 import SubtitleLivePreview from './SubtitleLivePreview';
@@ -105,6 +108,10 @@ export default function StudioLab({
   onSelectVoice,
   voiceSpeed = 1.10,
   onVoiceSpeedChange,
+  voiceModel = DEFAULT_VOICE_MODEL,
+  onVoiceModelChange,
+  enableAudioTags = true,
+  onEnableAudioTagsChange,
   subtitleSettings,
   onSubtitleChange,
   selectedMusicId,
@@ -243,6 +250,8 @@ export default function StudioLab({
   // ─── 1. VOICE STUDIO STATE ───────────────────────────────────────
   const [voices, setVoices] = useState(getAllVoices);
   const [currentVoiceSpeed, setCurrentVoiceSpeed] = useState(() => clampVoiceSpeed(voiceSpeed, 1.10));
+  const [currentVoiceModel, setCurrentVoiceModel] = useState(() => resolveVoiceModelClient(voiceModel, selectedVoiceId));
+  const [currentEnableAudioTags, setCurrentEnableAudioTags] = useState(() => enableAudioTags !== false);
   const [isLoadingVoices, setIsLoadingVoices] = useState(false);
   const [voiceProviderFilter, setVoiceProviderFilter] = useState('all');
   const [voiceLanguageFilter, setVoiceLanguageFilter] = useState('all');
@@ -363,7 +372,7 @@ export default function StudioLab({
     }
   }, [musicVolume]);
 
-  // Sync voice speed if prop changes
+  // Sync voice speed & engine settings if props change
   useEffect(() => {
     if (voiceSpeed !== undefined) {
       const v = Number(voiceSpeed);
@@ -372,6 +381,18 @@ export default function StudioLab({
       }
     }
   }, [voiceSpeed]);
+
+  useEffect(() => {
+    if (voiceModel !== undefined) {
+      setCurrentVoiceModel(resolveVoiceModelClient(voiceModel, voiceModel === 'azure' ? selectedVoiceId : 'elevenlabs'));
+    }
+  }, [voiceModel, scopeId]);
+
+  useEffect(() => {
+    if (enableAudioTags !== undefined) {
+      setCurrentEnableAudioTags(enableAudioTags !== false);
+    }
+  }, [enableAudioTags, scopeId]);
 
   const handleMusicVolumeChange = (newVol) => {
     const clamped = Math.max(0, Math.min(1, parseFloat(newVol) || 0));
@@ -465,7 +486,11 @@ export default function StudioLab({
     setLoadingSampleId(voice.id);
 
     try {
-      const sampleSrc = await fetchVoiceSampleAudio(voice, { speed: currentVoiceSpeed });
+      const sampleSrc = await fetchVoiceSampleAudio(voice, {
+        speed: currentVoiceSpeed,
+        voiceModel: currentVoiceModel,
+        enableAudioTags: currentEnableAudioTags
+      });
       if (!sampleSrc) {
         throw new Error('Sample audio unavailable for this voice');
       }
@@ -501,7 +526,8 @@ export default function StudioLab({
       : 'Experience crystal-clear viral narration powered by Bang AI Studio.';
     const textToSpeak = customTtsText.trim() || voice.sampleText || defaultLine;
     const voiceKey = voice.provider === 'azure' ? voice.id : (voice.elevenLabsId || voice.id);
-    const cacheKey = `${voiceKey}_${currentVoiceSpeed}_${textToSpeak}`;
+    const effSynthModel = resolveVoiceModelClient(currentVoiceModel, voice.provider === 'azure' ? 'azure' : voiceKey);
+    const cacheKey = `${effSynthModel}:${currentEnableAudioTags ? '1' : '0'}:${voiceKey}_${currentVoiceSpeed}_${textToSpeak}`;
 
     if (voiceAudioCache[cacheKey]) {
       if (voiceAudioRef.current) {
@@ -548,7 +574,9 @@ export default function StudioLab({
         voiceId: voiceKey,
         text: isEnforcedBilling ? textToSpeak.substring(0, maxPreviewChars) : textToSpeak,
         speed: currentVoiceSpeed,
-        provider: voice.provider || (voice.elevenLabsId === '' && /^[a-z]{2,3}-[A-Z]{2,}/.test(voice.id) ? 'azure' : 'elevenlabs')
+        provider: voice.provider || (voice.elevenLabsId === '' && /^[a-z]{2,3}-[A-Z]{2,}/.test(voice.id) ? 'azure' : 'elevenlabs'),
+        voiceModel: effSynthModel,
+        enableAudioTags: currentEnableAudioTags
       });
 
       if (audioSrc) {
@@ -836,6 +864,8 @@ export default function StudioLab({
           text: subtitleCustomText.substring(0, isEnforcedBilling ? maxPreviewChars : 520),
           voiceId: chosenVoice?.provider === 'azure' ? chosenVoice.id : (chosenVoice?.id || 'adam'),
           elevenLabsVoiceId: chosenVoice?.provider === 'azure' ? '' : (chosenVoice?.elevenLabsId || chosenVoice?.id || 'pNInz6obpgDQGcFmaJgB'),
+          voiceModel: resolveVoiceModelClient(currentVoiceModel, chosenVoice?.provider === 'azure' ? 'azure' : (chosenVoice?.id || 'adam')),
+          enableAudioTags: currentEnableAudioTags,
           language: detectedLanguage,
           voiceSpeed: currentVoiceSpeed,
           backgroundColor: subtitleBackdropBg || '#0F172A'
@@ -952,6 +982,8 @@ export default function StudioLab({
       voiceId: chosenVoice?.id || selectedVoiceId,
       elevenLabsVoiceId: isAzure ? '' : (chosenVoice?.elevenLabsId || chosenVoice?.id || selectedVoiceId),
       voiceName: chosenVoice?.name || '',
+      voiceModel: isAzure ? 'azure' : resolveVoiceModelClient(currentVoiceModel, 'elevenlabs'),
+      enableAudioTags: currentEnableAudioTags,
       voiceSpeed: currentVoiceSpeed,
       subtitleSettings: currentSubtitleSettings,
       musicId: currentUploadMode === 'remix_ready' ? 'none' : (chosenMusic?.id || resolveMusicId(selectedMusicId, musicTracks)),
@@ -974,6 +1006,10 @@ export default function StudioLab({
           sparsePayload.voiceId = fullPayload.voiceId;
           sparsePayload.elevenLabsVoiceId = fullPayload.elevenLabsVoiceId;
           sparsePayload.voiceName = fullPayload.voiceName;
+        }
+        if (touched.has('voiceEngine')) {
+          sparsePayload.voiceModel = fullPayload.voiceModel;
+          sparsePayload.enableAudioTags = fullPayload.enableAudioTags;
         }
         if (touched.has('speed')) {
           sparsePayload.voiceSpeed = fullPayload.voiceSpeed;
@@ -1310,6 +1346,7 @@ export default function StudioLab({
                       🎯 Custom Override: {[
                         overrideGroups.channel && 'Channel',
                         overrideGroups.voice && 'Voice',
+                        overrideGroups.voiceEngine && 'Voice Engine',
                         overrideGroups.speed && 'Speed',
                         overrideGroups.subtitles && 'Subtitles',
                         overrideGroups.music && 'Music',
@@ -1564,6 +1601,32 @@ export default function StudioLab({
               touchedGroupsRef.current.add('speed');
               setCurrentVoiceSpeed(nextSpeed);
               if (typeof onVoiceSpeedChange === 'function') onVoiceSpeedChange(nextSpeed);
+            }}
+            compact={isMobile}
+            accentColor="#6366f1"
+          />
+
+          {/* Voice Synthesis Engine (elevenlabs-v4 default) + Expressive Audio Tags */}
+          <VoiceEngineControls
+            voiceId={selectedVoiceId}
+            voiceModel={currentVoiceModel}
+            onVoiceModelChange={(nextModel) => {
+              touchedGroupsRef.current.add('voiceEngine');
+              setCurrentVoiceModel(nextModel);
+              if (typeof onVoiceModelChange === 'function') onVoiceModelChange(nextModel);
+            }}
+            enableAudioTags={currentEnableAudioTags}
+            onEnableAudioTagsChange={(nextTags) => {
+              touchedGroupsRef.current.add('voiceEngine');
+              setCurrentEnableAudioTags(nextTags);
+              if (typeof onEnableAudioTagsChange === 'function') onEnableAudioTagsChange(nextTags);
+            }}
+            onInsertAudioTag={(preset) => {
+              setCustomTtsText(prev => {
+                const base = String(prev || '').trim();
+                if (!base) return preset.sample;
+                return base.startsWith('[') ? preset.sample : `${preset.tag} ${base}`.slice(0, isEnforcedBilling ? maxPreviewChars : 520);
+              });
             }}
             compact={isMobile}
             accentColor="#6366f1"

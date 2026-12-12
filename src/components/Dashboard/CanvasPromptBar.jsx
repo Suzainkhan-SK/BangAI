@@ -24,7 +24,7 @@ import {
   Star,
   Brain
 } from 'lucide-react';
-import { VOICES, VOICE_LANGUAGES, getVoiceById } from '../../data/voices';
+import { VOICES, VOICE_LANGUAGES, VOICE_MODEL_OPTIONS, DEFAULT_VOICE_MODEL, resolveVoiceModelClient, supportsVoiceAudioTags, getVoiceById } from '../../data/voices';
 import { VISUAL_STYLES } from '../../data/visualStyles';
 import { MUSIC_TRACKS } from '../../data/musicTracks';
 import { audioEngine } from '../../audio/audioEngine';
@@ -101,6 +101,10 @@ export default function CanvasPromptBar(props) {
   const currentVoiceId = props.voiceId || props.selectedVoice || 'adam';
   const activeVoiceObj = getVoiceById(currentVoiceId) || VOICES.find(v => v.id === currentVoiceId || v.elevenLabsId === currentVoiceId) || VOICES[0];
   const isCustomVoice = !VOICES.some(v => v.id === currentVoiceId || v.elevenLabsId === currentVoiceId);
+  const isAzureVoiceBar = activeVoiceObj?.provider === 'azure' || /^[a-z]{2,3}-[A-Z]{2,}-.*Neural$/i.test(currentVoiceId || '');
+  const currentVoiceModel = isAzureVoiceBar ? 'azure' : resolveVoiceModelClient(props.voiceModel || DEFAULT_VOICE_MODEL, 'elevenlabs');
+  const currentEnableAudioTags = props.enableAudioTags !== false;
+  const barTagsSupported = !isAzureVoiceBar && supportsVoiceAudioTags(currentVoiceModel, 'elevenlabs');
 
   const setVoiceValue = (val) => {
     if (typeof props.setVoiceId === 'function') props.setVoiceId(val);
@@ -554,7 +558,7 @@ export default function CanvasPromptBar(props) {
                         justifyContent: 'center'
                       }}>
                         <svg width="11" height="11" viewBox="0 0 24 24" fill="#ef4444">
-                          <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/>
+                          <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z" />
                         </svg>
                       </span>
                       <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-primary)' }}>
@@ -1315,97 +1319,160 @@ export default function CanvasPromptBar(props) {
               </>
             ) : (
               <>
-            {/* 1. Voice Selector Pill */}
-            <div className="bang-prompt-select-wrap" title={activeVoiceObj?.name || 'Narration voice'}>
-              <Mic size={12} color="#ff4f00" style={{ position: 'absolute', left: '9px', pointerEvents: 'none' }} />
-              <select
-                className="bang-prompt-select"
-                value={activeVoiceObj?.id || currentVoiceId}
-                aria-label="Narration voice"
-                onChange={(e) => {
-                  if (e.target.value === '__open_studio__') {
-                    if (typeof props.onOpenStudio === 'function') props.onOpenStudio('voices');
-                    return;
-                  }
-                  setVoiceValue(e.target.value);
-                }}
-                style={{
-                  maxWidth: isMobile ? '118px' : '185px',
-                  paddingTop: isTouch ? '6px' : '5px',
-                  paddingBottom: isTouch ? '6px' : '5px',
-                  paddingLeft: isMobile ? '24px' : undefined,
-                  paddingRight: isMobile ? '20px' : undefined
-                }}
-              >
-                {isCustomVoice && activeVoiceObj && (
-                  <option value={activeVoiceObj.id}>
-                    {activeVoiceObj.name} ({activeVoiceObj.flag || activeVoiceObj.language || 'Studio'})
-                  </option>
-                )}
-                <optgroup label="Bang AI Studio Voices">
-                  {VOICES.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.name} ({v.flag || v.gender || 'Universal'})
-                    </option>
-                  ))}
-                </optgroup>
-                <optgroup label="Full Voice Library">
-                  <option value="__open_studio__">Browse 23,800+ Voices in Studio...</option>
-                </optgroup>
-              </select>
-              <ChevronDown size={11} style={{ position: 'absolute', right: '8px', pointerEvents: 'none', color: 'var(--text-muted)' }} />
-            </div>
+                {/* 1. Voice Selector Pill */}
+                <div className="bang-prompt-select-wrap" title={activeVoiceObj?.name || 'Narration voice'}>
+                  <Mic size={12} color="#ff4f00" style={{ position: 'absolute', left: '9px', pointerEvents: 'none' }} />
+                  <select
+                    className="bang-prompt-select"
+                    value={activeVoiceObj?.id || currentVoiceId}
+                    aria-label="Narration voice"
+                    onChange={(e) => {
+                      if (e.target.value === '__open_studio__') {
+                        if (typeof props.onOpenStudio === 'function') props.onOpenStudio('voices');
+                        return;
+                      }
+                      setVoiceValue(e.target.value);
+                    }}
+                    style={{
+                      maxWidth: isMobile ? '118px' : '185px',
+                      paddingTop: isTouch ? '6px' : '5px',
+                      paddingBottom: isTouch ? '6px' : '5px',
+                      paddingLeft: isMobile ? '24px' : undefined,
+                      paddingRight: isMobile ? '20px' : undefined
+                    }}
+                  >
+                    {isCustomVoice && activeVoiceObj && (
+                      <option value={activeVoiceObj.id}>
+                        {activeVoiceObj.name} ({activeVoiceObj.flag || activeVoiceObj.language || 'Studio'})
+                      </option>
+                    )}
+                    <optgroup label="Bang AI Studio Voices">
+                      {VOICES.map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.name} ({v.flag || v.gender || 'Universal'})
+                        </option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="Full Voice Library">
+                      <option value="__open_studio__">Browse 23,800+ Voices in Studio...</option>
+                    </optgroup>
+                  </select>
+                  <ChevronDown size={11} style={{ position: 'absolute', right: '8px', pointerEvents: 'none', color: 'var(--text-muted)' }} />
+                </div>
 
-            {/* 2. Visual Style Preference Pill */}
-            <div className="bang-prompt-select-wrap" title="Style Preference: AI adapts cinematography to your selected style">
-              <Palette size={12} color="#0284c7" style={{ position: 'absolute', left: '9px', pointerEvents: 'none' }} />
-              <select
-                className="bang-prompt-select"
-                value={currentStyleId}
-                onChange={(e) => setStyleValue(e.target.value)}
-                aria-label="Visual style preference"
-                style={{
-                  maxWidth: isMobile ? '110px' : '165px',
-                  paddingTop: isTouch ? '6px' : '5px',
-                  paddingBottom: isTouch ? '6px' : '5px',
-                  paddingLeft: isMobile ? '24px' : undefined,
-                  paddingRight: isMobile ? '20px' : undefined
-                }}
-              >
-                {VISUAL_STYLES.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown size={11} style={{ position: 'absolute', right: '8px', pointerEvents: 'none', color: 'var(--text-muted)' }} />
-            </div>
+                {/* 2. Visual Style Preference Pill */}
+                <div className="bang-prompt-select-wrap" title="Style Preference: AI adapts cinematography to your selected style">
+                  <Palette size={12} color="#0284c7" style={{ position: 'absolute', left: '9px', pointerEvents: 'none' }} />
+                  <select
+                    className="bang-prompt-select"
+                    value={currentStyleId}
+                    onChange={(e) => setStyleValue(e.target.value)}
+                    aria-label="Visual style preference"
+                    style={{
+                      maxWidth: isMobile ? '110px' : '165px',
+                      paddingTop: isTouch ? '6px' : '5px',
+                      paddingBottom: isTouch ? '6px' : '5px',
+                      paddingLeft: isMobile ? '24px' : undefined,
+                      paddingRight: isMobile ? '20px' : undefined
+                    }}
+                  >
+                    {VISUAL_STYLES.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown size={11} style={{ position: 'absolute', right: '8px', pointerEvents: 'none', color: 'var(--text-muted)' }} />
+                </div>
 
-            {/* 3. Language Pill */}
-            <div className="bang-prompt-select-wrap" title="Narration language">
-              <Globe size={12} color="#059669" style={{ position: 'absolute', left: '9px', pointerEvents: 'none' }} />
-              <select
-                className="bang-prompt-select"
-                value={currentLanguage}
-                onChange={(e) => setLanguageValue(e.target.value)}
-                aria-label="Narration language"
+                {/* 3. Language Pill */}
+                <div className="bang-prompt-select-wrap" title="Narration language">
+                  <Globe size={12} color="#059669" style={{ position: 'absolute', left: '9px', pointerEvents: 'none' }} />
+                  <select
+                    className="bang-prompt-select"
+                    value={currentLanguage}
+                    onChange={(e) => setLanguageValue(e.target.value)}
+                    aria-label="Narration language"
+                    style={{
+                      maxWidth: isMobile ? '96px' : '140px',
+                      paddingTop: isTouch ? '6px' : '5px',
+                      paddingBottom: isTouch ? '6px' : '5px',
+                      paddingLeft: isMobile ? '24px' : undefined,
+                      paddingRight: isMobile ? '20px' : undefined
+                    }}
+                  >
+                    <option value="Hinglish">Hinglish (IN)</option>
+                    {VOICE_LANGUAGES.map((l) => (
+                      <option key={l.id} value={l.label}>
+                        {l.flag} {l.label}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown size={11} style={{ position: 'absolute', right: '8px', pointerEvents: 'none', color: 'var(--text-muted)' }} />
+                </div>
+
+            {/* 4. Voice Engine & Expressive Audio Tags Pills */}
+            {typeof props.setVoiceModel === 'function' && (
+              <div className="bang-prompt-select-wrap" title={isAzureVoiceBar ? 'Azure Neural voice automatically uses Azure HD engine' : 'Voice Synthesis Model (elevenlabs-v4 supports Audio Tags)'}>
+                <Brain size={12} color="#8b5cf6" style={{ position: 'absolute', left: '9px', pointerEvents: 'none' }} />
+                <select
+                  className="bang-prompt-select"
+                  value={currentVoiceModel}
+                  disabled={isAzureVoiceBar}
+                  aria-label="Voice synthesis engine"
+                  onChange={(e) => props.setVoiceModel(e.target.value)}
+                  style={{
+                    maxWidth: isMobile ? '92px' : '125px',
+                    paddingTop: isTouch ? '6px' : '5px',
+                    paddingBottom: isTouch ? '6px' : '5px',
+                    paddingLeft: isMobile ? '24px' : undefined,
+                    paddingRight: isMobile ? '20px' : undefined,
+                    opacity: isAzureVoiceBar ? 0.78 : 1
+                  }}
+                >
+                  {isAzureVoiceBar ? (
+                    <option value="azure">Azure HD</option>
+                  ) : (
+                    VOICE_MODEL_OPTIONS.filter(m => !m.azureOnly).map(m => (
+                      <option key={m.id} value={m.id}>
+                        {m.shortLabel}{m.supportsAudioTags ? ' ★' : ''}
+                      </option>
+                    ))
+                  )}
+                </select>
+                <ChevronDown size={11} style={{ position: 'absolute', right: '8px', pointerEvents: 'none', color: 'var(--text-muted)' }} />
+              </div>
+            )}
+
+            {typeof props.setEnableAudioTags === 'function' && !isAzureVoiceBar && (
+              <button
+                type="button"
+                onClick={() => {
+                  audioEngine.playSfx('click');
+                  props.setEnableAudioTags(!currentEnableAudioTags);
+                }}
+                title={barTagsSupported
+                  ? `Expressive Audio Tags ([whispering], [tense], [excited]) ${currentEnableAudioTags ? 'enabled' : 'disabled'}`
+                  : 'Switch Voice Engine to elevenlabs-v4 or v3 to use Expressive Audio Tags'}
                 style={{
-                  maxWidth: isMobile ? '96px' : '140px',
-                  paddingTop: isTouch ? '6px' : '5px',
-                  paddingBottom: isTouch ? '6px' : '5px',
-                  paddingLeft: isMobile ? '24px' : undefined,
-                  paddingRight: isMobile ? '20px' : undefined
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  padding: isTouch ? '5px 9px' : '4px 9px',
+                  borderRadius: '999px',
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  border: `1px solid ${currentEnableAudioTags && barTagsSupported ? 'rgba(16, 185, 129, 0.45)' : 'var(--border-subtle)'}`,
+                  background: currentEnableAudioTags && barTagsSupported ? 'rgba(16, 185, 129, 0.14)' : 'var(--bg-input)',
+                  color: currentEnableAudioTags && barTagsSupported ? '#10b981' : 'var(--text-muted)',
+                  whiteSpace: 'nowrap'
                 }}
               >
-                <option value="Hinglish">Hinglish (IN)</option>
-                {VOICE_LANGUAGES.map((l) => (
-                  <option key={l.id} value={l.label}>
-                    {l.flag} {l.label}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown size={11} style={{ position: 'absolute', right: '8px', pointerEvents: 'none', color: 'var(--text-muted)' }} />
-            </div>
+                <span>🎭</span>
+                <span>{currentEnableAudioTags ? (barTagsSupported ? 'Tags ON' : 'Tags N/A') : 'Tags OFF'}</span>
+              </button>
+            )}
               </>
             )}
           </div>

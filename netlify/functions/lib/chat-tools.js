@@ -2,6 +2,7 @@
 // Bridges Chat Mode tool calls directly into Bang AI MCP / REST logic in-memory with zero HTTP loopback hops.
 
 import { findUserByIdentity, resolveUserPlanId, getUserCreditBuckets } from './billing-engine.js';
+import { DEFAULT_VOICE_MODEL, resolveVoiceModel, parseAudioTagsFlag } from './voice-tiers.js';
 import {
   CORE_TOOL_DEFS,
   PLATFORM_ACTION_TOOL_DEFS,
@@ -63,6 +64,8 @@ export async function getUserStudioContextTool(db, { userId, userEmail, scope = 
     const mp = userDoc.mcpPreferences || {};
     result.studioProfile = {
       globalVoiceId: us.voiceId || mp.defaultVoiceId || 'adam',
+      globalVoiceModel: resolveVoiceModel(us.voiceModel || mp.defaultVoiceModel, us.elevenLabsVoiceId || us.voiceId || mp.defaultVoiceId || 'adam', us.voiceProvider),
+      globalEnableAudioTags: parseAudioTagsFlag(us.enableAudioTags ?? mp.defaultEnableAudioTags, true),
       globalVoiceSpeed: us.voiceSpeed ?? mp.defaultVoiceSpeed ?? 1.10,
       globalMusicId: us.musicId || mp.defaultMusicId || 'none',
       globalSubtitlePreset: us.subtitleSettings?.presetId || mp.defaultSubtitleStyle || 'mrbeast-viral',

@@ -15,7 +15,7 @@ import {
   isKeyExhaustedOrBlocked
 } from './api-keys.js';
 import { authorizeDesignPreview, findUserByIdentity, assertUserActive } from './lib/billing-engine.js';
-import { resolveVoiceSpecAsync } from './lib/voice-tiers.js';
+import { resolveVoiceSpecAsync, resolveVoiceModel, prepareTtsText, supportsAudioTags, DEFAULT_VOICE_MODEL } from './lib/voice-tiers.js';
 
 const CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 const MAX_CACHE_BYTES = 1.4 * 1024 * 1024; // Keep Mongo cache lean (<1.4MB per sample)
@@ -70,7 +70,7 @@ async function savePreviewCache(db, previewDoc, audioUrl, base64Audio) {
         $set: {
           _id: previewDoc.cacheKey,
           voiceId: previewDoc.voiceId || '',
-          model: previewDoc.model || 'elevenlabs',
+          model: previewDoc.model || DEFAULT_VOICE_MODEL,
           speed: previewDoc.speed || 1.0,
           audioUrl: audioUrl || '',
           audioBase64: base64Audio || null,
@@ -312,7 +312,9 @@ export const handler = async (event) => {
           body: JSON.stringify({
             success: true,
             status: 'done',
-            provider: previewDoc?.model || 'elevenlabs',
+            provider: previewDoc?.model === 'azure' ? 'azure' : 'elevenlabs',
+            voiceModel: resolveVoiceModel(previewDoc?.model, previewDoc?.voiceId),
+            model: resolveVoiceModel(previewDoc?.model, previewDoc?.voiceId),
             audioUrl: movie.url,
             streamUrl: `/.netlify/functions/preview-voice?stream=${encodeURIComponent(projectId)}`,
             audio: base64Audio,
@@ -347,7 +349,7 @@ export const handler = async (event) => {
                           {
                             type: 'voice',
                             voice: previewDoc.voiceId,
-                            model: previewDoc.model || 'elevenlabs',
+                            model: resolveVoiceModel(previewDoc.model, previewDoc.voiceId),
                             text: previewDoc.text,
                             speed: Number(previewDoc.speed) || 1.1
                           }
@@ -433,7 +435,9 @@ export const handler = async (event) => {
         body: JSON.stringify({
           success: true,
           status: movie.status || 'running',
-          provider: previewDoc?.model || 'elevenlabs',
+          provider: previewDoc?.model === 'azure' ? 'azure' : 'elevenlabs',
+          voiceModel: resolveVoiceModel(previewDoc?.model, previewDoc?.voiceId),
+          model: resolveVoiceModel(previewDoc?.model, previewDoc?.voiceId),
           project: projectId
         })
       };
@@ -453,7 +457,7 @@ export const handler = async (event) => {
 
   // ─── 2. POST: SYNTHESIZE VIA JSON2VIDEO (CACHE-FIRST, ZERO DIRECT ELEVENLABS) ─
   try {
-    const { voiceId, text, speed, provider } = JSON.parse(event.body || '{}');
+    const { voiceId, text, speed, provider, voiceModel, model, enableAudioTags } = JSON.parse(event.body || '{}');
     if (!voiceId || !text || !String(text).trim()) {
       return {
         statusCode: 400,
@@ -463,10 +467,13 @@ export const handler = async (event) => {
     }
 
     const trimmedText = String(text).trim();
-    const j2vText = trimmedText.length > 520 ? trimmedText.slice(0, 520) : trimmedText;
     const rawSpd = parseFloat(speed);
     const voiceSpeed = Number.isFinite(rawSpd) && rawSpd > 0 ? Math.min(Math.max(Number(rawSpd.toFixed(2)), 0.5), 4.0) : 1.0;
-    const voiceSpec = await resolveVoiceSpecAsync(voiceId, provider);
+    const requestedModel = voiceModel || model || (provider && !['elevenlabs', 'studio'].includes(String(provider).toLowerCase()) ? provider : null);
+    const voiceSpec = await resolveVoiceSpecAsync(voiceId, provider, requestedModel);
+    const audioTagsEnabled = enableAudioTags !== undefined ? enableAudioTags : true;
+    const preparedText = prepareTtsText(trimmedText, { voiceModel: voiceSpec.model, enableAudioTags: audioTagsEnabled }) || trimmedText;
+    const j2vText = preparedText.length > 520 ? preparedText.slice(0, 520) : preparedText;
 
     // Step 2a: Pre-flight authorization (dryRun: tier + chars + daily cap check without deducting yet)
     const preAuth = await authorizeDesignPreview(db, {
@@ -475,7 +482,7 @@ export const handler = async (event) => {
       kind: 'voice',
       text: j2vText,
       voiceId: voiceSpec.resolvedId,
-      provider: voiceSpec.model,
+      provider: voiceSpec.provider,
       dryRun: true
     });
 
@@ -511,7 +518,10 @@ export const handler = async (event) => {
               success: true,
               cached: true,
               status: 'done',
-              provider: voiceSpec.model,
+              provider: voiceSpec.provider,
+              voiceModel: voiceSpec.model,
+              model: voiceSpec.model,
+              supportsAudioTags: supportsAudioTags(voiceSpec.model, audioTagsEnabled),
               voiceId: voiceSpec.resolvedId,
               tier: voiceSpec.tier,
               audio: cached.audioBase64 || null,
@@ -647,7 +657,10 @@ export const handler = async (event) => {
       headers: HEADERS,
       body: JSON.stringify({
         success: true,
-        provider: voiceSpec.model,
+        provider: voiceSpec.provider,
+        voiceModel: voiceSpec.model,
+        model: voiceSpec.model,
+        supportsAudioTags: supportsAudioTags(voiceSpec.model, audioTagsEnabled),
         voiceId: voiceSpec.resolvedId,
         tier: voiceSpec.tier,
         status: json2VideoResult.status,
