@@ -14,14 +14,14 @@ export { getUserTemplateQuota };
 
 // Webhook endpoints for autonomous template workflows on n8n Cloud
 const TEMPLATE_WEBHOOKS = {
-  'world-mysteries':        'https://cmpunktg36.app.n8n.cloud/webhook/template-world-mysteries',
-  'last-24-hours':          'https://cmpunktg36.app.n8n.cloud/webhook/template-last-24-hours',
-  '3am-horror':             'https://cmpunktg36.app.n8n.cloud/webhook/template-3am-horror',
-  'time-travel-influencer': 'https://cmpunktg36.app.n8n.cloud/webhook/template-time-travel-influencer',
-  'family-micro-drama':     process.env.N8N_FAMILY_WEBHOOK_URL || 'https://cmpunktg36.app.n8n.cloud/webhook/ghar-ki-kahani',
-  'islamic-stories-hindi':  'https://cmpunktg36.app.n8n.cloud/webhook/islamic-stories-hindi',
-  'islamic-stories-60s':    'https://cmpunktg36.app.n8n.cloud/webhook/islamic-stories-60s',
-  'what-actually-happens':  'https://cmpunktg36.app.n8n.cloud/webhook/what-actually-happens'
+  'world-mysteries':        'https://cmpunktg37.app.n8n.cloud/webhook/template-world-mysteries',
+  'last-24-hours':          'https://cmpunktg37.app.n8n.cloud/webhook/template-last-24-hours',
+  '3am-horror':             'https://cmpunktg37.app.n8n.cloud/webhook/template-3am-horror',
+  'time-travel-influencer': 'https://cmpunktg37.app.n8n.cloud/webhook/template-time-travel-influencer',
+  'family-micro-drama':     process.env.N8N_FAMILY_WEBHOOK_URL || 'https://cmpunktg37.app.n8n.cloud/webhook/ghar-ki-kahani',
+  'islamic-stories-hindi':  'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-hindi',
+  'islamic-stories-60s':    'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-60s',
+  'what-actually-happens':  'https://cmpunktg37.app.n8n.cloud/webhook/what-actually-happens'
 };
 
 const TEMPLATE_META = {
@@ -353,15 +353,15 @@ export const handler = async (event) => {
     const meta = TEMPLATE_META[templateId] || TEMPLATE_META['world-mysteries'];
 
     const WORKFLOW_ID_MAP = {
-      'world-mysteries':        n8nCfg.productionWorkflows?.worldMysteries        || 'pZ6Kz20E9pR987QV',
-      'last-24-hours':          n8nCfg.productionWorkflows?.last24Hours          || 'RsPaEiz5bi1Q2w8z',
-      '3am-horror':             n8nCfg.productionWorkflows?.horror3am            || 'AtjlnH3GuFelvkou',
-      'time-travel-influencer': n8nCfg.productionWorkflows?.timeTravelInfluencer || 'WyTLaDtFXY1bEFsV',
-      'family-micro-drama':     n8nCfg.productionWorkflows?.familyMicroDrama     || '3E6YwakGmqrXAmMG',
-      'islamic-stories-hindi':  n8nCfg.productionWorkflows?.islamicStoriesHindi  || 'DVNFKAyjUfUvbWTY',
-      'islamic-stories-60s':    n8nCfg.productionWorkflows?.islamicStories60s    || '5fOYDWSeMbzNNNZg',
-      'what-actually-happens':  n8nCfg.productionWorkflows?.whatActuallyHappens  || 'm17XL6azG7sQbxFP',
-      'viral-shorts':           n8nCfg.productionWorkflows?.viralShorts          || '2ermdIJB2spqADin'
+      'world-mysteries':        n8nCfg.productionWorkflows?.worldMysteries        || 'UBPu8d4kxOFVt2M6',
+      'last-24-hours':          n8nCfg.productionWorkflows?.last24Hours          || 'DWEGE7Ms5zWKu84G',
+      '3am-horror':             n8nCfg.productionWorkflows?.horror3am            || 'IKN6whZ04sz071Yy',
+      'time-travel-influencer': n8nCfg.productionWorkflows?.timeTravelInfluencer || '4OaCrHworE0v4tWl',
+      'family-micro-drama':     n8nCfg.productionWorkflows?.familyMicroDrama     || 'eyUjrVLtnAZ2dBqZ',
+      'islamic-stories-hindi':  n8nCfg.productionWorkflows?.islamicStoriesHindi  || 'aS5sTwGLksAYBrd1',
+      'islamic-stories-60s':    n8nCfg.productionWorkflows?.islamicStories60s    || 'HIJpCx5k7yHJbmL3',
+      'what-actually-happens':  n8nCfg.productionWorkflows?.whatActuallyHappens  || 'acD316JaqVbDreAG',
+      'viral-shorts':           n8nCfg.productionWorkflows?.viralShorts          || 'xRb7SGjkkpz1WhD2'
     };
     const workflowId = WORKFLOW_ID_MAP[templateId] || null;
 

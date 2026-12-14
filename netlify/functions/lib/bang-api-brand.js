@@ -3,8 +3,8 @@
 // error normalization, and public catalog projection for Bang AI Developer API v1.
 
 export const VENDOR_PATTERNS = [
-  [/https?:\/\/[^\s"'<>]*(?:n8n|cmpunktg36|json2video|elevenlabs|eleven-public-prod|kovapi|reapi|kie\.ai|kieai|redpandaai|topview|wizzx|fastrouter|nanobananaapi|renderful|beatapi|evolink|wavespeed|crun\.ai|you\.bot|xkiro|openai\.com|anthropic\.com|zvid)[^\s"'<>]*/gi, 'https://bangai.netlify.app'],
-  [/\b(?:n8n(?:\s+cloud)?|cmpunktg36|json2video|j2v|elevenlabs|eleven-public-prod|kovapi(?:\.com)?|reapi(?:\.ai)?|kie\.ai|kieai|kie|redpandaai|topview(?:\.ai)?|wizzx(?:\.ai)?|fastrouter(?:\.ai)?|nanobananaapi(?:\.ai)?|renderful(?:\.ai)?|beatapi(?:\.io)?|evolink(?:\.ai)?|wavespeed(?:\.ai)?|crun(?:\.ai)?|you\.bot|youbot|xkiro|zvid|replicate|fal\.ai|together\.ai)\b/gi, 'Bang AI Engine'],
+  [/https?:\/\/[^\s"'<>]*(?:n8n|cmpunktg[a-z0-9-]*|json2video|elevenlabs|eleven-public-prod|kovapi|reapi|kie\.ai|kieai|redpandaai|topview|wizzx|fastrouter|nanobananaapi|renderful|beatapi|evolink|wavespeed|crun\.ai|you\.bot|xkiro|openai\.com|anthropic\.com|zvid)[^\s"'<>]*/gi, 'https://bangai.netlify.app'],
+  [/\b(?:n8n(?:\s+cloud)?|cmpunktg[a-z0-9-]*|json2video|j2v|elevenlabs|eleven-public-prod|kovapi(?:\.com)?|reapi(?:\.ai)?|kie\.ai|kieai|kie|redpandaai|topview(?:\.ai)?|wizzx(?:\.ai)?|fastrouter(?:\.ai)?|nanobananaapi(?:\.ai)?|renderful(?:\.ai)?|beatapi(?:\.io)?|evolink(?:\.ai)?|wavespeed(?:\.ai)?|crun(?:\.ai)?|you\.bot|youbot|xkiro|zvid|replicate|fal\.ai|together\.ai)\b/gi, 'Bang AI Engine'],
   [/\bModal(?:\s+GPU(?:\s+cluster)?|\s+Cloud)?\b/g, 'Bang AI Cloud Compute'],
   [/\bAnthropic\b/gi, 'Bang AI'],
   [/\bNetlify(?:\s+Function)?\b/gi, 'Bang AI Cloud']

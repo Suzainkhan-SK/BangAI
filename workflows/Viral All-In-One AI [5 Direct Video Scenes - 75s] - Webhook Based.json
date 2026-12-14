@@ -1,11 +1,11 @@
 {
-  "id": "2ermdIJB2spqADin",
+  "id": "xRb7SGjkkpz1WhD2",
   "name": "Viral All-In-One AI [5 Direct Video Scenes - 75s] - Webhook Based",
   "active": true,
   "publicationStatus": {
     "status": "published",
-    "versionId": "2a99145b-3996-4013-9591-de7a02577f66",
-    "liveVersionId": "2a99145b-3996-4013-9591-de7a02577f66",
+    "versionId": "f87164b0-210e-4d65-a896-1bedb958bc7c",
+    "liveVersionId": "f87164b0-210e-4d65-a896-1bedb958bc7c",
     "pendingVersionId": null,
     "triggers": [
       {
@@ -112,12 +112,12 @@
     "errorMessage": null
   },
   "isArchived": false,
-  "versionId": "2a99145b-3996-4013-9591-de7a02577f66",
-  "activeVersionId": "2a99145b-3996-4013-9591-de7a02577f66",
+  "versionId": "f87164b0-210e-4d65-a896-1bedb958bc7c",
+  "activeVersionId": "f87164b0-210e-4d65-a896-1bedb958bc7c",
   "triggerCount": 2,
   "nodeCount": 316,
-  "createdAt": "2026-11-29T08:51:19.487Z",
-  "updatedAt": "2026-12-12T12:57:00.688Z",
+  "createdAt": "2026-12-14T05:20:04.923Z",
+  "updatedAt": "2026-12-14T05:50:17.445Z",
   "settings": {
     "saveExecutionProgress": true,
     "saveManualExecutions": true,
@@ -126,7 +126,7 @@
     "executionOrder": "v1",
     "availableInMCP": true,
     "binaryMode": "separate",
-    "errorWorkflow": "j1cODqhIcWmZGbTT"
+    "errorWorkflow": "QUdhjjLzID1ZQ0al"
   },
   "tags": [],
   "parentFolderId": null,
@@ -4148,28 +4148,6 @@
         ]
       ]
     },
-    "xKiro Chat Model (Story Doctor)": {
-      "ai_languageModel": [
-        [
-          {
-            "node": "AI Agent: Story Doctor",
-            "type": "ai_languageModel",
-            "index": 1
-          }
-        ]
-      ]
-    },
-    "xKiro Chat Model (Screenplay Doctor)": {
-      "ai_languageModel": [
-        [
-          {
-            "node": "AI Agent: Screenplay Doctor",
-            "type": "ai_languageModel",
-            "index": 1
-          }
-        ]
-      ]
-    },
     "Model Selector (Story Doctor)": {
       "ai_languageModel": [
         [
@@ -4283,28 +4261,6 @@
         ]
       ]
     },
-    "xKiro Qwen 3.8 Max (Story Doctor)": {
-      "ai_languageModel": [
-        [
-          {
-            "node": "Model Selector (Story Doctor)",
-            "type": "ai_languageModel",
-            "index": 3
-          }
-        ]
-      ]
-    },
-    "xKiro Qwen 3.7 Plus (Story Doctor)": {
-      "ai_languageModel": [
-        [
-          {
-            "node": "Model Selector (Story Doctor)",
-            "type": "ai_languageModel",
-            "index": 4
-          }
-        ]
-      ]
-    },
     "Gemini 2.5 Pro (Screenplay Doctor)": {
       "ai_languageModel": [
         [
@@ -4323,28 +4279,6 @@
             "node": "Model Selector (Screenplay Doctor)",
             "type": "ai_languageModel",
             "index": 2
-          }
-        ]
-      ]
-    },
-    "xKiro Qwen 3.8 Max (Screenplay Doctor)": {
-      "ai_languageModel": [
-        [
-          {
-            "node": "Model Selector (Screenplay Doctor)",
-            "type": "ai_languageModel",
-            "index": 3
-          }
-        ]
-      ]
-    },
-    "xKiro Qwen 3.7 Plus (Screenplay Doctor)": {
-      "ai_languageModel": [
-        [
-          {
-            "node": "Model Selector (Screenplay Doctor)",
-            "type": "ai_languageModel",
-            "index": 4
           }
         ]
       ]
@@ -4451,6 +4385,72 @@
             "node": "Poll Voiceover Part 3",
             "type": "main",
             "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent: Screenplay Doctor",
+            "type": "ai_languageModel",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model2": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Model Selector (Screenplay Doctor)",
+            "type": "ai_languageModel",
+            "index": 3
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model3": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Model Selector (Screenplay Doctor)",
+            "type": "ai_languageModel",
+            "index": 4
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model4": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent: Story Doctor",
+            "type": "ai_languageModel",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model5": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Model Selector (Story Doctor)",
+            "type": "ai_languageModel",
+            "index": 3
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model6": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Model Selector (Story Doctor)",
+            "type": "ai_languageModel",
+            "index": 4
           }
         ]
       ]
@@ -4625,7 +4625,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// ==========================================================\n// CONFIG: PRIMARY VIDEO API KEYS (Veo API - 1080p)\n// ==========================================================\n\nconst primaryVideoApiKeys = [\n  \"a1f0c3fb957187333ed4bb2b37633f68\",\n  \"f39d0d4859fb1c95fef32d9b0c015b26\",\n  \"c60c4e8391441ef89abdd2dcbb9936fa\",\n  \"4bab194ccbbd630858b5b8133cf45a59\",\n  \"185c1f280c3323fe6dfdae8b86fdd070\",\n  \"ba90f3e4ea531eff4707585d23748e09\",\n  \"875159c32afd31607fa06c8202d838f2\",\n  \"0860d07d64cd9878aaa4f0ff1b576df6\",\n  \"cfd6a5b0103688e854fb3a0fe8c31976\",\n  \"66026be9f80d8d9bbe37ae1989a4ac54\",\n  \"3c4611221f2f807f3f14096e7c104023\",\n  \"53be222c2de89be44c406cd51b46d619\",\n  \"43c7ae29c29c056b46d830e00fdb48f3\",\n  \"5755e5e331022c9ff68615a938782572\",\n  \"b6c61b8b934dae944b07dd7d247fd6d8\",\n  \"ae6066ad716f9ce585102a17b2d494e4\",\n  \"1191be6d52783d39e214ada06f21cab9\",\n  \"c64e626e4b1324a76a7b05718946579e\",\n  \"3939f2eb251cdea09b05e50a9ca2f01c\",\n  \"dcffb061aea0cbecd73c921a899887dd\",\n  \"55a9722c95dc57e5d885f7f17809d7f8\",\n  \"fb890bcdc2e6cdf6703d5d7418417de2\",\n  \"1a63f2e0ea1a40199b6b1d7047c0f609\",\n  \"6f283d9aa39768b9e110547f002f837c\",\n  \"1f890c777a53cccdd545e605fa132d8b\",\n  \"7b1790e02b27bd6adedbab7e54db17ab\",\n  \"13d722db250fe6d530edfa3bcc4bebe5\",\n  \"2790528cfb648941ad3d183d81d91281\",\n  \"e750d5213668dba5bcc07a5c36853eac\",\n  \"47d3e30c901ac47f6935417131eb59ed\",\n  \"f5be2d83710ade025df0e6594d64e1a3\",\n  \"6189cc885f31de7f84b6383726f73e8c\",\n  \"afaeffbda6be1e0a8cc60c2c4f828d54\",\n  \"0de797d5a794cb2e6ddc7824c888bcad\",\n  \"68a3943cda701af8ba359590570eeae2\",\n  \"856b4fe6129a45c9cc2fcd8a70b1bc07\",\n  \"cc4918f75513b99d7a4fe83acda43ff0\",\n  \"33cfa3656ee7df63f5231e0d50e9a100\",\n  \"417b6bebed453d5b47eaeb742025bf54\",\n  \"19b2674771e02d3bdfbbf3306f4bb988\",\n  \"3a194f51f368b1f0baf3692fc5dd495e\",\n  \"d4660805d3072abd6983f3f057ebd267\",\n  \"a05e8e686d0e63e68a87dd1135e3b482\",\n  \"70faaa8d8bb73746f72a7afa90d07d05\",\n  \"19178167c75731747c591c05e0bf45df\",\n  \"6584d053b5ac7ad1fcb33f9b49a8f759\",\n  \"60d27d4f7c9257d8c14fa2e694e4f390\",\n  \"d73600a30b0afbaeec98b807ee42ab0e\",\n  \"6e30f7a4ffaac332f444e50c3e90efcb\",\n  \"35b534b2fdbcab5536ce2670e08758ce\",\n  \"fdbe3e7051548ef5cdb9947061bf572a\",\n  \"a888c372e1001ccae23b821a8ed02c86\",\n  \"c8011f6233bd2a0ca6c8afbb7055ce83\",\n  \"11f21a9ae559da341d34eaebded816bc\",\n  \"7ed843909ae63ed333f147f9c1047c8b\",\n  \"6ea5b1040d4b77113baeb9c7ee8eff09\",\n  \"3cd129f531b0d929f4d17c718af3695c\",\n  \"51eb998fde3146066c93ef9351a4e064\",\n  \"757e8645ef422ec50c0fdf6cdab0e54d\",\n  \"828b17fb3f541e8c9d1e08c1930d3d79\",\n  \"9e6508575da866f45628403d14ced10f\",\n  \"de1f10e48ec3cf2aaf3927d0a55025b5\",\n  \"a16deabf899d02ac63cfa4eacf960e8b\",\n  \"321a83b8e4aee486b45e6de406a20131\",\n  \"c522d3d4a565069b5d1d19177c6eee43\",\n  \"c7252fb3b0168435e678ef772f36341b\",\n  \"fe1b81a807c4505b8fb5f99183cbb286\",\n  \"da92810603de92056e8f3c755b8652ef\",\n  \"ec6afd748d617a940b0ce8669d973750\",\n  \"fe91e86675a79566199a6fd1f5930fd0\",\n  \"f095e0deab6370e7ad9b537602522139\",\n  \"72baccb4d1db1a51fa95718ba42606d7\",\n  \"0f91b37af0c15acc49c7209692652cab\",\n  \"f584ed6f2022d656363b531a353092ca\",\n  \"babe3a8bbac29dccdcd75cbd5c90efeb\",\n  \"d9e9b3727142d02fe05f518a7e2e63a9\",\n  \"8ede816ec47dc5974cbb357041ecb6c0\",\n  \"39b2a60e665126dd451e308718bbdbde\",\n  \"d3df464b12918a0cb0fb16c597051dba\",\n  \"cd55d9468ca8732054c1c778cef3dd42\",\n  \"508d22265baa186856a39a39752a6c57\",\n  \"2aa906dca3132fed116b53e4548c9fc7\",\n  \"9884ff4d595d259c6aa23f612bd8cac7\",\n  \"3dbbdf519473134904878236a2d31155\",\n  \"d0c22c3be871adf7c452982adf148719\",\n  \"f0d19ed7c1f807a39aaddd78f9d9af4a\",\n  \"b4c10755cd09c44d5c9a6b5ab352fa34\",\n  \"1b9e5ecd21748d8578ad2b7ba31817d8\",\n  \"7aacb7bfecdfc841b364a69d42b684c2\",\n  \"bd2edcb9df780cbf07e86a251d8f3e5c\",\n  \"8405707324754d5c0a6a4b6cf331ec32\",\n  \"364478d4049f0e49a4ba06bb6ec4815b\",\n  \"419024d80ef69bf5e97b788786ab22da\",\n  \"3b473a5d2579b29464bd00bf85161cdf\",\n  \"247e143bc866c9f18ac9352335c29254\",\n  \"f7987909fca8be7fb757784209e9b502\",\n  \"081b7afc1f08f267b091736ab9880147\",\n  \"30e0ee7ae06e91501ec43e9b72684101\",\n  \"e63e5178929ba5b9c4da3f66de3a164e\",\n  \"4023f5bf1ebf26f8dc4cb8642e6845ef\",\n  \"eb6e72c40e83f1de0060b6ee6de70dd5\",\n  \"c9f4edb9cb239cc7fc102b2fbdcd3155\",\n  \"a3b05256ad2f57087952ae60dadf468b\",\n  \"3d44d3cd619ce7b9e911a442b4a5b7b2\",\n  \"9a4c6e13533351c6e30b97e3433cf4f9\",\n  \"8d36185df3e6866ba11076ac97175b32\",\n  \"552d0050947e7f4367e8f62b2d53c03d\",\n  \"d69b2f72a7b2203a75f463c1e8c6d931\",\n  \"31caef402f53feb7e78c62697936ddd6\",\n  \"47fad3323cd2aa04e5f34db0ccc14560\",\n  \"308ec995460e5bbd788d84f68037d15e\",\n  \"8d96bd515e953cf44cacc4bda81e4474\",\n  \"31d857698d955fc048da69acd1293172\",\n  \"ee2795302a59011e5d68b68eb69e157e\",\n  \"b9d28335a9f27019a1e7d8095002c463\",\n  \"657d6d3d1ac7995f8daf26ef61839746\",\n  \"a9cbecc5c5acaeb5cbacbea38bbfa9c8\",\n  \"05261a9f3e4889349dfc8a926958f00b\",\n  \"a4097a3e1e0ce44f0a5a775446263f93\",\n  \"f45c4a5f4791c3f58ec977d8f42a0e6f\",\n  \"22f1d74a6704abf0e763b41bed14a68b\",\n  \"e1977a70804d62a71fa77c97a971a475\"\n];\n\nconst inputData = $input.first().json;\n\nreturn {\n  json: {\n    keys: primaryVideoApiKeys,\n    startImageUrl: inputData.startImageUrl,\n    videoPrompt: inputData.videoPrompt,\n    sceneIndex: inputData.sceneIndex,\n    sceneNumber: inputData.sceneNumber,\n    voiceoverText: inputData.voiceoverText,\n    voiceStyle: inputData.voiceStyle,\n    speaker: inputData.speaker,\n    duration: inputData.duration,\n    title: inputData.title,\n    corePlot: inputData.corePlot,\n    tags: inputData.tags,\n    youtubeDescription: inputData.youtubeDescription\n  }\n};\n"
+        "jsCode": "// ==========================================================\n// CONFIG: PRIMARY VIDEO API KEYS (Veo API - 1080p)\n// ==========================================================\n\nconst primaryVideoApiKeys = [\n  \"a1f0c3fb957187333ed4bb2b37633f68\",\n  \"f39d0d4859fb1c95fef32d9b0c015b26\",\n  \"c60c4e8391441ef89abdd2dcbb9936fa\",\n  \"4bab194ccbbd630858b5b8133cf45a59\",\n  \"185c1f280c3323fe6dfdae8b86fdd070\",\n  \"ba90f3e4ea531eff4707585d23748e09\",\n  \"875159c32afd31607fa06c8202d838f2\",\n  \"0860d07d64cd9878aaa4f0ff1b576df6\",\n  \"cfd6a5b0103688e854fb3a0fe8c31976\",\n  \"66026be9f80d8d9bbe37ae1989a4ac54\",\n  \"3c4611221f2f807f3f14096e7c104023\",\n  \"53be222c2de89be44c406cd51b46d619\",\n  \"43c7ae29c29c056b46d830e00fdb48f3\",\n  \"5755e5e331022c9ff68615a938782572\",\n  \"b6c61b8b934dae944b07dd7d247fd6d8\",\n  \"ae6066ad716f9ce585102a17b2d494e4\",\n  \"1191be6d52783d39e214ada06f21cab9\",\n  \"c64e626e4b1324a76a7b05718946579e\",\n  \"3939f2eb251cdea09b05e50a9ca2f01c\",\n  \"dcffb061aea0cbecd73c921a899887dd\",\n  \"55a9722c95dc57e5d885f7f17809d7f8\",\n  \"fb890bcdc2e6cdf6703d5d7418417de2\",\n  \"1a63f2e0ea1a40199b6b1d7047c0f609\",\n  \"6f283d9aa39768b9e110547f002f837c\",\n  \"1f890c777a53cccdd545e605fa132d8b\",\n  \"7b1790e02b27bd6adedbab7e54db17ab\",\n  \"13d722db250fe6d530edfa3bcc4bebe5\",\n  \"2790528cfb648941ad3d183d81d91281\",\n  \"e750d5213668dba5bcc07a5c36853eac\",\n  \"47d3e30c901ac47f6935417131eb59ed\",\n  \"f5be2d83710ade025df0e6594d64e1a3\",\n  \"6189cc885f31de7f84b6383726f73e8c\",\n  \"afaeffbda6be1e0a8cc60c2c4f828d54\",\n  \"0de797d5a794cb2e6ddc7824c888bcad\",\n  \"68a3943cda701af8ba359590570eeae2\",\n  \"856b4fe6129a45c9cc2fcd8a70b1bc07\",\n  \"cc4918f75513b99d7a4fe83acda43ff0\",\n  \"33cfa3656ee7df63f5231e0d50e9a100\",\n  \"417b6bebed453d5b47eaeb742025bf54\",\n  \"19b2674771e02d3bdfbbf3306f4bb988\",\n  \"3a194f51f368b1f0baf3692fc5dd495e\",\n  \"d4660805d3072abd6983f3f057ebd267\",\n  \"a05e8e686d0e63e68a87dd1135e3b482\",\n  \"70faaa8d8bb73746f72a7afa90d07d05\",\n  \"19178167c75731747c591c05e0bf45df\",\n  \"6584d053b5ac7ad1fcb33f9b49a8f759\",\n  \"60d27d4f7c9257d8c14fa2e694e4f390\",\n  \"d73600a30b0afbaeec98b807ee42ab0e\",\n  \"6e30f7a4ffaac332f444e50c3e90efcb\",\n  \"35b534b2fdbcab5536ce2670e08758ce\",\n  \"fdbe3e7051548ef5cdb9947061bf572a\",\n  \"a888c372e1001ccae23b821a8ed02c86\",\n  \"c8011f6233bd2a0ca6c8afbb7055ce83\",\n  \"11f21a9ae559da341d34eaebded816bc\",\n  \"7ed843909ae63ed333f147f9c1047c8b\",\n  \"6ea5b1040d4b77113baeb9c7ee8eff09\",\n  \"3cd129f531b0d929f4d17c718af3695c\",\n  \"51eb998fde3146066c93ef9351a4e064\",\n  \"757e8645ef422ec50c0fdf6cdab0e54d\",\n  \"828b17fb3f541e8c9d1e08c1930d3d79\",\n  \"9e6508575da866f45628403d14ced10f\",\n  \"de1f10e48ec3cf2aaf3927d0a55025b5\",\n  \"a16deabf899d02ac63cfa4eacf960e8b\",\n  \"321a83b8e4aee486b45e6de406a20131\",\n  \"c522d3d4a565069b5d1d19177c6eee43\",\n  \"c7252fb3b0168435e678ef772f36341b\",\n  \"fe1b81a807c4505b8fb5f99183cbb286\",\n  \"da92810603de92056e8f3c755b8652ef\",\n  \"ec6afd748d617a940b0ce8669d973750\",\n  \"fe91e86675a79566199a6fd1f5930fd0\",\n  \"f095e0deab6370e7ad9b537602522139\",\n  \"72baccb4d1db1a51fa95718ba42606d7\",\n  \"0f91b37af0c15acc49c7209692652cab\",\n  \"f584ed6f2022d656363b531a353092ca\",\n  \"babe3a8bbac29dccdcd75cbd5c90efeb\",\n  \"d9e9b3727142d02fe05f518a7e2e63a9\",\n  \"8ede816ec47dc5974cbb357041ecb6c0\",\n  \"39b2a60e665126dd451e308718bbdbde\",\n  \"d3df464b12918a0cb0fb16c597051dba\",\n  \"cd55d9468ca8732054c1c778cef3dd42\",\n  \"508d22265baa186856a39a39752a6c57\",\n  \"2aa906dca3132fed116b53e4548c9fc7\",\n  \"9884ff4d595d259c6aa23f612bd8cac7\",\n  \"3dbbdf519473134904878236a2d31155\",\n  \"d0c22c3be871adf7c452982adf148719\",\n  \"f0d19ed7c1f807a39aaddd78f9d9af4a\",\n  \"b4c10755cd09c44d5c9a6b5ab352fa34\",\n  \"1b9e5ecd21748d8578ad2b7ba31817d8\",\n  \"7aacb7bfecdfc841b364a69d42b684c2\",\n  \"bd2edcb9df780cbf07e86a251d8f3e5c\",\n  \"8405707324754d5c0a6a4b6cf331ec32\",\n  \"364478d4049f0e49a4ba06bb6ec4815b\",\n  \"419024d80ef69bf5e97b788786ab22da\",\n  \"3b473a5d2579b29464bd00bf85161cdf\",\n  \"247e143bc866c9f18ac9352335c29254\",\n  \"f7987909fca8be7fb757784209e9b502\",\n  \"081b7afc1f08f267b091736ab9880147\",\n  \"30e0ee7ae06e91501ec43e9b72684101\",\n  \"e63e5178929ba5b9c4da3f66de3a164e\",\n  \"4023f5bf1ebf26f8dc4cb8642e6845ef\",\n  \"eb6e72c40e83f1de0060b6ee6de70dd5\",\n  \"c9f4edb9cb239cc7fc102b2fbdcd3155\",\n  \"a3b05256ad2f57087952ae60dadf468b\",\n  \"3d44d3cd619ce7b9e911a442b4a5b7b2\",\n  \"9a4c6e13533351c6e30b97e3433cf4f9\",\n  \"8d36185df3e6866ba11076ac97175b32\",\n  \"552d0050947e7f4367e8f62b2d53c03d\",\n  \"d69b2f72a7b2203a75f463c1e8c6d931\",\n  \"31caef402f53feb7e78c62697936ddd6\",\n  \"47fad3323cd2aa04e5f34db0ccc14560\",\n  \"308ec995460e5bbd788d84f68037d15e\",\n  \"8d96bd515e953cf44cacc4bda81e4474\",\n  \"31d857698d955fc048da69acd1293172\",\n  \"ee2795302a59011e5d68b68eb69e157e\",\n  \"b9d28335a9f27019a1e7d8095002c463\",\n  \"657d6d3d1ac7995f8daf26ef61839746\",\n  \"a9cbecc5c5acaeb5cbacbea38bbfa9c8\",\n  \"05261a9f3e4889349dfc8a926958f00b\",\n  \"a4097a3e1e0ce44f0a5a775446263f93\",\n  \"f45c4a5f4791c3f58ec977d8f42a0e6f\",\n  \"22f1d74a6704abf0e763b41bed14a68b\",\n  \"e1977a70804d62a71fa77c97a971a475\",\n  \"20ce365783bc482b594daf4e11af8d14\",\n  \"62e08c8388d3f235ec50216f25b5eebb\",\n  \"114c010e74bdd1bf9e9ad33c21b48313\",\n  \"7a831501b5e356337579509d5783623d\",\n  \"8d2ac57943b3f84298e0393780515a2c\"\n];\n\nconst inputData = $input.first().json;\n\nreturn {\n  json: {\n    keys: primaryVideoApiKeys,\n    startImageUrl: inputData.startImageUrl,\n    videoPrompt: inputData.videoPrompt,\n    sceneIndex: inputData.sceneIndex,\n    sceneNumber: inputData.sceneNumber,\n    voiceoverText: inputData.voiceoverText,\n    voiceStyle: inputData.voiceStyle,\n    speaker: inputData.speaker,\n    duration: inputData.duration,\n    title: inputData.title,\n    corePlot: inputData.corePlot,\n    tags: inputData.tags,\n    youtubeDescription: inputData.youtubeDescription\n  }\n};\n"
       },
       "id": "6cffd181-8df2-4462-99a8-5e0768d99701",
       "name": "Config: Primary Video Master1",
@@ -4957,12 +4957,9 @@
     },
     {
       "parameters": {
-        "mode": "rules",
         "rules": {
           "values": [
             {
-              "renameOutput": true,
-              "outputKey": "Success",
               "conditions": {
                 "options": {
                   "caseSensitive": false,
@@ -4982,11 +4979,11 @@
                     }
                   }
                 ]
-              }
+              },
+              "renameOutput": true,
+              "outputKey": "Success"
             },
             {
-              "renameOutput": true,
-              "outputKey": "Waiting",
               "conditions": {
                 "options": {
                   "caseSensitive": false,
@@ -5006,11 +5003,11 @@
                     }
                   }
                 ]
-              }
+              },
+              "renameOutput": true,
+              "outputKey": "Waiting"
             },
             {
-              "renameOutput": true,
-              "outputKey": "PermanentFail",
               "conditions": {
                 "options": {
                   "caseSensitive": false,
@@ -5030,11 +5027,11 @@
                     }
                   }
                 ]
-              }
+              },
+              "renameOutput": true,
+              "outputKey": "PermanentFail"
             },
             {
-              "renameOutput": true,
-              "outputKey": "Generating",
               "conditions": {
                 "options": {
                   "caseSensitive": false,
@@ -5054,11 +5051,11 @@
                     }
                   }
                 ]
-              }
+              },
+              "renameOutput": true,
+              "outputKey": "Generating"
             },
             {
-              "renameOutput": true,
-              "outputKey": "TimeoutOr524Fail",
               "conditions": {
                 "options": {
                   "caseSensitive": false,
@@ -5078,13 +5075,15 @@
                     }
                   }
                 ]
-              }
+              },
+              "renameOutput": true,
+              "outputKey": "TimeoutOr524Fail"
             }
           ]
         },
         "options": {
-          "ignoreCase": true,
           "fallbackOutput": "extra",
+          "ignoreCase": true,
           "renameFallbackOutput": "UnexpectedStatus"
         }
       },
@@ -5442,12 +5441,9 @@
     },
     {
       "parameters": {
-        "mode": "rules",
         "rules": {
           "values": [
             {
-              "renameOutput": true,
-              "outputKey": "Success",
               "conditions": {
                 "options": {
                   "caseSensitive": false,
@@ -5467,11 +5463,11 @@
                     }
                   }
                 ]
-              }
+              },
+              "renameOutput": true,
+              "outputKey": "Success"
             },
             {
-              "renameOutput": true,
-              "outputKey": "Generating",
               "conditions": {
                 "options": {
                   "caseSensitive": false,
@@ -5491,11 +5487,11 @@
                     }
                   }
                 ]
-              }
+              },
+              "renameOutput": true,
+              "outputKey": "Generating"
             },
             {
-              "renameOutput": true,
-              "outputKey": "FailedOrTimeout",
               "conditions": {
                 "options": {
                   "caseSensitive": false,
@@ -5515,13 +5511,15 @@
                     }
                   }
                 ]
-              }
+              },
+              "renameOutput": true,
+              "outputKey": "FailedOrTimeout"
             }
           ]
         },
         "options": {
-          "ignoreCase": true,
           "fallbackOutput": "extra",
+          "ignoreCase": true,
           "renameFallbackOutput": "UnexpectedStatus"
         }
       },
@@ -5641,7 +5639,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// ==========================================================\n// CONFIG: PRIMARY VIDEO API KEYS (Veo API - 1080p)\n// ==========================================================\n\nconst primaryVideoApiKeys = [\n  \"a1f0c3fb957187333ed4bb2b37633f68\",\n  \"f39d0d4859fb1c95fef32d9b0c015b26\",\n  \"c60c4e8391441ef89abdd2dcbb9936fa\",\n  \"4bab194ccbbd630858b5b8133cf45a59\",\n  \"185c1f280c3323fe6dfdae8b86fdd070\",\n  \"ba90f3e4ea531eff4707585d23748e09\",\n  \"875159c32afd31607fa06c8202d838f2\",\n  \"0860d07d64cd9878aaa4f0ff1b576df6\",\n  \"cfd6a5b0103688e854fb3a0fe8c31976\",\n  \"66026be9f80d8d9bbe37ae1989a4ac54\",\n  \"3c4611221f2f807f3f14096e7c104023\",\n  \"53be222c2de89be44c406cd51b46d619\",\n  \"43c7ae29c29c056b46d830e00fdb48f3\",\n  \"5755e5e331022c9ff68615a938782572\",\n  \"b6c61b8b934dae944b07dd7d247fd6d8\",\n  \"ae6066ad716f9ce585102a17b2d494e4\",\n  \"1191be6d52783d39e214ada06f21cab9\",\n  \"c64e626e4b1324a76a7b05718946579e\",\n  \"3939f2eb251cdea09b05e50a9ca2f01c\",\n  \"dcffb061aea0cbecd73c921a899887dd\",\n  \"55a9722c95dc57e5d885f7f17809d7f8\",\n  \"fb890bcdc2e6cdf6703d5d7418417de2\",\n  \"1a63f2e0ea1a40199b6b1d7047c0f609\",\n  \"6f283d9aa39768b9e110547f002f837c\",\n  \"1f890c777a53cccdd545e605fa132d8b\",\n  \"7b1790e02b27bd6adedbab7e54db17ab\",\n  \"13d722db250fe6d530edfa3bcc4bebe5\",\n  \"2790528cfb648941ad3d183d81d91281\",\n  \"e750d5213668dba5bcc07a5c36853eac\",\n  \"47d3e30c901ac47f6935417131eb59ed\",\n  \"f5be2d83710ade025df0e6594d64e1a3\",\n  \"6189cc885f31de7f84b6383726f73e8c\",\n  \"afaeffbda6be1e0a8cc60c2c4f828d54\",\n  \"0de797d5a794cb2e6ddc7824c888bcad\",\n  \"68a3943cda701af8ba359590570eeae2\",\n  \"856b4fe6129a45c9cc2fcd8a70b1bc07\",\n  \"cc4918f75513b99d7a4fe83acda43ff0\",\n  \"33cfa3656ee7df63f5231e0d50e9a100\",\n  \"417b6bebed453d5b47eaeb742025bf54\",\n  \"19b2674771e02d3bdfbbf3306f4bb988\",\n  \"3a194f51f368b1f0baf3692fc5dd495e\",\n  \"d4660805d3072abd6983f3f057ebd267\",\n  \"a05e8e686d0e63e68a87dd1135e3b482\",\n  \"70faaa8d8bb73746f72a7afa90d07d05\",\n  \"19178167c75731747c591c05e0bf45df\",\n  \"6584d053b5ac7ad1fcb33f9b49a8f759\",\n  \"60d27d4f7c9257d8c14fa2e694e4f390\",\n  \"d73600a30b0afbaeec98b807ee42ab0e\",\n  \"6e30f7a4ffaac332f444e50c3e90efcb\",\n  \"35b534b2fdbcab5536ce2670e08758ce\",\n  \"fdbe3e7051548ef5cdb9947061bf572a\",\n  \"a888c372e1001ccae23b821a8ed02c86\",\n  \"c8011f6233bd2a0ca6c8afbb7055ce83\",\n  \"11f21a9ae559da341d34eaebded816bc\",\n  \"7ed843909ae63ed333f147f9c1047c8b\",\n  \"6ea5b1040d4b77113baeb9c7ee8eff09\",\n  \"3cd129f531b0d929f4d17c718af3695c\",\n  \"51eb998fde3146066c93ef9351a4e064\",\n  \"757e8645ef422ec50c0fdf6cdab0e54d\",\n  \"828b17fb3f541e8c9d1e08c1930d3d79\",\n  \"9e6508575da866f45628403d14ced10f\",\n  \"de1f10e48ec3cf2aaf3927d0a55025b5\",\n  \"a16deabf899d02ac63cfa4eacf960e8b\",\n  \"321a83b8e4aee486b45e6de406a20131\",\n  \"c522d3d4a565069b5d1d19177c6eee43\",\n  \"c7252fb3b0168435e678ef772f36341b\",\n  \"fe1b81a807c4505b8fb5f99183cbb286\",\n  \"da92810603de92056e8f3c755b8652ef\",\n  \"ec6afd748d617a940b0ce8669d973750\",\n  \"fe91e86675a79566199a6fd1f5930fd0\",\n  \"f095e0deab6370e7ad9b537602522139\",\n  \"72baccb4d1db1a51fa95718ba42606d7\",\n  \"0f91b37af0c15acc49c7209692652cab\",\n  \"f584ed6f2022d656363b531a353092ca\",\n  \"babe3a8bbac29dccdcd75cbd5c90efeb\",\n  \"d9e9b3727142d02fe05f518a7e2e63a9\",\n  \"8ede816ec47dc5974cbb357041ecb6c0\",\n  \"39b2a60e665126dd451e308718bbdbde\",\n  \"d3df464b12918a0cb0fb16c597051dba\",\n  \"cd55d9468ca8732054c1c778cef3dd42\",\n  \"508d22265baa186856a39a39752a6c57\",\n  \"2aa906dca3132fed116b53e4548c9fc7\",\n  \"9884ff4d595d259c6aa23f612bd8cac7\",\n  \"3dbbdf519473134904878236a2d31155\",\n  \"d0c22c3be871adf7c452982adf148719\",\n  \"f0d19ed7c1f807a39aaddd78f9d9af4a\",\n  \"b4c10755cd09c44d5c9a6b5ab352fa34\",\n  \"1b9e5ecd21748d8578ad2b7ba31817d8\",\n  \"7aacb7bfecdfc841b364a69d42b684c2\",\n  \"bd2edcb9df780cbf07e86a251d8f3e5c\",\n  \"8405707324754d5c0a6a4b6cf331ec32\",\n  \"364478d4049f0e49a4ba06bb6ec4815b\",\n  \"419024d80ef69bf5e97b788786ab22da\",\n  \"3b473a5d2579b29464bd00bf85161cdf\",\n  \"247e143bc866c9f18ac9352335c29254\",\n  \"f7987909fca8be7fb757784209e9b502\",\n  \"081b7afc1f08f267b091736ab9880147\",\n  \"30e0ee7ae06e91501ec43e9b72684101\",\n  \"e63e5178929ba5b9c4da3f66de3a164e\",\n  \"4023f5bf1ebf26f8dc4cb8642e6845ef\",\n  \"eb6e72c40e83f1de0060b6ee6de70dd5\",\n  \"c9f4edb9cb239cc7fc102b2fbdcd3155\",\n  \"a3b05256ad2f57087952ae60dadf468b\",\n  \"3d44d3cd619ce7b9e911a442b4a5b7b2\",\n  \"9a4c6e13533351c6e30b97e3433cf4f9\",\n  \"8d36185df3e6866ba11076ac97175b32\",\n  \"552d0050947e7f4367e8f62b2d53c03d\",\n  \"d69b2f72a7b2203a75f463c1e8c6d931\",\n  \"31caef402f53feb7e78c62697936ddd6\",\n  \"47fad3323cd2aa04e5f34db0ccc14560\",\n  \"308ec995460e5bbd788d84f68037d15e\",\n  \"8d96bd515e953cf44cacc4bda81e4474\",\n  \"31d857698d955fc048da69acd1293172\",\n  \"ee2795302a59011e5d68b68eb69e157e\",\n  \"b9d28335a9f27019a1e7d8095002c463\",\n  \"657d6d3d1ac7995f8daf26ef61839746\",\n  \"a9cbecc5c5acaeb5cbacbea38bbfa9c8\",\n  \"05261a9f3e4889349dfc8a926958f00b\",\n  \"a4097a3e1e0ce44f0a5a775446263f93\",\n  \"f45c4a5f4791c3f58ec977d8f42a0e6f\",\n  \"22f1d74a6704abf0e763b41bed14a68b\",\n  \"e1977a70804d62a71fa77c97a971a475\"\n];\n\nconst inputData = $input.first().json;\n\nreturn {\n  json: {\n    keys: primaryVideoApiKeys,\n    startImageUrl: inputData.startImageUrl,\n    videoPrompt: inputData.videoPrompt,\n    sceneIndex: inputData.sceneIndex,\n    sceneNumber: inputData.sceneNumber,\n    voiceoverText: inputData.voiceoverText,\n    voiceStyle: inputData.voiceStyle,\n    speaker: inputData.speaker,\n    duration: inputData.duration,\n    title: inputData.title,\n    corePlot: inputData.corePlot,\n    tags: inputData.tags,\n    youtubeDescription: inputData.youtubeDescription\n  }\n};\n"
+        "jsCode": "// ==========================================================\n// CONFIG: PRIMARY VIDEO API KEYS (Veo API - 1080p)\n// ==========================================================\n\nconst primaryVideoApiKeys = [\n  \"a1f0c3fb957187333ed4bb2b37633f68\",\n  \"f39d0d4859fb1c95fef32d9b0c015b26\",\n  \"c60c4e8391441ef89abdd2dcbb9936fa\",\n  \"4bab194ccbbd630858b5b8133cf45a59\",\n  \"185c1f280c3323fe6dfdae8b86fdd070\",\n  \"ba90f3e4ea531eff4707585d23748e09\",\n  \"875159c32afd31607fa06c8202d838f2\",\n  \"0860d07d64cd9878aaa4f0ff1b576df6\",\n  \"cfd6a5b0103688e854fb3a0fe8c31976\",\n  \"66026be9f80d8d9bbe37ae1989a4ac54\",\n  \"3c4611221f2f807f3f14096e7c104023\",\n  \"53be222c2de89be44c406cd51b46d619\",\n  \"43c7ae29c29c056b46d830e00fdb48f3\",\n  \"5755e5e331022c9ff68615a938782572\",\n  \"b6c61b8b934dae944b07dd7d247fd6d8\",\n  \"ae6066ad716f9ce585102a17b2d494e4\",\n  \"1191be6d52783d39e214ada06f21cab9\",\n  \"c64e626e4b1324a76a7b05718946579e\",\n  \"3939f2eb251cdea09b05e50a9ca2f01c\",\n  \"dcffb061aea0cbecd73c921a899887dd\",\n  \"55a9722c95dc57e5d885f7f17809d7f8\",\n  \"fb890bcdc2e6cdf6703d5d7418417de2\",\n  \"1a63f2e0ea1a40199b6b1d7047c0f609\",\n  \"6f283d9aa39768b9e110547f002f837c\",\n  \"1f890c777a53cccdd545e605fa132d8b\",\n  \"7b1790e02b27bd6adedbab7e54db17ab\",\n  \"13d722db250fe6d530edfa3bcc4bebe5\",\n  \"2790528cfb648941ad3d183d81d91281\",\n  \"e750d5213668dba5bcc07a5c36853eac\",\n  \"47d3e30c901ac47f6935417131eb59ed\",\n  \"f5be2d83710ade025df0e6594d64e1a3\",\n  \"6189cc885f31de7f84b6383726f73e8c\",\n  \"afaeffbda6be1e0a8cc60c2c4f828d54\",\n  \"0de797d5a794cb2e6ddc7824c888bcad\",\n  \"68a3943cda701af8ba359590570eeae2\",\n  \"856b4fe6129a45c9cc2fcd8a70b1bc07\",\n  \"cc4918f75513b99d7a4fe83acda43ff0\",\n  \"33cfa3656ee7df63f5231e0d50e9a100\",\n  \"417b6bebed453d5b47eaeb742025bf54\",\n  \"19b2674771e02d3bdfbbf3306f4bb988\",\n  \"3a194f51f368b1f0baf3692fc5dd495e\",\n  \"d4660805d3072abd6983f3f057ebd267\",\n  \"a05e8e686d0e63e68a87dd1135e3b482\",\n  \"70faaa8d8bb73746f72a7afa90d07d05\",\n  \"19178167c75731747c591c05e0bf45df\",\n  \"6584d053b5ac7ad1fcb33f9b49a8f759\",\n  \"60d27d4f7c9257d8c14fa2e694e4f390\",\n  \"d73600a30b0afbaeec98b807ee42ab0e\",\n  \"6e30f7a4ffaac332f444e50c3e90efcb\",\n  \"35b534b2fdbcab5536ce2670e08758ce\",\n  \"fdbe3e7051548ef5cdb9947061bf572a\",\n  \"a888c372e1001ccae23b821a8ed02c86\",\n  \"c8011f6233bd2a0ca6c8afbb7055ce83\",\n  \"11f21a9ae559da341d34eaebded816bc\",\n  \"7ed843909ae63ed333f147f9c1047c8b\",\n  \"6ea5b1040d4b77113baeb9c7ee8eff09\",\n  \"3cd129f531b0d929f4d17c718af3695c\",\n  \"51eb998fde3146066c93ef9351a4e064\",\n  \"757e8645ef422ec50c0fdf6cdab0e54d\",\n  \"828b17fb3f541e8c9d1e08c1930d3d79\",\n  \"9e6508575da866f45628403d14ced10f\",\n  \"de1f10e48ec3cf2aaf3927d0a55025b5\",\n  \"a16deabf899d02ac63cfa4eacf960e8b\",\n  \"321a83b8e4aee486b45e6de406a20131\",\n  \"c522d3d4a565069b5d1d19177c6eee43\",\n  \"c7252fb3b0168435e678ef772f36341b\",\n  \"fe1b81a807c4505b8fb5f99183cbb286\",\n  \"da92810603de92056e8f3c755b8652ef\",\n  \"ec6afd748d617a940b0ce8669d973750\",\n  \"fe91e86675a79566199a6fd1f5930fd0\",\n  \"f095e0deab6370e7ad9b537602522139\",\n  \"72baccb4d1db1a51fa95718ba42606d7\",\n  \"0f91b37af0c15acc49c7209692652cab\",\n  \"f584ed6f2022d656363b531a353092ca\",\n  \"babe3a8bbac29dccdcd75cbd5c90efeb\",\n  \"d9e9b3727142d02fe05f518a7e2e63a9\",\n  \"8ede816ec47dc5974cbb357041ecb6c0\",\n  \"39b2a60e665126dd451e308718bbdbde\",\n  \"d3df464b12918a0cb0fb16c597051dba\",\n  \"cd55d9468ca8732054c1c778cef3dd42\",\n  \"508d22265baa186856a39a39752a6c57\",\n  \"2aa906dca3132fed116b53e4548c9fc7\",\n  \"9884ff4d595d259c6aa23f612bd8cac7\",\n  \"3dbbdf519473134904878236a2d31155\",\n  \"d0c22c3be871adf7c452982adf148719\",\n  \"f0d19ed7c1f807a39aaddd78f9d9af4a\",\n  \"b4c10755cd09c44d5c9a6b5ab352fa34\",\n  \"1b9e5ecd21748d8578ad2b7ba31817d8\",\n  \"7aacb7bfecdfc841b364a69d42b684c2\",\n  \"bd2edcb9df780cbf07e86a251d8f3e5c\",\n  \"8405707324754d5c0a6a4b6cf331ec32\",\n  \"364478d4049f0e49a4ba06bb6ec4815b\",\n  \"419024d80ef69bf5e97b788786ab22da\",\n  \"3b473a5d2579b29464bd00bf85161cdf\",\n  \"247e143bc866c9f18ac9352335c29254\",\n  \"f7987909fca8be7fb757784209e9b502\",\n  \"081b7afc1f08f267b091736ab9880147\",\n  \"30e0ee7ae06e91501ec43e9b72684101\",\n  \"e63e5178929ba5b9c4da3f66de3a164e\",\n  \"4023f5bf1ebf26f8dc4cb8642e6845ef\",\n  \"eb6e72c40e83f1de0060b6ee6de70dd5\",\n  \"c9f4edb9cb239cc7fc102b2fbdcd3155\",\n  \"a3b05256ad2f57087952ae60dadf468b\",\n  \"3d44d3cd619ce7b9e911a442b4a5b7b2\",\n  \"9a4c6e13533351c6e30b97e3433cf4f9\",\n  \"8d36185df3e6866ba11076ac97175b32\",\n  \"552d0050947e7f4367e8f62b2d53c03d\",\n  \"d69b2f72a7b2203a75f463c1e8c6d931\",\n  \"31caef402f53feb7e78c62697936ddd6\",\n  \"47fad3323cd2aa04e5f34db0ccc14560\",\n  \"308ec995460e5bbd788d84f68037d15e\",\n  \"8d96bd515e953cf44cacc4bda81e4474\",\n  \"31d857698d955fc048da69acd1293172\",\n  \"ee2795302a59011e5d68b68eb69e157e\",\n  \"b9d28335a9f27019a1e7d8095002c463\",\n  \"657d6d3d1ac7995f8daf26ef61839746\",\n  \"a9cbecc5c5acaeb5cbacbea38bbfa9c8\",\n  \"05261a9f3e4889349dfc8a926958f00b\",\n  \"a4097a3e1e0ce44f0a5a775446263f93\",\n  \"f45c4a5f4791c3f58ec977d8f42a0e6f\",\n  \"22f1d74a6704abf0e763b41bed14a68b\",\n  \"e1977a70804d62a71fa77c97a971a475\",\n  \"20ce365783bc482b594daf4e11af8d14\",\n  \"62e08c8388d3f235ec50216f25b5eebb\",\n  \"114c010e74bdd1bf9e9ad33c21b48313\",\n  \"7a831501b5e356337579509d5783623d\",\n  \"8d2ac57943b3f84298e0393780515a2c\"\n];\n\nconst inputData = $input.first().json;\n\nreturn {\n  json: {\n    keys: primaryVideoApiKeys,\n    startImageUrl: inputData.startImageUrl,\n    videoPrompt: inputData.videoPrompt,\n    sceneIndex: inputData.sceneIndex,\n    sceneNumber: inputData.sceneNumber,\n    voiceoverText: inputData.voiceoverText,\n    voiceStyle: inputData.voiceStyle,\n    speaker: inputData.speaker,\n    duration: inputData.duration,\n    title: inputData.title,\n    corePlot: inputData.corePlot,\n    tags: inputData.tags,\n    youtubeDescription: inputData.youtubeDescription\n  }\n};\n"
       },
       "id": "862dc735-9157-44c0-bae8-080c63a3d997",
       "name": "Config: Primary Video Master2",
@@ -5973,12 +5971,9 @@
     },
     {
       "parameters": {
-        "mode": "rules",
         "rules": {
           "values": [
             {
-              "renameOutput": true,
-              "outputKey": "Success",
               "conditions": {
                 "options": {
                   "caseSensitive": false,
@@ -5998,11 +5993,11 @@
                     }
                   }
                 ]
-              }
+              },
+              "renameOutput": true,
+              "outputKey": "Success"
             },
             {
-              "renameOutput": true,
-              "outputKey": "Waiting",
               "conditions": {
                 "options": {
                   "caseSensitive": false,
@@ -6022,11 +6017,11 @@
                     }
                   }
                 ]
-              }
+              },
+              "renameOutput": true,
+              "outputKey": "Waiting"
             },
             {
-              "renameOutput": true,
-              "outputKey": "PermanentFail",
               "conditions": {
                 "options": {
                   "caseSensitive": false,
@@ -6046,11 +6041,11 @@
                     }
                   }
                 ]
-              }
+              },
+              "renameOutput": true,
+              "outputKey": "PermanentFail"
             },
             {
-              "renameOutput": true,
-              "outputKey": "Generating",
               "conditions": {
                 "options": {
                   "caseSensitive": false,
@@ -6070,11 +6065,11 @@
                     }
                   }
                 ]
-              }
+              },
+              "renameOutput": true,
+              "outputKey": "Generating"
             },
             {
-              "renameOutput": true,
-              "outputKey": "TimeoutOr524Fail",
               "conditions": {
                 "options": {
                   "caseSensitive": false,
@@ -6094,13 +6089,15 @@
                     }
                   }
                 ]
-              }
+              },
+              "renameOutput": true,
+              "outputKey": "TimeoutOr524Fail"
             }
           ]
         },
         "options": {
-          "ignoreCase": true,
           "fallbackOutput": "extra",
+          "ignoreCase": true,
           "renameFallbackOutput": "UnexpectedStatus"
         }
       },
@@ -6486,12 +6483,9 @@
     },
     {
       "parameters": {
-        "mode": "rules",
         "rules": {
           "values": [
             {
-              "renameOutput": true,
-              "outputKey": "Success",
               "conditions": {
                 "options": {
                   "caseSensitive": false,
@@ -6511,11 +6505,11 @@
                     }
                   }
                 ]
-              }
+              },
+              "renameOutput": true,
+              "outputKey": "Success"
             },
             {
-              "renameOutput": true,
-              "outputKey": "Generating",
               "conditions": {
                 "options": {
                   "caseSensitive": false,
@@ -6535,11 +6529,11 @@
                     }
                   }
                 ]
-              }
+              },
+              "renameOutput": true,
+              "outputKey": "Generating"
             },
             {
-              "renameOutput": true,
-              "outputKey": "FailedOrTimeout",
               "conditions": {
                 "options": {
                   "caseSensitive": false,
@@ -6559,13 +6553,15 @@
                     }
                   }
                 ]
-              }
+              },
+              "renameOutput": true,
+              "outputKey": "FailedOrTimeout"
             }
           ]
         },
         "options": {
-          "ignoreCase": true,
           "fallbackOutput": "extra",
+          "ignoreCase": true,
           "renameFallbackOutput": "UnexpectedStatus"
         }
       },
@@ -6685,7 +6681,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// ==========================================================\n// CONFIG: PRIMARY VIDEO API KEYS (Veo API - 1080p)\n// ==========================================================\n\nconst primaryVideoApiKeys = [\n  \"a1f0c3fb957187333ed4bb2b37633f68\",\n  \"f39d0d4859fb1c95fef32d9b0c015b26\",\n  \"c60c4e8391441ef89abdd2dcbb9936fa\",\n  \"4bab194ccbbd630858b5b8133cf45a59\",\n  \"185c1f280c3323fe6dfdae8b86fdd070\",\n  \"ba90f3e4ea531eff4707585d23748e09\",\n  \"875159c32afd31607fa06c8202d838f2\",\n  \"0860d07d64cd9878aaa4f0ff1b576df6\",\n  \"cfd6a5b0103688e854fb3a0fe8c31976\",\n  \"66026be9f80d8d9bbe37ae1989a4ac54\",\n  \"3c4611221f2f807f3f14096e7c104023\",\n  \"53be222c2de89be44c406cd51b46d619\",\n  \"43c7ae29c29c056b46d830e00fdb48f3\",\n  \"5755e5e331022c9ff68615a938782572\",\n  \"b6c61b8b934dae944b07dd7d247fd6d8\",\n  \"ae6066ad716f9ce585102a17b2d494e4\",\n  \"1191be6d52783d39e214ada06f21cab9\",\n  \"c64e626e4b1324a76a7b05718946579e\",\n  \"3939f2eb251cdea09b05e50a9ca2f01c\",\n  \"dcffb061aea0cbecd73c921a899887dd\",\n  \"55a9722c95dc57e5d885f7f17809d7f8\",\n  \"fb890bcdc2e6cdf6703d5d7418417de2\",\n  \"1a63f2e0ea1a40199b6b1d7047c0f609\",\n  \"6f283d9aa39768b9e110547f002f837c\",\n  \"1f890c777a53cccdd545e605fa132d8b\",\n  \"7b1790e02b27bd6adedbab7e54db17ab\",\n  \"13d722db250fe6d530edfa3bcc4bebe5\",\n  \"2790528cfb648941ad3d183d81d91281\",\n  \"e750d5213668dba5bcc07a5c36853eac\",\n  \"47d3e30c901ac47f6935417131eb59ed\",\n  \"f5be2d83710ade025df0e6594d64e1a3\",\n  \"6189cc885f31de7f84b6383726f73e8c\",\n  \"afaeffbda6be1e0a8cc60c2c4f828d54\",\n  \"0de797d5a794cb2e6ddc7824c888bcad\",\n  \"68a3943cda701af8ba359590570eeae2\",\n  \"856b4fe6129a45c9cc2fcd8a70b1bc07\",\n  \"cc4918f75513b99d7a4fe83acda43ff0\",\n  \"33cfa3656ee7df63f5231e0d50e9a100\",\n  \"417b6bebed453d5b47eaeb742025bf54\",\n  \"19b2674771e02d3bdfbbf3306f4bb988\",\n  \"3a194f51f368b1f0baf3692fc5dd495e\",\n  \"d4660805d3072abd6983f3f057ebd267\",\n  \"a05e8e686d0e63e68a87dd1135e3b482\",\n  \"70faaa8d8bb73746f72a7afa90d07d05\",\n  \"19178167c75731747c591c05e0bf45df\",\n  \"6584d053b5ac7ad1fcb33f9b49a8f759\",\n  \"60d27d4f7c9257d8c14fa2e694e4f390\",\n  \"d73600a30b0afbaeec98b807ee42ab0e\",\n  \"6e30f7a4ffaac332f444e50c3e90efcb\",\n  \"35b534b2fdbcab5536ce2670e08758ce\",\n  \"fdbe3e7051548ef5cdb9947061bf572a\",\n  \"a888c372e1001ccae23b821a8ed02c86\",\n  \"c8011f6233bd2a0ca6c8afbb7055ce83\",\n  \"11f21a9ae559da341d34eaebded816bc\",\n  \"7ed843909ae63ed333f147f9c1047c8b\",\n  \"6ea5b1040d4b77113baeb9c7ee8eff09\",\n  \"3cd129f531b0d929f4d17c718af3695c\",\n  \"51eb998fde3146066c93ef9351a4e064\",\n  \"757e8645ef422ec50c0fdf6cdab0e54d\",\n  \"828b17fb3f541e8c9d1e08c1930d3d79\",\n  \"9e6508575da866f45628403d14ced10f\",\n  \"de1f10e48ec3cf2aaf3927d0a55025b5\",\n  \"a16deabf899d02ac63cfa4eacf960e8b\",\n  \"321a83b8e4aee486b45e6de406a20131\",\n  \"c522d3d4a565069b5d1d19177c6eee43\",\n  \"c7252fb3b0168435e678ef772f36341b\",\n  \"fe1b81a807c4505b8fb5f99183cbb286\",\n  \"da92810603de92056e8f3c755b8652ef\",\n  \"ec6afd748d617a940b0ce8669d973750\",\n  \"fe91e86675a79566199a6fd1f5930fd0\",\n  \"f095e0deab6370e7ad9b537602522139\",\n  \"72baccb4d1db1a51fa95718ba42606d7\",\n  \"0f91b37af0c15acc49c7209692652cab\",\n  \"f584ed6f2022d656363b531a353092ca\",\n  \"babe3a8bbac29dccdcd75cbd5c90efeb\",\n  \"d9e9b3727142d02fe05f518a7e2e63a9\",\n  \"8ede816ec47dc5974cbb357041ecb6c0\",\n  \"39b2a60e665126dd451e308718bbdbde\",\n  \"d3df464b12918a0cb0fb16c597051dba\",\n  \"cd55d9468ca8732054c1c778cef3dd42\",\n  \"508d22265baa186856a39a39752a6c57\",\n  \"2aa906dca3132fed116b53e4548c9fc7\",\n  \"9884ff4d595d259c6aa23f612bd8cac7\",\n  \"3dbbdf519473134904878236a2d31155\",\n  \"d0c22c3be871adf7c452982adf148719\",\n  \"f0d19ed7c1f807a39aaddd78f9d9af4a\",\n  \"b4c10755cd09c44d5c9a6b5ab352fa34\",\n  \"1b9e5ecd21748d8578ad2b7ba31817d8\",\n  \"7aacb7bfecdfc841b364a69d42b684c2\",\n  \"bd2edcb9df780cbf07e86a251d8f3e5c\",\n  \"8405707324754d5c0a6a4b6cf331ec32\",\n  \"364478d4049f0e49a4ba06bb6ec4815b\",\n  \"419024d80ef69bf5e97b788786ab22da\",\n  \"3b473a5d2579b29464bd00bf85161cdf\",\n  \"247e143bc866c9f18ac9352335c29254\",\n  \"f7987909fca8be7fb757784209e9b502\",\n  \"081b7afc1f08f267b091736ab9880147\",\n  \"30e0ee7ae06e91501ec43e9b72684101\",\n  \"e63e5178929ba5b9c4da3f66de3a164e\",\n  \"4023f5bf1ebf26f8dc4cb8642e6845ef\",\n  \"eb6e72c40e83f1de0060b6ee6de70dd5\",\n  \"c9f4edb9cb239cc7fc102b2fbdcd3155\",\n  \"a3b05256ad2f57087952ae60dadf468b\",\n  \"3d44d3cd619ce7b9e911a442b4a5b7b2\",\n  \"9a4c6e13533351c6e30b97e3433cf4f9\",\n  \"8d36185df3e6866ba11076ac97175b32\",\n  \"552d0050947e7f4367e8f62b2d53c03d\",\n  \"d69b2f72a7b2203a75f463c1e8c6d931\",\n  \"31caef402f53feb7e78c62697936ddd6\",\n  \"47fad3323cd2aa04e5f34db0ccc14560\",\n  \"308ec995460e5bbd788d84f68037d15e\",\n  \"8d96bd515e953cf44cacc4bda81e4474\",\n  \"31d857698d955fc048da69acd1293172\",\n  \"ee2795302a59011e5d68b68eb69e157e\",\n  \"b9d28335a9f27019a1e7d8095002c463\",\n  \"657d6d3d1ac7995f8daf26ef61839746\",\n  \"a9cbecc5c5acaeb5cbacbea38bbfa9c8\",\n  \"05261a9f3e4889349dfc8a926958f00b\",\n  \"a4097a3e1e0ce44f0a5a775446263f93\",\n  \"f45c4a5f4791c3f58ec977d8f42a0e6f\",\n  \"22f1d74a6704abf0e763b41bed14a68b\",\n  \"e1977a70804d62a71fa77c97a971a475\"\n];\n\nconst inputData = $input.first().json;\n\nreturn {\n  json: {\n    keys: primaryVideoApiKeys,\n    startImageUrl: inputData.startImageUrl,\n    videoPrompt: inputData.videoPrompt,\n    sceneIndex: inputData.sceneIndex,\n    sceneNumber: inputData.sceneNumber,\n    voiceoverText: inputData.voiceoverText,\n    voiceStyle: inputData.voiceStyle,\n    speaker: inputData.speaker,\n    duration: inputData.duration,\n    title: inputData.title,\n    corePlot: inputData.corePlot,\n    tags: inputData.tags,\n    youtubeDescription: inputData.youtubeDescription\n  }\n};\n"
+        "jsCode": "// ==========================================================\n// CONFIG: PRIMARY VIDEO API KEYS (Veo API - 1080p)\n// ==========================================================\n\nconst primaryVideoApiKeys = [\n  \"a1f0c3fb957187333ed4bb2b37633f68\",\n  \"f39d0d4859fb1c95fef32d9b0c015b26\",\n  \"c60c4e8391441ef89abdd2dcbb9936fa\",\n  \"4bab194ccbbd630858b5b8133cf45a59\",\n  \"185c1f280c3323fe6dfdae8b86fdd070\",\n  \"ba90f3e4ea531eff4707585d23748e09\",\n  \"875159c32afd31607fa06c8202d838f2\",\n  \"0860d07d64cd9878aaa4f0ff1b576df6\",\n  \"cfd6a5b0103688e854fb3a0fe8c31976\",\n  \"66026be9f80d8d9bbe37ae1989a4ac54\",\n  \"3c4611221f2f807f3f14096e7c104023\",\n  \"53be222c2de89be44c406cd51b46d619\",\n  \"43c7ae29c29c056b46d830e00fdb48f3\",\n  \"5755e5e331022c9ff68615a938782572\",\n  \"b6c61b8b934dae944b07dd7d247fd6d8\",\n  \"ae6066ad716f9ce585102a17b2d494e4\",\n  \"1191be6d52783d39e214ada06f21cab9\",\n  \"c64e626e4b1324a76a7b05718946579e\",\n  \"3939f2eb251cdea09b05e50a9ca2f01c\",\n  \"dcffb061aea0cbecd73c921a899887dd\",\n  \"55a9722c95dc57e5d885f7f17809d7f8\",\n  \"fb890bcdc2e6cdf6703d5d7418417de2\",\n  \"1a63f2e0ea1a40199b6b1d7047c0f609\",\n  \"6f283d9aa39768b9e110547f002f837c\",\n  \"1f890c777a53cccdd545e605fa132d8b\",\n  \"7b1790e02b27bd6adedbab7e54db17ab\",\n  \"13d722db250fe6d530edfa3bcc4bebe5\",\n  \"2790528cfb648941ad3d183d81d91281\",\n  \"e750d5213668dba5bcc07a5c36853eac\",\n  \"47d3e30c901ac47f6935417131eb59ed\",\n  \"f5be2d83710ade025df0e6594d64e1a3\",\n  \"6189cc885f31de7f84b6383726f73e8c\",\n  \"afaeffbda6be1e0a8cc60c2c4f828d54\",\n  \"0de797d5a794cb2e6ddc7824c888bcad\",\n  \"68a3943cda701af8ba359590570eeae2\",\n  \"856b4fe6129a45c9cc2fcd8a70b1bc07\",\n  \"cc4918f75513b99d7a4fe83acda43ff0\",\n  \"33cfa3656ee7df63f5231e0d50e9a100\",\n  \"417b6bebed453d5b47eaeb742025bf54\",\n  \"19b2674771e02d3bdfbbf3306f4bb988\",\n  \"3a194f51f368b1f0baf3692fc5dd495e\",\n  \"d4660805d3072abd6983f3f057ebd267\",\n  \"a05e8e686d0e63e68a87dd1135e3b482\",\n  \"70faaa8d8bb73746f72a7afa90d07d05\",\n  \"19178167c75731747c591c05e0bf45df\",\n  \"6584d053b5ac7ad1fcb33f9b49a8f759\",\n  \"60d27d4f7c9257d8c14fa2e694e4f390\",\n  \"d73600a30b0afbaeec98b807ee42ab0e\",\n  \"6e30f7a4ffaac332f444e50c3e90efcb\",\n  \"35b534b2fdbcab5536ce2670e08758ce\",\n  \"fdbe3e7051548ef5cdb9947061bf572a\",\n  \"a888c372e1001ccae23b821a8ed02c86\",\n  \"c8011f6233bd2a0ca6c8afbb7055ce83\",\n  \"11f21a9ae559da341d34eaebded816bc\",\n  \"7ed843909ae63ed333f147f9c1047c8b\",\n  \"6ea5b1040d4b77113baeb9c7ee8eff09\",\n  \"3cd129f531b0d929f4d17c718af3695c\",\n  \"51eb998fde3146066c93ef9351a4e064\",\n  \"757e8645ef422ec50c0fdf6cdab0e54d\",\n  \"828b17fb3f541e8c9d1e08c1930d3d79\",\n  \"9e6508575da866f45628403d14ced10f\",\n  \"de1f10e48ec3cf2aaf3927d0a55025b5\",\n  \"a16deabf899d02ac63cfa4eacf960e8b\",\n  \"321a83b8e4aee486b45e6de406a20131\",\n  \"c522d3d4a565069b5d1d19177c6eee43\",\n  \"c7252fb3b0168435e678ef772f36341b\",\n  \"fe1b81a807c4505b8fb5f99183cbb286\",\n  \"da92810603de92056e8f3c755b8652ef\",\n  \"ec6afd748d617a940b0ce8669d973750\",\n  \"fe91e86675a79566199a6fd1f5930fd0\",\n  \"f095e0deab6370e7ad9b537602522139\",\n  \"72baccb4d1db1a51fa95718ba42606d7\",\n  \"0f91b37af0c15acc49c7209692652cab\",\n  \"f584ed6f2022d656363b531a353092ca\",\n  \"babe3a8bbac29dccdcd75cbd5c90efeb\",\n  \"d9e9b3727142d02fe05f518a7e2e63a9\",\n  \"8ede816ec47dc5974cbb357041ecb6c0\",\n  \"39b2a60e665126dd451e308718bbdbde\",\n  \"d3df464b12918a0cb0fb16c597051dba\",\n  \"cd55d9468ca8732054c1c778cef3dd42\",\n  \"508d22265baa186856a39a39752a6c57\",\n  \"2aa906dca3132fed116b53e4548c9fc7\",\n  \"9884ff4d595d259c6aa23f612bd8cac7\",\n  \"3dbbdf519473134904878236a2d31155\",\n  \"d0c22c3be871adf7c452982adf148719\",\n  \"f0d19ed7c1f807a39aaddd78f9d9af4a\",\n  \"b4c10755cd09c44d5c9a6b5ab352fa34\",\n  \"1b9e5ecd21748d8578ad2b7ba31817d8\",\n  \"7aacb7bfecdfc841b364a69d42b684c2\",\n  \"bd2edcb9df780cbf07e86a251d8f3e5c\",\n  \"8405707324754d5c0a6a4b6cf331ec32\",\n  \"364478d4049f0e49a4ba06bb6ec4815b\",\n  \"419024d80ef69bf5e97b788786ab22da\",\n  \"3b473a5d2579b29464bd00bf85161cdf\",\n  \"247e143bc866c9f18ac9352335c29254\",\n  \"f7987909fca8be7fb757784209e9b502\",\n  \"081b7afc1f08f267b091736ab9880147\",\n  \"30e0ee7ae06e91501ec43e9b72684101\",\n  \"e63e5178929ba5b9c4da3f66de3a164e\",\n  \"4023f5bf1ebf26f8dc4cb8642e6845ef\",\n  \"eb6e72c40e83f1de0060b6ee6de70dd5\",\n  \"c9f4edb9cb239cc7fc102b2fbdcd3155\",\n  \"a3b05256ad2f57087952ae60dadf468b\",\n  \"3d44d3cd619ce7b9e911a442b4a5b7b2\",\n  \"9a4c6e13533351c6e30b97e3433cf4f9\",\n  \"8d36185df3e6866ba11076ac97175b32\",\n  \"552d0050947e7f4367e8f62b2d53c03d\",\n  \"d69b2f72a7b2203a75f463c1e8c6d931\",\n  \"31caef402f53feb7e78c62697936ddd6\",\n  \"47fad3323cd2aa04e5f34db0ccc14560\",\n  \"308ec995460e5bbd788d84f68037d15e\",\n  \"8d96bd515e953cf44cacc4bda81e4474\",\n  \"31d857698d955fc048da69acd1293172\",\n  \"ee2795302a59011e5d68b68eb69e157e\",\n  \"b9d28335a9f27019a1e7d8095002c463\",\n  \"657d6d3d1ac7995f8daf26ef61839746\",\n  \"a9cbecc5c5acaeb5cbacbea38bbfa9c8\",\n  \"05261a9f3e4889349dfc8a926958f00b\",\n  \"a4097a3e1e0ce44f0a5a775446263f93\",\n  \"f45c4a5f4791c3f58ec977d8f42a0e6f\",\n  \"22f1d74a6704abf0e763b41bed14a68b\",\n  \"e1977a70804d62a71fa77c97a971a475\",\n  \"20ce365783bc482b594daf4e11af8d14\",\n  \"62e08c8388d3f235ec50216f25b5eebb\",\n  \"114c010e74bdd1bf9e9ad33c21b48313\",\n  \"7a831501b5e356337579509d5783623d\",\n  \"8d2ac57943b3f84298e0393780515a2c\"\n];\n\nconst inputData = $input.first().json;\n\nreturn {\n  json: {\n    keys: primaryVideoApiKeys,\n    startImageUrl: inputData.startImageUrl,\n    videoPrompt: inputData.videoPrompt,\n    sceneIndex: inputData.sceneIndex,\n    sceneNumber: inputData.sceneNumber,\n    voiceoverText: inputData.voiceoverText,\n    voiceStyle: inputData.voiceStyle,\n    speaker: inputData.speaker,\n    duration: inputData.duration,\n    title: inputData.title,\n    corePlot: inputData.corePlot,\n    tags: inputData.tags,\n    youtubeDescription: inputData.youtubeDescription\n  }\n};\n"
       },
       "id": "19593d5c-6eef-44d2-a179-51892861089f",
       "name": "Config: Primary Video Master3",
@@ -7017,12 +7013,9 @@
     },
     {
       "parameters": {
-        "mode": "rules",
         "rules": {
           "values": [
             {
-              "renameOutput": true,
-              "outputKey": "Success",
               "conditions": {
                 "options": {
                   "caseSensitive": false,
@@ -7042,11 +7035,11 @@
                     }
                   }
                 ]
-              }
+              },
+              "renameOutput": true,
+              "outputKey": "Success"
             },
             {
-              "renameOutput": true,
-              "outputKey": "Waiting",
               "conditions": {
                 "options": {
                   "caseSensitive": false,
@@ -7066,11 +7059,11 @@
                     }
                   }
                 ]
-              }
+              },
+              "renameOutput": true,
+              "outputKey": "Waiting"
             },
             {
-              "renameOutput": true,
-              "outputKey": "PermanentFail",
               "conditions": {
                 "options": {
                   "caseSensitive": false,
@@ -7090,11 +7083,11 @@
                     }
                   }
                 ]
-              }
+              },
+              "renameOutput": true,
+              "outputKey": "PermanentFail"
             },
             {
-              "renameOutput": true,
-              "outputKey": "Generating",
               "conditions": {
                 "options": {
                   "caseSensitive": false,
@@ -7114,11 +7107,11 @@
                     }
                   }
                 ]
-              }
+              },
+              "renameOutput": true,
+              "outputKey": "Generating"
             },
             {
-              "renameOutput": true,
-              "outputKey": "TimeoutOr524Fail",
               "conditions": {
                 "options": {
                   "caseSensitive": false,
@@ -7138,13 +7131,15 @@
                     }
                   }
                 ]
-              }
+              },
+              "renameOutput": true,
+              "outputKey": "TimeoutOr524Fail"
             }
           ]
         },
         "options": {
-          "ignoreCase": true,
           "fallbackOutput": "extra",
+          "ignoreCase": true,
           "renameFallbackOutput": "UnexpectedStatus"
         }
       },
@@ -7530,12 +7525,9 @@
     },
     {
       "parameters": {
-        "mode": "rules",
         "rules": {
           "values": [
             {
-              "renameOutput": true,
-              "outputKey": "Success",
               "conditions": {
                 "options": {
                   "caseSensitive": false,
@@ -7555,11 +7547,11 @@
                     }
                   }
                 ]
-              }
+              },
+              "renameOutput": true,
+              "outputKey": "Success"
             },
             {
-              "renameOutput": true,
-              "outputKey": "Generating",
               "conditions": {
                 "options": {
                   "caseSensitive": false,
@@ -7579,11 +7571,11 @@
                     }
                   }
                 ]
-              }
+              },
+              "renameOutput": true,
+              "outputKey": "Generating"
             },
             {
-              "renameOutput": true,
-              "outputKey": "FailedOrTimeout",
               "conditions": {
                 "options": {
                   "caseSensitive": false,
@@ -7603,13 +7595,15 @@
                     }
                   }
                 ]
-              }
+              },
+              "renameOutput": true,
+              "outputKey": "FailedOrTimeout"
             }
           ]
         },
         "options": {
-          "ignoreCase": true,
           "fallbackOutput": "extra",
+          "ignoreCase": true,
           "renameFallbackOutput": "UnexpectedStatus"
         }
       },
@@ -7729,7 +7723,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// ==========================================================\n// CONFIG: PRIMARY VIDEO API KEYS (Veo API - 1080p)\n// ==========================================================\n\nconst primaryVideoApiKeys = [\n  \"a1f0c3fb957187333ed4bb2b37633f68\",\n  \"f39d0d4859fb1c95fef32d9b0c015b26\",\n  \"c60c4e8391441ef89abdd2dcbb9936fa\",\n  \"4bab194ccbbd630858b5b8133cf45a59\",\n  \"185c1f280c3323fe6dfdae8b86fdd070\",\n  \"ba90f3e4ea531eff4707585d23748e09\",\n  \"875159c32afd31607fa06c8202d838f2\",\n  \"0860d07d64cd9878aaa4f0ff1b576df6\",\n  \"cfd6a5b0103688e854fb3a0fe8c31976\",\n  \"66026be9f80d8d9bbe37ae1989a4ac54\",\n  \"3c4611221f2f807f3f14096e7c104023\",\n  \"53be222c2de89be44c406cd51b46d619\",\n  \"43c7ae29c29c056b46d830e00fdb48f3\",\n  \"5755e5e331022c9ff68615a938782572\",\n  \"b6c61b8b934dae944b07dd7d247fd6d8\",\n  \"ae6066ad716f9ce585102a17b2d494e4\",\n  \"1191be6d52783d39e214ada06f21cab9\",\n  \"c64e626e4b1324a76a7b05718946579e\",\n  \"3939f2eb251cdea09b05e50a9ca2f01c\",\n  \"dcffb061aea0cbecd73c921a899887dd\",\n  \"55a9722c95dc57e5d885f7f17809d7f8\",\n  \"fb890bcdc2e6cdf6703d5d7418417de2\",\n  \"1a63f2e0ea1a40199b6b1d7047c0f609\",\n  \"6f283d9aa39768b9e110547f002f837c\",\n  \"1f890c777a53cccdd545e605fa132d8b\",\n  \"7b1790e02b27bd6adedbab7e54db17ab\",\n  \"13d722db250fe6d530edfa3bcc4bebe5\",\n  \"2790528cfb648941ad3d183d81d91281\",\n  \"e750d5213668dba5bcc07a5c36853eac\",\n  \"47d3e30c901ac47f6935417131eb59ed\",\n  \"f5be2d83710ade025df0e6594d64e1a3\",\n  \"6189cc885f31de7f84b6383726f73e8c\",\n  \"afaeffbda6be1e0a8cc60c2c4f828d54\",\n  \"0de797d5a794cb2e6ddc7824c888bcad\",\n  \"68a3943cda701af8ba359590570eeae2\",\n  \"856b4fe6129a45c9cc2fcd8a70b1bc07\",\n  \"cc4918f75513b99d7a4fe83acda43ff0\",\n  \"33cfa3656ee7df63f5231e0d50e9a100\",\n  \"417b6bebed453d5b47eaeb742025bf54\",\n  \"19b2674771e02d3bdfbbf3306f4bb988\",\n  \"3a194f51f368b1f0baf3692fc5dd495e\",\n  \"d4660805d3072abd6983f3f057ebd267\",\n  \"a05e8e686d0e63e68a87dd1135e3b482\",\n  \"70faaa8d8bb73746f72a7afa90d07d05\",\n  \"19178167c75731747c591c05e0bf45df\",\n  \"6584d053b5ac7ad1fcb33f9b49a8f759\",\n  \"60d27d4f7c9257d8c14fa2e694e4f390\",\n  \"d73600a30b0afbaeec98b807ee42ab0e\",\n  \"6e30f7a4ffaac332f444e50c3e90efcb\",\n  \"35b534b2fdbcab5536ce2670e08758ce\",\n  \"fdbe3e7051548ef5cdb9947061bf572a\",\n  \"a888c372e1001ccae23b821a8ed02c86\",\n  \"c8011f6233bd2a0ca6c8afbb7055ce83\",\n  \"11f21a9ae559da341d34eaebded816bc\",\n  \"7ed843909ae63ed333f147f9c1047c8b\",\n  \"6ea5b1040d4b77113baeb9c7ee8eff09\",\n  \"3cd129f531b0d929f4d17c718af3695c\",\n  \"51eb998fde3146066c93ef9351a4e064\",\n  \"757e8645ef422ec50c0fdf6cdab0e54d\",\n  \"828b17fb3f541e8c9d1e08c1930d3d79\",\n  \"9e6508575da866f45628403d14ced10f\",\n  \"de1f10e48ec3cf2aaf3927d0a55025b5\",\n  \"a16deabf899d02ac63cfa4eacf960e8b\",\n  \"321a83b8e4aee486b45e6de406a20131\",\n  \"c522d3d4a565069b5d1d19177c6eee43\",\n  \"c7252fb3b0168435e678ef772f36341b\",\n  \"fe1b81a807c4505b8fb5f99183cbb286\",\n  \"da92810603de92056e8f3c755b8652ef\",\n  \"ec6afd748d617a940b0ce8669d973750\",\n  \"fe91e86675a79566199a6fd1f5930fd0\",\n  \"f095e0deab6370e7ad9b537602522139\",\n  \"72baccb4d1db1a51fa95718ba42606d7\",\n  \"0f91b37af0c15acc49c7209692652cab\",\n  \"f584ed6f2022d656363b531a353092ca\",\n  \"babe3a8bbac29dccdcd75cbd5c90efeb\",\n  \"d9e9b3727142d02fe05f518a7e2e63a9\",\n  \"8ede816ec47dc5974cbb357041ecb6c0\",\n  \"39b2a60e665126dd451e308718bbdbde\",\n  \"d3df464b12918a0cb0fb16c597051dba\",\n  \"cd55d9468ca8732054c1c778cef3dd42\",\n  \"508d22265baa186856a39a39752a6c57\",\n  \"2aa906dca3132fed116b53e4548c9fc7\",\n  \"9884ff4d595d259c6aa23f612bd8cac7\",\n  \"3dbbdf519473134904878236a2d31155\",\n  \"d0c22c3be871adf7c452982adf148719\",\n  \"f0d19ed7c1f807a39aaddd78f9d9af4a\",\n  \"b4c10755cd09c44d5c9a6b5ab352fa34\",\n  \"1b9e5ecd21748d8578ad2b7ba31817d8\",\n  \"7aacb7bfecdfc841b364a69d42b684c2\",\n  \"bd2edcb9df780cbf07e86a251d8f3e5c\",\n  \"8405707324754d5c0a6a4b6cf331ec32\",\n  \"364478d4049f0e49a4ba06bb6ec4815b\",\n  \"419024d80ef69bf5e97b788786ab22da\",\n  \"3b473a5d2579b29464bd00bf85161cdf\",\n  \"247e143bc866c9f18ac9352335c29254\",\n  \"f7987909fca8be7fb757784209e9b502\",\n  \"081b7afc1f08f267b091736ab9880147\",\n  \"30e0ee7ae06e91501ec43e9b72684101\",\n  \"e63e5178929ba5b9c4da3f66de3a164e\",\n  \"4023f5bf1ebf26f8dc4cb8642e6845ef\",\n  \"eb6e72c40e83f1de0060b6ee6de70dd5\",\n  \"c9f4edb9cb239cc7fc102b2fbdcd3155\",\n  \"a3b05256ad2f57087952ae60dadf468b\",\n  \"3d44d3cd619ce7b9e911a442b4a5b7b2\",\n  \"9a4c6e13533351c6e30b97e3433cf4f9\",\n  \"8d36185df3e6866ba11076ac97175b32\",\n  \"552d0050947e7f4367e8f62b2d53c03d\",\n  \"d69b2f72a7b2203a75f463c1e8c6d931\",\n  \"31caef402f53feb7e78c62697936ddd6\",\n  \"47fad3323cd2aa04e5f34db0ccc14560\",\n  \"308ec995460e5bbd788d84f68037d15e\",\n  \"8d96bd515e953cf44cacc4bda81e4474\",\n  \"31d857698d955fc048da69acd1293172\",\n  \"ee2795302a59011e5d68b68eb69e157e\",\n  \"b9d28335a9f27019a1e7d8095002c463\",\n  \"657d6d3d1ac7995f8daf26ef61839746\",\n  \"a9cbecc5c5acaeb5cbacbea38bbfa9c8\",\n  \"05261a9f3e4889349dfc8a926958f00b\",\n  \"a4097a3e1e0ce44f0a5a775446263f93\",\n  \"f45c4a5f4791c3f58ec977d8f42a0e6f\",\n  \"22f1d74a6704abf0e763b41bed14a68b\",\n  \"e1977a70804d62a71fa77c97a971a475\"\n];\n\nconst inputData = $input.first().json;\n\nreturn {\n  json: {\n    keys: primaryVideoApiKeys,\n    startImageUrl: inputData.startImageUrl,\n    videoPrompt: inputData.videoPrompt,\n    sceneIndex: inputData.sceneIndex,\n    sceneNumber: inputData.sceneNumber,\n    voiceoverText: inputData.voiceoverText,\n    voiceStyle: inputData.voiceStyle,\n    speaker: inputData.speaker,\n    duration: inputData.duration,\n    title: inputData.title,\n    corePlot: inputData.corePlot,\n    tags: inputData.tags,\n    youtubeDescription: inputData.youtubeDescription\n  }\n};\n"
+        "jsCode": "// ==========================================================\n// CONFIG: PRIMARY VIDEO API KEYS (Veo API - 1080p)\n// ==========================================================\n\nconst primaryVideoApiKeys = [\n  \"a1f0c3fb957187333ed4bb2b37633f68\",\n  \"f39d0d4859fb1c95fef32d9b0c015b26\",\n  \"c60c4e8391441ef89abdd2dcbb9936fa\",\n  \"4bab194ccbbd630858b5b8133cf45a59\",\n  \"185c1f280c3323fe6dfdae8b86fdd070\",\n  \"ba90f3e4ea531eff4707585d23748e09\",\n  \"875159c32afd31607fa06c8202d838f2\",\n  \"0860d07d64cd9878aaa4f0ff1b576df6\",\n  \"cfd6a5b0103688e854fb3a0fe8c31976\",\n  \"66026be9f80d8d9bbe37ae1989a4ac54\",\n  \"3c4611221f2f807f3f14096e7c104023\",\n  \"53be222c2de89be44c406cd51b46d619\",\n  \"43c7ae29c29c056b46d830e00fdb48f3\",\n  \"5755e5e331022c9ff68615a938782572\",\n  \"b6c61b8b934dae944b07dd7d247fd6d8\",\n  \"ae6066ad716f9ce585102a17b2d494e4\",\n  \"1191be6d52783d39e214ada06f21cab9\",\n  \"c64e626e4b1324a76a7b05718946579e\",\n  \"3939f2eb251cdea09b05e50a9ca2f01c\",\n  \"dcffb061aea0cbecd73c921a899887dd\",\n  \"55a9722c95dc57e5d885f7f17809d7f8\",\n  \"fb890bcdc2e6cdf6703d5d7418417de2\",\n  \"1a63f2e0ea1a40199b6b1d7047c0f609\",\n  \"6f283d9aa39768b9e110547f002f837c\",\n  \"1f890c777a53cccdd545e605fa132d8b\",\n  \"7b1790e02b27bd6adedbab7e54db17ab\",\n  \"13d722db250fe6d530edfa3bcc4bebe5\",\n  \"2790528cfb648941ad3d183d81d91281\",\n  \"e750d5213668dba5bcc07a5c36853eac\",\n  \"47d3e30c901ac47f6935417131eb59ed\",\n  \"f5be2d83710ade025df0e6594d64e1a3\",\n  \"6189cc885f31de7f84b6383726f73e8c\",\n  \"afaeffbda6be1e0a8cc60c2c4f828d54\",\n  \"0de797d5a794cb2e6ddc7824c888bcad\",\n  \"68a3943cda701af8ba359590570eeae2\",\n  \"856b4fe6129a45c9cc2fcd8a70b1bc07\",\n  \"cc4918f75513b99d7a4fe83acda43ff0\",\n  \"33cfa3656ee7df63f5231e0d50e9a100\",\n  \"417b6bebed453d5b47eaeb742025bf54\",\n  \"19b2674771e02d3bdfbbf3306f4bb988\",\n  \"3a194f51f368b1f0baf3692fc5dd495e\",\n  \"d4660805d3072abd6983f3f057ebd267\",\n  \"a05e8e686d0e63e68a87dd1135e3b482\",\n  \"70faaa8d8bb73746f72a7afa90d07d05\",\n  \"19178167c75731747c591c05e0bf45df\",\n  \"6584d053b5ac7ad1fcb33f9b49a8f759\",\n  \"60d27d4f7c9257d8c14fa2e694e4f390\",\n  \"d73600a30b0afbaeec98b807ee42ab0e\",\n  \"6e30f7a4ffaac332f444e50c3e90efcb\",\n  \"35b534b2fdbcab5536ce2670e08758ce\",\n  \"fdbe3e7051548ef5cdb9947061bf572a\",\n  \"a888c372e1001ccae23b821a8ed02c86\",\n  \"c8011f6233bd2a0ca6c8afbb7055ce83\",\n  \"11f21a9ae559da341d34eaebded816bc\",\n  \"7ed843909ae63ed333f147f9c1047c8b\",\n  \"6ea5b1040d4b77113baeb9c7ee8eff09\",\n  \"3cd129f531b0d929f4d17c718af3695c\",\n  \"51eb998fde3146066c93ef9351a4e064\",\n  \"757e8645ef422ec50c0fdf6cdab0e54d\",\n  \"828b17fb3f541e8c9d1e08c1930d3d79\",\n  \"9e6508575da866f45628403d14ced10f\",\n  \"de1f10e48ec3cf2aaf3927d0a55025b5\",\n  \"a16deabf899d02ac63cfa4eacf960e8b\",\n  \"321a83b8e4aee486b45e6de406a20131\",\n  \"c522d3d4a565069b5d1d19177c6eee43\",\n  \"c7252fb3b0168435e678ef772f36341b\",\n  \"fe1b81a807c4505b8fb5f99183cbb286\",\n  \"da92810603de92056e8f3c755b8652ef\",\n  \"ec6afd748d617a940b0ce8669d973750\",\n  \"fe91e86675a79566199a6fd1f5930fd0\",\n  \"f095e0deab6370e7ad9b537602522139\",\n  \"72baccb4d1db1a51fa95718ba42606d7\",\n  \"0f91b37af0c15acc49c7209692652cab\",\n  \"f584ed6f2022d656363b531a353092ca\",\n  \"babe3a8bbac29dccdcd75cbd5c90efeb\",\n  \"d9e9b3727142d02fe05f518a7e2e63a9\",\n  \"8ede816ec47dc5974cbb357041ecb6c0\",\n  \"39b2a60e665126dd451e308718bbdbde\",\n  \"d3df464b12918a0cb0fb16c597051dba\",\n  \"cd55d9468ca8732054c1c778cef3dd42\",\n  \"508d22265baa186856a39a39752a6c57\",\n  \"2aa906dca3132fed116b53e4548c9fc7\",\n  \"9884ff4d595d259c6aa23f612bd8cac7\",\n  \"3dbbdf519473134904878236a2d31155\",\n  \"d0c22c3be871adf7c452982adf148719\",\n  \"f0d19ed7c1f807a39aaddd78f9d9af4a\",\n  \"b4c10755cd09c44d5c9a6b5ab352fa34\",\n  \"1b9e5ecd21748d8578ad2b7ba31817d8\",\n  \"7aacb7bfecdfc841b364a69d42b684c2\",\n  \"bd2edcb9df780cbf07e86a251d8f3e5c\",\n  \"8405707324754d5c0a6a4b6cf331ec32\",\n  \"364478d4049f0e49a4ba06bb6ec4815b\",\n  \"419024d80ef69bf5e97b788786ab22da\",\n  \"3b473a5d2579b29464bd00bf85161cdf\",\n  \"247e143bc866c9f18ac9352335c29254\",\n  \"f7987909fca8be7fb757784209e9b502\",\n  \"081b7afc1f08f267b091736ab9880147\",\n  \"30e0ee7ae06e91501ec43e9b72684101\",\n  \"e63e5178929ba5b9c4da3f66de3a164e\",\n  \"4023f5bf1ebf26f8dc4cb8642e6845ef\",\n  \"eb6e72c40e83f1de0060b6ee6de70dd5\",\n  \"c9f4edb9cb239cc7fc102b2fbdcd3155\",\n  \"a3b05256ad2f57087952ae60dadf468b\",\n  \"3d44d3cd619ce7b9e911a442b4a5b7b2\",\n  \"9a4c6e13533351c6e30b97e3433cf4f9\",\n  \"8d36185df3e6866ba11076ac97175b32\",\n  \"552d0050947e7f4367e8f62b2d53c03d\",\n  \"d69b2f72a7b2203a75f463c1e8c6d931\",\n  \"31caef402f53feb7e78c62697936ddd6\",\n  \"47fad3323cd2aa04e5f34db0ccc14560\",\n  \"308ec995460e5bbd788d84f68037d15e\",\n  \"8d96bd515e953cf44cacc4bda81e4474\",\n  \"31d857698d955fc048da69acd1293172\",\n  \"ee2795302a59011e5d68b68eb69e157e\",\n  \"b9d28335a9f27019a1e7d8095002c463\",\n  \"657d6d3d1ac7995f8daf26ef61839746\",\n  \"a9cbecc5c5acaeb5cbacbea38bbfa9c8\",\n  \"05261a9f3e4889349dfc8a926958f00b\",\n  \"a4097a3e1e0ce44f0a5a775446263f93\",\n  \"f45c4a5f4791c3f58ec977d8f42a0e6f\",\n  \"22f1d74a6704abf0e763b41bed14a68b\",\n  \"e1977a70804d62a71fa77c97a971a475\",\n  \"20ce365783bc482b594daf4e11af8d14\",\n  \"62e08c8388d3f235ec50216f25b5eebb\",\n  \"114c010e74bdd1bf9e9ad33c21b48313\",\n  \"7a831501b5e356337579509d5783623d\",\n  \"8d2ac57943b3f84298e0393780515a2c\"\n];\n\nconst inputData = $input.first().json;\n\nreturn {\n  json: {\n    keys: primaryVideoApiKeys,\n    startImageUrl: inputData.startImageUrl,\n    videoPrompt: inputData.videoPrompt,\n    sceneIndex: inputData.sceneIndex,\n    sceneNumber: inputData.sceneNumber,\n    voiceoverText: inputData.voiceoverText,\n    voiceStyle: inputData.voiceStyle,\n    speaker: inputData.speaker,\n    duration: inputData.duration,\n    title: inputData.title,\n    corePlot: inputData.corePlot,\n    tags: inputData.tags,\n    youtubeDescription: inputData.youtubeDescription\n  }\n};\n"
       },
       "id": "5587c7a3-20b8-4cc5-9a17-df010e7b58b6",
       "name": "Config: Primary Video Master4",
@@ -8061,12 +8055,9 @@
     },
     {
       "parameters": {
-        "mode": "rules",
         "rules": {
           "values": [
             {
-              "renameOutput": true,
-              "outputKey": "Success",
               "conditions": {
                 "options": {
                   "caseSensitive": false,
@@ -8086,11 +8077,11 @@
                     }
                   }
                 ]
-              }
+              },
+              "renameOutput": true,
+              "outputKey": "Success"
             },
             {
-              "renameOutput": true,
-              "outputKey": "Waiting",
               "conditions": {
                 "options": {
                   "caseSensitive": false,
@@ -8110,11 +8101,11 @@
                     }
                   }
                 ]
-              }
+              },
+              "renameOutput": true,
+              "outputKey": "Waiting"
             },
             {
-              "renameOutput": true,
-              "outputKey": "PermanentFail",
               "conditions": {
                 "options": {
                   "caseSensitive": false,
@@ -8134,11 +8125,11 @@
                     }
                   }
                 ]
-              }
+              },
+              "renameOutput": true,
+              "outputKey": "PermanentFail"
             },
             {
-              "renameOutput": true,
-              "outputKey": "Generating",
               "conditions": {
                 "options": {
                   "caseSensitive": false,
@@ -8158,11 +8149,11 @@
                     }
                   }
                 ]
-              }
+              },
+              "renameOutput": true,
+              "outputKey": "Generating"
             },
             {
-              "renameOutput": true,
-              "outputKey": "TimeoutOr524Fail",
               "conditions": {
                 "options": {
                   "caseSensitive": false,
@@ -8182,13 +8173,15 @@
                     }
                   }
                 ]
-              }
+              },
+              "renameOutput": true,
+              "outputKey": "TimeoutOr524Fail"
             }
           ]
         },
         "options": {
-          "ignoreCase": true,
           "fallbackOutput": "extra",
+          "ignoreCase": true,
           "renameFallbackOutput": "UnexpectedStatus"
         }
       },
@@ -8574,12 +8567,9 @@
     },
     {
       "parameters": {
-        "mode": "rules",
         "rules": {
           "values": [
             {
-              "renameOutput": true,
-              "outputKey": "Success",
               "conditions": {
                 "options": {
                   "caseSensitive": false,
@@ -8599,11 +8589,11 @@
                     }
                   }
                 ]
-              }
+              },
+              "renameOutput": true,
+              "outputKey": "Success"
             },
             {
-              "renameOutput": true,
-              "outputKey": "Generating",
               "conditions": {
                 "options": {
                   "caseSensitive": false,
@@ -8623,11 +8613,11 @@
                     }
                   }
                 ]
-              }
+              },
+              "renameOutput": true,
+              "outputKey": "Generating"
             },
             {
-              "renameOutput": true,
-              "outputKey": "FailedOrTimeout",
               "conditions": {
                 "options": {
                   "caseSensitive": false,
@@ -8647,13 +8637,15 @@
                     }
                   }
                 ]
-              }
+              },
+              "renameOutput": true,
+              "outputKey": "FailedOrTimeout"
             }
           ]
         },
         "options": {
-          "ignoreCase": true,
           "fallbackOutput": "extra",
+          "ignoreCase": true,
           "renameFallbackOutput": "UnexpectedStatus"
         }
       },
@@ -8773,7 +8765,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// ==========================================================\n// CONFIG: PRIMARY VIDEO API KEYS (Veo API - 1080p)\n// ==========================================================\n\nconst primaryVideoApiKeys = [\n  \"a1f0c3fb957187333ed4bb2b37633f68\",\n  \"f39d0d4859fb1c95fef32d9b0c015b26\",\n  \"c60c4e8391441ef89abdd2dcbb9936fa\",\n  \"4bab194ccbbd630858b5b8133cf45a59\",\n  \"185c1f280c3323fe6dfdae8b86fdd070\",\n  \"ba90f3e4ea531eff4707585d23748e09\",\n  \"875159c32afd31607fa06c8202d838f2\",\n  \"0860d07d64cd9878aaa4f0ff1b576df6\",\n  \"cfd6a5b0103688e854fb3a0fe8c31976\",\n  \"66026be9f80d8d9bbe37ae1989a4ac54\",\n  \"3c4611221f2f807f3f14096e7c104023\",\n  \"53be222c2de89be44c406cd51b46d619\",\n  \"43c7ae29c29c056b46d830e00fdb48f3\",\n  \"5755e5e331022c9ff68615a938782572\",\n  \"b6c61b8b934dae944b07dd7d247fd6d8\",\n  \"ae6066ad716f9ce585102a17b2d494e4\",\n  \"1191be6d52783d39e214ada06f21cab9\",\n  \"c64e626e4b1324a76a7b05718946579e\",\n  \"3939f2eb251cdea09b05e50a9ca2f01c\",\n  \"dcffb061aea0cbecd73c921a899887dd\",\n  \"55a9722c95dc57e5d885f7f17809d7f8\",\n  \"fb890bcdc2e6cdf6703d5d7418417de2\",\n  \"1a63f2e0ea1a40199b6b1d7047c0f609\",\n  \"6f283d9aa39768b9e110547f002f837c\",\n  \"1f890c777a53cccdd545e605fa132d8b\",\n  \"7b1790e02b27bd6adedbab7e54db17ab\",\n  \"13d722db250fe6d530edfa3bcc4bebe5\",\n  \"2790528cfb648941ad3d183d81d91281\",\n  \"e750d5213668dba5bcc07a5c36853eac\",\n  \"47d3e30c901ac47f6935417131eb59ed\",\n  \"f5be2d83710ade025df0e6594d64e1a3\",\n  \"6189cc885f31de7f84b6383726f73e8c\",\n  \"afaeffbda6be1e0a8cc60c2c4f828d54\",\n  \"0de797d5a794cb2e6ddc7824c888bcad\",\n  \"68a3943cda701af8ba359590570eeae2\",\n  \"856b4fe6129a45c9cc2fcd8a70b1bc07\",\n  \"cc4918f75513b99d7a4fe83acda43ff0\",\n  \"33cfa3656ee7df63f5231e0d50e9a100\",\n  \"417b6bebed453d5b47eaeb742025bf54\",\n  \"19b2674771e02d3bdfbbf3306f4bb988\",\n  \"3a194f51f368b1f0baf3692fc5dd495e\",\n  \"d4660805d3072abd6983f3f057ebd267\",\n  \"a05e8e686d0e63e68a87dd1135e3b482\",\n  \"70faaa8d8bb73746f72a7afa90d07d05\",\n  \"19178167c75731747c591c05e0bf45df\",\n  \"6584d053b5ac7ad1fcb33f9b49a8f759\",\n  \"60d27d4f7c9257d8c14fa2e694e4f390\",\n  \"d73600a30b0afbaeec98b807ee42ab0e\",\n  \"6e30f7a4ffaac332f444e50c3e90efcb\",\n  \"35b534b2fdbcab5536ce2670e08758ce\",\n  \"fdbe3e7051548ef5cdb9947061bf572a\",\n  \"a888c372e1001ccae23b821a8ed02c86\",\n  \"c8011f6233bd2a0ca6c8afbb7055ce83\",\n  \"11f21a9ae559da341d34eaebded816bc\",\n  \"7ed843909ae63ed333f147f9c1047c8b\",\n  \"6ea5b1040d4b77113baeb9c7ee8eff09\",\n  \"3cd129f531b0d929f4d17c718af3695c\",\n  \"51eb998fde3146066c93ef9351a4e064\",\n  \"757e8645ef422ec50c0fdf6cdab0e54d\",\n  \"828b17fb3f541e8c9d1e08c1930d3d79\",\n  \"9e6508575da866f45628403d14ced10f\",\n  \"de1f10e48ec3cf2aaf3927d0a55025b5\",\n  \"a16deabf899d02ac63cfa4eacf960e8b\",\n  \"321a83b8e4aee486b45e6de406a20131\",\n  \"c522d3d4a565069b5d1d19177c6eee43\",\n  \"c7252fb3b0168435e678ef772f36341b\",\n  \"fe1b81a807c4505b8fb5f99183cbb286\",\n  \"da92810603de92056e8f3c755b8652ef\",\n  \"ec6afd748d617a940b0ce8669d973750\",\n  \"fe91e86675a79566199a6fd1f5930fd0\",\n  \"f095e0deab6370e7ad9b537602522139\",\n  \"72baccb4d1db1a51fa95718ba42606d7\",\n  \"0f91b37af0c15acc49c7209692652cab\",\n  \"f584ed6f2022d656363b531a353092ca\",\n  \"babe3a8bbac29dccdcd75cbd5c90efeb\",\n  \"d9e9b3727142d02fe05f518a7e2e63a9\",\n  \"8ede816ec47dc5974cbb357041ecb6c0\",\n  \"39b2a60e665126dd451e308718bbdbde\",\n  \"d3df464b12918a0cb0fb16c597051dba\",\n  \"cd55d9468ca8732054c1c778cef3dd42\",\n  \"508d22265baa186856a39a39752a6c57\",\n  \"2aa906dca3132fed116b53e4548c9fc7\",\n  \"9884ff4d595d259c6aa23f612bd8cac7\",\n  \"3dbbdf519473134904878236a2d31155\",\n  \"d0c22c3be871adf7c452982adf148719\",\n  \"f0d19ed7c1f807a39aaddd78f9d9af4a\",\n  \"b4c10755cd09c44d5c9a6b5ab352fa34\",\n  \"1b9e5ecd21748d8578ad2b7ba31817d8\",\n  \"7aacb7bfecdfc841b364a69d42b684c2\",\n  \"bd2edcb9df780cbf07e86a251d8f3e5c\",\n  \"8405707324754d5c0a6a4b6cf331ec32\",\n  \"364478d4049f0e49a4ba06bb6ec4815b\",\n  \"419024d80ef69bf5e97b788786ab22da\",\n  \"3b473a5d2579b29464bd00bf85161cdf\",\n  \"247e143bc866c9f18ac9352335c29254\",\n  \"f7987909fca8be7fb757784209e9b502\",\n  \"081b7afc1f08f267b091736ab9880147\",\n  \"30e0ee7ae06e91501ec43e9b72684101\",\n  \"e63e5178929ba5b9c4da3f66de3a164e\",\n  \"4023f5bf1ebf26f8dc4cb8642e6845ef\",\n  \"eb6e72c40e83f1de0060b6ee6de70dd5\",\n  \"c9f4edb9cb239cc7fc102b2fbdcd3155\",\n  \"a3b05256ad2f57087952ae60dadf468b\",\n  \"3d44d3cd619ce7b9e911a442b4a5b7b2\",\n  \"9a4c6e13533351c6e30b97e3433cf4f9\",\n  \"8d36185df3e6866ba11076ac97175b32\",\n  \"552d0050947e7f4367e8f62b2d53c03d\",\n  \"d69b2f72a7b2203a75f463c1e8c6d931\",\n  \"31caef402f53feb7e78c62697936ddd6\",\n  \"47fad3323cd2aa04e5f34db0ccc14560\",\n  \"308ec995460e5bbd788d84f68037d15e\",\n  \"8d96bd515e953cf44cacc4bda81e4474\",\n  \"31d857698d955fc048da69acd1293172\",\n  \"ee2795302a59011e5d68b68eb69e157e\",\n  \"b9d28335a9f27019a1e7d8095002c463\",\n  \"657d6d3d1ac7995f8daf26ef61839746\",\n  \"a9cbecc5c5acaeb5cbacbea38bbfa9c8\",\n  \"05261a9f3e4889349dfc8a926958f00b\",\n  \"a4097a3e1e0ce44f0a5a775446263f93\",\n  \"f45c4a5f4791c3f58ec977d8f42a0e6f\",\n  \"22f1d74a6704abf0e763b41bed14a68b\",\n  \"e1977a70804d62a71fa77c97a971a475\"\n];\n\nconst inputData = $input.first().json;\n\nreturn {\n  json: {\n    keys: primaryVideoApiKeys,\n    startImageUrl: inputData.startImageUrl,\n    videoPrompt: inputData.videoPrompt,\n    sceneIndex: inputData.sceneIndex,\n    sceneNumber: inputData.sceneNumber,\n    voiceoverText: inputData.voiceoverText,\n    voiceStyle: inputData.voiceStyle,\n    speaker: inputData.speaker,\n    duration: inputData.duration,\n    title: inputData.title,\n    corePlot: inputData.corePlot,\n    tags: inputData.tags,\n    youtubeDescription: inputData.youtubeDescription\n  }\n};\n"
+        "jsCode": "// ==========================================================\n// CONFIG: PRIMARY VIDEO API KEYS (Veo API - 1080p)\n// ==========================================================\n\nconst primaryVideoApiKeys = [\n  \"a1f0c3fb957187333ed4bb2b37633f68\",\n  \"f39d0d4859fb1c95fef32d9b0c015b26\",\n  \"c60c4e8391441ef89abdd2dcbb9936fa\",\n  \"4bab194ccbbd630858b5b8133cf45a59\",\n  \"185c1f280c3323fe6dfdae8b86fdd070\",\n  \"ba90f3e4ea531eff4707585d23748e09\",\n  \"875159c32afd31607fa06c8202d838f2\",\n  \"0860d07d64cd9878aaa4f0ff1b576df6\",\n  \"cfd6a5b0103688e854fb3a0fe8c31976\",\n  \"66026be9f80d8d9bbe37ae1989a4ac54\",\n  \"3c4611221f2f807f3f14096e7c104023\",\n  \"53be222c2de89be44c406cd51b46d619\",\n  \"43c7ae29c29c056b46d830e00fdb48f3\",\n  \"5755e5e331022c9ff68615a938782572\",\n  \"b6c61b8b934dae944b07dd7d247fd6d8\",\n  \"ae6066ad716f9ce585102a17b2d494e4\",\n  \"1191be6d52783d39e214ada06f21cab9\",\n  \"c64e626e4b1324a76a7b05718946579e\",\n  \"3939f2eb251cdea09b05e50a9ca2f01c\",\n  \"dcffb061aea0cbecd73c921a899887dd\",\n  \"55a9722c95dc57e5d885f7f17809d7f8\",\n  \"fb890bcdc2e6cdf6703d5d7418417de2\",\n  \"1a63f2e0ea1a40199b6b1d7047c0f609\",\n  \"6f283d9aa39768b9e110547f002f837c\",\n  \"1f890c777a53cccdd545e605fa132d8b\",\n  \"7b1790e02b27bd6adedbab7e54db17ab\",\n  \"13d722db250fe6d530edfa3bcc4bebe5\",\n  \"2790528cfb648941ad3d183d81d91281\",\n  \"e750d5213668dba5bcc07a5c36853eac\",\n  \"47d3e30c901ac47f6935417131eb59ed\",\n  \"f5be2d83710ade025df0e6594d64e1a3\",\n  \"6189cc885f31de7f84b6383726f73e8c\",\n  \"afaeffbda6be1e0a8cc60c2c4f828d54\",\n  \"0de797d5a794cb2e6ddc7824c888bcad\",\n  \"68a3943cda701af8ba359590570eeae2\",\n  \"856b4fe6129a45c9cc2fcd8a70b1bc07\",\n  \"cc4918f75513b99d7a4fe83acda43ff0\",\n  \"33cfa3656ee7df63f5231e0d50e9a100\",\n  \"417b6bebed453d5b47eaeb742025bf54\",\n  \"19b2674771e02d3bdfbbf3306f4bb988\",\n  \"3a194f51f368b1f0baf3692fc5dd495e\",\n  \"d4660805d3072abd6983f3f057ebd267\",\n  \"a05e8e686d0e63e68a87dd1135e3b482\",\n  \"70faaa8d8bb73746f72a7afa90d07d05\",\n  \"19178167c75731747c591c05e0bf45df\",\n  \"6584d053b5ac7ad1fcb33f9b49a8f759\",\n  \"60d27d4f7c9257d8c14fa2e694e4f390\",\n  \"d73600a30b0afbaeec98b807ee42ab0e\",\n  \"6e30f7a4ffaac332f444e50c3e90efcb\",\n  \"35b534b2fdbcab5536ce2670e08758ce\",\n  \"fdbe3e7051548ef5cdb9947061bf572a\",\n  \"a888c372e1001ccae23b821a8ed02c86\",\n  \"c8011f6233bd2a0ca6c8afbb7055ce83\",\n  \"11f21a9ae559da341d34eaebded816bc\",\n  \"7ed843909ae63ed333f147f9c1047c8b\",\n  \"6ea5b1040d4b77113baeb9c7ee8eff09\",\n  \"3cd129f531b0d929f4d17c718af3695c\",\n  \"51eb998fde3146066c93ef9351a4e064\",\n  \"757e8645ef422ec50c0fdf6cdab0e54d\",\n  \"828b17fb3f541e8c9d1e08c1930d3d79\",\n  \"9e6508575da866f45628403d14ced10f\",\n  \"de1f10e48ec3cf2aaf3927d0a55025b5\",\n  \"a16deabf899d02ac63cfa4eacf960e8b\",\n  \"321a83b8e4aee486b45e6de406a20131\",\n  \"c522d3d4a565069b5d1d19177c6eee43\",\n  \"c7252fb3b0168435e678ef772f36341b\",\n  \"fe1b81a807c4505b8fb5f99183cbb286\",\n  \"da92810603de92056e8f3c755b8652ef\",\n  \"ec6afd748d617a940b0ce8669d973750\",\n  \"fe91e86675a79566199a6fd1f5930fd0\",\n  \"f095e0deab6370e7ad9b537602522139\",\n  \"72baccb4d1db1a51fa95718ba42606d7\",\n  \"0f91b37af0c15acc49c7209692652cab\",\n  \"f584ed6f2022d656363b531a353092ca\",\n  \"babe3a8bbac29dccdcd75cbd5c90efeb\",\n  \"d9e9b3727142d02fe05f518a7e2e63a9\",\n  \"8ede816ec47dc5974cbb357041ecb6c0\",\n  \"39b2a60e665126dd451e308718bbdbde\",\n  \"d3df464b12918a0cb0fb16c597051dba\",\n  \"cd55d9468ca8732054c1c778cef3dd42\",\n  \"508d22265baa186856a39a39752a6c57\",\n  \"2aa906dca3132fed116b53e4548c9fc7\",\n  \"9884ff4d595d259c6aa23f612bd8cac7\",\n  \"3dbbdf519473134904878236a2d31155\",\n  \"d0c22c3be871adf7c452982adf148719\",\n  \"f0d19ed7c1f807a39aaddd78f9d9af4a\",\n  \"b4c10755cd09c44d5c9a6b5ab352fa34\",\n  \"1b9e5ecd21748d8578ad2b7ba31817d8\",\n  \"7aacb7bfecdfc841b364a69d42b684c2\",\n  \"bd2edcb9df780cbf07e86a251d8f3e5c\",\n  \"8405707324754d5c0a6a4b6cf331ec32\",\n  \"364478d4049f0e49a4ba06bb6ec4815b\",\n  \"419024d80ef69bf5e97b788786ab22da\",\n  \"3b473a5d2579b29464bd00bf85161cdf\",\n  \"247e143bc866c9f18ac9352335c29254\",\n  \"f7987909fca8be7fb757784209e9b502\",\n  \"081b7afc1f08f267b091736ab9880147\",\n  \"30e0ee7ae06e91501ec43e9b72684101\",\n  \"e63e5178929ba5b9c4da3f66de3a164e\",\n  \"4023f5bf1ebf26f8dc4cb8642e6845ef\",\n  \"eb6e72c40e83f1de0060b6ee6de70dd5\",\n  \"c9f4edb9cb239cc7fc102b2fbdcd3155\",\n  \"a3b05256ad2f57087952ae60dadf468b\",\n  \"3d44d3cd619ce7b9e911a442b4a5b7b2\",\n  \"9a4c6e13533351c6e30b97e3433cf4f9\",\n  \"8d36185df3e6866ba11076ac97175b32\",\n  \"552d0050947e7f4367e8f62b2d53c03d\",\n  \"d69b2f72a7b2203a75f463c1e8c6d931\",\n  \"31caef402f53feb7e78c62697936ddd6\",\n  \"47fad3323cd2aa04e5f34db0ccc14560\",\n  \"308ec995460e5bbd788d84f68037d15e\",\n  \"8d96bd515e953cf44cacc4bda81e4474\",\n  \"31d857698d955fc048da69acd1293172\",\n  \"ee2795302a59011e5d68b68eb69e157e\",\n  \"b9d28335a9f27019a1e7d8095002c463\",\n  \"657d6d3d1ac7995f8daf26ef61839746\",\n  \"a9cbecc5c5acaeb5cbacbea38bbfa9c8\",\n  \"05261a9f3e4889349dfc8a926958f00b\",\n  \"a4097a3e1e0ce44f0a5a775446263f93\",\n  \"f45c4a5f4791c3f58ec977d8f42a0e6f\",\n  \"22f1d74a6704abf0e763b41bed14a68b\",\n  \"e1977a70804d62a71fa77c97a971a475\",\n  \"20ce365783bc482b594daf4e11af8d14\",\n  \"62e08c8388d3f235ec50216f25b5eebb\",\n  \"114c010e74bdd1bf9e9ad33c21b48313\",\n  \"7a831501b5e356337579509d5783623d\",\n  \"8d2ac57943b3f84298e0393780515a2c\"\n];\n\nconst inputData = $input.first().json;\n\nreturn {\n  json: {\n    keys: primaryVideoApiKeys,\n    startImageUrl: inputData.startImageUrl,\n    videoPrompt: inputData.videoPrompt,\n    sceneIndex: inputData.sceneIndex,\n    sceneNumber: inputData.sceneNumber,\n    voiceoverText: inputData.voiceoverText,\n    voiceStyle: inputData.voiceStyle,\n    speaker: inputData.speaker,\n    duration: inputData.duration,\n    title: inputData.title,\n    corePlot: inputData.corePlot,\n    tags: inputData.tags,\n    youtubeDescription: inputData.youtubeDescription\n  }\n};\n"
       },
       "id": "cfff7b77-7136-48e7-93fd-3fe9dd2cc241",
       "name": "Config: Primary Video Master5",
@@ -9105,12 +9097,9 @@
     },
     {
       "parameters": {
-        "mode": "rules",
         "rules": {
           "values": [
             {
-              "renameOutput": true,
-              "outputKey": "Success",
               "conditions": {
                 "options": {
                   "caseSensitive": false,
@@ -9130,11 +9119,11 @@
                     }
                   }
                 ]
-              }
+              },
+              "renameOutput": true,
+              "outputKey": "Success"
             },
             {
-              "renameOutput": true,
-              "outputKey": "Waiting",
               "conditions": {
                 "options": {
                   "caseSensitive": false,
@@ -9154,11 +9143,11 @@
                     }
                   }
                 ]
-              }
+              },
+              "renameOutput": true,
+              "outputKey": "Waiting"
             },
             {
-              "renameOutput": true,
-              "outputKey": "PermanentFail",
               "conditions": {
                 "options": {
                   "caseSensitive": false,
@@ -9178,11 +9167,11 @@
                     }
                   }
                 ]
-              }
+              },
+              "renameOutput": true,
+              "outputKey": "PermanentFail"
             },
             {
-              "renameOutput": true,
-              "outputKey": "Generating",
               "conditions": {
                 "options": {
                   "caseSensitive": false,
@@ -9202,11 +9191,11 @@
                     }
                   }
                 ]
-              }
+              },
+              "renameOutput": true,
+              "outputKey": "Generating"
             },
             {
-              "renameOutput": true,
-              "outputKey": "TimeoutOr524Fail",
               "conditions": {
                 "options": {
                   "caseSensitive": false,
@@ -9226,13 +9215,15 @@
                     }
                   }
                 ]
-              }
+              },
+              "renameOutput": true,
+              "outputKey": "TimeoutOr524Fail"
             }
           ]
         },
         "options": {
-          "ignoreCase": true,
           "fallbackOutput": "extra",
+          "ignoreCase": true,
           "renameFallbackOutput": "UnexpectedStatus"
         }
       },
@@ -9618,12 +9609,9 @@
     },
     {
       "parameters": {
-        "mode": "rules",
         "rules": {
           "values": [
             {
-              "renameOutput": true,
-              "outputKey": "Success",
               "conditions": {
                 "options": {
                   "caseSensitive": false,
@@ -9643,11 +9631,11 @@
                     }
                   }
                 ]
-              }
+              },
+              "renameOutput": true,
+              "outputKey": "Success"
             },
             {
-              "renameOutput": true,
-              "outputKey": "Generating",
               "conditions": {
                 "options": {
                   "caseSensitive": false,
@@ -9667,11 +9655,11 @@
                     }
                   }
                 ]
-              }
+              },
+              "renameOutput": true,
+              "outputKey": "Generating"
             },
             {
-              "renameOutput": true,
-              "outputKey": "FailedOrTimeout",
               "conditions": {
                 "options": {
                   "caseSensitive": false,
@@ -9691,13 +9679,15 @@
                     }
                   }
                 ]
-              }
+              },
+              "renameOutput": true,
+              "outputKey": "FailedOrTimeout"
             }
           ]
         },
         "options": {
-          "ignoreCase": true,
           "fallbackOutput": "extra",
+          "ignoreCase": true,
           "renameFallbackOutput": "UnexpectedStatus"
         }
       },
@@ -9940,7 +9930,7 @@
       "onError": "continueRegularOutput",
       "credentials": {
         "googleSheetsOAuth2Api": {
-          "id": "4ZKyg0tInNpyTQJa",
+          "id": "AsDdsQ17TmEvMXFX",
           "name": "Google Sheets account"
         }
       }
@@ -11451,7 +11441,7 @@
       "onError": "continueRegularOutput",
       "credentials": {
         "googleSheetsOAuth2Api": {
-          "id": "4ZKyg0tInNpyTQJa",
+          "id": "AsDdsQ17TmEvMXFX",
           "name": "Google Sheets account"
         }
       }
@@ -11717,7 +11707,7 @@
       "onError": "continueRegularOutput",
       "credentials": {
         "googleSheetsOAuth2Api": {
-          "id": "4ZKyg0tInNpyTQJa",
+          "id": "AsDdsQ17TmEvMXFX",
           "name": "Google Sheets account"
         }
       }
@@ -12609,7 +12599,13 @@
       "position": [
         6112,
         3152
-      ]
+      ],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "8WHWGiH10aFCDrrW",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
     },
     {
       "parameters": {
@@ -12990,7 +12986,7 @@
       "onError": "continueRegularOutput",
       "credentials": {
         "googleSheetsOAuth2Api": {
-          "id": "4ZKyg0tInNpyTQJa",
+          "id": "AsDdsQ17TmEvMXFX",
           "name": "Google Sheets account"
         }
       }
@@ -13825,43 +13821,6 @@
     },
     {
       "parameters": {
-        "model": {
-          "__rl": true,
-          "value": "qwen/qwen3.8-max:free",
-          "mode": "list",
-          "cachedResultName": "qwen/qwen3.8-max:free"
-        },
-        "options": {}
-      },
-      "id": "253eb24c-105d-4cc2-b12a-d65cfc1c2050",
-      "name": "xKiro Chat Model (Story Doctor)",
-      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
-      "typeVersion": 1.2,
-      "position": [
-        -2384,
-        2352
-      ]
-    },
-    {
-      "parameters": {
-        "model": {
-          "__rl": true,
-          "value": "qwen/qwen3.8-max:free",
-          "mode": "list"
-        },
-        "options": {}
-      },
-      "id": "e18aad25-595c-4771-b0dd-e3b69ba4aaff",
-      "name": "xKiro Chat Model (Screenplay Doctor)",
-      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
-      "typeVersion": 1.2,
-      "position": [
-        6608,
-        2576
-      ]
-    },
-    {
-      "parameters": {
         "numberInputs": 5,
         "rules": {
           "rule": [
@@ -14254,44 +14213,6 @@
     },
     {
       "parameters": {
-        "model": {
-          "__rl": true,
-          "value": "qwen/qwen3.8-max:free",
-          "mode": "list",
-          "cachedResultName": "qwen/qwen3.8-max:free"
-        },
-        "options": {}
-      },
-      "id": "bf72995b-2e55-4f1c-827b-f96658defb23",
-      "name": "xKiro Qwen 3.8 Max (Story Doctor)",
-      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
-      "typeVersion": 1.2,
-      "position": [
-        -2144,
-        2992
-      ]
-    },
-    {
-      "parameters": {
-        "model": {
-          "__rl": true,
-          "value": "qwen/qwen3.8-max:free",
-          "mode": "list",
-          "cachedResultName": "qwen/qwen3.8-max:free"
-        },
-        "options": {}
-      },
-      "id": "a99460f1-d456-4979-9574-a22dd024a24d",
-      "name": "xKiro Qwen 3.7 Plus (Story Doctor)",
-      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
-      "typeVersion": 1.2,
-      "position": [
-        -1840,
-        2992
-      ]
-    },
-    {
-      "parameters": {
         "modelName": "models/gemini-2.5-flash-lite",
         "options": {}
       },
@@ -14302,7 +14223,13 @@
       "position": [
         6336,
         3152
-      ]
+      ],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "8WHWGiH10aFCDrrW",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
     },
     {
       "parameters": {
@@ -14316,43 +14243,13 @@
       "position": [
         6560,
         3152
-      ]
-    },
-    {
-      "parameters": {
-        "model": {
-          "__rl": true,
-          "value": "qwen/qwen3.8-max:free",
-          "mode": "list"
-        },
-        "options": {}
-      },
-      "id": "db6c6f45-99ab-4c7e-9adb-a879395cb71e",
-      "name": "xKiro Qwen 3.8 Max (Screenplay Doctor)",
-      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
-      "typeVersion": 1.2,
-      "position": [
-        6816,
-        3152
-      ]
-    },
-    {
-      "parameters": {
-        "model": {
-          "__rl": true,
-          "value": "qwen/qwen3.7-plus:free",
-          "mode": "list"
-        },
-        "options": {}
-      },
-      "id": "a46d75d5-6b07-430d-9791-0ed63ef39b29",
-      "name": "xKiro Qwen 3.7 Plus (Screenplay Doctor)",
-      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
-      "typeVersion": 1.2,
-      "position": [
-        7072,
-        3152
-      ]
+      ],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "8WHWGiH10aFCDrrW",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
     },
     {
       "parameters": {
@@ -14366,7 +14263,13 @@
       "position": [
         -2432,
         2992
-      ]
+      ],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "8WHWGiH10aFCDrrW",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
     },
     {
       "parameters": {
@@ -14380,7 +14283,13 @@
       "position": [
         -2704,
         2992
-      ]
+      ],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "8WHWGiH10aFCDrrW",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
     },
     {
       "parameters": {
@@ -14394,7 +14303,13 @@
       "position": [
         -2944,
         2992
-      ]
+      ],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "8WHWGiH10aFCDrrW",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
     },
     {
       "parameters": {
@@ -14518,6 +14433,120 @@
         2352
       ],
       "webhookId": "19c91741-263c-426d-a52f-a1c15fa728a6"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        6608,
+        2496
+      ],
+      "id": "b183ac11-2265-4ba1-a657-141e3f128fb2",
+      "name": "Google Gemini Chat Model1",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "8WHWGiH10aFCDrrW",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        6768,
+        3152
+      ],
+      "id": "4c4ca5f3-d3ed-4d6a-afb9-52fd85a959f9",
+      "name": "Google Gemini Chat Model2",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "8WHWGiH10aFCDrrW",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        6992,
+        3152
+      ],
+      "id": "881ea8d9-e147-4ee4-9d73-79683007b835",
+      "name": "Google Gemini Chat Model3",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "8WHWGiH10aFCDrrW",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        -2384,
+        2288
+      ],
+      "id": "4b2194a2-4098-41de-b2fd-d2c268fbab0f",
+      "name": "Google Gemini Chat Model4",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "8WHWGiH10aFCDrrW",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        -2192,
+        2992
+      ],
+      "id": "9bffad5f-4b60-46b3-8ba1-c419f1f5ad8e",
+      "name": "Google Gemini Chat Model5",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "8WHWGiH10aFCDrrW",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        -1904,
+        2992
+      ],
+      "id": "58b12650-2fe0-4f36-9265-be71badf2baf",
+      "name": "Google Gemini Chat Model6",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "8WHWGiH10aFCDrrW",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
     }
   ],
   "nodeGroups": [],

@@ -264,9 +264,9 @@ function sheetValuesToObjects(values) {
 async function fetchIslamic60sFromN8n() {
   try {
     const n8nCfg = await getN8nConfig();
-    const base = String(n8nCfg.activeInstance || 'https://cmpunktg36.app.n8n.cloud').replace(/\/+$/, '');
-    const wfId = n8nCfg.productionWorkflows?.islamicStories60s || '5fOYDWSeMbzNNNZg';
-    const email = n8nCfg.adminCredentials?.email || 'cmpunktg36@gmail.com';
+    const base = String(n8nCfg.activeInstance || 'https://cmpunktg37.app.n8n.cloud').replace(/\/+$/, '');
+    const wfId = n8nCfg.productionWorkflows?.islamicStories60s || 'HIJpCx5k7yHJbmL3';
+    const email = n8nCfg.adminCredentials?.email || 'cmpunktg37@gmail.com';
     const password = n8nCfg.adminCredentials?.password || '@Suzainkhan6361';
 
     const loginRes = await fetch(`${base}/rest/login`, {

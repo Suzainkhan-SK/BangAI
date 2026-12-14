@@ -10,7 +10,7 @@ import { getN8nConfig } from './n8n-config.js';
 import { authorizeDirectorGeneration, reconcileGenerationRefund } from './lib/billing-engine.js';
 import { resolveVoiceSpecAsync, resolveVoiceModel, parseAudioTagsFlag } from './lib/voice-tiers.js';
 
-const N8N_WEBHOOK_URL = process.env.N8N_WEBHOOK_URL || 'https://cmpunktg36.app.n8n.cloud/webhook/viral-shorts-ai';
+const N8N_WEBHOOK_URL = process.env.N8N_WEBHOOK_URL || 'https://cmpunktg37.app.n8n.cloud/webhook/viral-shorts-ai';
 const CACHE_FILE = path.join('/tmp', 'latest_story.json');
 
 export const handler = async (event, context) => {

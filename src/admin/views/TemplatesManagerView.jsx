@@ -27,8 +27,8 @@ export const OFFICIAL_TEMPLATES = [
     resolution: '1080p',
     videoTitle: "The Bermuda Triangle's Darkest Secret",
     aiBrain: 'Claude Haiku 4.5 & Gemini',
-    n8nWorkflowId: 'pZ6Kz20E9pR987QV',
-    webhook: 'https://cmpunktg36.app.n8n.cloud/webhook/template-world-mysteries',
+    n8nWorkflowId: 'UBPu8d4kxOFVt2M6',
+    webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/template-world-mysteries',
     youtubeUrl: 'https://youtube.com/shorts/r3LTM0G7BTc?si=a5xHNd5fSDyfAny9',
     youtubeId: 'r3LTM0G7BTc',
     color: '#6366f1',
@@ -46,8 +46,8 @@ export const OFFICIAL_TEMPLATES = [
     resolution: '1080p',
     videoTitle: 'Princess Diana: The Final 24 Hours',
     aiBrain: 'Claude Haiku 4.5 & Gemini',
-    n8nWorkflowId: 'RsPaEiz5bi1Q2w8z',
-    webhook: 'https://cmpunktg36.app.n8n.cloud/webhook/template-last-24-hours',
+    n8nWorkflowId: 'DWEGE7Ms5zWKu84G',
+    webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/template-last-24-hours',
     youtubeUrl: 'https://youtube.com/shorts/1ySvtrgDTnE?si=pMbTnIisLg7ftrg-',
     youtubeId: '1ySvtrgDTnE',
     color: '#f59e0b',
@@ -65,8 +65,8 @@ export const OFFICIAL_TEMPLATES = [
     resolution: '1080p',
     videoTitle: 'The Dyatlov Incident: 3 AM Anomaly',
     aiBrain: 'Claude Haiku 4.5 & Gemini',
-    n8nWorkflowId: 'AtjlnH3GuFelvkou',
-    webhook: 'https://cmpunktg36.app.n8n.cloud/webhook/template-3am-horror',
+    n8nWorkflowId: 'IKN6whZ04sz071Yy',
+    webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/template-3am-horror',
     youtubeUrl: 'https://youtube.com/shorts/vOb4jIQkAOY?si=bPQqp7MGmRkW00uF',
     youtubeId: 'vOb4jIQkAOY',
     color: '#ef4444',
@@ -84,8 +84,8 @@ export const OFFICIAL_TEMPLATES = [
     resolution: '480p',
     videoTitle: 'Influencer Lands in Harappa 2500 BC',
     aiBrain: 'Claude Haiku 4.5 & Grok Video',
-    n8nWorkflowId: 'WyTLaDtFXY1bEFsV',
-    webhook: 'https://cmpunktg36.app.n8n.cloud/webhook/template-time-travel-influencer',
+    n8nWorkflowId: '4OaCrHworE0v4tWl',
+    webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/template-time-travel-influencer',
     demoImage: '/template-time-travel.jpg',
     color: '#10b981',
     status: 'ACTIVE'
@@ -102,8 +102,8 @@ export const OFFICIAL_TEMPLATES = [
     resolution: '480p',
     videoTitle: 'Ghar Ki Kahani: Ek Pune ka parivaar. Ek steel ki dibbi. Ek purani gayika.',
     aiBrain: 'Claude Haiku 4.5 & Grok Video',
-    n8nWorkflowId: '3E6YwakGmqrXAmMG',
-    webhook: 'https://cmpunktg36.app.n8n.cloud/webhook/ghar-ki-kahani',
+    n8nWorkflowId: 'eyUjrVLtnAZ2dBqZ',
+    webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/ghar-ki-kahani',
     demoImage: '/template-ghar-ki-kahani.jpg',
     color: '#e11d48',
     status: 'ACTIVE'
@@ -120,8 +120,8 @@ export const OFFICIAL_TEMPLATES = [
     resolution: '1080p',
     videoTitle: 'हज़रत सुलेमान अलैहिस्सलाम और चींटियों की वादी',
     aiBrain: 'Mistral Large 2512 & Kie Video',
-    n8nWorkflowId: 'DVNFKAyjUfUvbWTY',
-    webhook: 'https://cmpunktg36.app.n8n.cloud/webhook/islamic-stories-hindi',
+    n8nWorkflowId: 'aS5sTwGLksAYBrd1',
+    webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-hindi',
     demoImage: '/template-islamic-stories.jpg',
     color: '#059669',
     status: 'ACTIVE'
@@ -138,8 +138,8 @@ export const OFFICIAL_TEMPLATES = [
     resolution: '1080p',
     videoTitle: '60s Verified Islamic Short (Devanagari Hindi)',
     aiBrain: 'Mistral Large 2512 & Kie Video',
-    n8nWorkflowId: '5fOYDWSeMbzNNNZg',
-    webhook: 'https://cmpunktg36.app.n8n.cloud/webhook/islamic-stories-60s',
+    n8nWorkflowId: 'HIJpCx5k7yHJbmL3',
+    webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-60s',
     demoImage: '/template-islamic-stories.jpg',
     color: '#0d9488',
     status: 'ACTIVE'
@@ -156,8 +156,8 @@ export const OFFICIAL_TEMPLATES = [
     resolution: '1080p',
     videoTitle: 'What Happens If You Fell Into A Neutron Star?',
     aiBrain: 'Bang AI Simulation Core & Kie Veo',
-    n8nWorkflowId: 'm17XL6azG7sQbxFP',
-    webhook: 'https://cmpunktg36.app.n8n.cloud/webhook/what-actually-happens',
+    n8nWorkflowId: 'acD316JaqVbDreAG',
+    webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/what-actually-happens',
     demoImage: '/template-what-actually-happens.jpg',
     color: '#06b6d4',
     status: 'ACTIVE'
@@ -173,7 +173,7 @@ export const OFFICIAL_TEMPLATES = [
     scenes: '5 Scenes',
     resolution: '1080p',
     aiBrain: 'Claude Haiku 4.5 & Gemini',
-    webhook: 'https://cmpunktg36.app.n8n.cloud/webhook/template-ancient-history',
+    webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/template-ancient-history',
     color: '#8b5cf6',
     status: 'UPCOMING'
   },
@@ -188,7 +188,7 @@ export const OFFICIAL_TEMPLATES = [
     scenes: '4 Scenes',
     resolution: '1080p',
     aiBrain: 'Claude Haiku 4.5 & Gemini',
-    webhook: 'https://cmpunktg36.app.n8n.cloud/webhook/template-dark-psychology',
+    webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/template-dark-psychology',
     color: '#06b6d4',
     status: 'UPCOMING'
   },
@@ -203,7 +203,7 @@ export const OFFICIAL_TEMPLATES = [
     scenes: '5 Scenes',
     resolution: '1080p',
     aiBrain: 'Claude Haiku 4.5 & Gemini',
-    webhook: 'https://cmpunktg36.app.n8n.cloud/webhook/template-cosmic-space',
+    webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/template-cosmic-space',
     color: '#3b82f6',
     status: 'UPCOMING'
   },
@@ -218,7 +218,7 @@ export const OFFICIAL_TEMPLATES = [
     scenes: '5 Scenes',
     resolution: '1080p',
     aiBrain: 'Claude Haiku 4.5 & Gemini',
-    webhook: 'https://cmpunktg36.app.n8n.cloud/webhook/template-mythical-heists',
+    webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/template-mythical-heists',
     color: '#10b981',
     status: 'UPCOMING'
   }
@@ -287,7 +287,7 @@ export default function TemplatesManagerView() {
     duration: '75s+',
     scenes: '5 Scenes',
     resolution: '1080p',
-    webhook: 'https://cmpunktg36.app.n8n.cloud/webhook/template-',
+    webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/template-',
     desc: 'Autonomous high-retention 5-scene viral template.'
   });
 
@@ -722,7 +722,7 @@ export default function TemplatesManagerView() {
           duration: '75s+',
           scenes: '5 Scenes',
           resolution: '1080p',
-          webhook: 'https://cmpunktg36.app.n8n.cloud/webhook/template-',
+          webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/template-',
           desc: 'Autonomous high-retention 5-scene viral template.'
         });
         showToast(`✅ Template "${item.title}" deployed to MongoDB Atlas!`);

@@ -42,7 +42,7 @@ import { resolveVoiceModel, parseAudioTagsFlag } from './lib/voice-tiers.js';
 
 export { BANG_AI_MODELS };
 
-const N8N_WEBHOOK_URL = process.env.N8N_WEBHOOK_URL || 'https://cmpunktg36.app.n8n.cloud/webhook/viral-shorts-ai';
+const N8N_WEBHOOK_URL = process.env.N8N_WEBHOOK_URL || 'https://cmpunktg37.app.n8n.cloud/webhook/viral-shorts-ai';
 const CHAT_JWT_SECRET = process.env.JWT_SECRET || 'bang-ai-jwt-production-secret-9a8b7c6d5e4f3a2b1c0';
 
 function verifyEdgeBridgeToken(headers = {}, bearerToken = '') {
