@@ -77,6 +77,60 @@ function getOrCreateSessionId() {
   return 'sess-default';
 }
 
+function saveThreadsCache(key, list) {
+  if (typeof window === 'undefined' || !key || !Array.isArray(list)) return;
+  try {
+    const compact = list.slice(0, 60).map((t, idx) => {
+      if (!t || typeof t !== 'object') return t;
+      const keepFull = t.pinned || idx < 25;
+      if (!keepFull) {
+        return {
+          ...t,
+          messages: [],
+          summaryOnly: true
+        };
+      }
+      if (!Array.isArray(t.messages)) return t;
+      return {
+        ...t,
+        messages: t.messages.map((m) => {
+          if (!m || typeof m !== 'object') return m;
+          const next = { ...m };
+          if (typeof next.content === 'string' && next.content.length > 32000) {
+            next.content = next.content.slice(0, 32000);
+          }
+          if (Array.isArray(next.attachments)) {
+            next.attachments = next.attachments.map((att) =>
+              att && typeof att === 'object' && typeof att.data === 'string' && att.data.length > 35000
+                ? { ...att, data: null, offloadedFromCache: true }
+                : att
+            );
+          }
+          return next;
+        })
+      };
+    });
+    localStorage.setItem(key, JSON.stringify(compact));
+  } catch (e) {
+    try {
+      const minimal = list.slice(0, 40).map((t) => ({
+        id: t.id || t.threadId,
+        threadId: t.threadId || t.id,
+        name: t.name || t.title,
+        title: t.title || t.name,
+        status: t.status,
+        mode: t.mode,
+        pinned: Boolean(t.pinned),
+        updatedAt: t.updatedAt,
+        createdAt: t.createdAt,
+        messages: [],
+        summaryOnly: true
+      }));
+      localStorage.setItem(key, JSON.stringify(minimal));
+    } catch (e2) { }
+  }
+}
+
 export default function DashboardApp({
   initialPresetId = null,
   initialPrompt = '',
@@ -121,12 +175,12 @@ export default function DashboardApp({
     if (!routeThreadId && activeThreadId) setActiveThreadId(null);
   }, [routeThreadId]);
 
-  // Sync all thread changes to user-isolated localStorage immediately on every change
+  // Sync all thread changes to user-isolated localStorage safely
   useEffect(() => {
     if (typeof window !== 'undefined' && Array.isArray(pastShorts)) {
       const uid = user?.id || user?.userId || user?._id || '';
       const key = getThreadCacheKey(uid);
-      localStorage.setItem(key, JSON.stringify(pastShorts));
+      saveThreadsCache(key, pastShorts);
     }
   }, [pastShorts, user?.id, user?.userId, user?._id]);
 
@@ -440,6 +494,10 @@ export default function DashboardApp({
                     mode: 'CHAT',
                     source: cs.source || 'chat',
                     modelKey: cs.model || 'bang-ai-auto',
+                    pinned: Boolean(cs.pinned),
+                    pinnedAt: cs.pinnedAt || null,
+                    messageCount: cs.messageCount || cs.messages?.length || 0,
+                    summaryOnly: Boolean(cs.summaryOnly) && !(Array.isArray(cs.messages) && cs.messages.length > 0),
                     messages: (cs.messages || []).map(m => ({
                       role: m.role,
                       content: m.content || (m.responses ? Object.values(m.responses).map(r => r.content).filter(Boolean).join('\n\n') : ''),
@@ -466,10 +524,8 @@ export default function DashboardApp({
                 }
               });
               const merged = Array.from(byId.values());
-              try {
-                const key = getThreadCacheKey(uid);
-                localStorage.setItem(key, JSON.stringify(merged));
-              } catch (e) { }
+              const key = getThreadCacheKey(uid);
+              saveThreadsCache(key, merged);
               return merged;
             });
           }
@@ -481,6 +537,43 @@ export default function DashboardApp({
 
     loadThreadsFromDatabase();
   }, [user?.id, user?.userId, user?._id, sessionId]);
+
+  // Lazy-hydrate full messages if a summaryOnly synced chat thread is opened in Dashboard
+  useEffect(() => {
+    if (!activeThreadId || !activeThread?.summaryOnly) return;
+    if (Array.isArray(activeThread.messages) && activeThread.messages.length > 0) return;
+    const token = getAuthToken();
+    if (!token) return;
+
+    let isMounted = true;
+    fetch(`/.netlify/functions/chat?action=session&id=${encodeURIComponent(activeThreadId)}`, {
+      headers: { Authorization: `Bearer ${token}` }
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!isMounted || !data?.success || !data.session) return;
+        const msgs = (data.session.messages || []).map((m) => ({
+          role: m.role,
+          content: m.content || (m.responses ? Object.values(m.responses).map((r) => r.content).filter(Boolean).join('\n\n') : ''),
+          reasoningContent: m.reasoningContent || null,
+          webSearch: m.webSearch || null,
+          routing: m.routing || null,
+          followups: m.followups || []
+        }));
+        setPastShorts((prev) =>
+          prev.map((item) =>
+            (item.id === activeThreadId || item.threadId === activeThreadId)
+              ? { ...item, messages: msgs, summaryOnly: false }
+              : item
+          )
+        );
+      })
+      .catch(() => {});
+
+    return () => {
+      isMounted = false;
+    };
+  }, [activeThreadId, activeThread?.summaryOnly]);
 
   // Track distinct approval timestamps to prevent stale responses from interrupting active generation
   const lastStoryApprovalTimeRef = React.useRef(0);
@@ -946,7 +1039,7 @@ export default function DashboardApp({
       if (typeof window !== 'undefined') {
         const uid = user?.id || user?.userId || user?._id || '';
         const key = getThreadCacheKey(uid);
-        localStorage.setItem(key, JSON.stringify(updated));
+        saveThreadsCache(key, updated);
       }
       return updated;
     });

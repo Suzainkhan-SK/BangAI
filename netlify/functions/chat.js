@@ -176,7 +176,95 @@ export const handler = async (event, context) => {
   }
 
   // ─── Multi-Tenant Unified Chat Sessions Endpoint (MongoDB Atlas) ─────────
-  if (action === 'sessions' || action === 'delete-session') {
+  const buildOwnerFilter = (resolvedUserId, resolvedEmail) => {
+    const ownerOr = [
+      ...(resolvedUserId ? [{ userId: resolvedUserId }] : []),
+      ...(resolvedEmail ? [{ userEmail: resolvedEmail }, { email: resolvedEmail }] : [])
+    ];
+    return {
+      ownerOr,
+      ownerQuery: ownerOr.length > 0 ? { $or: ownerOr } : { userId: resolvedUserId }
+    };
+  };
+
+  const toMillis = (v, fallback = Date.now()) => {
+    if (typeof v === 'number' && Number.isFinite(v)) return v;
+    if (!v) return fallback;
+    const ms = new Date(v).getTime();
+    return Number.isFinite(ms) ? ms : fallback;
+  };
+
+  const sanitizeSessionForResponse = (sessionDoc, canonicalId) => {
+    const rawMsgs = Array.isArray(sessionDoc?.messages) ? sessionDoc.messages : [];
+    let remainingInlineImageBudget = 2200000; // Keep total inline image bytes comfortably below 6 MB Lambda ceiling
+
+    // Walk newest-to-oldest so recent screenshots stay inline first, older/excess ones stream via ?action=attachment
+    const cleanedMsgs = new Array(rawMsgs.length);
+    for (let idx = rawMsgs.length - 1; idx >= 0; idx--) {
+      const m = rawMsgs[idx] || {};
+      const nextMsg = { ...m };
+
+      if (nextMsg.rawText && nextMsg.rawText === nextMsg.content) {
+        delete nextMsg.rawText;
+      }
+
+      if (typeof nextMsg.content === 'string' && nextMsg.content.length > 100000) {
+        const sample = nextMsg.content.slice(0, 4000);
+        const replacementChars = (sample.match(/\uFFFD/g) || []).length;
+        const looksBinary = sample.includes('PK\u0003\u0004') || replacementChars > 25;
+        if (looksBinary) {
+          const headerLine = sample.split('\n')[0] || 'File Attachment';
+          const tailNote = nextMsg.content
+            .slice(-1500)
+            .split('\n')
+            .map((line) => line.trim())
+            .filter((t) => t && !t.includes('\uFFFD') && !/[\x00-\x08\x0B\x0C\x0E-\x1F]/.test(t))
+            .slice(-4)
+            .join('\n')
+            .slice(0, 600);
+          nextMsg.content = `${headerLine}\n\n_[Binary file preview trimmed from history for fast loading]_${tailNote ? `\n\n${tailNote}` : ''}`;
+          if (nextMsg.rawText && nextMsg.rawText.length > 8000) {
+            delete nextMsg.rawText;
+          }
+        }
+      }
+
+      if (Array.isArray(nextMsg.attachments) && nextMsg.attachments.length > 0) {
+        nextMsg.attachments = nextMsg.attachments.map((att, attIdx) => {
+          if (!att || typeof att !== 'object') return att;
+          if (typeof att.data === 'string' && att.data.startsWith('data:')) {
+            const len = att.data.length;
+            if (len > 450000 || remainingInlineImageBudget - len < 0) {
+              return {
+                ...att,
+                data: null,
+                attachmentUrl: `/.netlify/functions/chat?action=attachment&sessionId=${encodeURIComponent(canonicalId)}&msgIdx=${idx}&attIdx=${attIdx}`
+              };
+            }
+            remainingInlineImageBudget -= len;
+          }
+          return att;
+        });
+      }
+
+      cleanedMsgs[idx] = nextMsg;
+    }
+
+    return {
+      ...sessionDoc,
+      id: canonicalId,
+      sessionId: canonicalId,
+      threadId: canonicalId,
+      messages: cleanedMsgs,
+      messageCount: cleanedMsgs.length,
+      messagesLoaded: true,
+      summaryOnly: false,
+      createdAt: toMillis(sessionDoc?.createdAt),
+      updatedAt: toMillis(sessionDoc?.updatedAt)
+    };
+  };
+
+  if (action === 'sessions' || action === 'session' || action === 'attachment' || action === 'delete-session') {
     const authHeader = event.headers?.authorization || event.headers?.Authorization || '';
     const userToken = authHeader.replace(/^Bearer\s+/i, '').trim() || event.queryStringParameters?.token;
     const user = verifyToken(userToken);
@@ -191,6 +279,7 @@ export const handler = async (event, context) => {
 
     const resolvedUserId = user.userId || user.id || '';
     const resolvedEmail = (user.email || '').toLowerCase();
+    const { ownerOr, ownerQuery } = buildOwnerFilter(resolvedUserId, resolvedEmail);
 
     try {
       const db = await getDb();
@@ -198,7 +287,7 @@ export const handler = async (event, context) => {
         return {
           statusCode: 200,
           headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
-          body: JSON.stringify({ sessions: [] })
+          body: JSON.stringify(action === 'session' ? { success: true, session: null } : { sessions: [] })
         };
       }
 
@@ -216,56 +305,247 @@ export const handler = async (event, context) => {
         }
       }
 
-      // GET: Retrieve user's unified chat sessions (chat_sessions + synced dashboard CHAT threads)
-      if (event.httpMethod === 'GET' && action === 'sessions') {
-        const queryOr = [];
-        if (resolvedUserId) queryOr.push({ userId: resolvedUserId });
-        if (resolvedEmail) {
-          queryOr.push({ userEmail: resolvedEmail });
-          queryOr.push({ email: resolvedEmail });
+      // GET single conversation by ID (with automatic attachment URL offloading to stay well below 6 MB)
+      if (event.httpMethod === 'GET' && action === 'session') {
+        const targetId = String(event.queryStringParameters?.id || event.queryStringParameters?.sessionId || '').trim();
+        if (!targetId) {
+          return {
+            statusCode: 400,
+            headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
+            body: JSON.stringify({ error: 'Missing session ID' })
+          };
         }
 
+        const [rawSession, threadDoc] = await Promise.all([
+          db.collection('chat_sessions').findOne({
+            $and: [ownerQuery, { $or: [{ id: targetId }, { sessionId: targetId }, { threadId: targetId }] }]
+          }),
+          db.collection('threads').findOne({
+            $and: [ownerQuery, { $or: [{ threadId: targetId }, { id: targetId }] }, { $or: [{ mode: 'CHAT' }, { status: 'CHAT' }] }]
+          })
+        ]);
+
+        if (!rawSession && !threadDoc) {
+          return {
+            statusCode: 404,
+            headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
+            body: JSON.stringify({ error: 'Session not found' })
+          };
+        }
+
+        let baseSession = rawSession;
+        if ((!baseSession || !Array.isArray(baseSession.messages) || baseSession.messages.length === 0) && threadDoc) {
+          const msgs = (Array.isArray(threadDoc.messages) ? threadDoc.messages : []).map((m, idx) => ({
+            id: m.id || `migr-${targetId}-${idx}`,
+            role: m.role === 'user' ? 'user' : 'assistant',
+            content: typeof m.content === 'string' ? m.content : String(m.content || ''),
+            reasoningContent: m.reasoningContent || '',
+            routing: m.routing || null,
+            webSearch: m.webSearch || null,
+            toolEvents: m.toolEvents || [],
+            launchCards: m.launchCards || [],
+            followups: m.followups || [],
+            modelKey: m.modelKey || threadDoc.modelKey || 'bang-ai-auto',
+            timestamp: toMillis(m.timestamp)
+          }));
+          baseSession = {
+            ...(baseSession || {}),
+            id: targetId,
+            sessionId: targetId,
+            threadId: targetId,
+            source: baseSession?.source || threadDoc.source || 'dashboard',
+            title: baseSession?.title || threadDoc.title || threadDoc.name || threadDoc.rawUserInput || 'Dashboard Chat',
+            model: baseSession?.model || threadDoc.modelKey || 'bang-ai-auto',
+            pinned: Boolean(baseSession?.pinned ?? threadDoc.pinned),
+            pinnedAt: baseSession?.pinnedAt || threadDoc.pinnedAt || null,
+            messages: msgs,
+            createdAt: toMillis(baseSession?.createdAt ?? threadDoc.createdAt),
+            updatedAt: toMillis(baseSession?.updatedAt ?? threadDoc.updatedAt)
+          };
+        }
+
+        const sanitized = sanitizeSessionForResponse(baseSession, targetId);
+        return {
+          statusCode: 200,
+          headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+          body: JSON.stringify({ success: true, session: sanitized })
+        };
+      }
+
+      // GET binary/image attachment lazily so oversized multi-screenshot chats never exceed 6 MB
+      if (event.httpMethod === 'GET' && action === 'attachment') {
+        const targetId = String(event.queryStringParameters?.sessionId || event.queryStringParameters?.id || '').trim();
+        const msgIdx = Number(event.queryStringParameters?.msgIdx);
+        const attIdx = Number(event.queryStringParameters?.attIdx ?? 0);
+        const msgId = String(event.queryStringParameters?.msgId || '').trim();
+        if (!targetId) {
+          return { statusCode: 400, headers: { 'Access-Control-Allow-Origin': '*' }, body: 'Missing sessionId' };
+        }
+
+        const sessCol = db.collection('chat_sessions');
+        const doc = await sessCol.findOne({
+          $and: [ownerQuery, { $or: [{ id: targetId }, { sessionId: targetId }, { threadId: targetId }] }]
+        });
+        if (!doc || !Array.isArray(doc.messages)) {
+          return { statusCode: 404, headers: { 'Access-Control-Allow-Origin': '*' }, body: 'Attachment not found' };
+        }
+
+        const msg = msgId
+          ? doc.messages.find((m) => m?.id === msgId)
+          : (Number.isInteger(msgIdx) && msgIdx >= 0 ? doc.messages[msgIdx] : null);
+        const att = msg && Array.isArray(msg.attachments) ? msg.attachments[attIdx] : null;
+        const dataStr = typeof att?.data === 'string' ? att.data : '';
+        const match = dataStr.match(/^data:([^;]+);base64,(.+)$/s);
+        if (!match) {
+          return { statusCode: 404, headers: { 'Access-Control-Allow-Origin': '*' }, body: 'Binary attachment unavailable' };
+        }
+
+        const mime = match[1] || 'application/octet-stream';
+        const b64 = match[2];
+        const decodedLen = Buffer.from(b64, 'base64').length;
+        if (decodedLen > 5800000) {
+          return { statusCode: 413, headers: { 'Access-Control-Allow-Origin': '*' }, body: 'Attachment too large' };
+        }
+
+        return {
+          statusCode: 200,
+          isBase64Encoded: true,
+          headers: {
+            'Access-Control-Allow-Origin': '*',
+            'Content-Type': mime,
+            'Cache-Control': 'private, max-age=3600'
+          },
+          body: b64
+        };
+      }
+
+      // GET: Retrieve user's lightweight unified chat session summaries (chat_sessions + dashboard CHAT threads)
+      // Keeps payload small (<25 KB even with heavy base64 images) so Netlify 6 MB limit is never hit.
+      if (event.httpMethod === 'GET' && action === 'sessions') {
+        const sessCol = db.collection('chat_sessions');
+        const threadCol = db.collection('threads');
+
+        const fetchSessionSummaries = async () => {
+          if (typeof sessCol.aggregate === 'function') {
+            return sessCol.aggregate([
+              { $match: ownerQuery },
+              { $sort: { pinned: -1, updatedAt: -1 } },
+              { $limit: 100 },
+              {
+                $project: {
+                  _id: 0,
+                  id: 1,
+                  sessionId: 1,
+                  threadId: 1,
+                  source: 1,
+                  title: 1,
+                  model: 1,
+                  pinned: 1,
+                  pinnedAt: 1,
+                  createdAt: 1,
+                  updatedAt: 1,
+                  messageCount: { $size: { $ifNull: ['$messages', []] } },
+                  lastMessagePreview: {
+                    $let: {
+                      vars: { last: { $arrayElemAt: [{ $ifNull: ['$messages', []] }, -1] } },
+                      in: {
+                        $cond: [
+                          { $eq: [{ $type: '$$last.content' }, 'string'] },
+                          { $substrCP: ['$$last.content', 0, 160] },
+                          ''
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            ]).toArray();
+          }
+          return sessCol.find(ownerQuery).sort({ updatedAt: -1 }).limit(100).toArray();
+        };
+
+        const fetchThreadSummaries = async () => {
+          const threadMatch = { $and: [ownerQuery, { $or: [{ mode: 'CHAT' }, { status: 'CHAT' }] }] };
+          if (typeof threadCol.aggregate === 'function') {
+            return threadCol.aggregate([
+              { $match: threadMatch },
+              { $sort: { pinned: -1, updatedAt: -1 } },
+              { $limit: 80 },
+              {
+                $project: {
+                  _id: 0,
+                  threadId: 1,
+                  id: 1,
+                  source: 1,
+                  title: 1,
+                  name: 1,
+                  rawUserInput: { $cond: [{ $eq: [{ $type: '$rawUserInput' }, 'string'] }, { $substrCP: ['$rawUserInput', 0, 100] }, ''] },
+                  modelKey: 1,
+                  pinned: 1,
+                  pinnedAt: 1,
+                  createdAt: 1,
+                  updatedAt: 1,
+                  messageCount: { $size: { $ifNull: ['$messages', []] } },
+                  lastMessagePreview: {
+                    $let: {
+                      vars: { last: { $arrayElemAt: [{ $ifNull: ['$messages', []] }, -1] } },
+                      in: {
+                        $cond: [
+                          { $eq: [{ $type: '$$last.content' }, 'string'] },
+                          { $substrCP: ['$$last.content', 0, 160] },
+                          ''
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            ]).toArray();
+          }
+          return threadCol.find(threadMatch).sort({ updatedAt: -1 }).limit(80).toArray();
+        };
+
         const [rawSessions, dashboardChatThreads] = await Promise.all([
-          db.collection('chat_sessions')
-            .find(queryOr.length > 0 ? { $or: queryOr } : { userId: resolvedUserId })
-            .sort({ updatedAt: -1 })
-            .limit(100)
-            .toArray(),
-          db.collection('threads')
-            .find({
-              $and: [
-                queryOr.length > 0 ? { $or: queryOr } : { userId: resolvedUserId },
-                { $or: [{ mode: 'CHAT' }, { status: 'CHAT' }] }
-              ]
-            })
-            .sort({ updatedAt: -1 })
-            .limit(80)
-            .toArray()
+          fetchSessionSummaries(),
+          fetchThreadSummaries()
         ]);
 
         const mergedMap = new Map();
         for (const s of rawSessions) {
-          if (!s?.id) continue;
-          mergedMap.set(s.id, {
-            ...s,
-            updatedAt: typeof s.updatedAt === 'number' ? s.updatedAt : new Date(s.updatedAt || Date.now()).getTime(),
-            createdAt: typeof s.createdAt === 'number' ? s.createdAt : new Date(s.createdAt || Date.now()).getTime()
+          const sid = s?.id || s?.sessionId;
+          if (!sid) continue;
+          const msgsArr = Array.isArray(s.messages) ? s.messages : [];
+          const msgCount = Number.isFinite(Number(s.messageCount)) ? Number(s.messageCount) : msgsArr.length;
+          const preview = typeof s.lastMessagePreview === 'string'
+            ? s.lastMessagePreview
+            : String(msgsArr[msgsArr.length - 1]?.content || '').slice(0, 160);
+          mergedMap.set(sid, {
+            id: sid,
+            sessionId: sid,
+            threadId: s.threadId || sid,
+            source: s.source || 'chat',
+            title: s.title || 'New Chat',
+            model: s.model || 'bang-ai-auto',
+            pinned: Boolean(s.pinned),
+            pinnedAt: s.pinnedAt || null,
+            messageCount: msgCount,
+            lastMessagePreview: preview.replace(/\s+/g, ' ').trim(),
+            summaryOnly: true,
+            messagesLoaded: false,
+            messages: [],
+            updatedAt: toMillis(s.updatedAt),
+            createdAt: toMillis(s.createdAt)
           });
         }
 
         for (const t of dashboardChatThreads) {
           const tid = t.threadId || t.id;
           if (!tid || mergedMap.has(tid)) continue;
-          const msgs = (Array.isArray(t.messages) ? t.messages : []).map((m, idx) => ({
-            id: m.id || `migr-${tid}-${idx}`,
-            role: m.role === 'user' ? 'user' : 'assistant',
-            content: typeof m.content === 'string' ? m.content : String(m.content || ''),
-            reasoningContent: m.reasoningContent || '',
-            routing: m.routing || null,
-            followups: m.followups || [],
-            modelKey: m.modelKey || t.modelKey || 'bang-ai-auto',
-            timestamp: m.timestamp ? new Date(m.timestamp).getTime() : Date.now()
-          }));
+          const msgsArr = Array.isArray(t.messages) ? t.messages : [];
+          const msgCount = Number.isFinite(Number(t.messageCount)) ? Number(t.messageCount) : msgsArr.length;
+          const preview = typeof t.lastMessagePreview === 'string'
+            ? t.lastMessagePreview
+            : String(msgsArr[msgsArr.length - 1]?.content || '').slice(0, 160);
           mergedMap.set(tid, {
             id: tid,
             sessionId: tid,
@@ -275,9 +555,13 @@ export const handler = async (event, context) => {
             model: t.modelKey || 'bang-ai-auto',
             pinned: Boolean(t.pinned),
             pinnedAt: t.pinnedAt || null,
-            messages: msgs,
-            createdAt: new Date(t.createdAt || Date.now()).getTime(),
-            updatedAt: new Date(t.updatedAt || Date.now()).getTime()
+            messageCount: msgCount,
+            lastMessagePreview: preview.replace(/\s+/g, ' ').trim(),
+            summaryOnly: true,
+            messagesLoaded: false,
+            messages: [],
+            createdAt: toMillis(t.createdAt),
+            updatedAt: toMillis(t.updatedAt)
           });
         }
 
@@ -289,42 +573,54 @@ export const handler = async (event, context) => {
 
         return {
           statusCode: 200,
-          headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
-          body: JSON.stringify({ success: true, sessions })
+          headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+          body: JSON.stringify({ success: true, sessions, summaryMode: true })
         };
       }
 
-      // POST: Upsert user's chat sessions (and mirror to dashboard threads when messages exist)
+      // POST: Upsert user's chat sessions (metadata-safe when renaming unloaded/summaryOnly sessions)
       if (event.httpMethod === 'POST' && action === 'sessions') {
         const body = JSON.parse(event.body || '{}');
         const sessionList = Array.isArray(body.sessions) ? body.sessions : (body.session ? [body.session] : []);
 
         for (const s of sessionList) {
           if (!s || !s.id) continue;
-          const updMs = typeof s.updatedAt === 'number' ? s.updatedAt : new Date(s.updatedAt || Date.now()).getTime();
-          const crtMs = typeof s.createdAt === 'number' ? s.createdAt : new Date(s.createdAt || Date.now()).getTime();
+          const updMs = toMillis(s.updatedAt);
+          const crtMs = toMillis(s.createdAt);
+
+          const metadataSet = {
+            id: s.id,
+            sessionId: s.id,
+            threadId: s.id,
+            userId: resolvedUserId,
+            userEmail: resolvedEmail,
+            title: s.title || 'New Chat',
+            updatedAt: updMs,
+            updatedAtIso: new Date(updMs).toISOString()
+          };
+          if (s.model) metadataSet.model = s.model;
+          if (s.source) metadataSet.source = s.source;
+          if (typeof s.pinned === 'boolean') {
+            metadataSet.pinned = s.pinned;
+            metadataSet.pinnedAt = s.pinnedAt || null;
+          }
+
+          const hasFullMessages = !s.metadataOnly && !s.summaryOnly && Array.isArray(s.messages) && s.messages.length > 0;
+          const hasOffloadedAttachment = hasFullMessages && s.messages.some(
+            (m) => Array.isArray(m?.attachments) && m.attachments.some((a) => a && !a.data && a.attachmentUrl)
+          );
+          if (hasFullMessages && !hasOffloadedAttachment) {
+            metadataSet.messages = s.messages;
+          }
 
           await db.collection('chat_sessions').updateOne(
-            { id: s.id, $or: [{ userId: resolvedUserId }, { userEmail: resolvedEmail }] },
+            { id: s.id, $or: ownerOr },
             {
-              $set: {
-                id: s.id,
-                sessionId: s.id,
-                threadId: s.id,
-                userId: resolvedUserId,
-                userEmail: resolvedEmail,
-                title: s.title || 'New Chat',
-                model: s.model || 'bang-ai-auto',
-                source: s.source || 'chat',
-                pinned: Boolean(s.pinned),
-                pinnedAt: s.pinnedAt || null,
-                messages: s.messages || [],
-                updatedAt: updMs,
-                updatedAtIso: new Date(updMs).toISOString()
-              },
+              $set: metadataSet,
               $setOnInsert: {
                 createdAt: crtMs,
-                createdAtIso: new Date(crtMs).toISOString()
+                createdAtIso: new Date(crtMs).toISOString(),
+                ...(!metadataSet.messages ? { messages: [] } : {})
               }
             },
             { upsert: true }
@@ -336,8 +632,7 @@ export const handler = async (event, context) => {
               $set: {
                 title: s.title || 'New Chat',
                 name: s.title || 'New Chat',
-                pinned: Boolean(s.pinned),
-                pinnedAt: s.pinnedAt || null
+                ...(typeof s.pinned === 'boolean' ? { pinned: s.pinned, pinnedAt: s.pinnedAt || null } : {})
               }
             }
           ).catch(() => { });
@@ -360,11 +655,6 @@ export const handler = async (event, context) => {
             body: JSON.stringify({ error: 'Missing session ID to delete' })
           };
         }
-
-        const ownerOr = [
-          ...(resolvedUserId ? [{ userId: resolvedUserId }] : []),
-          ...(resolvedEmail ? [{ userEmail: resolvedEmail }, { email: resolvedEmail }] : [])
-        ];
 
         await Promise.all([
           db.collection('chat_sessions').deleteOne({ id: sessionId, $or: ownerOr }),
@@ -735,8 +1025,8 @@ export const handler = async (event, context) => {
       const limit = Math.min(200, Math.max(20, Number(event.queryStringParameters?.limit || 80)));
 
       const [threads, chats, thumbs, stockJobs, tmplRuns, customActs, creditTxs, liveUserDoc] = await Promise.all([
-        db.collection('threads').find(ownerQuery).sort({ updatedAt: -1, createdAt: -1 }).limit(50).toArray().catch(() => []),
-        db.collection('chat_sessions').find(ownerQuery).sort({ updatedAt: -1, createdAt: -1 }).limit(50).toArray().catch(() => []),
+        db.collection('threads').find(ownerQuery, { projection: { 'messages.attachments.data': 0 } }).sort({ updatedAt: -1, createdAt: -1 }).limit(50).toArray().catch(() => []),
+        db.collection('chat_sessions').find(ownerQuery, { projection: { 'messages.attachments.data': 0, 'messages.rawText': 0 } }).sort({ updatedAt: -1, createdAt: -1 }).limit(50).toArray().catch(() => []),
         db.collection('thumbnail_jobs').find(ownerQuery).sort({ createdAt: -1 }).limit(40).toArray().catch(() => []),
         db.collection('stock_studio_jobs').find(ownerQuery).sort({ createdAt: -1 }).limit(40).toArray().catch(() => []),
         db.collection('template_generations').find(ownerQuery).sort({ updatedAt: -1, createdAt: -1 }).limit(50).toArray().catch(() => []),

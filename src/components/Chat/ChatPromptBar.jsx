@@ -94,6 +94,85 @@ export default function ChatPromptBar({
     });
   };
 
+  const compressImageDataUrl = (dataUrl, fileType = '') => new Promise((resolve) => {
+    if (!dataUrl || dataUrl.length <= 420000 || /image\/(gif|svg)/i.test(fileType)) {
+      resolve(dataUrl);
+      return;
+    }
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const maxDim = 1600;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          const ratio = Math.min(maxDim / width, maxDim / height);
+          width = Math.max(1, Math.round(width * ratio));
+          height = Math.max(1, Math.round(height * ratio));
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) { resolve(dataUrl); return; }
+        ctx.drawImage(img, 0, 0, width, height);
+        const compressed = canvas.toDataURL('image/jpeg', 0.86);
+        resolve(compressed && compressed.length < dataUrl.length ? compressed : dataUrl);
+      } catch {
+        resolve(dataUrl);
+      }
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+
+  const attachSingleFile = (file, customImageName = null) => {
+    if (!file) return;
+    if (file.type && file.type.startsWith('image/')) {
+      const reader = new FileReader();
+      reader.onload = async (uploadEvent) => {
+        const optimizedData = await compressImageDataUrl(uploadEvent.target.result, file.type);
+        const approxKb = Math.max(1, Math.round((optimizedData.length * 0.75) / 1024));
+        appendUniqueAttachment({
+          type: 'image',
+          name: customImageName || file.name || `image-${Date.now()}.png`,
+          size: `${approxKb} KB`,
+          data: optimizedData
+        });
+        try { audioEngine.playSfx('click'); } catch (err) {}
+      };
+      reader.readAsDataURL(file);
+      return;
+    }
+
+    const sizeKb = (file.size / 1024).toFixed(1) + ' KB';
+    if (/\.(pptx?|docx?|xlsx?|pdf|zip|rar|7z|exe|dmg|iso|mp4|mov|webm|mp3|wav)$/i.test(file.name || '')) {
+      appendUniqueAttachment({
+        type: 'file',
+        name: file.name,
+        size: sizeKb,
+        content: `[Binary file attached: ${file.name} (${sizeKb}). Binary file bytes cannot be read directly as plain text — ask the user to paste key text/notes if needed.]`
+      });
+      try { audioEngine.playSfx('click'); } catch (err) {}
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = (uploadEvent) => {
+      const raw = typeof uploadEvent.target.result === 'string' ? uploadEvent.target.result : '';
+      const looksBinary = raw.slice(0, 1024).includes('\uFFFD') && (raw.slice(0, 2048).match(/\uFFFD/g) || []).length > 20;
+      appendUniqueAttachment({
+        type: 'file',
+        name: file.name,
+        size: sizeKb,
+        content: looksBinary
+          ? `[Binary file attached: ${file.name} (${sizeKb}). Binary bytes omitted.]`
+          : raw.substring(0, 120000)
+      });
+      try { audioEngine.playSfx('click'); } catch (err) {}
+    };
+    reader.readAsText(file);
+  };
+
   const effectiveModels = (Array.isArray(models) && models.length > 0 ? models : AVAILABLE_MODELS).map((m) => ({
     ...m,
     shortName: m.shortName || m.name?.replace(/^Bang AI\s*/i, '').trim() || m.name,
@@ -223,21 +302,10 @@ export default function ChatPromptBar({
     e.stopPropagation();
 
     imageFiles.forEach((file) => {
-      const reader = new FileReader();
-      reader.onload = (uploadEvent) => {
-        const base64Data = uploadEvent.target.result;
-        const formattedName = file.name && !file.name.includes('image.png')
-          ? file.name
-          : `screenshot-${new Date().toLocaleTimeString().replace(/[:\s]/g, '')}.png`;
-        appendUniqueAttachment({
-          type: 'image',
-          name: formattedName,
-          size: (file.size / 1024).toFixed(1) + ' KB',
-          data: base64Data
-        });
-        try { audioEngine.playSfx('click'); } catch (err) {}
-      };
-      reader.readAsDataURL(file);
+      const formattedName = file.name && !file.name.includes('image.png')
+        ? file.name
+        : `screenshot-${new Date().toLocaleTimeString().replace(/[:\s]/g, '')}.png`;
+      attachSingleFile(file, formattedName);
     });
   };
 
@@ -262,34 +330,7 @@ export default function ChatPromptBar({
     const files = Array.from(e.dataTransfer?.files || []);
     if (files.length === 0) return;
 
-    files.forEach((file) => {
-      if (file.type.startsWith('image/')) {
-        const reader = new FileReader();
-        reader.onload = (uploadEvent) => {
-          appendUniqueAttachment({
-            type: 'image',
-            name: file.name,
-            size: (file.size / 1024).toFixed(1) + ' KB',
-            data: uploadEvent.target.result
-          });
-          try { audioEngine.playSfx('click'); } catch (err) {}
-        };
-        reader.readAsDataURL(file);
-      } else {
-        const reader = new FileReader();
-        reader.onload = (uploadEvent) => {
-          const fileContent = uploadEvent.target.result;
-          appendUniqueAttachment({
-            type: 'file',
-            name: file.name,
-            size: (file.size / 1024).toFixed(1) + ' KB',
-            content: typeof fileContent === 'string' ? fileContent.substring(0, 200000) : ''
-          });
-          try { audioEngine.playSfx('click'); } catch (err) {}
-        };
-        reader.readAsText(file);
-      }
-    });
+    files.forEach((file) => attachSingleFile(file));
   };
 
   // Auto-resize textarea
@@ -307,7 +348,7 @@ export default function ChatPromptBar({
       return;
     }
 
-    try { audioEngine.playSfx('click'); } catch (e) {}
+    try { audioEngine.playSfx('click'); } catch (e) { }
 
     if (isRecording) {
       recognitionRef.current.stop();
@@ -330,7 +371,7 @@ export default function ChatPromptBar({
     const trimmed = text.trim();
     if (!trimmed && attachments.length === 0) return;
 
-    try { audioEngine.playSfx('click'); } catch (e) {}
+    try { audioEngine.playSfx('click'); } catch (e) { }
 
     // If text is empty but image/attachment is present, provide natural default prompt
     const effectiveText = trimmed || (attachments.some((a) => a.type === 'image')
@@ -360,17 +401,7 @@ export default function ChatPromptBar({
   const handleImageUpload = (e) => {
     const files = Array.from(e.target.files || []);
     files.forEach((file) => {
-      if (!file.type.startsWith('image/')) return;
-      const reader = new FileReader();
-      reader.onload = (uploadEvent) => {
-        appendUniqueAttachment({
-          type: 'image',
-          name: file.name,
-          size: (file.size / 1024).toFixed(1) + ' KB',
-          data: uploadEvent.target.result
-        });
-      };
-      reader.readAsDataURL(file);
+      if (file.type.startsWith('image/')) attachSingleFile(file);
     });
     e.target.value = '';
     setMenuOpen(false);
@@ -378,32 +409,7 @@ export default function ChatPromptBar({
 
   const handleFileUpload = (e) => {
     const files = Array.from(e.target.files || []);
-    files.forEach((file) => {
-      if (file.type && file.type.startsWith('image/')) {
-        const reader = new FileReader();
-        reader.onload = (uploadEvent) => {
-          appendUniqueAttachment({
-            type: 'image',
-            name: file.name,
-            size: (file.size / 1024).toFixed(1) + ' KB',
-            data: uploadEvent.target.result
-          });
-        };
-        reader.readAsDataURL(file);
-        return;
-      }
-      const reader = new FileReader();
-      reader.onload = (uploadEvent) => {
-        const fileContent = uploadEvent.target.result;
-        appendUniqueAttachment({
-          type: 'file',
-          name: file.name,
-          size: (file.size / 1024).toFixed(1) + ' KB',
-          content: typeof fileContent === 'string' ? fileContent.substring(0, 200000) : ''
-        });
-      };
-      reader.readAsText(file);
-    });
+    files.forEach((file) => attachSingleFile(file));
     e.target.value = '';
     setMenuOpen(false);
   };
@@ -803,7 +809,7 @@ export default function ChatPromptBar({
             <button
               type="button"
               onClick={() => {
-                try { audioEngine.playSfx('click'); } catch (e) {}
+                try { audioEngine.playSfx('click'); } catch (e) { }
                 if (typeof onStopGeneration === 'function') onStopGeneration();
               }}
               style={{
@@ -914,138 +920,138 @@ export default function ChatPromptBar({
                   <ChevronDown size={11} style={{ transform: modelMenuOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s ease', opacity: 0.7 }} />
                 </button>
 
-              {/* Floating Popover with Cascading Thinking Level Submenu */}
-              {modelMenuOpen && (
-                <div
-                  style={{
-                    position: 'absolute',
-                    bottom: 'calc(100% + 8px)',
-                    left: 0,
-                    width: '295px',
-                    background: 'var(--bg-popover, var(--bg-elevated, #111726))',
-                    border: '1px solid var(--border-medium)',
-                    borderRadius: '15px',
-                    boxShadow: 'var(--shadow-lg, 0 12px 30px -5px rgba(0,0,0,0.55))',
-                    padding: '6px',
-                    zIndex: 250
-                  }}
-                >
-                  <div style={{ maxHeight: '290px', overflowY: 'auto' }} className="thin-scroll">
-                  <div style={{
-                    padding: '6px 8px 4px 8px',
-                    fontSize: '10px',
-                    fontWeight: 700,
-                    color: 'var(--text-muted)',
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.05em'
-                  }}>
-                    Bang AI Models
-                  </div>
-                  {effectiveModels.map((m) => {
-                    const isSelected = m.key === selectedModelKey || (m.key === 'bang-ai-auto' && !selectedModelKey);
-                    const IconComp = m.icon;
-                    const planId = user?.planEntitlements?.planId || user?.planId || 'free';
-                    const freeModels = user?.planEntitlements?.chat?.freeModelsOnly || ['bang-ai-auto', 'bang-ai-flash', 'bang-ai-search'];
-                    const isStarterModel = planId === 'free' && !user?.unlimitedCredits && !freeModels.includes(m.key) && m.key !== 'bang-ai-auto';
-                    return (
-                      <div
-                        key={m.key}
-                        onClick={() => {
-                          try { audioEngine.playSfx('click'); } catch (e) {}
-                          if (typeof onSelectModelKey === 'function') onSelectModelKey(m.key);
-                          if (m.key === 'bang-ai-thinking' && !reasoningEnabled && typeof onToggleReasoning === 'function') {
-                            onToggleReasoning(true);
-                          }
-                          if (m.key === 'bang-ai-search' && !webSearchEnabled && typeof onToggleWebSearch === 'function') {
-                            onToggleWebSearch(true);
-                          }
-                          setModelMenuOpen(false);
-                        }}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          padding: '7px 9px',
-                          borderRadius: '8px',
-                          cursor: 'pointer',
-                          background: isSelected ? 'var(--bg-input)' : 'transparent',
-                          border: `1px solid ${isSelected ? 'var(--border-subtle)' : 'transparent'}`,
-                          marginBottom: '3px',
-                          transition: 'background 0.12s ease'
-                        }}
-                        onMouseEnter={(e) => {
-                          if (!isSelected) e.currentTarget.style.background = 'var(--bg-input)';
-                        }}
-                        onMouseLeave={(e) => {
-                          if (!isSelected) e.currentTarget.style.background = 'transparent';
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                          <div style={{
-                            width: '24px',
-                            height: '24px',
-                            borderRadius: '6px',
-                            background: isSelected ? 'rgba(99, 102, 241, 0.18)' : 'var(--bg-card-hover)',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            color: isSelected ? 'var(--accent-primary, #6366f1)' : 'var(--text-muted)',
-                            flexShrink: 0
-                          }}>
-                            <IconComp size={13} />
-                          </div>
-                          <div>
-                            <div style={{ fontSize: '12px', fontWeight: isSelected ? 700 : 600, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '5px' }}>
-                              <span>{m.name}</span>
-                              {isStarterModel && (
-                                <span style={{ fontSize: '8.5px', fontWeight: 800, padding: '1px 5px', borderRadius: '4px', background: 'rgba(245,158,11,0.16)', color: '#f59e0b' }}>
-                                  STARTER+
-                                </span>
-                              )}
-                            </div>
-                            <div style={{ fontSize: '10px', color: 'var(--text-muted)', lineHeight: 1.2 }}>
-                              {m.desc}
-                            </div>
-                          </div>
-                        </div>
-                        <span style={{
-                          fontSize: '8.5px',
-                          fontWeight: 800,
-                          padding: '2px 5px',
-                          borderRadius: '4px',
-                          background: m.badgeBg,
-                          color: '#fff',
-                          letterSpacing: '0.02em',
-                          whiteSpace: 'nowrap',
-                          marginLeft: '6px'
-                        }}>
-                          {m.badge}
-                        </span>
+                {/* Floating Popover with Cascading Thinking Level Submenu */}
+                {modelMenuOpen && (
+                  <div
+                    style={{
+                      position: 'absolute',
+                      bottom: 'calc(100% + 8px)',
+                      left: 0,
+                      width: '295px',
+                      background: 'var(--bg-popover, var(--bg-elevated, #111726))',
+                      border: '1px solid var(--border-medium)',
+                      borderRadius: '15px',
+                      boxShadow: 'var(--shadow-lg, 0 12px 30px -5px rgba(0,0,0,0.55))',
+                      padding: '6px',
+                      zIndex: 250
+                    }}
+                  >
+                    <div style={{ maxHeight: '290px', overflowY: 'auto' }} className="thin-scroll">
+                      <div style={{
+                        padding: '6px 8px 4px 8px',
+                        fontSize: '10px',
+                        fontWeight: 700,
+                        color: 'var(--text-muted)',
+                        textTransform: 'uppercase',
+                        letterSpacing: '0.05em'
+                      }}>
+                        Bang AI Models
                       </div>
-                    );
-                  })}
-                  </div>
+                      {effectiveModels.map((m) => {
+                        const isSelected = m.key === selectedModelKey || (m.key === 'bang-ai-auto' && !selectedModelKey);
+                        const IconComp = m.icon;
+                        const planId = user?.planEntitlements?.planId || user?.planId || 'free';
+                        const freeModels = user?.planEntitlements?.chat?.freeModelsOnly || ['bang-ai-auto', 'bang-ai-flash', 'bang-ai-search'];
+                        const isStarterModel = planId === 'free' && !user?.unlimitedCredits && !freeModels.includes(m.key) && m.key !== 'bang-ai-auto';
+                        return (
+                          <div
+                            key={m.key}
+                            onClick={() => {
+                              try { audioEngine.playSfx('click'); } catch (e) { }
+                              if (typeof onSelectModelKey === 'function') onSelectModelKey(m.key);
+                              if (m.key === 'bang-ai-thinking' && !reasoningEnabled && typeof onToggleReasoning === 'function') {
+                                onToggleReasoning(true);
+                              }
+                              if (m.key === 'bang-ai-search' && !webSearchEnabled && typeof onToggleWebSearch === 'function') {
+                                onToggleWebSearch(true);
+                              }
+                              setModelMenuOpen(false);
+                            }}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              padding: '7px 9px',
+                              borderRadius: '8px',
+                              cursor: 'pointer',
+                              background: isSelected ? 'var(--bg-input)' : 'transparent',
+                              border: `1px solid ${isSelected ? 'var(--border-subtle)' : 'transparent'}`,
+                              marginBottom: '3px',
+                              transition: 'background 0.12s ease'
+                            }}
+                            onMouseEnter={(e) => {
+                              if (!isSelected) e.currentTarget.style.background = 'var(--bg-input)';
+                            }}
+                            onMouseLeave={(e) => {
+                              if (!isSelected) e.currentTarget.style.background = 'transparent';
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                              <div style={{
+                                width: '24px',
+                                height: '24px',
+                                borderRadius: '6px',
+                                background: isSelected ? 'rgba(99, 102, 241, 0.18)' : 'var(--bg-card-hover)',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                color: isSelected ? 'var(--accent-primary, #6366f1)' : 'var(--text-muted)',
+                                flexShrink: 0
+                              }}>
+                                <IconComp size={13} />
+                              </div>
+                              <div>
+                                <div style={{ fontSize: '12px', fontWeight: isSelected ? 700 : 600, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '5px' }}>
+                                  <span>{m.name}</span>
+                                  {isStarterModel && (
+                                    <span style={{ fontSize: '8.5px', fontWeight: 800, padding: '1px 5px', borderRadius: '4px', background: 'rgba(245,158,11,0.16)', color: '#f59e0b' }}>
+                                      STARTER+
+                                    </span>
+                                  )}
+                                </div>
+                                <div style={{ fontSize: '10px', color: 'var(--text-muted)', lineHeight: 1.2 }}>
+                                  {m.desc}
+                                </div>
+                              </div>
+                            </div>
+                            <span style={{
+                              fontSize: '8.5px',
+                              fontWeight: 800,
+                              padding: '2px 5px',
+                              borderRadius: '4px',
+                              background: m.badgeBg,
+                              color: '#fff',
+                              letterSpacing: '0.02em',
+                              whiteSpace: 'nowrap',
+                              marginLeft: '6px'
+                            }}>
+                              {m.badge}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
 
-                  {thinkingConfig?.enabled !== false && currentModel.supportsThinkingLevels !== false && (
-                    <ThinkingLevelSubmenu
-                      thinkingLevel={thinkingLevel}
-                      onSelectThinkingLevel={onSelectThinkingLevel}
-                      thinkingConfig={thinkingConfig}
-                      flyoutDirection="up"
-                      compact
-                      onAfterSelect={() => setModelMenuOpen(false)}
-                    />
-                  )}
-                </div>
-              )}
-            </div>
+                    {thinkingConfig?.enabled !== false && currentModel.supportsThinkingLevels !== false && (
+                      <ThinkingLevelSubmenu
+                        thinkingLevel={thinkingLevel}
+                        onSelectThinkingLevel={onSelectThinkingLevel}
+                        thinkingConfig={thinkingConfig}
+                        flyoutDirection="up"
+                        compact
+                        onAfterSelect={() => setModelMenuOpen(false)}
+                      />
+                    )}
+                  </div>
+                )}
+              </div>
             )}
 
             {/* Search Pill */}
             <button
               type="button"
               onClick={() => {
-                try { audioEngine.playSfx('click'); } catch (e) {}
+                try { audioEngine.playSfx('click'); } catch (e) { }
                 if (typeof onToggleWebSearch === 'function') onToggleWebSearch();
               }}
               style={{
@@ -1075,7 +1081,7 @@ export default function ChatPromptBar({
             <button
               type="button"
               onClick={() => {
-                try { audioEngine.playSfx('click'); } catch (e) {}
+                try { audioEngine.playSfx('click'); } catch (e) { }
                 if (typeof onToggleReasoning === 'function') onToggleReasoning();
               }}
               style={{
@@ -1105,7 +1111,7 @@ export default function ChatPromptBar({
               <button
                 type="button"
                 onClick={() => {
-                  try { audioEngine.playSfx('click'); } catch (e) {}
+                  try { audioEngine.playSfx('click'); } catch (e) { }
                   onOpenMemory();
                 }}
                 style={{

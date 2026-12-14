@@ -2165,7 +2165,6 @@ export async function recordTurnToUserMemoryAndHistory(db, {
     id: `msg-${Date.now()}-u`,
     role: 'user',
     content: userMessage,
-    rawText: userMessage,
     attachments: Array.isArray(images) ? images.map((img, i) => ({ id: `img-${i}`, type: 'image', data: typeof img === 'string' ? img : (img?.data || img?.url) })) : [],
     timestamp: now.getTime(),
     createdAt: nowIso
