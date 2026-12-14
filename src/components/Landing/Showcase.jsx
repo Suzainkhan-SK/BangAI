@@ -128,8 +128,8 @@ const FLAGSHIP_TEMPLATES = [
     color: '#06b6d4',
     poster: '/template-what-actually-happens.jpg',
     audioSample: '/landing/voice-hindi-bermuda.mp3',
-    youtubeId: 'r3LTM0G7BTc',
-    youtubeUrl: 'https://youtube.com/shorts/r3LTM0G7BTc'
+    youtubeId: '_diBDczz3fo',
+    youtubeUrl: 'https://www.youtube.com/shorts/_diBDczz3fo'
   }
 ];
 

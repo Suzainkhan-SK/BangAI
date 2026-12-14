@@ -329,16 +329,16 @@ export const ACTIVE_TEMPLATES = [
     language: 'English',
     visualStyle: 'Photorealistic 3D Scientific Simulation',
     demoImage: '/template-what-actually-happens.jpg',
-    videoTitle: 'What Happens If You Fell Into A Neutron Star?',
+    videoTitle: 'How Snakes Replace Their Broken Fangs',
     specs: '45s · 4 Scenes · 16 Physics Cuts · 1080p · 9:16 Vertical · English',
     color: '#06b6d4',
     aiBrain: 'Bang AI Simulation Core',
     badge: '🔬 45S · ENGLISH 3D SIM',
     isWhatActuallyHappens: true,
     badges: ['English 3D Sim', '45s · 4 Scenes', '16 Physics Cuts', 'Random & Custom', '9:16', '1080p'],
-    sampleLine: 'What happens inside your body in zero gravity — 3D cutaway sim',
-    youtubeUrl: 'https://youtube.com/shorts/r3LTM0G7BTc',
-    youtubeId: 'r3LTM0G7BTc'
+    sampleLine: 'How Snakes Replace Their Broken Fangs — 3D cutaway sim',
+    youtubeUrl: 'https://www.youtube.com/shorts/_diBDczz3fo',
+    youtubeId: '_diBDczz3fo'
   }
 ];
 
