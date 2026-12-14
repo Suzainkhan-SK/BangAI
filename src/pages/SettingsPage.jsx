@@ -16,13 +16,14 @@ import {
   resolveVoiceModelClient
 } from '../data/voices';
 import { VISUAL_STYLES } from '../data/visualStyles';
-import { SUBTITLE_ANIMATIONS } from '../data/subtitleStyles';
+import { SUBTITLE_ANIMATIONS, SUBTITLE_POSITIONS } from '../data/subtitleStyles';
 import { DEFAULT_MUSIC_ID, resolveMusicId } from '../data/musicTracks';
 import { BangAILogo, BangAIBoltIcon } from '../components/Brand/BangAILogo';
 import {
   WORD_SPACING_OPTIONS,
   normalizeWordSpacing,
   getWordSpacingMeta,
+  normalizeSubtitlePosition,
   migrateSubtitleSettings
 } from '../lib/json2videoSubtitles';
 import {
@@ -1374,6 +1375,57 @@ export default function SettingsPage({
                     >
                       <span style={{ fontSize: '12px', fontWeight: 800 }}>{opt.label}</span>
                       <span style={{ fontSize: '10px', opacity: 0.78 }}>{opt.badge}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Screen Position (10 Zones · Lower-Middle Shorts Safe) */}
+            <div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                <label style={{ ...labelStyle, marginBottom: 0 }}>Screen Position (10 Zones · Shorts Safe)</label>
+                <span style={{ fontSize: '11px', fontWeight: 800, color: normalizeSubtitlePosition(subtitleSettings?.position) === 'lower-middle' ? '#34d399' : '#fbbf24' }}>
+                  {normalizeSubtitlePosition(subtitleSettings?.position)}
+                </span>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' }}>
+                {SUBTITLE_POSITIONS.map((pos) => {
+                  const active = normalizeSubtitlePosition(subtitleSettings?.position) === pos.value;
+                  const isLowerMid = pos.id === 'lower-middle';
+                  return (
+                    <button
+                      key={pos.id}
+                      type="button"
+                      onClick={() => {
+                        audioEngine.playSfx('click');
+                        setSubtitleSettings(prev => migrateSubtitleSettings({ ...prev, position: pos.value }));
+                        markDirty();
+                      }}
+                      style={{
+                        gridColumn: isLowerMid ? '1 / -1' : undefined,
+                        padding: isLowerMid ? '8px 11px' : '7px 8px',
+                        borderRadius: '9px',
+                        cursor: 'pointer',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        background: active
+                          ? (isLowerMid ? 'rgba(16,185,129,0.18)' : 'rgba(245,158,11,0.16)')
+                          : (isLowerMid ? 'rgba(16,185,129,0.06)' : 'var(--bg-input)'),
+                        border: `1.5px solid ${active ? (isLowerMid ? '#10b981' : '#f59e0b') : (isLowerMid ? 'rgba(16,185,129,0.35)' : 'var(--border-subtle)')}`,
+                        color: active ? (isLowerMid ? '#34d399' : '#fbbf24') : (isLowerMid ? '#6ee7b7' : 'var(--text-secondary)'),
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: isLowerMid ? 'space-between' : 'center',
+                        gap: '5px'
+                      }}
+                    >
+                      <span>{isLowerMid ? 'Lower-Middle Safe Zone (Zack D. Films)' : pos.id.replace('-', ' ')}</span>
+                      {isLowerMid && (
+                        <span style={{ fontSize: '9px', fontWeight: 800, padding: '1px 6px', borderRadius: '99px', background: 'rgba(16,185,129,0.2)', color: '#34d399' }}>
+                          SHORTS SAFE
+                        </span>
+                      )}
                     </button>
                   );
                 })}

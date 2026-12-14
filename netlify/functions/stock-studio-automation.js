@@ -23,6 +23,7 @@ import {
   getBillingConfig,
   deliverDeveloperWebhook
 } from './lib/billing-engine.js';
+import { sanitizeSubtitleSettingsObject } from './lib/studio-settings.js';
 
 const MODAL_SERVE_URL = 'https://cmpunktg--bangai-stock-studio-serve.modal.run';
 const N8N_YOUTUBE_WEBHOOK_URL = process.env.N8N_YOUTUBE_WEBHOOK_URL || 'https://cmpunktg37.app.n8n.cloud/webhook/viral-shorts-ai-youtube-upload';
@@ -294,7 +295,7 @@ export async function executeStockStudioAutonomousRun(db, automation, isManualTr
     llm_model: settings.llm_model || settings.script_model || 'gemini-2.5-flash',
     paragraph_number: Number(settings.paragraph_number) || 2,
     subtitle_preset: settings.subtitle_preset || settings.subtitleSettings?.presetId || 'mrbeast-viral',
-    subtitle_settings: settings.subtitle_settings || settings.subtitleSettings || null,
+    subtitle_settings: sanitizeSubtitleSettingsObject(settings.subtitle_settings || settings.subtitleSettings) || null,
     font_name: settings.font_name || '',
     font_size: Number(settings.font_size) || 50,
     text_fore_color: settings.text_fore_color || '#FFE600',
@@ -992,7 +993,14 @@ export async function handler(event, context) {
           updates.upcomingTopics = upcomingTopics.map(t => String(t).trim()).filter(Boolean);
         }
         if (settings && typeof settings === 'object') {
-          updates.settings = { ...(autoDoc.settings || {}), ...settings };
+          const cleanStk = { ...settings };
+          if (cleanStk.subtitle_settings) {
+            cleanStk.subtitle_settings = sanitizeSubtitleSettingsObject(cleanStk.subtitle_settings) || cleanStk.subtitle_settings;
+          }
+          if (cleanStk.subtitleSettings) {
+            cleanStk.subtitleSettings = sanitizeSubtitleSettingsObject(cleanStk.subtitleSettings) || cleanStk.subtitleSettings;
+          }
+          updates.settings = { ...(autoDoc.settings || {}), ...cleanStk };
         }
         if (creditMode) updates.creditMode = creditMode;
         if (selectedChannelId !== undefined) updates.selectedChannelId = selectedChannelId;

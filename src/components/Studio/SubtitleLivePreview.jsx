@@ -226,11 +226,14 @@ export default function SubtitleLivePreview({
 
   const getPosStyles = () => {
     const isTop = position.startsWith('top');
-    const isBottom = position.startsWith('bottom');
-    const isLeft = position.endsWith('left');
-    const isRight = position.endsWith('right');
+    const isLowerMiddle = position === 'lower-middle';
+    const isBottom = !isLowerMiddle && position.startsWith('bottom');
+    const isLeft = !isLowerMiddle && position.endsWith('left');
+    const isRight = !isLowerMiddle && position.endsWith('right');
 
-    const topPct = isTop ? '14%' : isBottom ? '70%' : '46%';
+    // Matches verified 1080x1920 Zvid.io placement:
+    // lower-middle (margin.y=460) sits ~74% down (cleanly above the bottom 20% Shorts HUD); bottom-* sits ~85% down
+    const topPct = isTop ? '14%' : isLowerMiddle ? '74%' : isBottom ? '85%' : '46%';
     const translateY = isTop ? '0%' : '-50%';
 
     return {
@@ -588,7 +591,7 @@ export default function SubtitleLivePreview({
                 <>
                   <div style={{
                     position: 'absolute',
-                    top: '9%', left: '5%', right: '17%', bottom: '18%',
+                    top: '9%', left: '5%', right: '17%', bottom: '20%',
                     border: '1px dashed rgba(252,211,77,0.24)',
                     borderRadius: 10, pointerEvents: 'none', zIndex: 3
                   }}>
@@ -596,7 +599,23 @@ export default function SubtitleLivePreview({
                       position: 'absolute', top: 4, right: 6, fontSize: 7, fontWeight: 800,
                       color: 'rgba(252,211,77,0.65)', letterSpacing: '0.06em'
                     }}>
-                      SAFE AREA
+                      SHORTS SAFE AREA
+                    </span>
+                  </div>
+
+                  {/* Faint dashed YouTube Shorts UI Zone (bottom ~20%) so creators see why lower-middle stays unobstructed */}
+                  <div style={{
+                    position: 'absolute',
+                    left: 0, right: 0, bottom: 0, height: '20%',
+                    background: 'linear-gradient(to top, rgba(244,63,94,0.16), rgba(244,63,94,0.03))',
+                    borderTop: '1px dashed rgba(244,63,94,0.42)',
+                    pointerEvents: 'none', zIndex: 3
+                  }}>
+                    <span style={{
+                      position: 'absolute', top: 3, left: 7, fontSize: 6.5, fontWeight: 800,
+                      color: 'rgba(253,164,175,0.82)', letterSpacing: '0.05em', textTransform: 'uppercase'
+                    }}>
+                      YouTube Shorts UI Zone
                     </span>
                   </div>
 

@@ -13,6 +13,8 @@ import {
   getBillingConfig
 } from './lib/billing-engine.js';
 import { resolveVoiceSpecAsync, resolveVoiceModel, parseAudioTagsFlag } from './lib/voice-tiers.js';
+import { sanitizeSubtitleSettingsObject } from './lib/studio-settings.js';
+import { SUBTITLE_STYLES } from '../../src/data/subtitleStyles.js';
 
 function buildResumeUrl(rawUrl, action, extraParams = {}) {
   if (!rawUrl) return null;
@@ -174,7 +176,7 @@ export const handler = async (event, context) => {
       audioTags = undefined,
       voiceSpeed = 1.10,
       visualStyle = 'Cinematic Realistic',
-      subtitleSettings = null,
+      subtitleSettings: rawSubtitleSettings = null,
       subtitleStyle = 'hormozi',
       musicId = 'mystery2',
       musicTrackUrl = '',
@@ -183,6 +185,13 @@ export const handler = async (event, context) => {
       privacyStatus = 'public',
       uploadMode = 'standard'
     } = payload;
+
+    const matchedApprovePreset = !rawSubtitleSettings && subtitleStyle
+      ? (SUBTITLE_STYLES.find(s => s.id === String(subtitleStyle).trim()) || null)
+      : null;
+    const subtitleSettings = sanitizeSubtitleSettingsObject(
+      rawSubtitleSettings || (matchedApprovePreset ? { ...matchedApprovePreset, presetId: matchedApprovePreset.id } : null)
+    ) || null;
 
     const voiceSpec = await resolveVoiceSpecAsync(
       elevenLabsVoiceId || voiceId || 'adam',

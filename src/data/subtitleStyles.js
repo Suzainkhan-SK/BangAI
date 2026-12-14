@@ -493,6 +493,39 @@ export const SUBTITLE_STYLES = [
     allCaps: false,
     maxWordsPerLine: 5,
     previewBg: 'linear-gradient(135deg, #09090B, #27272A)'
+  },
+  {
+    id: 'zack-d-clean',
+    name: 'Zack D. Films Clean',
+    badge: 'Shorts Safe',
+    tier: 'free',
+    description: 'Crisp bold white captions with sharp black outline positioned in the lower-middle Shorts safe zone.',
+    animation: 'none',
+    style: 'none',
+    direction: 'up',
+    fontFamily: 'Poppins',
+    fontSize: 74,
+    bold: true,
+    italic: false,
+    transform: 'none',
+    wordColor: '#FFFFFF',
+    lineColor: '#FFFFFF',
+    outlineColor: '#000000',
+    outlineWidth: 8,
+    shadowColor: '#000000',
+    shadowOffset: 2,
+    boxColor: '',
+    backgroundOpacity: 0,
+    backgroundPadding: 10,
+    backgroundRadius: 8,
+    activeWordBackground: '',
+    activeWordRadius: 6,
+    position: 'lower-middle',
+    allCaps: false,
+    maxWordsPerLine: 3,
+    wordSpacing: 'normal',
+    isCustom: false,
+    previewBg: 'linear-gradient(135deg, #0F172A, #1E293B)'
   }
 ];
 
@@ -514,7 +547,7 @@ export const SUBTITLE_FONTS = [
   { id: 'permanent-marker', name: 'Permanent Marker (Handwritten)', family: 'Permanent Marker', script: 'latin' }
 ];
 
-// Full 9-grid positions supported natively by Zvid.io
+// Full 10-position layout (9-grid + Lower-Middle Shorts Safe Zone) supported by Zvid.io
 export const SUBTITLE_POSITIONS = [
   { id: 'top-left', name: 'Top Left', value: 'top-left', row: 0, col: 0 },
   { id: 'top-center', name: 'Top Center (Header Hook)', value: 'top-center', row: 0, col: 1 },
@@ -522,6 +555,7 @@ export const SUBTITLE_POSITIONS = [
   { id: 'center-left', name: 'Center Left', value: 'center-left', row: 1, col: 0 },
   { id: 'center-center', name: 'Center Screen (Shorts Hero)', value: 'center-center', row: 1, col: 1, recommended: true },
   { id: 'center-right', name: 'Center Right', value: 'center-right', row: 1, col: 2 },
+  { id: 'lower-middle', name: 'Lower-Middle Safe Zone (Zack D. Films / Shorts Safe)', value: 'lower-middle', row: 1.5, col: 1, recommended: true, shortsSafe: true },
   { id: 'bottom-left', name: 'Bottom Left', value: 'bottom-left', row: 2, col: 0 },
   { id: 'bottom-center', name: 'Lower Safe Third (Recommended)', value: 'bottom-center', row: 2, col: 1, recommended: true },
   { id: 'bottom-right', name: 'Bottom Right', value: 'bottom-right', row: 2, col: 2 }

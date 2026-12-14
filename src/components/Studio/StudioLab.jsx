@@ -2744,30 +2744,37 @@ export default function StudioLab({
                     </div>
                   </div>
 
-                  {/* 9-Grid Zvid Position Matrix */}
+                  {/* 10-Position Zvid Alignment Matrix (9-Grid + Lower-Middle Shorts Safe) */}
                   <div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                      <label style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)' }}>4. 9-Grid Screen Position (Zvid Native)</label>
-                      <span style={{ fontSize: '10px', fontWeight: 800, color: '#fbbf24' }}>{normalizeSubtitlePosition(currentSubtitleSettings.position)}</span>
+                      <label style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)' }}>4. Screen Position (Zvid Native · 10 Zones)</label>
+                      <span style={{ fontSize: '10px', fontWeight: 800, color: normalizeSubtitlePosition(currentSubtitleSettings.position) === 'lower-middle' ? '#34d399' : '#fbbf24' }}>{normalizeSubtitlePosition(currentSubtitleSettings.position)}</span>
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '5px' }}>
                       {SUBTITLE_POSITIONS.map(pos => {
                         const isPos = normalizeSubtitlePosition(currentSubtitleSettings.position) === pos.value;
+                        const isLowerMid = pos.id === 'lower-middle';
                         return (
                           <button
                             key={pos.id}
                             type="button"
                             onClick={() => handleUpdateSubtitleSetting('position', pos.value)}
                             style={{
-                              padding: '7px 6px', fontSize: '10px', fontWeight: 700, borderRadius: '7px', cursor: 'pointer',
-                              background: isPos ? 'rgba(245,158,11,0.22)' : 'var(--bg-input)',
-                              border: `1.5px solid ${isPos ? '#f59e0b' : 'var(--border-subtle)'}`,
-                              color: isPos ? '#fbbf24' : 'var(--text-muted)',
-                              display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px'
+                              gridColumn: isLowerMid ? '1 / -1' : undefined,
+                              padding: isLowerMid ? '8px 10px' : '7px 6px',
+                              fontSize: '10px', fontWeight: 700, borderRadius: '7px', cursor: 'pointer',
+                              background: isPos
+                                ? (isLowerMid ? 'rgba(16,185,129,0.18)' : 'rgba(245,158,11,0.22)')
+                                : (isLowerMid ? 'rgba(16,185,129,0.06)' : 'var(--bg-input)'),
+                              border: `1.5px solid ${isPos ? (isLowerMid ? '#10b981' : '#f59e0b') : (isLowerMid ? 'rgba(16,185,129,0.35)' : 'var(--border-subtle)')}`,
+                              color: isPos ? (isLowerMid ? '#34d399' : '#fbbf24') : (isLowerMid ? '#6ee7b7' : 'var(--text-muted)'),
+                              display: 'flex', alignItems: 'center', justifyContent: isLowerMid ? 'space-between' : 'center', gap: '4px'
                             }}
                           >
-                            <span>{pos.id.replace('-', ' ')}</span>
-                            {pos.recommended && <span style={{ fontSize: '8px', color: '#34d399' }}>★</span>}
+                            <span>{isLowerMid ? 'Lower-Middle Safe Zone (Zack D. Films)' : pos.id.replace('-', ' ')}</span>
+                            {isLowerMid
+                              ? <span style={{ fontSize: '8.5px', fontWeight: 800, padding: '1px 6px', borderRadius: '99px', background: 'rgba(16,185,129,0.2)', color: '#34d399' }}>SHORTS SAFE</span>
+                              : (pos.recommended && <span style={{ fontSize: '8px', color: '#34d399' }}>★</span>)}
                           </button>
                         );
                       })}

@@ -51,7 +51,7 @@ export const BANG_AI_PLATFORM_GUIDE = {
       name: 'Design Studio Audio & Kinetic Subtitle Catalogs',
       endpoint: 'GET /api/v1/voices + POST /api/v1/voices/preview + GET /api/v1/music + GET /api/v1/subtitles/presets + POST /api/v1/subtitles/preview',
       mcpTool: 'list_voices / preview_voice / list_music_tracks / upload_custom_music / list_subtitle_presets / preview_subtitle',
-      summary: 'Browse & audition 23,800+ tiered voices (elevenlabs-v4 flagship default with Expressive Audio Tags toggle + Azure Neural auto-routing), manage BYOM & CC0 background tracks, inspect all 16+ verified kinetic subtitle presets (12 animations, 12 fonts), and render live 1080x1920 subtitle previews.'
+      summary: 'Browse & audition 23,800+ tiered voices (elevenlabs-v4 flagship default with Expressive Audio Tags toggle + Azure Neural auto-routing), manage BYOM & CC0 background tracks, inspect all 17+ verified kinetic subtitle presets (including zack-d-clean, 12 animations, 12 fonts & 10 positions incl. lower-middle Shorts Safe Zone), and render live 1080x1920 subtitle previews.'
     }
   ],
   n8nIntegrationTips: [

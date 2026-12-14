@@ -261,7 +261,7 @@ export const DOC_PAGES = [
         table: {
           headers: ['Product Capability', 'Endpoint / Tool', 'What It Delivers'],
           rows: [
-            ['Autonomous 1080p Shorts', 'POST /templates/generate', 'Script, 23,800+ Azure & Studio voices, 16 Zvid subtitle styles, BYOM/CC0 music, Shorts Remix Ready & optional YouTube upload in 1 call.'],
+            ['Autonomous 1080p Shorts', 'POST /templates/generate', 'Script, 23,800+ Azure & Studio voices, 17 Zvid subtitle styles (10 positions incl. Shorts-safe lower-middle), BYOM/CC0 music, Shorts Remix Ready & optional YouTube upload in 1 call.'],
             ['Interactive AI Video Director', 'POST /videos/generate + /approve', 'Multi-stage storyboard & scene review with voice/style/music customization and revision loops.'],
             ['Custom Soundtrack & Media', 'POST /music/upload + GET /music', 'Upload custom MP3/WAV/M4A/OGG BYOM tracks, browse commercial-safe Openverse CC0 audio, or search Admin Vault soundtracks.'],
             ['High-CTR Neural Thumbnails', 'POST /thumbnails/generate + /attach', '590+ Bang AI Vision models (1K/2K/4K, T2I & I2I) + 1-click attach directly to YouTube videos.'],
@@ -524,7 +524,7 @@ export const DOC_PAGES = [
             ['get_chat_memory / manage_chat_memory', 'Full Access', 'Reads, updates custom instructions, adds/edits/deletes persistent memory facts, and manages cross-session conversation recaps.'],
             ['build_n8n_workflow', 'Full Access', 'Generates ready-to-import n8n Workflow JSONs tailored to your goal.'],
             ['get_account_status / get_usage_summary', 'Full Access', 'Checks credits, subscription entitlements & recent ledger activity.'],
-            ['list_templates / list_vision_models / list_voices / list_music_tracks / list_subtitle_presets / list_youtube_channels', 'Full Access', 'Explores live catalogs, 590+ vision models, 23,800+ tiered voices, BYOM/Openverse music, 16+ verified kinetic subtitle presets (12 animations, 12 fonts) & channels.'],
+            ['list_templates / list_vision_models / list_voices / list_music_tracks / list_subtitle_presets / list_youtube_channels', 'Full Access', 'Explores live catalogs, 590+ vision models, 23,800+ tiered voices, BYOM/Openverse music, 17+ verified kinetic subtitle presets (incl. zack-d-clean, 12 animations, 12 fonts, 10 positions incl. lower-middle) & channels.'],
             ['preview_voice / preview_subtitle', 'Full Access / Plan + Credits', 'Auditions any voice ID with synthesized speech AND renders live 1080x1920 MP4 kinetic subtitle preview clips.'],
             ['upload_custom_music', 'Plan + Credits', 'Uploads your custom MP3/WAV/M4A/OGG soundtrack track (BYOM) for Director & Template Shorts.'],
             ['list_uploaded_youtube_videos / list_autopilot_schedules', 'Full Access', 'Lists YouTube videos ready for thumbnail attachment & inspects active Autopilot schedules.'],
@@ -605,7 +605,8 @@ export const DOC_PAGES = [
       { name: 'voiceId', type: 'string', required: false, desc: 'Optional Azure Neural (e.g. hi-IN-MadhurNeural) or Studio voice ID from GET /voices.' },
       { name: 'voiceModel', type: 'string', required: false, desc: 'Voice synthesis engine: elevenlabs-v4 (default, Expressive Audio Tags), elevenlabs-v3, elevenlabs-flash-v2-5, elevenlabs-v2, or azure.' },
       { name: 'enableAudioTags', type: 'boolean', required: false, desc: 'Enable inline Expressive Audio Tags ([whispering], [tense], [excited]) in narration (default true; always stripped cleanly from subtitles).' },
-      { name: 'subtitleStyle', type: 'string', required: false, desc: 'Optional kinetic subtitle preset (e.g. mrbeast-viral, ali-abdaal, hindi-story-bold) from GET /subtitles/presets.' },
+      { name: 'subtitleStyle', type: 'string', required: false, desc: 'Optional kinetic subtitle preset (e.g. mrbeast-viral, zack-d-clean, ali-abdaal, hindi-story-bold) from GET /subtitles/presets.' },
+      { name: 'subtitleSettings', type: 'object', required: false, desc: 'Optional custom kinetic subtitle config (supports position: "lower-middle" for Zack D. Films Shorts Safe Zone, fontFamily, colors, wordSpacing).' },
       { name: 'musicId', type: 'string', required: false, desc: 'Track ID from GET /music or "none" for YouTube Shorts Remix Ready mode.' },
       { name: 'musicTrackUrl', type: 'string', required: false, desc: 'Optional custom BYOM or HTTPS MP3 URL from POST /music/upload.' },
       { name: 'uploadMode', type: 'string', required: false, desc: '"standard" (default) or "remix_ready" (zero background music so you can add viral sound in YouTube Shorts).' },
@@ -649,8 +650,8 @@ export const DOC_PAGES = [
       { name: 'voiceModel', type: 'string', required: false, desc: 'Studio voice model: elevenlabs-v4 (default, Audio Tags), elevenlabs-v3, elevenlabs-flash-v2-5, elevenlabs-v2, or azure.' },
       { name: 'enableAudioTags', type: 'boolean', required: false, desc: 'Preserve expressive inline [audio tags] in TTS synthesis while stripping them from subtitles (default true).' },
       { name: 'visualStyle', type: 'string', required: false, desc: 'Visual aesthetic e.g. cinematic, anime, noir.' },
-      { name: 'subtitleStyle', type: 'string', required: false, desc: 'Kinetic subtitle preset slug from GET /subtitles/presets.' },
-      { name: 'subtitleSettings', type: 'object', required: false, desc: 'Custom kinetic subtitle settings object (12 animations, activeWord pill, box opacity, 9-grid position).' },
+      { name: 'subtitleStyle', type: 'string', required: false, desc: 'Kinetic subtitle preset slug from GET /subtitles/presets (e.g. mrbeast-viral, zack-d-clean).' },
+      { name: 'subtitleSettings', type: 'object', required: false, desc: 'Custom kinetic subtitle settings object (12 animations, activeWord pill, box opacity, 10 positions including lower-middle Shorts Safe Zone).' },
       { name: 'musicId', type: 'string', required: false, desc: 'Track ID from GET /music or "none".' },
       { name: 'musicTrackUrl', type: 'string', required: false, desc: 'Optional BYOM custom track URL from POST /music/upload.' },
       { name: 'musicDuration', type: 'number', required: false, desc: 'Optional duration in seconds for custom BYOM audio tracks.' },
@@ -1019,16 +1020,20 @@ export const DOC_PAGES = [
     slug: 'subtitles-presets',
     group: 'Studio Catalog & Chat',
     title: 'Kinetic Subtitle Presets & Animations',
-    summary: 'Fetch all 16+ curated & Admin custom subtitle presets, 12 kinetic animation modes, 12 Studio fonts (including Devanagari Hindi), and 9 screen alignment positions.',
+    summary: 'Fetch all 17+ curated & Admin custom subtitle presets (including zack-d-clean), 12 kinetic animation modes, 12 Studio fonts (including Devanagari Hindi), and 10 screen alignment positions (including lower-middle for YouTube Shorts Safe Zone).',
     method: 'GET',
     endpoint: '/subtitles/presets',
     scope: 'read',
     tier: 'All Plans',
     responseExample: {
       success: true,
-      total: 16,
-      presets: [{ id: 'mrbeast-viral', name: 'MrBeast Viral Pop', animation: 'pop', fontFamily: 'Anton', wordColor: '#FFE600', position: 'bottom-center' }],
-      animations: [{ id: 'pop', name: 'Word Pop' }, { id: 'karaoke', name: 'Karaoke Sweep' }]
+      total: 17,
+      presets: [
+        { id: 'mrbeast-viral', name: 'MrBeast Viral Pop', animation: 'pop', fontFamily: 'Anton', wordColor: '#FFE600', position: 'bottom-center' },
+        { id: 'zack-d-clean', name: 'Zack D. Films Clean', animation: 'none', fontFamily: 'Poppins', wordColor: '#FFFFFF', outlineWidth: 8, position: 'lower-middle' }
+      ],
+      animations: [{ id: 'pop', name: 'Word Pop' }, { id: 'karaoke', name: 'Karaoke Sweep' }],
+      positions: [{ id: 'lower-middle', value: 'lower-middle', name: 'Lower-Middle Safe Zone (Zack D. Films / Shorts Safe)' }, { id: 'bottom-center', value: 'bottom-center', name: 'Lower Safe Third (Recommended)' }]
     }
   },
   {
@@ -1041,8 +1046,9 @@ export const DOC_PAGES = [
     scope: 'templates',
     tier: 'Starter+',
     params: [
-      { name: 'subtitleStyle', type: 'string', required: false, desc: 'Preset ID from GET /subtitles/presets (e.g. mrbeast-viral).' },
-      { name: 'subtitleSettings', type: 'object', required: false, desc: 'Custom kinetic subtitle configuration JSON (supports wordSpacing: compact | normal | wide | extra, animation, fontFamily, fontSize, position, colors).' },
+      { name: 'subtitleStyle', type: 'string', required: false, desc: 'Preset ID from GET /subtitles/presets (e.g. mrbeast-viral, zack-d-clean).' },
+      { name: 'subtitleSettings', type: 'object', required: false, desc: 'Custom kinetic subtitle configuration JSON (supports position: top-left..bottom-right | lower-middle Shorts Safe Zone, optional marginY, wordSpacing: compact | normal | wide | extra, animation, fontFamily, fontSize, colors).' },
+      { name: 'aspectRatio', type: 'string', required: false, desc: 'Optional framing ratio ("9:16", "16:9", "1:1") for proportional Shorts-safe margin scaling.' },
       { name: 'text', type: 'string', required: false, desc: 'Caption script to render (Hindi or English, up to 220 characters).' },
       { name: 'voiceId', type: 'string', required: false, desc: 'Optional narrator voiceId.' },
       { name: 'voiceModel', type: 'string', required: false, desc: 'Optional Studio voice model (elevenlabs-v4 default; audio tags auto-stripped on captions).' },
@@ -1162,7 +1168,8 @@ export const DOC_PAGES = [
       { name: 'defaultVoiceId', type: 'string', required: false, desc: 'Default narrator voiceId.' },
       { name: 'defaultVoiceModel', type: 'string', required: false, desc: 'Default Studio voice model (elevenlabs-v4, elevenlabs-v3, elevenlabs-flash-v2-5, elevenlabs-v2, azure).' },
       { name: 'defaultEnableAudioTags', type: 'boolean', required: false, desc: 'Enable expressive inline audio tags across narration by default (true).' },
-      { name: 'defaultSubtitleStyle', type: 'string', required: false, desc: 'Default kinetic subtitle preset slug.' },
+      { name: 'defaultSubtitleStyle', type: 'string', required: false, desc: 'Default kinetic subtitle preset slug (e.g. mrbeast-viral, zack-d-clean).' },
+      { name: 'defaultSubtitleSettings', type: 'object', required: false, desc: 'Optional custom kinetic subtitle defaults (supports position: "lower-middle" Zack D. Films Shorts Safe Zone).' },
       { name: 'defaultMusicId', type: 'string', required: false, desc: 'Default soundtrack ID or "none".' },
       { name: 'defaultMusicVolume', type: 'number', required: false, desc: 'Default BGM level (0.0 - 0.6).' },
       { name: 'defaultUploadMode', type: 'string', required: false, desc: '"standard" or "remix_ready".' },

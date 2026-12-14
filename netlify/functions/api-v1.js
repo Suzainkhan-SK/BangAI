@@ -43,7 +43,8 @@ import { MCP_TOOLS, executeMcpToolCall, handleMcpHttpRequest } from './lib/mcp-s
 import {
   resolveTemplateExecutionSettings,
   sanitizeTemplateOverride,
-  sanitizeUserSettingsPayload
+  sanitizeUserSettingsPayload,
+  sanitizeSubtitleSettingsObject
 } from './lib/studio-settings.js';
 import { handler as generateTemplateHandler } from './generate-template.js';
 import { handler as generateStoryHandler } from './generate-story.js';
@@ -963,7 +964,7 @@ async function executeAuthenticatedRoute({
         presets,
         animations: SUBTITLE_ANIMATIONS.map(a => ({ id: a.id, name: a.name, badge: a.badge, desc: sanitizeVendorBrand(a.desc || '') })),
         fonts: SUBTITLE_FONTS.map(f => ({ id: f.id, family: f.family, name: f.name, tag: f.tag, supportsDevanagari: f.supportsDevanagari })),
-        positions: SUBTITLE_POSITIONS.map(p => ({ id: p.id, value: p.value, name: p.name })),
+        positions: SUBTITLE_POSITIONS.map(p => ({ id: p.id, value: p.value, name: p.name, recommended: Boolean(p.recommended), shortsSafe: Boolean(p.shortsSafe) })),
         slideDirections: SLIDE_DIRECTIONS,
         wordSpacingOptions: WORD_SPACING_OPTIONS.map(o => ({ id: o.id, label: o.label, badge: o.badge, desc: o.desc }))
       }
@@ -1002,10 +1003,13 @@ async function executeAuthenticatedRoute({
     }
 
     if (method === 'POST') {
-      let resolvedSubSettings = body.subtitleSettings && typeof body.subtitleSettings === 'object' ? { ...body.subtitleSettings } : null;
+      const requestedStyleId = String(body.subtitleSettings?.presetId || body.subtitleStyle || body.presetId || '').trim();
+      const matchedPreset = requestedStyleId ? (SUBTITLE_STYLES.find(s => s.id === requestedStyleId) || null) : null;
+      let resolvedSubSettings = (body.subtitleSettings && typeof body.subtitleSettings === 'object' && !Array.isArray(body.subtitleSettings))
+        ? sanitizeSubtitleSettingsObject(matchedPreset ? { ...matchedPreset, ...body.subtitleSettings } : body.subtitleSettings)
+        : null;
       if (!resolvedSubSettings) {
-        const styleId = String(body.subtitleStyle || body.presetId || 'mrbeast-viral').trim();
-        const presetMatch = SUBTITLE_STYLES.find(s => s.id === styleId) || SUBTITLE_STYLES[0];
+        const presetMatch = matchedPreset || SUBTITLE_STYLES[0];
         resolvedSubSettings = { ...presetMatch };
       }
       const voiceSpec = body.voiceId ? await resolveVoiceSpecAsync(body.voiceId).catch(() => null) : null;
@@ -1014,6 +1018,7 @@ async function executeAuthenticatedRoute({
         token: auth.internalToken,
         body: {
           subtitleSettings: resolvedSubSettings,
+          aspectRatio: body.aspectRatio || resolvedSubSettings?.aspectRatio || '9:16',
           text: String(body.text || body.sampleText || 'Watch how kinetic subtitles boost short-form viewer retention!').trim(),
           voiceId: body.voiceId || 'adam',
           elevenLabsVoiceId: voiceSpec?.provider === 'azure' ? '' : (voiceSpec?.resolvedId || body.elevenLabsVoiceId || ''),
@@ -1313,7 +1318,7 @@ async function executeAuthenticatedRoute({
         ...(body.enableAudioTags !== undefined ? { enableAudioTags: parseAudioTagsFlag(body.enableAudioTags, true) } : {}),
         ...(body.voiceSpeed !== undefined ? { voiceSpeed: body.voiceSpeed } : {}),
         ...(body.subtitleStyle ? { subtitleStyle: body.subtitleStyle } : {}),
-        ...(body.subtitleSettings ? { subtitleSettings: body.subtitleSettings } : {}),
+        ...(body.subtitleSettings ? { subtitleSettings: sanitizeSubtitleSettingsObject(body.subtitleSettings) || body.subtitleSettings } : {}),
         ...(body.musicId ? { musicId: body.musicId } : {}),
         ...(body.musicTrackUrl ? { musicTrackUrl: body.musicTrackUrl } : {}),
         ...(body.musicVolume !== undefined ? { musicVolume: body.musicVolume } : {}),
@@ -1382,7 +1387,7 @@ async function executeAuthenticatedRoute({
         voiceVolume: body.voiceVolume,
         visualStyle: body.visualStyle || 'cinematic',
         subtitleStyle: body.subtitleStyle,
-        subtitleSettings: body.subtitleSettings,
+        subtitleSettings: sanitizeSubtitleSettingsObject(body.subtitleSettings) || body.subtitleSettings,
         musicId: body.musicId,
         musicTrackUrl: body.musicTrackUrl,
         musicVolume: body.musicVolume,
@@ -1465,7 +1470,7 @@ async function executeAuthenticatedRoute({
         ...(body.musicVolume !== undefined ? { musicVolume: body.musicVolume } : {}),
         ...(body.musicDuration !== undefined ? { musicDuration: body.musicDuration } : {}),
         subtitleStyle: body.subtitleStyle,
-        subtitleSettings: body.subtitleSettings,
+        subtitleSettings: sanitizeSubtitleSettingsObject(body.subtitleSettings) || body.subtitleSettings,
         uploadMode: body.uploadMode,
         privacyStatus: body.privacyStatus
       }
@@ -1556,7 +1561,7 @@ async function executeAuthenticatedRoute({
       ...(body.settings && typeof body.settings === 'object' ? body.settings : {}),
       ...(body.bgm_url || body.musicTrackUrl ? { bgm_url: body.bgm_url || body.musicTrackUrl, bgm_type: 'custom' } : {}),
       ...(body.musicId === 'none' || body.uploadMode === 'remix_ready' ? { bgm_type: 'none', bgm_url: '' } : {}),
-      ...(body.subtitleSettings ? { subtitle_settings: body.subtitleSettings } : {}),
+      ...(body.subtitleSettings ? { subtitle_settings: sanitizeSubtitleSettingsObject(body.subtitleSettings) || body.subtitleSettings } : {}),
       ...(body.privacyStatus || body.youtubePrivacy ? { youtube_privacy: body.privacyStatus || body.youtubePrivacy } : {}),
       ...(body.uploadMode ? { uploadMode: body.uploadMode } : {})
     };
@@ -2661,6 +2666,17 @@ async function executeAuthenticatedRoute({
             : (body.selectedChannelId !== undefined || body.channelId !== undefined || body.defaultChannelId !== undefined
               ? String(body.selectedChannelId ?? body.channelId ?? body.defaultChannelId ?? '').trim()
               : undefined);
+          const ovRawSubs = body.subtitleSettings || body.defaultSubtitleSettings || null;
+          const ovStyleStr = String(body.subtitleStyle || body.defaultSubtitleStyle || '').trim();
+          const ovPresetObj = ovStyleStr ? (SUBTITLE_STYLES.find(s => s.id === ovStyleStr) || null) : null;
+          const ovMergedSubs = (ovRawSubs || ovStyleStr)
+            ? sanitizeSubtitleSettingsObject({
+                ...(ovPresetObj || (nextOverrides[targetTemplateId]?.subtitleSettings || nextSettings.subtitleSettings || {})),
+                ...(ovPresetObj ? { ...ovPresetObj } : {}),
+                ...(ovRawSubs || {}),
+                ...(ovStyleStr ? { presetId: ovStyleStr } : {})
+              })
+            : null;
           const ovPatch = {
             ...(nextOverrides[targetTemplateId] || {}),
             ...(body.voiceId || body.defaultVoiceId ? { voiceId: String(body.voiceId || body.defaultVoiceId).trim() } : {}),
@@ -2668,14 +2684,7 @@ async function executeAuthenticatedRoute({
             ...(body.voiceModel || body.defaultVoiceModel ? { voiceModel: resolveVoiceModel(body.voiceModel || body.defaultVoiceModel, body.elevenLabsVoiceId || body.voiceId || nextOverrides[targetTemplateId]?.voiceId || nextSettings.voiceId) } : {}),
             ...(body.enableAudioTags !== undefined || body.defaultEnableAudioTags !== undefined ? { enableAudioTags: parseAudioTagsFlag(body.enableAudioTags ?? body.defaultEnableAudioTags, true) } : {}),
             ...(body.voiceSpeed !== undefined || body.defaultVoiceSpeed !== undefined ? { voiceSpeed: body.voiceSpeed ?? body.defaultVoiceSpeed } : {}),
-            ...(body.subtitleSettings || body.defaultSubtitleSettings ? { subtitleSettings: body.subtitleSettings || body.defaultSubtitleSettings } : {}),
-            ...(body.subtitleStyle || body.defaultSubtitleStyle ? {
-              subtitleSettings: {
-                ...(nextOverrides[targetTemplateId]?.subtitleSettings || nextSettings.subtitleSettings || {}),
-                ...(body.subtitleSettings || body.defaultSubtitleSettings || {}),
-                presetId: String(body.subtitleStyle || body.defaultSubtitleStyle).trim()
-              }
-            } : {}),
+            ...(ovMergedSubs ? { subtitleSettings: ovMergedSubs } : {}),
             ...(body.musicId || body.defaultMusicId ? { musicId: String(body.musicId || body.defaultMusicId).trim() } : {}),
             ...(body.musicTrackUrl !== undefined || body.defaultMusicTrackUrl !== undefined ? { musicTrackUrl: String(body.musicTrackUrl ?? body.defaultMusicTrackUrl ?? '').trim() } : {}),
             ...(body.musicVolume !== undefined || body.defaultMusicVolume !== undefined ? { musicVolume: body.musicVolume ?? body.defaultMusicVolume } : {}),
@@ -2716,8 +2725,20 @@ async function executeAuthenticatedRoute({
           nextMcp.defaultEnableAudioTags = parseAudioTagsFlag(body.defaultEnableAudioTags ?? body.enableAudioTags, true);
         }
         if (body.defaultSubtitleSettings && typeof body.defaultSubtitleSettings === 'object') {
-          nextMcp.defaultSubtitleSettings = body.defaultSubtitleSettings;
+          nextMcp.defaultSubtitleSettings = sanitizeSubtitleSettingsObject(body.defaultSubtitleSettings) || body.defaultSubtitleSettings;
         }
+
+        const globalSubPresetObj = nextMcp.defaultSubtitleStyle
+          ? (SUBTITLE_STYLES.find(s => s.id === String(nextMcp.defaultSubtitleStyle).trim()) || null)
+          : null;
+        const globalSubHasExplicitObj = Boolean(body.defaultSubtitleSettings && typeof body.defaultSubtitleSettings === 'object');
+        const globalPatchSubs = (nextMcp.defaultSubtitleSettings || nextMcp.defaultSubtitleStyle)
+          ? sanitizeSubtitleSettingsObject({
+              ...(globalSubPresetObj && !globalSubHasExplicitObj ? globalSubPresetObj : (nextSettings.subtitleSettings || globalSubPresetObj || {})),
+              ...(nextMcp.defaultSubtitleSettings || {}),
+              ...(nextMcp.defaultSubtitleStyle ? { presetId: nextMcp.defaultSubtitleStyle } : {})
+            })
+          : null;
 
         const globalPatch = {
           ...(body.defaultVoiceId || body.voiceId ? { voiceId: String(body.defaultVoiceId || body.voiceId).trim() } : {}),
@@ -2732,13 +2753,7 @@ async function executeAuthenticatedRoute({
           ...(nextMcp.defaultMusicVolume !== undefined ? { musicVolume: nextMcp.defaultMusicVolume } : {}),
           ...(nextMcp.defaultUploadMode ? { uploadMode: nextMcp.defaultUploadMode } : {}),
           ...(nextMcp.defaultPrivacyStatus ? { privacyStatus: nextMcp.defaultPrivacyStatus } : {}),
-          ...(nextMcp.defaultSubtitleSettings || nextMcp.defaultSubtitleStyle ? {
-            subtitleSettings: {
-              ...(nextSettings.subtitleSettings || {}),
-              ...(nextMcp.defaultSubtitleSettings || {}),
-              ...(nextMcp.defaultSubtitleStyle ? { presetId: nextMcp.defaultSubtitleStyle } : {})
-            }
-          } : {}),
+          ...(globalPatchSubs ? { subtitleSettings: globalPatchSubs } : {}),
           ...(syncAllToGlobal ? { templateOverrides: {} } : {}),
           updatedAt: new Date().toISOString()
         };

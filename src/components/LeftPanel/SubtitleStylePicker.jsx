@@ -376,28 +376,38 @@ export default function SubtitleStylePicker({ subtitleSettings, onSubtitleChange
             />
           </div>
 
-          {/* Position (9-grid) */}
+          {/* Position (10-zone grid + Shorts safe) */}
           <div>
-            <label style={{ fontSize: '10px', color: 'var(--text-muted)', marginBottom: '3px', display: 'block' }}>Position (9-Grid)</label>
+            <label style={{ fontSize: '10px', color: 'var(--text-muted)', marginBottom: '3px', display: 'block' }}>Position (9-Grid + Shorts Safe)</label>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '4px' }}>
-              {SUBTITLE_POSITIONS.map(pos => (
-                <button
-                  key={pos.id}
-                  onClick={() => handleSettingChange('position', pos.value)}
-                  style={{
-                    padding: '4px 4px',
-                    fontSize: '9px',
-                    fontWeight: 600,
-                    background: settings.position === pos.value ? 'rgba(245, 158, 11, 0.2)' : 'rgba(255, 255, 255, 0.05)',
-                    border: `1px solid ${settings.position === pos.value ? '#fbbf24' : 'var(--border-subtle)'}`,
-                    borderRadius: '6px',
-                    color: settings.position === pos.value ? '#fbbf24' : '#fff',
-                    cursor: 'pointer'
-                  }}
-                >
-                  {pos.id.replace('-', ' ')}
-                </button>
-              ))}
+              {SUBTITLE_POSITIONS.map(pos => {
+                const isPos = normalizeSubtitlePosition(settings.position) === pos.value;
+                const isLowerMid = pos.id === 'lower-middle';
+                return (
+                  <button
+                    key={pos.id}
+                    type="button"
+                    onClick={() => handleSettingChange('position', pos.value)}
+                    style={{
+                      gridColumn: isLowerMid ? '1 / -1' : undefined,
+                      padding: isLowerMid ? '5px 7px' : '4px 4px',
+                      fontSize: '9px',
+                      fontWeight: 700,
+                      background: isPos
+                        ? (isLowerMid ? 'rgba(16, 185, 129, 0.2)' : 'rgba(245, 158, 11, 0.2)')
+                        : (isLowerMid ? 'rgba(16, 185, 129, 0.08)' : 'rgba(255, 255, 255, 0.05)'),
+                      border: `1px solid ${isPos ? (isLowerMid ? '#10b981' : '#fbbf24') : (isLowerMid ? 'rgba(16, 185, 129, 0.35)' : 'var(--border-subtle)')}`,
+                      borderRadius: '6px',
+                      color: isPos ? (isLowerMid ? '#34d399' : '#fbbf24') : (isLowerMid ? '#6ee7b7' : '#fff'),
+                      cursor: 'pointer',
+                      display: 'flex', alignItems: 'center', justifyContent: isLowerMid ? 'space-between' : 'center', gap: '4px'
+                    }}
+                  >
+                    <span>{isLowerMid ? 'Lower-Middle (Zack D. Films)' : pos.id.replace('-', ' ')}</span>
+                    {isLowerMid && <span style={{ fontSize: '7.5px', fontWeight: 800, color: '#34d399' }}>SHORTS SAFE</span>}
+                  </button>
+                );
+              })}
             </div>
           </div>
 

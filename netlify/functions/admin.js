@@ -56,7 +56,7 @@ import {
   MAX_BLOBS_UPLOAD_BYTES,
   MAX_R2_UPLOAD_BYTES
 } from './lib/r2-storage.js';
-import { toZvidSubtitleSettings, detectSubtitleLanguage, normalizeHex6 } from '../../src/lib/json2videoSubtitles.js';
+import { toZvidSubtitleSettings, detectSubtitleLanguage, normalizeHex6, normalizeSubtitlePosition } from '../../src/lib/json2videoSubtitles.js';
 import {
   createDefaultChatConfig,
   loadChatConfiguration,
@@ -11968,6 +11968,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
           ...p,
           id,
           name: String(p.name).trim(),
+          ...(p.position !== undefined ? { position: normalizeSubtitlePosition(p.position) } : {}),
           enabled: p.enabled !== false,
           featured: Boolean(p.featured),
           updatedAt: new Date()

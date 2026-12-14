@@ -25,7 +25,7 @@ import {
   getPlanMeta,
   getBillingConfig
 } from './lib/billing-engine.js';
-import { resolveTemplateExecutionSettings } from './lib/studio-settings.js';
+import { resolveTemplateExecutionSettings, sanitizeSubtitleSettingsObject } from './lib/studio-settings.js';
 import { resolveVoiceModel, parseAudioTagsFlag } from './lib/voice-tiers.js';
 
 function resolveWorkflowId(n8nCfg, templateId) {
@@ -1527,7 +1527,7 @@ export const handler = async (event) => {
         const voiceModel = resolveVoiceModel(payload.voiceModel !== undefined ? payload.voiceModel : autoDoc?.voiceModel, elevenLabsVoiceId || voiceId);
         const enableAudioTags = parseAudioTagsFlag(payload.enableAudioTags !== undefined ? payload.enableAudioTags : autoDoc?.enableAudioTags, true);
         const voiceSpeed = payload.voiceSpeed !== undefined ? Number(payload.voiceSpeed) : (autoDoc?.voiceSpeed ?? 1.20);
-        const subtitleSettings = (payload.subtitleSettings && typeof payload.subtitleSettings === 'object') ? payload.subtitleSettings : (autoDoc?.subtitleSettings || null);
+        const subtitleSettings = sanitizeSubtitleSettingsObject((payload.subtitleSettings && typeof payload.subtitleSettings === 'object') ? payload.subtitleSettings : (autoDoc?.subtitleSettings || null));
         const subtitleStyle = payload.subtitleStyle || subtitleSettings?.presetId || autoDoc?.subtitleStyle || 'mrbeast-viral';
         const uploadMode = (payload.uploadMode || autoDoc?.uploadMode) === 'remix_ready' ? 'remix_ready' : 'standard';
         const rawPriv = String(payload.privacyStatus || autoDoc?.privacyStatus || 'public').toLowerCase().trim();
@@ -1961,7 +1961,7 @@ export const handler = async (event) => {
             voiceModel: resolveVoiceModel(payload.voiceModel, payload.elevenLabsVoiceId || payload.voiceId || 'adam'),
             enableAudioTags: parseAudioTagsFlag(payload.enableAudioTags, true),
             voiceSpeed: payload.voiceSpeed !== undefined ? Number(payload.voiceSpeed) : 1.20,
-            subtitleSettings: payload.subtitleSettings || null,
+            subtitleSettings: sanitizeSubtitleSettingsObject(payload.subtitleSettings),
             subtitleStyle: payload.subtitleStyle || payload.subtitleSettings?.presetId || 'mrbeast-viral',
             uploadMode: payload.uploadMode === 'remix_ready' ? 'remix_ready' : 'standard',
             privacyStatus: payload.privacyStatus || 'public',
@@ -2019,7 +2019,7 @@ export const handler = async (event) => {
           voiceModel: resolveVoiceModel(payload.voiceModel !== undefined ? payload.voiceModel : autoDoc.voiceModel, (payload.elevenLabsVoiceId !== undefined ? payload.elevenLabsVoiceId : autoDoc.elevenLabsVoiceId) || payload.voiceId || autoDoc.voiceId),
           enableAudioTags: parseAudioTagsFlag(payload.enableAudioTags !== undefined ? payload.enableAudioTags : autoDoc.enableAudioTags, true),
           voiceSpeed: payload.voiceSpeed !== undefined ? Number(payload.voiceSpeed) : (autoDoc.voiceSpeed ?? 1.20),
-          subtitleSettings: payload.subtitleSettings !== undefined ? payload.subtitleSettings : (autoDoc.subtitleSettings || null),
+          subtitleSettings: sanitizeSubtitleSettingsObject(payload.subtitleSettings !== undefined ? payload.subtitleSettings : (autoDoc.subtitleSettings || null)),
           subtitleStyle: payload.subtitleStyle || payload.subtitleSettings?.presetId || autoDoc.subtitleStyle || 'mrbeast-viral',
           uploadMode: payload.uploadMode || autoDoc.uploadMode || 'standard',
           privacyStatus: payload.privacyStatus || autoDoc.privacyStatus || 'public',

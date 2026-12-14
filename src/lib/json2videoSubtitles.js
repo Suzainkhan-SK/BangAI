@@ -22,6 +22,7 @@ export const ZVID_SLIDE_DIRECTIONS = ['up', 'down', 'left', 'right'];
 export const ZVID_POSITIONS = [
   'top-left', 'top-center', 'top-right',
   'center-left', 'center-center', 'center', 'center-right',
+  'lower-middle',
   'bottom-left', 'bottom-center', 'bottom-right'
 ];
 
@@ -44,6 +45,13 @@ export const STYLE_ALIASES = {
 };
 
 export const POSITION_ALIASES = {
+  'lower-middle': 'lower-middle',
+  'lower-middle-safe': 'lower-middle',
+  'shorts-safe': 'lower-middle',
+  'lower-third-safe': 'lower-middle',
+  'zack-d-safe': 'lower-middle',
+  'zack-d': 'lower-middle',
+  'lower-middle-center': 'lower-middle',
   'mid-bottom-center': 'bottom-center',
   'center-bottom': 'bottom-center',
   'bottom': 'bottom-center',
@@ -183,6 +191,10 @@ export function ensureCamelCaseSubtitles(settings) {
     maxWordsPerLine: Math.max(1, Math.min(8, Number(s.maxWordsPerLine || s.MaxWordsPerLine || s['max-words-per-line'] || 3))),
     wordSpacing: normalizeWordSpacing(s.wordSpacing || s.WordSpacing || s['word-spacing'])
   };
+  const rawMarginY = s.marginY ?? s.margin_y ?? s.margin?.y;
+  if (rawMarginY !== undefined && rawMarginY !== null && rawMarginY !== '' && Number.isFinite(Number(rawMarginY))) {
+    out.marginY = Math.max(0, Math.min(960, Math.round(Number(rawMarginY))));
+  }
   if (fontUrlVal && String(fontUrlVal).trim()) {
     out.fontUrl = String(fontUrlVal).trim();
   }
@@ -214,7 +226,7 @@ export function buildTimedCaptions(text = '', totalDurationSec = 4.0, maxWordsPe
 /**
  * Produces 100% validated Zvid.io `subtitle` payload object (tested live against /api/render/validate/api-key).
  */
-export function toZvidSubtitleSettings(settings, captionsOrText = '', totalDurationSec = 4.0, language = '') {
+export function toZvidSubtitleSettings(settings, captionsOrText = '', totalDurationSec = 4.0, language = '', aspectRatio = '9:16') {
   const normalized = ensureCamelCaseSubtitles(settings && typeof settings === 'object' ? settings : {}) || {};
   const sampleStr = Array.isArray(captionsOrText)
     ? captionsOrText.map(c => c.text || '').join(' ')
@@ -269,6 +281,11 @@ export function toZvidSubtitleSettings(settings, captionsOrText = '', totalDurat
     fontObj.transform = transform;
   }
 
+  const resolvedPosition = normalizeSubtitlePosition(normalized.position);
+  const rawAspect = String(aspectRatio || settings?.aspectRatio || settings?.resolution || '9:16').toLowerCase().trim();
+  const isWidescreen = rawAspect === '16:9' || rawAspect.includes('widescreen') || rawAspect === 'youtube' || rawAspect === 'landscape' || rawAspect === 'horizontal';
+  const isSquare = rawAspect === '1:1' || rawAspect.includes('square');
+
   const out = {
     captions,
     animation,
@@ -278,9 +295,22 @@ export function toZvidSubtitleSettings(settings, captionsOrText = '', totalDurat
       color: normalizeHex6(normalized.outlineColor, '#000000'),
       width: Math.max(0, Math.min(24, Number(normalized.outlineWidth ?? 8)))
     },
-    position: normalizeSubtitlePosition(normalized.position),
+    position: resolvedPosition === 'lower-middle' ? 'bottom-center' : resolvedPosition,
     maxWordsPerLine: Math.max(1, Math.min(8, Number(normalized.maxWordsPerLine || 3)))
   };
+
+  if (resolvedPosition === 'lower-middle') {
+    // Verified live against api.zvid.io (/api/render/validate/api-key + test MP4 job 258e5ed4-8178-4bf0-b3c7-5c6cde99f7ef):
+    // position: 'bottom-center' with margin: { x: 48, y: 460 } on 1080x1920 places captions at centerY=1417px (73.8% down / 487px clear above bottom edge, cleanly above the 360-400px YouTube Shorts overlay).
+    const baseY = normalized.marginY !== undefined ? normalized.marginY : 460;
+    if (isWidescreen) {
+      out.margin = { x: 80, y: normalized.marginY !== undefined ? Math.max(0, Math.min(480, Math.round((baseY / 460) * 180))) : 180 };
+    } else if (isSquare) {
+      out.margin = { x: 60, y: normalized.marginY !== undefined ? Math.max(0, Math.min(540, Math.round((baseY / 460) * 240))) : 240 };
+    } else {
+      out.margin = { x: 48, y: baseY };
+    }
+  }
 
   if (animation === 'slide') {
     out.direction = normalizeSlideDirection(normalized.direction);

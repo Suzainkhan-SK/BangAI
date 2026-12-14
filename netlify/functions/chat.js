@@ -33,6 +33,7 @@ import {
   redactVendorLeaks,
   recordChatLog
 } from './lib/chat-orchestrator.js';
+import { sanitizeSubtitleSettingsObject } from './lib/studio-settings.js';
 import {
   selectToolsForTurn,
   executeServerTool
@@ -1782,7 +1783,7 @@ CRITICAL RULES:
       userSheetAccessToken: userSheetAccessToken,
       userSpreadsheetId: userSpreadsheetId,
       userSheetName: userSheetName,
-      subtitleSettings: settings.subtitleSettings || null,
+      subtitleSettings: sanitizeSubtitleSettingsObject(settings.subtitleSettings) || null,
       musicId: settings.musicId || 'mystery2',
       musicTrackUrl: settings.musicTrackUrl || '',
       musicVolume: (function () {

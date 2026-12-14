@@ -64,8 +64,8 @@ export const MCP_TOOLS = [
         defaultVisualStyle: { type: 'string' },
         defaultAspectRatio: { type: 'string', enum: ['9:16', '16:9', '1:1'] },
         defaultThumbnailResolution: { type: 'string', enum: ['1K', '2K', '4K'] },
-        defaultSubtitleStyle: { type: 'string', description: 'Default kinetic subtitle preset slug from list_subtitle_presets' },
-        defaultSubtitleSettings: { type: 'object', description: 'Optional custom kinetic subtitle settings JSON' },
+        defaultSubtitleStyle: { type: 'string', description: 'Default kinetic subtitle preset slug from list_subtitle_presets (e.g. mrbeast-viral, zack-d-clean)' },
+        defaultSubtitleSettings: { type: 'object', description: 'Optional custom kinetic subtitle settings JSON (supports position: "lower-middle" Shorts Safe Zone)' },
         defaultMusicId: { type: 'string', description: 'Track ID from list_music_tracks or "none"' },
         defaultMusicTrackUrl: { type: 'string' },
         defaultMusicVolume: { type: 'number', description: '0.0 to 0.6' },
@@ -179,7 +179,7 @@ export const MCP_TOOLS = [
   {
     name: 'list_subtitle_presets',
     title: 'List Kinetic Subtitle Presets, Animations, Fonts, Word Spacing & Positions',
-    description: 'Lists all 16+ curated & Admin custom kinetic subtitle presets plus all 12 supported animations (pop, highlight, bounce, karaoke, one-word, fill, progressive, slide, typewriter, fade, normal, none), 12 Studio fonts (incl. Hindi Devanagari), 4 wordSpacing modes (compact, normal, wide, extra), and 9 positions.',
+    description: 'Lists all 17+ curated & Admin custom kinetic subtitle presets (including zack-d-clean) plus all 12 supported animations (pop, highlight, bounce, karaoke, one-word, fill, progressive, slide, typewriter, fade, normal, none), 12 Studio fonts (incl. Hindi Devanagari), 4 wordSpacing modes (compact, normal, wide, extra), and 10 screen positions (including lower-middle Shorts Safe Zone / Zack D. Films).',
     requiredScope: 'read',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     route: { method: 'GET', path: '/subtitles/presets' }
@@ -187,13 +187,14 @@ export const MCP_TOOLS = [
   {
     name: 'preview_subtitle',
     title: 'Render or Poll Real 9:16 Kinetic Subtitle MP4 Clip',
-    description: 'Renders a real 1080x1920 MP4 kinetic subtitle preview video using a preset slug or custom subtitleSettings (supports wordSpacing: compact|normal|wide|extra), or polls jobId until the MP4 videoUrl is ready.',
+    description: 'Renders a real 1080x1920 MP4 kinetic subtitle preview video using a preset slug or custom subtitleSettings (supports position: lower-middle Shorts Safe Zone, optional marginY, wordSpacing: compact|normal|wide|extra), or polls jobId until the MP4 videoUrl is ready.',
     requiredScope: 'templates',
     inputSchema: {
       type: 'object',
       properties: {
-        subtitleStyle: { type: 'string', description: 'Preset ID from list_subtitle_presets (e.g. mrbeast-viral, ali-abdaal, hindi-story-bold)' },
-        subtitleSettings: { type: 'object', description: 'Optional custom kinetic subtitle configuration object (animation, fontFamily, fontSize, wordColor, lineColor, wordSpacing, position, maxWordsPerLine, etc.)' },
+        subtitleStyle: { type: 'string', description: 'Preset ID from list_subtitle_presets (e.g. mrbeast-viral, zack-d-clean, ali-abdaal, hindi-story-bold)' },
+        subtitleSettings: { type: 'object', description: 'Optional custom kinetic subtitle configuration object (animation, fontFamily, fontSize, wordColor, lineColor, wordSpacing, position: top-left..bottom-right | lower-middle Shorts Safe, maxWordsPerLine, etc.)' },
+        aspectRatio: { type: 'string', enum: ['9:16', '16:9', '1:1'], default: '9:16', description: 'Target aspect ratio for proportional Shorts-safe margin scaling' },
         text: { type: 'string', description: 'Caption text to render (Hindi or English supported, up to 220 characters)' },
         voiceId: { type: 'string', description: 'Optional narrator voice ID from list_voices' },
         voiceModel: { type: 'string', enum: ['elevenlabs-v4', 'elevenlabs-v3', 'elevenlabs-flash-v2-5', 'elevenlabs-v2', 'azure'], default: 'elevenlabs-v4' },
@@ -279,8 +280,8 @@ export const MCP_TOOLS = [
         voiceModel: { type: 'string', enum: ['elevenlabs-v4', 'elevenlabs-v3', 'elevenlabs-flash-v2-5', 'elevenlabs-v2', 'azure'], default: 'elevenlabs-v4', description: 'Voice synthesis engine model (elevenlabs-v4 default with Expressive Audio Tags)' },
         enableAudioTags: { type: 'boolean', default: true, description: 'Enable expressive audio tags ([whispering], [tense], [sighs]) in narration; always stripped from subtitles' },
         voiceSpeed: { type: 'number', default: 1.2, minimum: 0.5, maximum: 4.0, description: 'Speech speed between 0.50x and 4.00x (pitch preserved)' },
-        subtitleStyle: { type: 'string', description: 'Optional subtitle preset e.g. viral-pop, hormozi, neon-karaoke, progressive-bar' },
-        subtitleSettings: { type: 'object', description: 'Optional kinetic subtitle configuration object' },
+        subtitleStyle: { type: 'string', description: 'Optional subtitle preset e.g. mrbeast-viral, zack-d-clean, hormozi, neon-karaoke, progressive-bar' },
+        subtitleSettings: { type: 'object', description: 'Optional kinetic subtitle configuration object (supports position: "lower-middle" Shorts Safe Zone)' },
         musicId: { type: 'string', description: 'Track ID from list_music_tracks or "none" for Shorts Remix Ready' },
         musicTrackUrl: { type: 'string', description: 'Custom BYOM or HTTPS MP3 audio URL' },
         musicVolume: { type: 'number', default: 0.25 },
@@ -317,8 +318,8 @@ export const MCP_TOOLS = [
         musicTrackUrl: { type: 'string', description: 'Optional custom BYOM audio URL' },
         musicVolume: { type: 'number', default: 0.08 },
         musicDuration: { type: 'number', description: 'Optional BYOM audio duration in seconds' },
-        subtitleStyle: { type: 'string' },
-        subtitleSettings: { type: 'object' },
+        subtitleStyle: { type: 'string', description: 'Preset slug from list_subtitle_presets (e.g. mrbeast-viral, zack-d-clean)' },
+        subtitleSettings: { type: 'object', description: 'Optional kinetic subtitle config (supports position: "lower-middle" Shorts Safe Zone)' },
         uploadMode: { type: 'string', enum: ['standard', 'remix_ready'], default: 'standard' },
         privacyStatus: { type: 'string', enum: ['public', 'unlisted', 'private'], default: 'public' },
         selectedChannelId: { type: 'string' },
@@ -363,7 +364,7 @@ export const MCP_TOOLS = [
         creditMode: { type: 'string', enum: ['bang_credits', 'byok'], default: 'bang_credits' },
         voiceId: { type: 'string' },
         musicTrackUrl: { type: 'string', description: 'Optional custom BYOM audio URL' },
-        subtitleSettings: { type: 'object' },
+        subtitleSettings: { type: 'object', description: 'Optional kinetic subtitle config (supports position: "lower-middle" Shorts Safe Zone)' },
         uploadMode: { type: 'string', enum: ['standard', 'remix_ready'], default: 'standard' },
         privacyStatus: { type: 'string', enum: ['public', 'unlisted', 'private'], default: 'public' },
         selectedChannelId: { type: 'string' },
@@ -663,7 +664,7 @@ export const MCP_RESOURCES = [
   {
     uri: 'bangai://catalog/subtitles',
     name: 'Bang AI Kinetic Subtitle Presets Catalog',
-    description: 'All verified kinetic subtitle presets, 12 animation modes, 12 fonts, and 9 screen positions.',
+    description: 'All 17+ verified kinetic subtitle presets (including zack-d-clean), 12 animation modes, 12 fonts, and 10 screen positions (including lower-middle Shorts Safe Zone).',
     mimeType: 'application/json'
   }
 ];
@@ -835,7 +836,7 @@ async function handleSingleMcpMessage(msg, ctx) {
         version: '1.4.0'
       },
       instructions: [
-        'Welcome to Bang AI MCP Server — an end-to-end AI Shorts, Interactive Video Director, Design Studio (23,800+ tiered voices, curated + BYOM music + CC0 audio, 16+ verified kinetic subtitle presets), 4K Neural Thumbnail Studio (with context-aware AI Prompt Architect & Video-to-Thumbnail crafting), Bang AI 5.0 Chat (Thinking Levels, live web search, agentic tools, persistent cross-session memory), Daily Autopilot, n8n Automation, and YouTube Publishing platform.',
+        'Welcome to Bang AI MCP Server — an end-to-end AI Shorts, Interactive Video Director, Design Studio (23,800+ tiered voices, curated + BYOM music + CC0 audio, 17+ verified kinetic subtitle presets incl. zack-d-clean & 10 positions incl. lower-middle Shorts Safe Zone), 4K Neural Thumbnail Studio (with context-aware AI Prompt Architect & Video-to-Thumbnail crafting), Bang AI 5.0 Chat (Thinking Levels, live web search, agentic tools, persistent cross-session memory), Daily Autopilot, n8n Automation, and YouTube Publishing platform.',
         'IMPORTANT: MCP has NO artificial API-tier or scope barriers — users have full workspace access limited ONLY by their Bang AI subscription tier entitlements and Bang Credits.',
         'Use list_voices + preview_voice, list_music_tracks + upload_custom_music, and list_subtitle_presets + preview_subtitle before triggering renders when customizing Design Studio styles or Remix Ready mode. Studio narration defaults to elevenlabs-v4 with inline Expressive Audio Tags (enableAudioTags: true, automatically stripped from subtitles).',
         'When users ask about ANY previously generated video, Short, thumbnail, MP4 link, or YouTube upload (including items created on the Bang AI Web Studio dashboard, Templates UI, AI Director, Thumbnail Studio, or Autopilot), call get_latest_assets or list_jobs — both return unified Web + API + MCP + Autopilot creations!',

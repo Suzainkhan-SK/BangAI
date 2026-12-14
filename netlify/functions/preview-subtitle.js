@@ -9,7 +9,8 @@ import { extractUserFromAuthHeader } from './lib/auth.js';
 import { withZvidRetry, withJson2VideoRetry, getZvidPool, getJson2VideoPool, JSON2VIDEO_KEYS } from './api-keys.js';
 import { authorizeDesignPreview, findUserByIdentity, assertUserActive } from './lib/billing-engine.js';
 import { resolveVoiceSpecAsync, prepareTtsText, stripAudioTags } from './lib/voice-tiers.js';
-import { toZvidSubtitleSettings, detectSubtitleLanguage, normalizeHex6 } from '../../src/lib/json2videoSubtitles.js';
+import { SUBTITLE_STYLES } from '../../src/data/subtitleStyles.js';
+import { toZvidSubtitleSettings, detectSubtitleLanguage, normalizeHex6, normalizeSubtitlePosition } from '../../src/lib/json2videoSubtitles.js';
 
 const HEADERS = {
   'Content-Type': 'application/json',
@@ -297,15 +298,28 @@ export const handler = async (event) => {
   // ─── 2. POST: SUBMIT NATIVE ZVID.IO SUBTITLE VIDEO PREVIEW ──────────────────
   if (event.httpMethod === 'POST') {
     try {
-      const { subtitleSettings, text, voiceId, elevenLabsVoiceId, language, voiceSpeed, backgroundColor, voiceModel, model, enableAudioTags } = JSON.parse(event.body || '{}');
+      const { subtitleSettings: rawSubSettings, subtitleStyle, presetId, aspectRatio, text, voiceId, elevenLabsVoiceId, language, voiceSpeed, backgroundColor, voiceModel, model, enableAudioTags } = JSON.parse(event.body || '{}');
 
-      if (!subtitleSettings) {
+      const requestedPresetId = String(rawSubSettings?.presetId || subtitleStyle || presetId || '').trim();
+      const matchedPreset = requestedPresetId ? (SUBTITLE_STYLES.find(s => s.id === requestedPresetId) || null) : null;
+      const baseSubs = (rawSubSettings && typeof rawSubSettings === 'object' && !Array.isArray(rawSubSettings))
+        ? (matchedPreset ? { ...matchedPreset, ...rawSubSettings } : { ...rawSubSettings })
+        : (matchedPreset ? { ...matchedPreset } : null);
+
+      if (!baseSubs) {
         return {
           statusCode: 400,
           headers: HEADERS,
           body: JSON.stringify({ success: false, error: 'subtitleSettings is required' })
         };
       }
+      const subtitleSettings = {
+        ...baseSubs,
+        ...(baseSubs.position !== undefined || baseSubs.Position !== undefined
+          ? { position: normalizeSubtitlePosition(baseSubs.position ?? baseSubs.Position) }
+          : {})
+      };
+      delete subtitleSettings.Position;
 
       const rawText = (text && String(text).trim())
         ? String(text).trim()
@@ -346,7 +360,7 @@ export const handler = async (event) => {
       });
 
       const dur = Number(Math.max(3.5, Math.min(12.0, narration.durationSec || 4.5)).toFixed(2));
-      const zvidSubtitle = toZvidSubtitleSettings(subtitleSettings, spokenSubtitleText, dur, detectedLang);
+      const zvidSubtitle = toZvidSubtitleSettings(subtitleSettings, spokenSubtitleText, dur, detectedLang, aspectRatio || subtitleSettings.aspectRatio || '9:16');
       const safeBg = normalizeHex6(backgroundColor, '#0F172A').slice(0, 7);
 
       const isVideoContainer = /\.mp4(?:$|\?)/i.test(narration.url);

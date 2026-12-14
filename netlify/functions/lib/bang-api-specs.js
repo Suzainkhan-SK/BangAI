@@ -38,7 +38,7 @@ Connect using **1-Click OAuth 2.1** (Claude.ai, Google Gemini, ChatGPT Connector
 - \`GET ${base}/api/v1/templates\` — All 8 autonomous 1080p video templates & pricing
 - \`GET ${base}/api/v1/voices\` — Unified 23,800+ Neural & Studio voices (\`elevenlabs-v4\` default with Expressive Audio Tags; \`?language=\`, \`?provider=\`, \`?tier=\`, \`?q=\`, \`?all=true\`)
 - \`POST ${base}/api/v1/voices/preview\` & \`GET ${base}/api/v1/voices/:voiceId/preview\` — Audition / synthesize live spoken audio samples for any voice
-- \`GET ${base}/api/v1/subtitles/presets\` — List all 16+ verified kinetic subtitle presets, 12 animation modes, 12 fonts & 9 positions
+- \`GET ${base}/api/v1/subtitles/presets\` — List all 17+ verified kinetic subtitle presets (incl. \`zack-d-clean\`), 12 animation modes, 12 fonts & 10 positions (incl. \`lower-middle\` Shorts Safe Zone)
 - \`POST ${base}/api/v1/subtitles/preview\` — Render or poll a real 1080×1920 kinetic subtitle MP4 preview clip
 - \`GET ${base}/api/v1/music\` — Curated tracks, Admin Vault, user BYOM uploads & commercial-safe Openverse CC0 audio (\`?q=\`, \`?source=\`)
 - \`POST ${base}/api/v1/music/upload\` — Upload custom MP3/WAV/M4A/OGG BYOM background music for Shorts & Director videos
@@ -224,7 +224,7 @@ export function generateOpenApiSpec(origin = 'https://bangai.netlify.app', { tem
       '/subtitles/presets': {
         get: {
           tags: ['Account & Discovery'],
-          summary: 'List Kinetic Subtitle Presets, 12 Animations, 12 Fonts & 9 Positions',
+          summary: 'List Kinetic Subtitle Presets, 12 Animations, 12 Fonts & 10 Positions (incl. lower-middle Shorts Safe & zack-d-clean)',
           responses: { 200: { description: 'Complete verified kinetic subtitle studio catalog' }, ...standardErrors }
         }
       },
@@ -239,8 +239,9 @@ export function generateOpenApiSpec(origin = 'https://bangai.netlify.app', { tem
                 schema: {
                   type: 'object',
                   properties: {
-                    subtitleStyle: { type: 'string', example: 'mrbeast-viral' },
-                    subtitleSettings: { type: 'object', description: 'Optional kinetic styling object (supports wordSpacing: compact|normal|wide|extra)' },
+                    subtitleStyle: { type: 'string', example: 'mrbeast-viral', description: 'Preset ID from GET /subtitles/presets (e.g. mrbeast-viral, zack-d-clean, ali-abdaal)' },
+                    subtitleSettings: { type: 'object', description: 'Optional kinetic styling object (supports position: top-left..bottom-right | lower-middle Shorts Safe Zone, optional marginY, wordSpacing: compact|normal|wide|extra)' },
+                    aspectRatio: { type: 'string', enum: ['9:16', '16:9', '1:1'], default: '9:16', description: 'Target aspect ratio for Shorts-safe lower-middle margin scaling' },
                     text: { type: 'string' },
                     voiceId: { type: 'string' },
                     voiceModel: { type: 'string', enum: ['elevenlabs-v4', 'elevenlabs-v3', 'elevenlabs-flash-v2-5', 'elevenlabs-v2', 'azure'], default: 'elevenlabs-v4' },
@@ -345,8 +346,8 @@ export function generateOpenApiSpec(origin = 'https://bangai.netlify.app', { tem
                     voiceModel: { type: 'string', enum: ['elevenlabs-v4', 'elevenlabs-v3', 'elevenlabs-flash-v2-5', 'elevenlabs-v2', 'azure'], default: 'elevenlabs-v4', description: 'Studio voice model (elevenlabs-v4 default with Expressive Audio Tags)' },
                     enableAudioTags: { type: 'boolean', default: true, description: 'Allow expressive inline audio tags in narration while keeping subtitles clean' },
                     voiceSpeed: { type: 'number', default: 1.2, minimum: 0.5, maximum: 4.0 },
-                    subtitleStyle: { type: 'string' },
-                    subtitleSettings: { type: 'object' },
+                    subtitleStyle: { type: 'string', description: 'Preset ID from GET /subtitles/presets (e.g. mrbeast-viral, zack-d-clean, ali-abdaal)' },
+                    subtitleSettings: { type: 'object', description: 'Custom kinetic subtitle configuration (supports position: lower-middle for Zack D. Films Shorts Safe Zone)' },
                     musicId: { type: 'string' },
                     musicTrackUrl: { type: 'string', format: 'uri' },
                     musicVolume: { type: 'number' },
@@ -384,8 +385,8 @@ export function generateOpenApiSpec(origin = 'https://bangai.netlify.app', { tem
                     enableAudioTags: { type: 'boolean', default: true, description: 'Allow expressive inline audio tags in narration while keeping subtitles clean' },
                     voiceSpeed: { type: 'number', default: 1.1, minimum: 0.5, maximum: 4.0 },
                     visualStyle: { type: 'string' },
-                    subtitleStyle: { type: 'string' },
-                    subtitleSettings: { type: 'object' },
+                    subtitleStyle: { type: 'string', description: 'Preset ID from GET /subtitles/presets (e.g. mrbeast-viral, zack-d-clean, ali-abdaal)' },
+                    subtitleSettings: { type: 'object', description: 'Custom kinetic subtitle configuration (supports position: lower-middle for Zack D. Films Shorts Safe Zone)' },
                     musicId: { type: 'string' },
                     musicTrackUrl: { type: 'string', format: 'uri' },
                     musicVolume: { type: 'number' },
@@ -726,7 +727,8 @@ export function generateOpenApiSpec(origin = 'https://bangai.netlify.app', { tem
                     defaultVoiceModel: { type: 'string', enum: ['elevenlabs-v4', 'elevenlabs-v3', 'elevenlabs-flash-v2-5', 'elevenlabs-v2', 'azure'], default: 'elevenlabs-v4' },
                     defaultEnableAudioTags: { type: 'boolean', default: true },
                     defaultVoiceSpeed: { type: 'number' },
-                    defaultSubtitleStyle: { type: 'string' },
+                    defaultSubtitleStyle: { type: 'string', description: 'Default kinetic subtitle preset slug (e.g. mrbeast-viral, zack-d-clean)' },
+                    defaultSubtitleSettings: { type: 'object', description: 'Optional custom subtitle configuration object (supports position: lower-middle Shorts Safe Zone)' },
                     defaultMusicId: { type: 'string' },
                     defaultMusicVolume: { type: 'number' },
                     defaultUploadMode: { type: 'string', enum: ['standard', 'remix_ready'] },

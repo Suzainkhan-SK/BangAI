@@ -9,6 +9,8 @@ import { verifyToken, getFreshGoogleToken } from './google-oauth.js';
 import { getN8nConfig } from './n8n-config.js';
 import { authorizeDirectorGeneration, reconcileGenerationRefund } from './lib/billing-engine.js';
 import { resolveVoiceSpecAsync, resolveVoiceModel, parseAudioTagsFlag } from './lib/voice-tiers.js';
+import { sanitizeSubtitleSettingsObject } from './lib/studio-settings.js';
+import { SUBTITLE_STYLES } from '../../src/data/subtitleStyles.js';
 
 const N8N_WEBHOOK_URL = process.env.N8N_WEBHOOK_URL || 'https://cmpunktg37.app.n8n.cloud/webhook/viral-shorts-ai';
 const CACHE_FILE = path.join('/tmp', 'latest_story.json');
@@ -250,7 +252,11 @@ export const handler = async (event, context) => {
       language: payload.language || 'Hinglish',
       aspectRatio: payload.aspectRatio || '9:16',
       // Subtitle settings & styling
-      subtitleSettings: payload.subtitleSettings || null,
+      subtitleSettings: sanitizeSubtitleSettingsObject(payload.subtitleSettings) || (() => {
+        const sid = String(payload.subtitleStyle || payload.subtitlePreset || '').trim();
+        const m = sid ? SUBTITLE_STYLES.find(s => s.id === sid) : null;
+        return m ? { ...m, presetId: m.id } : null;
+      })(),
       subtitleStyle: payload.subtitleStyle || payload.subtitlePreset || 'hormozi',
       // Music & volume settings (honors optional Shorts Remix Ready zero-music export)
       musicId: effectiveMusicId,

@@ -1596,23 +1596,30 @@ export default function DesignStudioView() {
               {/* 9-Grid Visual Position Picker + Typography Style Flags */}
               <div className="admin-grid-2" style={{ gap: 12 }}>
                 <div>
-                  <label style={labelStyle}>9-Grid Zvid Alignment ({normalizeSubtitlePosition(subForm.position)})</label>
+                  <label style={labelStyle}>Zvid Screen Position · 10 Zones ({normalizeSubtitlePosition(subForm.position)})</label>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5 }}>
                     {SUBTITLE_POSITIONS.map(pos => {
                       const isPos = normalizeSubtitlePosition(subForm.position) === pos.value;
+                      const isLowerMid = pos.id === 'lower-middle';
                       return (
                         <button
                           key={pos.id}
                           type="button"
                           onClick={() => setSubForm({ ...subForm, position: pos.value })}
                           style={{
-                            padding: '6px 4px', borderRadius: 7, fontSize: 10, fontWeight: 700, cursor: 'pointer',
-                            background: isPos ? 'rgba(6, 182, 212, 0.22)' : 'var(--admin-bg-elevated)',
-                            border: `1px solid ${isPos ? 'var(--admin-accent-cyan)' : 'var(--admin-border-glass)'}`,
-                            color: isPos ? 'var(--admin-accent-cyan)' : 'var(--admin-text-sub)'
+                            gridColumn: isLowerMid ? '1 / -1' : undefined,
+                            padding: isLowerMid ? '6px 8px' : '6px 4px',
+                            borderRadius: 7, fontSize: 10, fontWeight: 700, cursor: 'pointer',
+                            background: isPos
+                              ? (isLowerMid ? 'rgba(16, 185, 129, 0.2)' : 'rgba(6, 182, 212, 0.22)')
+                              : (isLowerMid ? 'rgba(16, 185, 129, 0.07)' : 'var(--admin-bg-elevated)'),
+                            border: `1px solid ${isPos ? (isLowerMid ? '#10b981' : 'var(--admin-accent-cyan)') : (isLowerMid ? 'rgba(16, 185, 129, 0.35)' : 'var(--admin-border-glass)')}`,
+                            color: isPos ? (isLowerMid ? '#34d399' : 'var(--admin-accent-cyan)') : (isLowerMid ? '#6ee7b7' : 'var(--admin-text-sub)'),
+                            display: 'flex', alignItems: 'center', justifyContent: isLowerMid ? 'space-between' : 'center', gap: 4
                           }}
                         >
-                          {pos.id.replace('-', ' ')}
+                          <span>{isLowerMid ? 'Lower-Middle Safe Zone (Zack D. · Shorts Safe)' : pos.id.replace('-', ' ')}</span>
+                          {isLowerMid && <span style={{ fontSize: 8.5, fontWeight: 800, color: '#34d399' }}>SHORTS SAFE</span>}
                         </button>
                       );
                     })}

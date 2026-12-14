@@ -6,6 +6,8 @@
 //   -> user.settings (Global Studio) -> user.mcpPreferences (Global) -> templateMeta defaults
 
 import { resolveVoiceModel, parseAudioTagsFlag, isAzureVoiceId, DEFAULT_VOICE_MODEL } from './voice-tiers.js';
+import { SUBTITLE_STYLES } from '../../../src/data/subtitleStyles.js';
+import { normalizeSubtitlePosition } from '../../../src/lib/json2videoSubtitles.js';
 
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
@@ -19,6 +21,24 @@ export function clampMusicVolumeBackend(val, fallback = 0.08) {
   const num = Number(val);
   if (!Number.isFinite(num) || num < 0) return fallback;
   return Math.max(0, Math.min(0.6, Number(num.toFixed(2))));
+}
+
+export function sanitizeSubtitleSettingsObject(rawSubs) {
+  if (!rawSubs || typeof rawSubs !== 'object' || Array.isArray(rawSubs)) return null;
+  const clean = {};
+  for (const [k, v] of Object.entries(rawSubs)) {
+    if (!FORBIDDEN_KEYS.has(k)) clean[k] = v;
+  }
+  if (Object.keys(clean).length === 0) return null;
+  if (clean.position !== undefined || clean.Position !== undefined) {
+    clean.position = normalizeSubtitlePosition(clean.position ?? clean.Position);
+    delete clean.Position;
+  }
+  const rawMarginY = clean.marginY ?? clean.margin_y ?? clean.margin?.y;
+  if (rawMarginY !== undefined && rawMarginY !== null && rawMarginY !== '' && Number.isFinite(Number(rawMarginY))) {
+    clean.marginY = Math.max(0, Math.min(960, Math.round(Number(rawMarginY))));
+  }
+  return clean;
 }
 
 export function sanitizeTemplateOverride(input = {}) {
@@ -48,11 +68,8 @@ export function sanitizeTemplateOverride(input = {}) {
     out.voiceSpeed = clampVoiceSpeedBackend(input.voiceSpeed);
   }
   if (input.subtitleSettings && typeof input.subtitleSettings === 'object' && !Array.isArray(input.subtitleSettings)) {
-    const cleanSubs = {};
-    for (const [k, v] of Object.entries(input.subtitleSettings)) {
-      if (!FORBIDDEN_KEYS.has(k)) cleanSubs[k] = v;
-    }
-    if (Object.keys(cleanSubs).length > 0) {
+    const cleanSubs = sanitizeSubtitleSettingsObject(input.subtitleSettings);
+    if (cleanSubs) {
       out.subtitleSettings = cleanSubs;
     }
   }
@@ -156,6 +173,12 @@ export function sanitizeUserSettingsPayload(raw = {}, existing = {}) {
   if (merged.musicVolume !== undefined) {
     merged.musicVolume = clampMusicVolumeBackend(merged.musicVolume);
   }
+  if (merged.subtitleSettings !== undefined) {
+    merged.subtitleSettings = sanitizeSubtitleSettingsObject(merged.subtitleSettings) || merged.subtitleSettings;
+  }
+  if (merged.defaultSubtitleSettings !== undefined) {
+    merged.defaultSubtitleSettings = sanitizeSubtitleSettingsObject(merged.defaultSubtitleSettings) || merged.defaultSubtitleSettings;
+  }
 
   return merged;
 }
@@ -177,20 +200,54 @@ export function resolveTemplateExecutionSettings({
     us.templateOverrides?.[templateId] || mp.templateOverrides?.[templateId] || {}
   ) || {};
 
-  const globalSubs = (us.subtitleSettings && typeof us.subtitleSettings === 'object')
-    ? us.subtitleSettings
-    : ((mp.defaultSubtitleSettings && typeof mp.defaultSubtitleSettings === 'object') ? mp.defaultSubtitleSettings : null);
-  const tplSubs = (tplOverride.subtitleSettings && typeof tplOverride.subtitleSettings === 'object')
-    ? tplOverride.subtitleSettings
+  const globalSubs = sanitizeSubtitleSettingsObject(
+    (us.subtitleSettings && typeof us.subtitleSettings === 'object')
+      ? us.subtitleSettings
+      : ((mp.defaultSubtitleSettings && typeof mp.defaultSubtitleSettings === 'object') ? mp.defaultSubtitleSettings : null)
+  );
+  const tplSubs = sanitizeSubtitleSettingsObject(
+    (tplOverride.subtitleSettings && typeof tplOverride.subtitleSettings === 'object')
+      ? tplOverride.subtitleSettings
+      : null
+  );
+  const expSubs = sanitizeSubtitleSettingsObject(
+    (exp.subtitleSettings && typeof exp.subtitleSettings === 'object')
+      ? exp.subtitleSettings
+      : null
+  );
+
+  const requestedExpPreset = String(exp.subtitleStyle || exp.subtitlePreset || expSubs?.presetId || '').trim();
+  const matchedExpPreset = requestedExpPreset
+    ? (SUBTITLE_STYLES.find(s => s.id === requestedExpPreset) || null)
     : null;
-  const expSubs = (exp.subtitleSettings && typeof exp.subtitleSettings === 'object')
-    ? exp.subtitleSettings
+  const fallbackPresetId = String(tplOverride.subtitleStyle || us.subtitleStyle || mp.defaultSubtitleStyle || '').trim();
+  const matchedFallbackPreset = (!tplSubs && !globalSubs && fallbackPresetId)
+    ? (SUBTITLE_STYLES.find(s => s.id === fallbackPresetId) || null)
     : null;
 
-  const resolvedSubtitleSettings = expSubs
-    || (exp.subtitleStyle || exp.subtitlePreset
-      ? { ...(tplSubs || globalSubs || {}), presetId: String(exp.subtitleStyle || exp.subtitlePreset).trim() }
-      : (tplSubs || globalSubs || null));
+  const baseSubLayer = tplSubs || globalSubs || matchedFallbackPreset || null;
+  let resolvedSubtitleSettings = baseSubLayer;
+  if (expSubs) {
+    const usePresetAsBase = Boolean(
+      matchedExpPreset
+      && expSubs.presetId
+      && expSubs.presetId !== baseSubLayer?.presetId
+    );
+    resolvedSubtitleSettings = sanitizeSubtitleSettingsObject({
+      ...(usePresetAsBase ? matchedExpPreset : (baseSubLayer || matchedExpPreset || {})),
+      ...expSubs
+    });
+  } else if (exp.subtitleStyle || exp.subtitlePreset) {
+    resolvedSubtitleSettings = sanitizeSubtitleSettingsObject({
+      ...(matchedExpPreset || baseSubLayer || {}),
+      presetId: String(exp.subtitleStyle || exp.subtitlePreset).trim()
+    });
+  } else if (!tplSubs && tplOverride.subtitleStyle) {
+    const tplStyleObj = SUBTITLE_STYLES.find(s => s.id === tplOverride.subtitleStyle) || null;
+    if (tplStyleObj && tplOverride.subtitleStyle !== globalSubs?.presetId) {
+      resolvedSubtitleSettings = sanitizeSubtitleSettingsObject({ ...tplStyleObj, presetId: tplStyleObj.id });
+    }
+  }
 
   const resolvedSubtitleStyle = String(
     exp.subtitleStyle
