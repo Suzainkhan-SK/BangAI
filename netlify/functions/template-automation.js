@@ -38,7 +38,8 @@ function resolveWorkflowId(n8nCfg, templateId) {
     'family-micro-drama': pw.familyMicroDrama || 'eyUjrVLtnAZ2dBqZ',
     'islamic-stories-hindi': pw.islamicStoriesHindi || 'aS5sTwGLksAYBrd1',
     'islamic-stories-60s': pw.islamicStories60s || 'HIJpCx5k7yHJbmL3',
-    'what-actually-happens': pw.whatActuallyHappens || 'acD316JaqVbDreAG'
+    'what-actually-happens': pw.whatActuallyHappens || 'acD316JaqVbDreAG',
+    'could-you-survive': pw.couldYouSurvive || 'pXLjs9bya3SR6hhO'
   };
   return map[templateId] || null;
 }
@@ -331,7 +332,8 @@ const TEMPLATE_WEBHOOKS = {
   'family-micro-drama': 'https://cmpunktg37.app.n8n.cloud/webhook/ghar-ki-kahani',
   'islamic-stories-hindi': 'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-hindi',
   'islamic-stories-60s': 'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-60s',
-  'what-actually-happens': 'https://cmpunktg37.app.n8n.cloud/webhook/what-actually-happens'
+  'what-actually-happens': 'https://cmpunktg37.app.n8n.cloud/webhook/what-actually-happens',
+  'could-you-survive': process.env.N8N_COULD_YOU_SURVIVE_WEBHOOK_URL || 'https://cmpunktg37.app.n8n.cloud/webhook/could-you-survive-45s'
 };
 
 const TEMPLATE_META = {
@@ -390,6 +392,20 @@ const TEMPLATE_META = {
     musicId: 'synth',
     visualStyle: 'Photorealistic 3D Scientific Simulation',
     language: 'English'
+  },
+  'could-you-survive': {
+    name: 'COULD YOU SURVIVE [4 Direct Video Scenes - 45s] - Webhook Based',
+    title: 'Could You Survive? [Autopilot]',
+    voiceId: 'laTmoAT4stwoPzthxjZT',
+    elevenLabsVoiceId: 'laTmoAT4stwoPzthxjZT',
+    voiceModel: 'elevenlabs-v4',
+    voiceSpeed: 1.10,
+    enableAudioTags: false,
+    musicId: 'ambient',
+    musicVolume: 0.09,
+    subtitleStyle: 'zack-d-clean',
+    visualStyle: 'Stylized 3D CGI Blender Animation (Tactical Survival)',
+    language: 'English'
   }
 };
 
@@ -414,7 +430,8 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
     'family-micro-drama': n8nCfg.webhooks?.template_family_micro_drama || n8nCfg.webhooks?.familyMicroDrama || TEMPLATE_WEBHOOKS['family-micro-drama'],
     'islamic-stories-hindi': n8nCfg.webhooks?.template_islamic_stories || n8nCfg.webhooks?.islamicStoriesHindi || n8nCfg.webhooks?.islamicStories || TEMPLATE_WEBHOOKS['islamic-stories-hindi'],
     'islamic-stories-60s': n8nCfg.webhooks?.template_islamic_stories_60s || n8nCfg.webhooks?.islamicStories60s || TEMPLATE_WEBHOOKS['islamic-stories-60s'],
-    'what-actually-happens': n8nCfg.webhooks?.template_what_actually_happens || n8nCfg.webhooks?.whatActuallyHappens || TEMPLATE_WEBHOOKS['what-actually-happens']
+    'what-actually-happens': n8nCfg.webhooks?.template_what_actually_happens || n8nCfg.webhooks?.whatActuallyHappens || TEMPLATE_WEBHOOKS['what-actually-happens'],
+    'could-you-survive': process.env.N8N_COULD_YOU_SURVIVE_WEBHOOK_URL || n8nCfg.webhooks?.template_could_you_survive || n8nCfg.webhooks?.couldYouSurvive || TEMPLATE_WEBHOOKS['could-you-survive']
   };
   const webhookUrl = tplGov?.webhook || dynamicWebhooks[templateId];
 
@@ -608,6 +625,7 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
 
     // Resolve voice and ElevenLabs voice ID
     const NATIVE_ELEVENLABS_VOICE_MAP = {
+      david: 'laTmoAT4stwoPzthxjZT',
       adam: 'pNInz6obpgDQGcFmaJgB',
       marcus: 'AZnzlk1XvdvUeBnXmlld',
       sarah: 'EXAVITQu4vr4xnSDxMaL',
@@ -662,6 +680,7 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
     const isIslamic = templateId === 'islamic-stories-hindi';
     const isIslamic60s = templateId === 'islamic-stories-60s';
     const isWhatActuallyHappens = templateId === 'what-actually-happens';
+    const isCouldYouSurvive = templateId === 'could-you-survive';
     const islamicStoryMode = isIslamic60s
       ? (['random', 'series', 'custom'].includes(automation.islamic60sStoryMode || automation.islamicStoryMode)
         ? (automation.islamic60sStoryMode || automation.islamicStoryMode)
@@ -686,6 +705,12 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
       ? rawWahCustom.trim()
       : (nextTopic || '');
 
+    const cysStoryMode = (automation.couldYouSurviveStoryMode === 'custom') ? 'custom' : 'random';
+    const rawCysCustom = automation.couldYouSurviveCustomTopic ?? automation.customEpisodeTopic;
+    const cysCustomTopic = typeof rawCysCustom === 'string' && rawCysCustom.trim()
+      ? rawCysCustom.trim()
+      : (nextTopic || '');
+
     let displayPrompt = nextTopic;
     if (isIslamic || isIslamic60s) {
       if (islamicStoryMode === 'custom' && islamicCustomTopic) {
@@ -701,6 +726,10 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
       displayPrompt = (wahStoryMode === 'custom' && wahCustomTopic)
         ? wahCustomTopic
         : (nextTopic || 'Random 3D Simulation Topic (Curated 45s Library)');
+    } else if (isCouldYouSurvive) {
+      displayPrompt = (cysStoryMode === 'custom' && cysCustomTopic)
+        ? cysCustomTopic
+        : (nextTopic || 'Random Survival Scenario (Curated 45s Library)');
     }
 
     const completedDays = Number(automation.completedDays || 0) + 1;
@@ -813,6 +842,23 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
         privacyStatus: automation.privacyStatus || 'public'
       };
       if (resolvedWahMode !== 'custom') {
+        delete postPayload.prompt;
+      }
+    } else if (isCouldYouSurvive) {
+      const resolvedCysMode = (cysStoryMode === 'custom' && cysCustomTopic) ? 'custom' : 'random';
+      postPayload = {
+        ...postPayload,
+        templateId: 'could-you-survive',
+        templateName: 'COULD YOU SURVIVE [4 Direct Video Scenes - 45s] - Webhook Based',
+        showId: 'CYS-001',
+        storyMode: resolvedCysMode,
+        language: 'English',
+        visualStyle: meta.visualStyle || 'Stylized 3D CGI Blender Animation (Tactical Survival)',
+        ...(resolvedCysMode === 'custom' ? { customEpisodeTopic: cysCustomTopic, prompt: cysCustomTopic } : {}),
+        rawUserInput: displayPrompt,
+        privacyStatus: automation.privacyStatus || 'public'
+      };
+      if (resolvedCysMode !== 'custom') {
         delete postPayload.prompt;
       }
     } else if (templateId === 'time-travel-influencer') {
@@ -1257,6 +1303,8 @@ export const handler = async (event) => {
           islamic60sCharImageUrl: '',
           whatActuallyHappensStoryMode: 'random',
           whatActuallyHappensCustomTopic: '',
+          couldYouSurviveStoryMode: 'random',
+          couldYouSurviveCustomTopic: '',
           timeTravelStoryMode: 'library',
           timeTravelTopic: '',
           timeTravelSeriesMode: 'new',
@@ -1576,6 +1624,12 @@ export const handler = async (event) => {
           ? String(payload.whatActuallyHappensCustomTopic || '').slice(0, 1500)
           : String(autoDoc?.whatActuallyHappensCustomTopic || '').slice(0, 1500);
 
+        // Could You Survive? specific configurations (Random & Custom only, no Series)
+        const couldYouSurviveStoryMode = (payload.couldYouSurviveStoryMode || autoDoc?.couldYouSurviveStoryMode) === 'custom' ? 'custom' : 'random';
+        const couldYouSurviveCustomTopic = payload.couldYouSurviveCustomTopic !== undefined
+          ? String(payload.couldYouSurviveCustomTopic || '').slice(0, 1500)
+          : String(autoDoc?.couldYouSurviveCustomTopic || '').slice(0, 1500);
+
         // Time Travel Influencer specific configurations
         const timeTravelStoryMode = payload.timeTravelStoryMode || autoDoc?.timeTravelStoryMode || 'library';
         const timeTravelTopic = payload.timeTravelTopic !== undefined ? String(payload.timeTravelTopic || '') : (autoDoc?.timeTravelTopic || '');
@@ -1664,6 +1718,8 @@ export const handler = async (event) => {
           islamic60sCharImageUrl,
           whatActuallyHappensStoryMode,
           whatActuallyHappensCustomTopic,
+          couldYouSurviveStoryMode,
+          couldYouSurviveCustomTopic,
           timeTravelStoryMode,
           timeTravelTopic,
           timeTravelSeriesMode,
@@ -2003,6 +2059,8 @@ export const handler = async (event) => {
           islamic60sCharImageUrl: payload.islamic60sCharImageUrl !== undefined ? payload.islamic60sCharImageUrl : (autoDoc.islamic60sCharImageUrl || ''),
           whatActuallyHappensStoryMode: (payload.whatActuallyHappensStoryMode || autoDoc.whatActuallyHappensStoryMode) === 'custom' ? 'custom' : 'random',
           whatActuallyHappensCustomTopic: payload.whatActuallyHappensCustomTopic !== undefined ? payload.whatActuallyHappensCustomTopic : (autoDoc.whatActuallyHappensCustomTopic || ''),
+          couldYouSurviveStoryMode: (payload.couldYouSurviveStoryMode || autoDoc.couldYouSurviveStoryMode) === 'custom' ? 'custom' : 'random',
+          couldYouSurviveCustomTopic: payload.couldYouSurviveCustomTopic !== undefined ? payload.couldYouSurviveCustomTopic : (autoDoc.couldYouSurviveCustomTopic || ''),
           timeTravelStoryMode: payload.timeTravelStoryMode || autoDoc.timeTravelStoryMode || 'library',
           timeTravelTopic: payload.timeTravelTopic !== undefined ? payload.timeTravelTopic : (autoDoc.timeTravelTopic || ''),
           timeTravelSeriesMode: payload.timeTravelSeriesMode || autoDoc.timeTravelSeriesMode || 'new',

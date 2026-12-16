@@ -39,6 +39,11 @@ const STORY_REEL_STRIP = [
     thumb: '/template-what-actually-happens.jpg'
   },
   {
+    title: 'Could You Survive? 3D Tactical',
+    genre: '45S TACTICAL SURVIVAL',
+    thumb: '/template-could-you-survive.jpg'
+  },
+  {
     title: 'Cinematic High-CTR Thumbnails',
     genre: '4K KEYFRAME ART',
     thumb: '/landing/vision-nano-ultra.webp'

@@ -58,7 +58,7 @@ export const DEFAULT_BILLING_CONFIG = {
         fiestaAllowed: false,
         fiestaMaxModels: 1
       },
-      templatesAllowed: ['world-mysteries', '3am-horror', 'islamic-stories-hindi', 'islamic-stories-60s', 'what-actually-happens'],
+      templatesAllowed: ['world-mysteries', '3am-horror', 'islamic-stories-hindi', 'islamic-stories-60s', 'what-actually-happens', 'could-you-survive'],
       director: {
         allowed: true,
         maxFreeRevisions: 3
@@ -353,6 +353,13 @@ export const DEFAULT_BILLING_CONFIG = {
         upstreamProfile: '1080p 3D Physics Sim (4 Scenes - 45s - 16 Cuts)',
         minPlan: 'free',
         enabled: true
+      },
+      'could-you-survive': {
+        label: 'Could You Survive? [3D Tactical Survival]',
+        credits: 50,
+        upstreamProfile: '1080p 3D Tactical Survival (4 Scenes - 45s - 8 Shots)',
+        minPlan: 'free',
+        enabled: true
       }
     },
 
@@ -553,6 +560,9 @@ export async function getBillingConfig(db, forceRefresh = false) {
         // Auto-grant newly introduced free templates ONLY if not yet stored in saved billing_configuration
         if (!saved?.features?.templates?.['what-actually-happens'] && Array.isArray(merged?.plans?.free?.templatesAllowed) && !merged.plans.free.templatesAllowed.includes('what-actually-happens') && !merged.plans.free.templatesAllowed.includes('all')) {
           merged.plans.free.templatesAllowed = [...merged.plans.free.templatesAllowed, 'what-actually-happens'];
+        }
+        if (!saved?.features?.templates?.['could-you-survive'] && Array.isArray(merged?.plans?.free?.templatesAllowed) && !merged.plans.free.templatesAllowed.includes('could-you-survive') && !merged.plans.free.templatesAllowed.includes('all')) {
+          merged.plans.free.templatesAllowed = [...merged.plans.free.templatesAllowed, 'could-you-survive'];
         }
         cachedBillingConfig = merged;
         lastConfigFetchAt = now;

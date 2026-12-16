@@ -7,7 +7,7 @@ const COMPARISON_ROWS = [
   {
     feature: 'Script, 4K Prompts & Voiceover Synthesis',
     traditional: 'Manual research + separate writing & TTS apps',
-    bangai: '8 autonomous AI templates + 23,800+ voices (0.50x–4.00x)'
+    bangai: '9 autonomous AI templates + 23,800+ voices (0.50x–4.00x)'
   },
   {
     feature: 'Recurring Channel & Family Character Lock',

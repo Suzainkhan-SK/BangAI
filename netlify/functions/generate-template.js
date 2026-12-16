@@ -21,7 +21,8 @@ const TEMPLATE_WEBHOOKS = {
   'family-micro-drama':     process.env.N8N_FAMILY_WEBHOOK_URL || 'https://cmpunktg37.app.n8n.cloud/webhook/ghar-ki-kahani',
   'islamic-stories-hindi':  'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-hindi',
   'islamic-stories-60s':    'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-60s',
-  'what-actually-happens':  'https://cmpunktg37.app.n8n.cloud/webhook/what-actually-happens'
+  'what-actually-happens':  'https://cmpunktg37.app.n8n.cloud/webhook/what-actually-happens',
+  'could-you-survive':      process.env.N8N_COULD_YOU_SURVIVE_WEBHOOK_URL || 'https://cmpunktg37.app.n8n.cloud/webhook/could-you-survive-45s'
 };
 
 const TEMPLATE_META = {
@@ -79,6 +80,20 @@ const TEMPLATE_META = {
     title: 'What Actually Happens [3D Simulation]',
     musicId: 'synth',
     visualStyle: 'Photorealistic 3D Scientific Simulation',
+    language: 'English'
+  },
+  'could-you-survive': {
+    name: 'COULD YOU SURVIVE [4 Direct Video Scenes - 45s] - Webhook Based',
+    title: 'Could You Survive? [3D Tactical Survival]',
+    voiceId: 'laTmoAT4stwoPzthxjZT',
+    elevenLabsVoiceId: 'laTmoAT4stwoPzthxjZT',
+    voiceModel: 'elevenlabs-v4',
+    voiceSpeed: 1.10,
+    enableAudioTags: false,
+    musicId: 'ambient',
+    musicVolume: 0.09,
+    subtitleStyle: 'zack-d-clean',
+    visualStyle: 'Stylized 3D CGI Blender Animation (Tactical Survival)',
     language: 'English'
   }
 };
@@ -175,7 +190,8 @@ export const handler = async (event) => {
       'family-micro-drama':     process.env.N8N_FAMILY_WEBHOOK_URL || n8nCfg.webhooks?.template_family_micro_drama || n8nCfg.webhooks?.familyMicroDrama || TEMPLATE_WEBHOOKS['family-micro-drama'],
       'islamic-stories-hindi':  n8nCfg.webhooks?.template_islamic_stories || n8nCfg.webhooks?.islamicStoriesHindi || n8nCfg.webhooks?.islamicStories || TEMPLATE_WEBHOOKS['islamic-stories-hindi'],
       'islamic-stories-60s':    n8nCfg.webhooks?.template_islamic_stories_60s || n8nCfg.webhooks?.islamicStories60s || TEMPLATE_WEBHOOKS['islamic-stories-60s'],
-      'what-actually-happens':  n8nCfg.webhooks?.template_what_actually_happens || n8nCfg.webhooks?.whatActuallyHappens || TEMPLATE_WEBHOOKS['what-actually-happens']
+      'what-actually-happens':  n8nCfg.webhooks?.template_what_actually_happens || n8nCfg.webhooks?.whatActuallyHappens || TEMPLATE_WEBHOOKS['what-actually-happens'],
+      'could-you-survive':      process.env.N8N_COULD_YOU_SURVIVE_WEBHOOK_URL || n8nCfg.webhooks?.template_could_you_survive || n8nCfg.webhooks?.couldYouSurvive || TEMPLATE_WEBHOOKS['could-you-survive']
     };
     const webhookUrl = tplGov.webhook || dynamicWebhooks[templateId];
 
@@ -361,6 +377,7 @@ export const handler = async (event) => {
       'islamic-stories-hindi':  n8nCfg.productionWorkflows?.islamicStoriesHindi  || 'aS5sTwGLksAYBrd1',
       'islamic-stories-60s':    n8nCfg.productionWorkflows?.islamicStories60s    || 'HIJpCx5k7yHJbmL3',
       'what-actually-happens':  n8nCfg.productionWorkflows?.whatActuallyHappens  || 'acD316JaqVbDreAG',
+      'could-you-survive':      n8nCfg.productionWorkflows?.couldYouSurvive      || 'pXLjs9bya3SR6hhO',
       'viral-shorts':           n8nCfg.productionWorkflows?.viralShorts          || 'xRb7SGjkkpz1WhD2'
     };
     const workflowId = WORKFLOW_ID_MAP[templateId] || null;
@@ -624,6 +641,48 @@ export const handler = async (event) => {
           };
         }
       }
+    } else if (templateId === 'could-you-survive') {
+      const rawModeCys = String(payload.storyMode || '').trim().toLowerCase();
+      if (rawModeCys === 'series' || rawModeCys === 'season') {
+        return {
+          statusCode: 400,
+          headers: corsHeaders,
+          body: JSON.stringify({
+            success: false,
+            error: 'INVALID_STORY_MODE',
+            message: 'Could You Survive? supports only "random" and "custom" modes (series/season modes are not available for this pipeline).'
+          })
+        };
+      }
+      const customTopicCys = String(payload.customEpisodeTopic || '').trim() || String(payload.prompt || payload.topic || '').trim();
+      const storyModeCys = rawModeCys === 'custom'
+        ? 'custom'
+        : (rawModeCys === 'random' ? 'random' : (customTopicCys ? 'custom' : 'random'));
+
+      if (storyModeCys === 'custom') {
+        if (!customTopicCys) {
+          return {
+            statusCode: 400,
+            headers: corsHeaders,
+            body: JSON.stringify({
+              success: false,
+              error: 'CUSTOM_TOPIC_REQUIRED',
+              message: 'Please enter a custom "Could You Survive?" survival scenario before generating.'
+            })
+          };
+        }
+        if (customTopicCys.length > 1500) {
+          return {
+            statusCode: 400,
+            headers: corsHeaders,
+            body: JSON.stringify({
+              success: false,
+              error: 'CUSTOM_TOPIC_TOO_LONG',
+              message: `Custom survival scenario must not exceed 1500 characters (received ${customTopicCys.length}).`
+            })
+          };
+        }
+      }
     }
 
     const resolvedStudio = resolveTemplateExecutionSettings({
@@ -644,6 +703,10 @@ export const handler = async (event) => {
           ? ((payload.storyMode === 'custom' || (payload.storyMode !== 'random' && (payload.customEpisodeTopic || payload.prompt || payload.topic)))
             ? String(payload.customEpisodeTopic || payload.prompt || payload.topic || '').trim()
             : 'RANDOM mode (Curated 3D Simulation Library)')
+          : templateId === 'could-you-survive'
+          ? ((payload.storyMode === 'custom' || (payload.storyMode !== 'random' && (payload.customEpisodeTopic || payload.prompt || payload.topic)))
+            ? String(payload.customEpisodeTopic || payload.prompt || payload.topic || '').trim()
+            : 'RANDOM mode (Curated 3D Survival Library)')
           : (payload.prompt || '').trim();
 
         await db.collection('threads').updateOne(
@@ -916,6 +979,56 @@ export const handler = async (event) => {
         voiceProvider: resolvedStudio.voiceProvider || 'elevenlabs',
         voiceModel: resolvedStudio.voiceModel || 'elevenlabs-v4',
         enableAudioTags: resolvedStudio.enableAudioTags !== false,
+        voiceSpeed: resolvedStudio.voiceSpeed,
+        voiceVolume: resolvedStudio.voiceVolume,
+        musicId: resolvedMusicId,
+        musicTrackUrl: resolvedMusicUrl,
+        musicVolume: resolvedMusicVol,
+        uploadMode: resolvedStudio.uploadMode,
+        musicDuration: payload.musicDuration !== undefined ? Number(payload.musicDuration) : 0,
+        subtitleSettings: resolvedStudio.subtitleSettings,
+        subtitleStyle: resolvedStudio.subtitleStyle,
+        privacyStatus: resolvedStudio.privacyStatus,
+        timestamp: new Date().toISOString()
+      };
+    } else if (templateId === 'could-you-survive') {
+      const customTopic = String(payload.customEpisodeTopic || '').trim() || String(payload.prompt || payload.topic || '').trim();
+      const storyMode = (payload.storyMode === 'custom' || (payload.storyMode !== 'random' && customTopic.length > 0))
+        ? 'custom'
+        : 'random';
+      const displayPrompt = storyMode === 'custom' && customTopic
+        ? customTopic
+        : 'Random Survival Scenario (Curated 45s Library)';
+
+      postPayload = {
+        storyMode,
+        templateId: 'could-you-survive',
+        templateName: 'COULD YOU SURVIVE [4 Direct Video Scenes - 45s] - Webhook Based',
+        showId: 'CYS-001',
+        ...(storyMode === 'custom' ? { customEpisodeTopic: customTopic, prompt: customTopic } : {}),
+        rawUserInput: displayPrompt,
+        userId: userId || 'anonymous',
+        userEmail: userEmail.toLowerCase(),
+        threadId,
+        sessionId,
+        callbackUrl,
+        webhookSecret,
+        autoUploadToYouTube,
+        userYouTubeAccessToken,
+        userYouTubeChannelId,
+        userYouTubeChannelTitle,
+        autoLogToSheet,
+        userSpreadsheetId,
+        userSheetAccessToken,
+        userSheetName: userSheetName || 'Production Log',
+        aspectRatio: '9:16',
+        language: 'English',
+        visualStyle: payload.visualStyle || meta.visualStyle || 'Stylized 3D CGI Blender Animation (Tactical Survival)',
+        voiceId: resolvedStudio.voiceId || 'laTmoAT4stwoPzthxjZT',
+        elevenLabsVoiceId: resolvedStudio.elevenLabsVoiceId || '',
+        voiceProvider: resolvedStudio.voiceProvider || 'elevenlabs',
+        voiceModel: resolvedStudio.voiceModel || 'elevenlabs-v4',
+        enableAudioTags: resolvedStudio.enableAudioTags === true,
         voiceSpeed: resolvedStudio.voiceSpeed,
         voiceVolume: resolvedStudio.voiceVolume,
         musicId: resolvedMusicId,

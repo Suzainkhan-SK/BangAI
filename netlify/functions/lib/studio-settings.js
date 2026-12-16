@@ -11,6 +11,21 @@ import { normalizeSubtitlePosition } from '../../../src/lib/json2videoSubtitles.
 
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
+export const DEFAULT_TEMPLATE_EXECUTION_META = {
+  'could-you-survive': {
+    voiceId: 'laTmoAT4stwoPzthxjZT',
+    elevenLabsVoiceId: 'laTmoAT4stwoPzthxjZT',
+    voiceName: 'David - The Movie Trailer',
+    voiceModel: 'elevenlabs-v4',
+    voiceSpeed: 1.10,
+    enableAudioTags: false,
+    musicId: 'ambient',
+    musicVolume: 0.09,
+    subtitleStyle: 'zack-d-clean',
+    subtitleSettings: { presetId: 'zack-d-clean', position: 'lower-middle' }
+  }
+};
+
 export function clampVoiceSpeedBackend(val, fallback = 1.10) {
   const num = Number(val);
   if (!Number.isFinite(num) || num <= 0) return fallback;
@@ -192,9 +207,16 @@ export function resolveTemplateExecutionSettings({
   explicitPayload = {},
   templateMeta = {}
 } = {}) {
+  const effectiveMeta = {
+    ...(DEFAULT_TEMPLATE_EXECUTION_META[templateId] || {}),
+    ...(templateMeta && typeof templateMeta === 'object' ? templateMeta : {})
+  };
   const us = (userDoc?.settings && typeof userDoc.settings === 'object') ? userDoc.settings : {};
   const mp = (userDoc?.mcpPreferences && typeof userDoc.mcpPreferences === 'object') ? userDoc.mcpPreferences : {};
   const exp = (explicitPayload && typeof explicitPayload === 'object') ? explicitPayload : {};
+
+  // Use effectiveMeta wherever templateMeta was referenced below
+  templateMeta = effectiveMeta;
 
   const tplOverride = sanitizeTemplateOverride(
     us.templateOverrides?.[templateId] || mp.templateOverrides?.[templateId] || {}
@@ -226,7 +248,11 @@ export function resolveTemplateExecutionSettings({
     : null;
 
   const baseSubLayer = tplSubs || globalSubs || matchedFallbackPreset || null;
-  let resolvedSubtitleSettings = baseSubLayer;
+  const metaSubStyle = String(templateMeta?.subtitleStyle || '').trim();
+  const matchedMetaPreset = (!baseSubLayer && metaSubStyle)
+    ? (SUBTITLE_STYLES.find(s => s.id === metaSubStyle) || null)
+    : null;
+  let resolvedSubtitleSettings = baseSubLayer || (matchedMetaPreset ? sanitizeSubtitleSettingsObject({ ...matchedMetaPreset, presetId: matchedMetaPreset.id }) : null);
   if (expSubs) {
     const usePresetAsBase = Boolean(
       matchedExpPreset
@@ -256,6 +282,7 @@ export function resolveTemplateExecutionSettings({
     || tplOverride.subtitleStyle
     || us.subtitleStyle
     || mp.defaultSubtitleStyle
+    || templateMeta?.subtitleStyle
     || 'hormozi'
   ).trim();
 
@@ -279,6 +306,7 @@ export function resolveTemplateExecutionSettings({
     || tplOverride.voiceId
     || us.voiceId
     || mp.defaultVoiceId
+    || templateMeta?.voiceId
     || 'adam'
   ).trim();
 
@@ -290,19 +318,23 @@ export function resolveTemplateExecutionSettings({
     resolvedElevenLabsVoiceId = String(tplOverride.elevenLabsVoiceId || '').trim();
   } else if (us.voiceId || mp.defaultVoiceId) {
     resolvedElevenLabsVoiceId = String(us.elevenLabsVoiceId || '').trim();
+  } else if (templateMeta?.elevenLabsVoiceId || templateMeta?.voiceId) {
+    resolvedElevenLabsVoiceId = String(templateMeta.elevenLabsVoiceId || templateMeta.voiceId || '').trim();
   }
 
   const resolvedVoiceName = String(
     exp.voiceName
     || (tplOverride.voiceId ? tplOverride.voiceName : '')
     || (us.voiceId ? us.voiceName : '')
+    || (!exp.voiceId && !tplOverride.voiceId && !us.voiceId ? (templateMeta?.voiceName || '') : '')
     || ''
   ).trim();
 
-  const rawSpeed = exp.voiceSpeed ?? tplOverride.voiceSpeed ?? us.voiceSpeed ?? mp.defaultVoiceSpeed;
+  const metaSpeedFallback = Number.isFinite(Number(templateMeta?.voiceSpeed)) ? Number(templateMeta.voiceSpeed) : 1.20;
+  const rawSpeed = exp.voiceSpeed ?? tplOverride.voiceSpeed ?? us.voiceSpeed ?? mp.defaultVoiceSpeed ?? templateMeta?.voiceSpeed;
   const resolvedVoiceSpeed = rawSpeed !== undefined && rawSpeed !== null && rawSpeed !== ''
-    ? clampVoiceSpeedBackend(rawSpeed, 1.20)
-    : 1.20;
+    ? clampVoiceSpeedBackend(rawSpeed, metaSpeedFallback)
+    : metaSpeedFallback;
 
   const isAzureSelected = isAzureVoiceId(resolvedElevenLabsVoiceId || resolvedVoiceId) || exp.voiceProvider === 'azure';
   const rawVoiceModel = exp.voiceModel
@@ -310,11 +342,13 @@ export function resolveTemplateExecutionSettings({
     || tplOverride.voiceModel
     || us.voiceModel
     || mp.defaultVoiceModel
+    || templateMeta?.voiceModel
     || DEFAULT_VOICE_MODEL;
   const resolvedVoiceModel = isAzureSelected
     ? 'azure'
     : resolveVoiceModel(rawVoiceModel, 'elevenlabs');
 
+  const metaAudioTagsFallback = templateMeta?.enableAudioTags !== undefined ? Boolean(templateMeta.enableAudioTags) : true;
   const rawEnableAudioTags = exp.enableAudioTags !== undefined
     ? exp.enableAudioTags
     : (exp.audioTags !== undefined
@@ -323,8 +357,8 @@ export function resolveTemplateExecutionSettings({
         ? tplOverride.enableAudioTags
         : (us.enableAudioTags !== undefined
           ? us.enableAudioTags
-          : (mp.defaultEnableAudioTags !== undefined ? mp.defaultEnableAudioTags : true))));
-  const resolvedEnableAudioTags = parseAudioTagsFlag(rawEnableAudioTags, true);
+          : (mp.defaultEnableAudioTags !== undefined ? mp.defaultEnableAudioTags : metaAudioTagsFallback))));
+  const resolvedEnableAudioTags = parseAudioTagsFlag(rawEnableAudioTags, metaAudioTagsFallback);
 
   const expHasMusic = exp.musicId !== undefined && exp.musicId !== null && exp.musicId !== '';
   const tplHasMusic = tplOverride.musicId !== undefined && tplOverride.musicId !== null && tplOverride.musicId !== '';
@@ -350,12 +384,13 @@ export function resolveTemplateExecutionSettings({
         ?? ''
       ).trim();
 
+  const metaVolFallback = Number.isFinite(Number(templateMeta?.musicVolume)) ? Number(templateMeta.musicVolume) : 0.08;
   const rawVol = expHasMusic
     ? (exp.musicVolume ?? tplOverride.musicVolume ?? us.musicVolume ?? mp.defaultMusicVolume)
-    : (tplHasMusic ? (tplOverride.musicVolume ?? (globalMusicId ? (us.musicVolume ?? mp.defaultMusicVolume) : undefined)) : (globalMusicId ? (us.musicVolume ?? mp.defaultMusicVolume) : 0.08));
+    : (tplHasMusic ? (tplOverride.musicVolume ?? (globalMusicId ? (us.musicVolume ?? mp.defaultMusicVolume) : undefined)) : (globalMusicId ? (us.musicVolume ?? mp.defaultMusicVolume) : metaVolFallback));
   const resolvedMusicVolume = explicitZeroMusic
     ? 0
-    : clampMusicVolumeBackend(rawVol, 0.08);
+    : clampMusicVolumeBackend(rawVol, metaVolFallback);
 
   const resolvedSelectedChannelId = String(
     exp.selectedChannelId

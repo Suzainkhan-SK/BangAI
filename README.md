@@ -52,10 +52,11 @@ By unifying **serverless frontend orchestrators**, **n8n Cloud production pipeli
 
 ### 🎬 Autonomous AI Template Workflows
 *1-Click Autonomous Video Pipelines*
-- **8 Flagship Video Pipelines + AI Director:**
+- **9 Flagship Video Pipelines + AI Director:**
   - *Viral All-In-One AI* (75s multi-scene Shorts)
   - *World Mysteries & Paranormal* (English, 75s+, 65 Cr)
   - *What Actually Happens [3D Simulation]* (English, 45s · 4 Scenes · 16 Cuts, Random & Custom modes, 50 Cr, `acD316JaqVbDreAG`)
+  - *Could You Survive? [3D Tactical Survival]* (English, 45s · 4 Scenes · 8 Shots, Random Library & Custom modes, 50 Cr, `pXLjs9bya3SR6hhO`, `CYS-001`)
   - *Last 24 Hours* (Hinglish, 75s+, 65 Cr)
   - *3-AM Horror* (Hinglish, 75s+, 65 Cr)
   - *Time Travel Influencer [Native Voice]* (Hindi, 75s, 45 Cr)

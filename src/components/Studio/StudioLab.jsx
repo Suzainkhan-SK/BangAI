@@ -1045,7 +1045,7 @@ export default function StudioLab({
     const fullPayload = buildFullSettingsPayload();
     if (typeof onApplyToAllTemplates === 'function') {
       onApplyToAllTemplates(fullPayload);
-      showScopeFeedback('✅ Synced these exact Voice, Subtitles & Music settings to Global + all 8 Templates!');
+      showScopeFeedback('✅ Synced these exact Voice, Subtitles & Music settings to Global + all 9 Templates!');
     }
   };
 

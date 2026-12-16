@@ -1275,17 +1275,19 @@ async function executeAuthenticatedRoute({
     const topic = String(body.topic || body.prompt || '').trim();
     const isIslamicTemplate = templateId === 'islamic-stories-hindi' || templateId === 'islamic-stories-60s';
     const isWahTemplate = templateId === 'what-actually-happens';
+    const isCysTemplate = templateId === 'could-you-survive';
+    const isRandomCustomOnly = isWahTemplate || isCysTemplate;
     const rawRequestedMode = body.storyMode ? String(body.storyMode).trim().toLowerCase() : '';
-    if (isWahTemplate && (rawRequestedMode === 'series' || rawRequestedMode === 'season')) {
+    if (isRandomCustomOnly && (rawRequestedMode === 'series' || rawRequestedMode === 'season')) {
       return errResp(400, {
         error: 'INVALID_STORY_MODE',
-        message: 'Template "what-actually-happens" supports only "random" and "custom" modes (series/season modes are not available).'
+        message: `Template "${templateId}" supports only "random" and "custom" modes (series/season modes are not available).`
       });
     }
-    const resolvedStoryMode = isWahTemplate
+    const resolvedStoryMode = isRandomCustomOnly
       ? (rawRequestedMode === 'custom' ? 'custom' : (rawRequestedMode === 'random' ? 'random' : (topic ? 'custom' : 'random')))
       : String(body.storyMode || (isIslamicTemplate ? 'random' : 'single')).trim();
-    if (!topic && ((!isIslamicTemplate && !isWahTemplate) || resolvedStoryMode === 'custom')) {
+    if (!topic && ((!isIslamicTemplate && !isRandomCustomOnly) || resolvedStoryMode === 'custom')) {
       return errResp(400, { error: 'MISSING_TOPIC', message: 'Field "topic" is required.' });
     }
 
@@ -1298,13 +1300,13 @@ async function executeAuthenticatedRoute({
       token: auth.internalToken,
       body: {
         templateId,
-        showId: templateId === 'what-actually-happens' ? 'WAH-001' : (templateId === 'islamic-stories-60s' ? 'ISL-60-001' : (body.showId || undefined)),
+        showId: isWahTemplate ? 'WAH-001' : (isCysTemplate ? 'CYS-001' : (templateId === 'islamic-stories-60s' ? 'ISL-60-001' : (body.showId || undefined))),
         topic,
         prompt: topic,
         customEpisodeTopic: String(body.customEpisodeTopic || topic).trim(),
         episodeMode: body.episodeMode || 'next',
-        seasonTag: (templateId === 'islamic-stories-60s' || templateId === 'what-actually-happens') ? '' : (body.seasonTag || ''),
-        seriesId: templateId === 'what-actually-happens' ? null : (body.seriesId || null),
+        seasonTag: (templateId === 'islamic-stories-60s' || isRandomCustomOnly) ? '' : (body.seasonTag || ''),
+        seriesId: isRandomCustomOnly ? null : (body.seriesId || null),
         characterMode: body.characterMode || (body.characterImageUrl ? 'upload' : 'random'),
         characterImageUrl: body.characterImageUrl || '',
         influencerGender: body.gender || body.influencerGender || 'auto',

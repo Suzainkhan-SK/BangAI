@@ -165,6 +165,24 @@ export const OFFICIAL_TEMPLATES = [
     status: 'ACTIVE'
   },
   {
+    id: 'could-you-survive',
+    emoji: '🧭',
+    title: 'Could You Survive? [3D Tactical Survival]',
+    category: 'Survival & 3D Simulation',
+    desc: '4-scene 45s stylized 3D tactical survival simulation Shorts in English (8 cohesive shots) with Random Library (30 verified scenarios) & Custom Topic modes.',
+    tagline: '45s · 4 Scenes · 1080p · English',
+    duration: '45s',
+    scenes: '4 Scenes',
+    resolution: '1080p',
+    videoTitle: 'Trapped Inside a Sinking Car Underwater',
+    aiBrain: 'Bang AI Tactical Survival Engine & Kie Veo',
+    n8nWorkflowId: 'pXLjs9bya3SR6hhO',
+    webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/could-you-survive-45s',
+    demoImage: '/template-could-you-survive.jpg',
+    color: '#f97316',
+    status: 'ACTIVE'
+  },
+  {
     id: 'ancient-history',
     emoji: '🏛️',
     title: 'Ancient History & Lost Civilizations',
@@ -501,6 +519,9 @@ export default function TemplatesManagerView() {
         // What Actually Happens
         whatActuallyHappensStoryMode: d.whatActuallyHappensStoryMode || 'random',
         whatActuallyHappensCustomTopic: d.whatActuallyHappensCustomTopic || '',
+        // Could You Survive?
+        couldYouSurviveStoryMode: d.couldYouSurviveStoryMode || 'random',
+        couldYouSurviveCustomTopic: d.couldYouSurviveCustomTopic || '',
         // Time Travel Influencer
         timeTravelStoryMode: d.timeTravelStoryMode || 'library',
         timeTravelTopic: d.timeTravelTopic || '',
@@ -2471,6 +2492,10 @@ export default function TemplatesManagerView() {
                           subModeSummary = auto.whatActuallyHappensStoryMode === 'custom'
                             ? `✍️ Custom Sim: "${(auto.whatActuallyHappensCustomTopic || '').slice(0, 32)}"`
                             : '🎲 Random 45s 3D Sim Library';
+                        } else if (auto.templateId === 'could-you-survive') {
+                          subModeSummary = auto.couldYouSurviveStoryMode === 'custom'
+                            ? `✍️ Custom Survival: "${(auto.couldYouSurviveCustomTopic || '').slice(0, 32)}"`
+                            : '🧭 Random 30-Scenario Survival Library';
                         } else if (auto.templateId === 'islamic-stories-hindi') {
                           if (auto.islamicStoryMode === 'series') subModeSummary = `📖 Series: ${auto.islamicSeriesId || 'ISL-SER-001'}`;
                           else if (auto.islamicStoryMode === 'season') subModeSummary = `🌙 Season: ${auto.islamicSeasonTag || 'ramadan'}`;
@@ -3113,6 +3138,7 @@ export default function TemplatesManagerView() {
                     <option value="islamic-stories-hindi">🕌 Islamic Stories [Hindi - 75s]</option>
                     <option value="islamic-stories-60s">🕌 Islamic Stories 60s [Hindi - 60s · 4 Scenes]</option>
                     <option value="what-actually-happens">🔬 What Actually Happens [3D Sim - 45s · 4 Scenes · English]</option>
+                    <option value="could-you-survive">🧭 Could You Survive? [3D Tactical Survival - 45s · 4 Scenes · English]</option>
                   </select>
                 </div>
 
@@ -3532,6 +3558,63 @@ export default function TemplatesManagerView() {
                           data: { ...prev.data, whatActuallyHappensCustomTopic: e.target.value.slice(0, 1500) }
                         }))}
                         placeholder="e.g. What actually happens if you hold a piece of a neutron star in your hand?"
+                        className="admin-input"
+                        style={{ fontSize: '12px', width: '100%', resize: 'vertical' }}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {editAutoModal.data.templateId === 'could-you-survive' && (
+                <div style={{
+                  background: 'rgba(249, 115, 22, 0.06)',
+                  border: '1px solid rgba(249, 115, 22, 0.25)',
+                  borderRadius: '8px',
+                  padding: '12px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '10px'
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <span style={{ fontSize: '14px' }}>🧭</span>
+                    <span style={{ fontSize: '11.5px', fontWeight: 800, color: '#f97316', textTransform: 'uppercase' }}>
+                      Could You Survive? Customizations (45s · 4 Scenes · English)
+                    </span>
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--admin-text-sub)', marginBottom: '4px' }}>
+                      Survival Mode (Random Library or Custom Topic)
+                    </label>
+                    <select
+                      value={editAutoModal.data.couldYouSurviveStoryMode || 'random'}
+                      onChange={(e) => setEditAutoModal(prev => ({
+                        ...prev,
+                        data: { ...prev.data, couldYouSurviveStoryMode: e.target.value }
+                      }))}
+                      className="admin-select"
+                      style={{ fontSize: '12px' }}
+                    >
+                      <option value="random">🧭 Random Library (30 Verified Survival Scenarios)</option>
+                      <option value="custom">✍️ Custom Survival Scenario</option>
+                    </select>
+                  </div>
+
+                  {(editAutoModal.data.couldYouSurviveStoryMode || 'random') === 'custom' && (
+                    <div>
+                      <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--admin-text-sub)', marginBottom: '4px' }}>
+                        Custom Survival Scenario (max 1500 chars)
+                      </label>
+                      <textarea
+                        rows={3}
+                        maxLength={1500}
+                        value={editAutoModal.data.couldYouSurviveCustomTopic || ''}
+                        onChange={(e) => setEditAutoModal(prev => ({
+                          ...prev,
+                          data: { ...prev.data, couldYouSurviveCustomTopic: e.target.value.slice(0, 1500) }
+                        }))}
+                        placeholder="e.g., Trapped in a sinking car underwater or caught in an ocean rip current"
                         className="admin-input"
                         style={{ fontSize: '12px', width: '100%', resize: 'vertical' }}
                       />

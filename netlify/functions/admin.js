@@ -785,6 +785,7 @@ function getFlagshipWorkflowsList(n8nDoc) {
   const islamicStoriesId = n8nDoc?.productionWorkflows?.islamicStoriesHindi || 'aS5sTwGLksAYBrd1';
   const islamicStories60sId = n8nDoc?.productionWorkflows?.islamicStories60s || 'HIJpCx5k7yHJbmL3';
   const whatActuallyHappensId = n8nDoc?.productionWorkflows?.whatActuallyHappens || 'acD316JaqVbDreAG';
+  const couldYouSurviveId = n8nDoc?.productionWorkflows?.couldYouSurvive || 'pXLjs9bya3SR6hhO';
 
   return [
     { id: studioId, name: 'Viral All-In-One AI [5 Direct Video Scenes - 75s]', key: 'viralShorts' },
@@ -795,7 +796,8 @@ function getFlagshipWorkflowsList(n8nDoc) {
     { id: familyDramaId, name: 'Ghar Ki Kahani - Family Drama - Webhook Based', key: 'familyMicroDrama' },
     { id: islamicStoriesId, name: 'ISLAMIC STORIES-HINDI [5 Direct Video Scenes - 75s] - Webhook Based', key: 'islamicStoriesHindi' },
     { id: islamicStories60sId, name: 'ISLAMIC STORIES-HINDI [4 Direct Video Scenes - 60s] - Webhook Based', key: 'islamicStories60s' },
-    { id: whatActuallyHappensId, name: 'WHAT ACTUALLY HAPPENS [4 Direct Video Scenes - 45s] - Webhook Based', key: 'whatActuallyHappens' }
+    { id: whatActuallyHappensId, name: 'WHAT ACTUALLY HAPPENS [4 Direct Video Scenes - 45s] - Webhook Based', key: 'whatActuallyHappens' },
+    { id: couldYouSurviveId, name: 'COULD YOU SURVIVE [4 Direct Video Scenes - 45s] - Webhook Based', key: 'couldYouSurvive' }
   ];
 }
 
@@ -1256,7 +1258,7 @@ export async function handler(event) {
         }
 
         function extractFlagshipWorkflows(workflows) {
-          const map = { viralShorts: null, worldMysteries: null, last24Hours: null, horror3am: null, timeTravelInfluencer: null, familyMicroDrama: null, islamicStoriesHindi: null, islamicStories60s: null, whatActuallyHappens: null, errorHandler: null };
+          const map = { viralShorts: null, worldMysteries: null, last24Hours: null, horror3am: null, timeTravelInfluencer: null, familyMicroDrama: null, islamicStoriesHindi: null, islamicStories60s: null, whatActuallyHappens: null, couldYouSurvive: null, errorHandler: null };
           const isIslamic60sName = (n) => /islamic\s*stories/i.test(n) && (/60s|4\s*direct\s*video\s*scenes/i.test(n));
           // Tier 1: Look specifically for 'Webhook Based' (exact production flagship pipelines)
           for (const wf of workflows) {
@@ -1271,6 +1273,7 @@ export async function handler(event) {
             else if (isIslamic60sName(name) && /webhook\s*based/i.test(name)) map.islamicStories60s = wf.id;
             else if (/islamic\s*stories/i.test(name) && !isIslamic60sName(name) && /webhook\s*based/i.test(name)) map.islamicStoriesHindi = wf.id;
             else if (/what\s*actually\s*happens/i.test(name) && /webhook\s*based/i.test(name)) map.whatActuallyHappens = wf.id;
+            else if (/could\s*you\s*survive/i.test(name) && /webhook\s*based/i.test(name)) map.couldYouSurvive = wf.id;
             else if (/universal\s*error\s*recovery\s*handler/i.test(name)) map.errorHandler = wf.id;
           }
           // Tier 2: Fallback if no Webhook Based match found
@@ -1286,6 +1289,7 @@ export async function handler(event) {
             if (!map.islamicStories60s && isIslamic60sName(name)) map.islamicStories60s = wf.id;
             if (!map.islamicStoriesHindi && /islamic\s*stories/i.test(name) && !isIslamic60sName(name)) map.islamicStoriesHindi = wf.id;
             if (!map.whatActuallyHappens && /what\s*actually\s*happens/i.test(name)) map.whatActuallyHappens = wf.id;
+            if (!map.couldYouSurvive && /could\s*you\s*survive/i.test(name)) map.couldYouSurvive = wf.id;
             if (!map.errorHandler && /error\s*recovery\s*handler/i.test(name)) map.errorHandler = wf.id;
           }
           return map;
@@ -1396,6 +1400,7 @@ export async function handler(event) {
                         else if (/islamic\s*stories/i.test(name) && /60s|4\s*direct\s*video\s*scenes/i.test(name) && !/before|copy|draft/i.test(name) && !flagshipMap.islamicStories60s) flagshipMap.islamicStories60s = newWf.id;
                         else if (/islamic\s*stories/i.test(name) && !/60s|4\s*direct\s*video\s*scenes/i.test(name) && !/before|copy|draft/i.test(name) && !flagshipMap.islamicStoriesHindi) flagshipMap.islamicStoriesHindi = newWf.id;
                         else if (/what\s*actually\s*happens/i.test(name) && !/before|copy|draft/i.test(name) && !flagshipMap.whatActuallyHappens) flagshipMap.whatActuallyHappens = newWf.id;
+                        else if (/could\s*you\s*survive/i.test(name) && !/before|copy|draft/i.test(name) && !flagshipMap.couldYouSurvive) flagshipMap.couldYouSurvive = newWf.id;
                       } else {
                         const errText = await createRes.text().catch(() => '');
                         console.warn(`[migrate-n8n] Create ${summary.name} failed (${createRes.status}):`, errText.slice(0, 200));
@@ -1462,6 +1467,7 @@ export async function handler(event) {
                   else if (tmpl.role === 'islamicStoriesHindi') flagshipMap.islamicStoriesHindi = newWf.id;
                   else if (tmpl.role === 'islamicStories60s') flagshipMap.islamicStories60s = newWf.id;
                   else if (tmpl.role === 'whatActuallyHappens') flagshipMap.whatActuallyHappens = newWf.id;
+                  else if (tmpl.role === 'couldYouSurvive') flagshipMap.couldYouSurvive = newWf.id;
                   else if (tmpl.role === 'errorHandler') flagshipMap.errorHandler = newWf.id;
                 } else {
                   const errText = await createRes.text().catch(() => '');
@@ -1504,6 +1510,7 @@ export async function handler(event) {
             if (preciseMap.islamicStoriesHindi) flagshipMap.islamicStoriesHindi = preciseMap.islamicStoriesHindi;
             if (preciseMap.islamicStories60s) flagshipMap.islamicStories60s = preciseMap.islamicStories60s;
             if (preciseMap.whatActuallyHappens) flagshipMap.whatActuallyHappens = preciseMap.whatActuallyHappens;
+            if (preciseMap.couldYouSurvive) flagshipMap.couldYouSurvive = preciseMap.couldYouSurvive;
             if (preciseMap.errorHandler) flagshipMap.errorHandler = preciseMap.errorHandler;
           }
         } catch (rescanErr) {
@@ -1521,6 +1528,7 @@ export async function handler(event) {
           islamicStoriesHindi: flagshipMap.islamicStoriesHindi || currentDoc?.productionWorkflows?.islamicStoriesHindi || 'aS5sTwGLksAYBrd1',
           islamicStories60s: flagshipMap.islamicStories60s || currentDoc?.productionWorkflows?.islamicStories60s || 'HIJpCx5k7yHJbmL3',
           whatActuallyHappens: flagshipMap.whatActuallyHappens || currentDoc?.productionWorkflows?.whatActuallyHappens || 'acD316JaqVbDreAG',
+          couldYouSurvive: flagshipMap.couldYouSurvive || currentDoc?.productionWorkflows?.couldYouSurvive || 'pXLjs9bya3SR6hhO',
           errorHandler: flagshipMap.errorHandler || currentDoc?.productionWorkflows?.errorHandler || 'QUdhjjLzID1ZQ0al'
         };
 
@@ -1548,7 +1556,9 @@ export async function handler(event) {
           template_islamic_stories_60s: `${cleanDestBaseUrl}/webhook/islamic-stories-60s`,
           islamicStories60s: `${cleanDestBaseUrl}/webhook/islamic-stories-60s`,
           template_what_actually_happens: `${cleanDestBaseUrl}/webhook/what-actually-happens`,
-          whatActuallyHappens: `${cleanDestBaseUrl}/webhook/what-actually-happens`
+          whatActuallyHappens: `${cleanDestBaseUrl}/webhook/what-actually-happens`,
+          template_could_you_survive: `${cleanDestBaseUrl}/webhook/could-you-survive-45s`,
+          couldYouSurvive: `${cleanDestBaseUrl}/webhook/could-you-survive-45s`
         };
 
         // Update MongoDB configuration
@@ -1711,6 +1721,12 @@ export async function handler(event) {
                   id: newProductionWorkflows.whatActuallyHappens,
                   url: `${cleanDestBaseUrl}/workflow/${newProductionWorkflows.whatActuallyHappens}`,
                   creds: 'Google Sheets OAuth2, xKiro LLM, Kie.ai API, CloudConvert, Zvid API, YouTube OAuth2'
+                },
+                {
+                  name: 'COULD YOU SURVIVE [4 Direct Video Scenes - 45s] - Webhook Based',
+                  id: newProductionWorkflows.couldYouSurvive,
+                  url: `${cleanDestBaseUrl}/workflow/${newProductionWorkflows.couldYouSurvive}`,
+                  creds: 'Google Sheets OAuth2, xKiro LLM, Kie.ai API, CloudConvert, Zvid API, YouTube OAuth2'
                 }
               ]
             }
@@ -1810,6 +1826,8 @@ export async function handler(event) {
               detected.islamicStoriesHindi = wf.id;
             } else if (/what\s*actually\s*happens/i.test(name) && !/before|copy|draft|backup|test/i.test(name) && !detected.whatActuallyHappens) {
               detected.whatActuallyHappens = wf.id;
+            } else if (/could\s*you\s*survive/i.test(name) && !/before|copy|draft|backup|test/i.test(name) && !detected.couldYouSurvive) {
+              detected.couldYouSurvive = wf.id;
             } else if (/universal\s*error\s*recovery\s*handler/i.test(name) && !detected.errorHandler) {
               detected.errorHandler = wf.id;
             }
@@ -1829,6 +1847,7 @@ export async function handler(event) {
             islamicStoriesHindi: detected.islamicStoriesHindi || n8nDoc?.productionWorkflows?.islamicStoriesHindi || 'aS5sTwGLksAYBrd1',
             islamicStories60s: detected.islamicStories60s || n8nDoc?.productionWorkflows?.islamicStories60s || 'HIJpCx5k7yHJbmL3',
             whatActuallyHappens: detected.whatActuallyHappens || n8nDoc?.productionWorkflows?.whatActuallyHappens || 'acD316JaqVbDreAG',
+            couldYouSurvive: detected.couldYouSurvive || n8nDoc?.productionWorkflows?.couldYouSurvive || 'pXLjs9bya3SR6hhO',
             errorHandler: detected.errorHandler || n8nDoc?.productionWorkflows?.errorHandler || n8nDoc?.errorWorkflowId || 'QUdhjjLzID1ZQ0al'
           };
 
@@ -4839,7 +4858,8 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
           familyMicroDrama: 'https://cmpunktg37.app.n8n.cloud/webhook/ghar-ki-kahani',
           islamicStoriesHindi: 'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-hindi',
           islamicStories60s: 'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-60s',
-          whatActuallyHappens: 'https://cmpunktg37.app.n8n.cloud/webhook/what-actually-happens'
+          whatActuallyHappens: 'https://cmpunktg37.app.n8n.cloud/webhook/what-actually-happens',
+          couldYouSurvive: 'https://cmpunktg37.app.n8n.cloud/webhook/could-you-survive-45s'
         };
 
         const results = {};
@@ -4960,6 +4980,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
         const islamicStoriesId = n8nDoc?.productionWorkflows?.islamicStoriesHindi || n8nDoc?.productionWorkflows?.islamicStories || 'aS5sTwGLksAYBrd1';
         const islamicStories60sId = n8nDoc?.productionWorkflows?.islamicStories60s || 'HIJpCx5k7yHJbmL3';
         const whatActuallyHappensId = n8nDoc?.productionWorkflows?.whatActuallyHappens || 'acD316JaqVbDreAG';
+        const couldYouSurviveId = n8nDoc?.productionWorkflows?.couldYouSurvive || 'pXLjs9bya3SR6hhO';
 
         const defaultWorkflows = [
           {
@@ -5065,6 +5086,18 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
             name: 'WHAT ACTUALLY HAPPENS [4 Direct Video Scenes - 45s] - Webhook Based',
             webhook: `${activeBaseUrl}/webhook/what-actually-happens`,
             n8nUrl: `${activeBaseUrl}/workflow/${whatActuallyHappensId}`,
+            nodesCount: 229,
+            status: 'ACTIVE',
+            published: true,
+            category: 'Autonomous Niche Template'
+          },
+          {
+            id: couldYouSurviveId,
+            key: 'couldYouSurvive',
+            slug: 'could-you-survive',
+            name: 'COULD YOU SURVIVE [4 Direct Video Scenes - 45s] - Webhook Based',
+            webhook: `${activeBaseUrl}/webhook/could-you-survive-45s`,
+            n8nUrl: `${activeBaseUrl}/workflow/${couldYouSurviveId}`,
             nodesCount: 229,
             status: 'ACTIVE',
             published: true,
@@ -5600,6 +5633,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
           const last24hMatch = list.find(w => w.name && /last\s*24\s*hours/i.test(w.name));
           const horrorMatch = list.find(w => w.name && /3-?\s*am\s*horror/i.test(w.name));
           const whatActuallyHappensMatch = list.find(w => w.name && /what\s*actually\s*happens/i.test(w.name));
+          const couldYouSurviveMatch = list.find(w => w.name && /could\s*you\s*survive/i.test(w.name));
 
           const detectedWorkflows = {
             ...(n8nDoc?.productionWorkflows || {}),
@@ -5607,7 +5641,8 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
             worldMysteries: mysteriesMatch?.id || n8nDoc?.productionWorkflows?.worldMysteries || 'UBPu8d4kxOFVt2M6',
             last24Hours: last24hMatch?.id || n8nDoc?.productionWorkflows?.last24Hours || 'DWEGE7Ms5zWKu84G',
             horror3am: horrorMatch?.id || n8nDoc?.productionWorkflows?.horror3am || 'IKN6whZ04sz071Yy',
-            whatActuallyHappens: whatActuallyHappensMatch?.id || n8nDoc?.productionWorkflows?.whatActuallyHappens || 'acD316JaqVbDreAG'
+            whatActuallyHappens: whatActuallyHappensMatch?.id || n8nDoc?.productionWorkflows?.whatActuallyHappens || 'acD316JaqVbDreAG',
+            couldYouSurvive: couldYouSurviveMatch?.id || n8nDoc?.productionWorkflows?.couldYouSurvive || 'pXLjs9bya3SR6hhO'
           };
 
           await sysCol.updateOne(
@@ -8641,6 +8676,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
             { id: 'islamic-stories-hindi', name: 'Islamic Stories [Hindi]', category: 'Historical Stories', icon: '🕌', webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-hindi', active: true, tier: 'Free', promptFormula: 'Verified 75s 5-scene Devanagari Hindi Islamic stories with luminous sacred guard' },
             { id: 'islamic-stories-60s', name: 'Islamic Stories 60s [Hindi]', category: 'Historical Stories', icon: '🕌', webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-60s', active: true, tier: 'Free', promptFormula: 'Autonomous 4-scene 60s Hindi Islamic shorts with anti-repeat library' },
             { id: 'what-actually-happens', name: 'What Actually Happens [3D Simulation]', category: 'Science', icon: '🔬', webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/what-actually-happens', active: true, tier: 'Free', promptFormula: 'Autonomous 4-scene 45s 16-cut 3D physics & biology simulation Shorts in English' },
+            { id: 'could-you-survive', name: 'Could You Survive? [3D Tactical Survival]', category: 'Survival & 3D Simulation', icon: '🧭', webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/could-you-survive-45s', active: true, tier: 'Free', promptFormula: 'Autonomous 4-scene 45s 8-shot stylized 3D tactical survival simulation Shorts in English' },
             { id: 'ancient-history', name: 'Ancient History & Lost Civilizations', category: 'History', icon: '🏛️', webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/template-ancient-history', active: true, tier: 'Pro', promptFormula: 'Forgotten dynasties, ancient monoliths, and lost technological wonders' },
             { id: 'dark-psychology', name: 'Dark Psychology & Human Behavior', category: 'Science', icon: '🧠', webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/template-dark-psychology', active: true, tier: 'Pro', promptFormula: 'Subconscious micro-signals, cognitive quirks, and psychological principles' },
             { id: 'cosmic-space', name: 'Deep Space & Cosmic Wonders', category: 'Science', icon: '🌌', webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/template-cosmic-space', active: false, tier: 'Pro', promptFormula: 'Black hole anomalies, quantum paradoxes, and deep cosmos discoveries' },
@@ -8662,23 +8698,42 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
           if (tplDoc.enforceDailyLimit === undefined) { patch.enforceDailyLimit = true; needsUpdate = true; }
           if (tplDoc.maintenanceMode === undefined) { patch.maintenanceMode = false; needsUpdate = true; }
           if (!tplDoc.maintenanceNotice) { patch.maintenanceNotice = defaultGovernance.maintenanceNotice; needsUpdate = true; }
-          if (Array.isArray(tplDoc.templates) && !tplDoc.templates.some(t => t && t.id === 'what-actually-happens')) {
-            const insertIdx = tplDoc.templates.findIndex(t => t && t.id === 'ancient-history');
-            const wahEntry = {
-              id: 'what-actually-happens',
-              name: 'What Actually Happens [3D Simulation]',
-              category: 'Science',
-              icon: '🔬',
-              webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/what-actually-happens',
-              active: true,
-              tier: 'Free',
-              promptFormula: 'Autonomous 4-scene 45s 16-cut 3D physics & biology simulation Shorts in English'
-            };
-            const nextList = [...tplDoc.templates];
-            if (insertIdx >= 0) nextList.splice(insertIdx, 0, wahEntry);
-            else nextList.push(wahEntry);
-            patch.templates = nextList;
-            needsUpdate = true;
+          if (Array.isArray(tplDoc.templates)) {
+            let nextList = [...tplDoc.templates];
+            if (!nextList.some(t => t && t.id === 'what-actually-happens')) {
+              const insertIdx = nextList.findIndex(t => t && t.id === 'ancient-history');
+              const wahEntry = {
+                id: 'what-actually-happens',
+                name: 'What Actually Happens [3D Simulation]',
+                category: 'Science',
+                icon: '🔬',
+                webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/what-actually-happens',
+                active: true,
+                tier: 'Free',
+                promptFormula: 'Autonomous 4-scene 45s 16-cut 3D physics & biology simulation Shorts in English'
+              };
+              if (insertIdx >= 0) nextList.splice(insertIdx, 0, wahEntry);
+              else nextList.push(wahEntry);
+              patch.templates = nextList;
+              needsUpdate = true;
+            }
+            if (!nextList.some(t => t && t.id === 'could-you-survive')) {
+              const insertIdx = nextList.findIndex(t => t && t.id === 'ancient-history');
+              const cysEntry = {
+                id: 'could-you-survive',
+                name: 'Could You Survive? [3D Tactical Survival]',
+                category: 'Survival & 3D Simulation',
+                icon: '🧭',
+                webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/could-you-survive-45s',
+                active: true,
+                tier: 'Free',
+                promptFormula: 'Autonomous 4-scene 45s 8-shot stylized 3D tactical survival simulation Shorts in English'
+              };
+              if (insertIdx >= 0) nextList.splice(insertIdx, 0, cysEntry);
+              else nextList.push(cysEntry);
+              patch.templates = nextList;
+              needsUpdate = true;
+            }
           }
 
           if (needsUpdate) {
@@ -9098,6 +9153,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
           'islamic-stories-hindi': 'Islamic Stories [Hindi]',
           'islamic-stories-60s': 'Islamic Stories 60s [Hindi]',
           'what-actually-happens': 'What Actually Happens [3D Simulation]',
+          'could-you-survive': 'Could You Survive? [3D Tactical Survival]',
           'ancient-history': 'Ancient History & Lost Civilizations',
           'dark-psychology': 'Dark Psychology & Human Behavior',
           'cosmic-space': 'Deep Space & Cosmic Wonders',
@@ -9574,6 +9630,8 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
           'islamic60sStoryMode', 'islamic60sSeriesId', 'islamic60sCustomTopic', 'islamic60sCharImageUrl',
           // What Actually Happens
           'whatActuallyHappensStoryMode', 'whatActuallyHappensCustomTopic',
+          // Could You Survive
+          'couldYouSurviveStoryMode', 'couldYouSurviveCustomTopic',
           // Time Travel Influencer
           'timeTravelStoryMode', 'timeTravelTopic', 'timeTravelSeriesMode', 'timeTravelSeriesId', 'timeTravelCharacterMode', 'timeTravelCharImageUrl', 'timeTravelGender',
           // Ghar Ki Kahani

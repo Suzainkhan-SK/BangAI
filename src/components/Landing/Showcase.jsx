@@ -130,6 +130,19 @@ const FLAGSHIP_TEMPLATES = [
     audioSample: '/landing/voice-hindi-bermuda.mp3',
     youtubeId: '_diBDczz3fo',
     youtubeUrl: 'https://www.youtube.com/shorts/_diBDczz3fo'
+  },
+  {
+    id: 'could-you-survive',
+    presetKey: 'bermuda',
+    category: 'survival',
+    emoji: '🧭',
+    title: 'Could You Survive? [3D Tactical]',
+    desc: '45-second English stylized 3D tactical survival simulation Shorts across 4 scenes (8 cohesive shots) with 30 verified scenarios.',
+    specs: '45s · 4 Scenes · 1080p',
+    credits: '50 Cr',
+    color: '#f97316',
+    poster: '/template-could-you-survive.jpg',
+    audioSample: '/landing/voice-hindi-bermuda.mp3'
   }
 ];
 
@@ -224,10 +237,10 @@ export default function Showcase({ onSelectPreset }) {
   return (
     <section id="showcase" className="landing-section">
       <div className="container" style={{ maxWidth: '1200px' }}>
-        {/* Part 1 Header: All 8 Flagship Templates */}
+        {/* Part 1 Header: All 9 Flagship Templates */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '16px', marginBottom: '32px' }}>
           <div>
-            <div className="landing-eyebrow">[04] // ALL 8 FLAGSHIP TEMPLATES</div>
+            <div className="landing-eyebrow">[04] // ALL 9 FLAGSHIP TEMPLATES</div>
             <h2 className="font-display" style={{ fontSize: 'clamp(28px, 4.5vw, 42px)', fontWeight: 900, letterSpacing: '-0.03em', margin: '0 0 8px', color: 'var(--text-primary)' }}>
               Built-In Viral Formats Ready to Launch
             </h2>
@@ -238,8 +251,9 @@ export default function Showcase({ onSelectPreset }) {
 
           <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
             {[
-              { id: 'all', label: 'All Formats (8)' },
+              { id: 'all', label: 'All Formats (9)' },
               { id: 'mysteries', label: 'Mysteries & Sacred' },
+              { id: 'survival', label: 'Survival & 3D' },
               { id: 'stories', label: 'Stories & Drama' },
               { id: 'horror', label: 'Horror' }
             ].map((tab) => (
@@ -264,7 +278,7 @@ export default function Showcase({ onSelectPreset }) {
           </div>
         </div>
 
-        {/* 8 Template Spatial Spotlight Cards */}
+        {/* 9 Template Spatial Spotlight Cards */}
         <div style={{
           display: 'grid',
           gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fill, minmax(310px, 1fr))',

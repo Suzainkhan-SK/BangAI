@@ -506,6 +506,11 @@ export default function N8nMigratorView() {
                 <td><code>https://{cleanActiveHost}/webhook/what-actually-happens</code></td>
                 <td><span className="admin-badge admin-badge-success">● ACTIVE</span></td>
               </tr>
+              <tr>
+                <td style={{ fontWeight: 700 }}>Template: Could You Survive? [45s · 3D Tactical Survival · English]</td>
+                <td><code>https://{cleanActiveHost}/webhook/could-you-survive-45s</code></td>
+                <td><span className="admin-badge admin-badge-success">● ACTIVE</span></td>
+              </tr>
             </tbody>
           </table>
         </div>

@@ -19,7 +19,7 @@ export const DEFAULT_PUBLIC_PLANS = [
     rolloverPercent: 0,
     topupBonusPercent: 0,
     chat: { dailyMessages: 10, creditCostAfterLimit: 1, fiestaAllowed: false, fiestaMaxModels: 1 },
-    templatesAllowed: ['world-mysteries', '3am-horror', 'islamic-stories-hindi', 'islamic-stories-60s', 'what-actually-happens'],
+    templatesAllowed: ['world-mysteries', '3am-horror', 'islamic-stories-hindi', 'islamic-stories-60s', 'what-actually-happens', 'could-you-survive'],
     director: { allowed: true, maxFreeRevisions: 3 },
     thumbnails: { allowed: true, maxResolution: '1K', allowI2I: true, allowYoutubeAttach: false },
     designStudio: { level: 'basic', voicePreviewDailyCap: 5, subtitlePreviewDailyCap: 1, maxPreviewChars: 150, customWatermark: false },

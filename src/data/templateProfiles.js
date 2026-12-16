@@ -89,6 +89,23 @@ export const TEMPLATE_PROFILES = [
     language: 'English',
     defaultMusicId: 'synth',
     description: 'English 45s 3D physics & biology simulation with 16 rapid cuts.'
+  },
+  {
+    id: 'could-you-survive',
+    emoji: '🧭',
+    title: 'Could You Survive? [3D Tactical Survival]',
+    shortTitle: 'Could You Survive?',
+    color: '#f97316',
+    isNativeVoice: false,
+    language: 'English',
+    defaultVoiceId: 'laTmoAT4stwoPzthxjZT',
+    defaultVoiceModel: 'elevenlabs-v4',
+    defaultVoiceSpeed: 1.10,
+    defaultEnableAudioTags: false,
+    defaultMusicId: 'ambient',
+    defaultMusicVolume: 0.09,
+    defaultSubtitleStyle: 'zack-d-clean',
+    description: 'English 45s 4-scene 8-shot stylized 3D tactical survival simulation Shorts.'
   }
 ];
 

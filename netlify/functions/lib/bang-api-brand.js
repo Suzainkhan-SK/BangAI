@@ -298,7 +298,7 @@ export function resolveVisionModelTarget(requestedModel, rawModels = [], billing
 }
 
 /**
- * Public white-label metadata for the 8 autonomous video templates (zero upstream vendor exposure).
+ * Public white-label metadata for the 9 autonomous video templates (zero upstream vendor exposure).
  */
 export const PUBLIC_TEMPLATE_DETAILS = {
   'world-mysteries': {
@@ -372,6 +372,15 @@ export const PUBLIC_TEMPLATE_DETAILS = {
     resolution: '1080p',
     language: 'English',
     description: '4-scene 45s photorealistic 3D physics & biological simulation Shorts in English (16 rapid simulation cuts) with Random Library & Custom Topic modes.'
+  },
+  'could-you-survive': {
+    category: 'Survival & 3D Simulation',
+    scenes: 4,
+    durationSeconds: 45,
+    aspectRatio: '9:16',
+    resolution: '1080p',
+    language: 'English',
+    description: '4-scene 45s stylized 3D tactical survival simulation Shorts in English (8 cohesive shots) with Random Library (30 verified scenarios) & Custom Topic modes.'
   }
 };
 

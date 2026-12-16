@@ -8,7 +8,8 @@ const DEFAULT_WEBHOOKS = [
   { id: 'worldMysteries', name: 'Template: World Mysteries', path: '/webhook/template-world-mysteries', latency: 108, status: 'ONLINE' },
   { id: 'last24Hours', name: 'Template: Last 24 Hours', path: '/webhook/template-last-24-hours', latency: 102, status: 'ONLINE' },
   { id: 'horror3am', name: 'Template: 3 AM Horror', path: '/webhook/template-3am-horror', latency: 125, status: 'ONLINE' },
-  { id: 'whatActuallyHappens', name: 'Template: What Actually Happens [45s · English]', path: '/webhook/what-actually-happens', latency: 110, status: 'ONLINE' }
+  { id: 'whatActuallyHappens', name: 'Template: What Actually Happens [45s · English]', path: '/webhook/what-actually-happens', latency: 110, status: 'ONLINE' },
+  { id: 'couldYouSurvive', name: 'Template: Could You Survive? [45s · English]', path: '/webhook/could-you-survive-45s', latency: 108, status: 'ONLINE' }
 ];
 
 export default function TelemetryView() {
