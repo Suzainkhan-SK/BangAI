@@ -3,10 +3,11 @@
 // Bang AI — Dispatches 1-Click Autonomous Template Video Workflow to n8n Cloud
 // Features: Airtight 24h Daily Limit Enforcement, Rolling Window Tracking & Full Admin Governance
 
+import crypto from 'crypto';
 import { getDb } from './db.js';
 import { verifyToken, getFreshGoogleToken } from './google-oauth.js';
 import { getN8nConfig } from './n8n-config.js';
-import { authorizeTemplateGeneration, reconcileGenerationRefund, findUserByIdentity, assertUserActive } from './lib/billing-engine.js';
+import { authorizeTemplateGeneration, reconcileGenerationRefund, findUserByIdentity, assertUserActive, acquireDistributedLock, releaseDistributedLock } from './lib/billing-engine.js';
 import { verifySeriesOwnership, getIslamic60sSheetMeta } from './template-series.js';
 import { getUserTemplateQuota, resolveTemplateGovernance } from './template-quota.js';
 import { resolveTemplateExecutionSettings } from './lib/studio-settings.js';
@@ -176,6 +177,7 @@ export const handler = async (event) => {
   // -------------------------------------------------------------
   // POST: Autonomous 1-Click Template Video Generation Dispatch
   // -------------------------------------------------------------
+  let releaseBurstLock = async () => {};
   try {
     const payload = JSON.parse(event.body || '{}');
     const templateId = payload.templateId || 'world-mysteries';
@@ -692,22 +694,122 @@ export const handler = async (event) => {
       templateMeta: meta
     });
 
+    const generationPrompt = templateId === 'family-micro-drama'
+      ? (effectiveEpisodeMode === 'custom' ? effectiveCustomTopic : 'Next Episode in Season')
+      : (templateId === 'islamic-stories-hindi' || templateId === 'islamic-stories-60s')
+      ? (payload.storyMode === 'custom' ? (payload.customEpisodeTopic || payload.prompt || '').trim() : `${(payload.storyMode || 'random').toUpperCase()} mode${payload.seasonTag ? ' (' + payload.seasonTag + ')' : ''}${payload.seriesId ? ' (' + payload.seriesId + ')' : ''}`)
+      : templateId === 'what-actually-happens'
+      ? ((payload.storyMode === 'custom' || (payload.storyMode !== 'random' && (payload.customEpisodeTopic || payload.prompt || payload.topic)))
+        ? String(payload.customEpisodeTopic || payload.prompt || payload.topic || '').trim()
+        : 'RANDOM mode (Curated 3D Simulation Library)')
+      : templateId === 'could-you-survive'
+      ? ((payload.storyMode === 'custom' || (payload.storyMode !== 'random' && (payload.customEpisodeTopic || payload.prompt || payload.topic)))
+        ? String(payload.customEpisodeTopic || payload.prompt || payload.topic || '').trim()
+        : 'RANDOM mode (Curated 3D Survival Library)')
+      : (payload.prompt || '').trim();
+
+    // Prevent double webhook dispatch + double credit deduction from rapid re-clicks, dual tabs, or replay retries
+    const INACTIVE_GEN_STATUSES = ['failed', 'FAILED', 'CANCELLED', 'cancelled', 'EXECUTION_TIMEOUT'];
+    let burstLockKey = '';
+    let burstLock = { acquired: false, ownerId: null };
+    releaseBurstLock = async () => {
+      if (burstLock.acquired && burstLockKey && burstLock.ownerId) {
+        await releaseDistributedLock(db, burstLockKey, burstLock.ownerId).catch(() => {});
+        burstLock = { acquired: false, ownerId: null };
+      }
+    };
+
+    if (db && userId) {
+      try {
+        if (payload.threadId) {
+          const sameThreadGen = await db.collection('template_generations').findOne({ threadId, userId });
+          const sameThreadDoc = sameThreadGen
+            ? await db.collection('threads').findOne({ threadId }, { projection: { status: 1 } })
+            : null;
+          if (
+            sameThreadGen
+            && !INACTIVE_GEN_STATUSES.includes(sameThreadGen.status)
+            && !INACTIVE_GEN_STATUSES.includes(sameThreadDoc?.status)
+          ) {
+            console.warn(`[generate-template] Idempotent threadId replay blocked: ${threadId}`);
+            return {
+              statusCode: 200,
+              headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                success: true,
+                deduplicated: true,
+                templateId,
+                threadId: sameThreadGen.threadId,
+                status: 'started',
+                autoUploadToYouTube,
+                channelTitle: sameThreadGen.channelTitle || userYouTubeChannelTitle || null,
+                creditCost: sameThreadGen.creditCost ?? 0,
+                message: `${meta.title} generation already dispatched.`
+              })
+            };
+          }
+        }
+
+        if (!payload.isRetry) {
+          const normalizedPromptKey = String(generationPrompt || 'default').trim().toLowerCase().slice(0, 300);
+          const burstHash = crypto.createHash('sha256').update(`${userId}|${templateId}|${normalizedPromptKey}`).digest('hex').slice(0, 24);
+          burstLockKey = `tpl_burst_${burstHash}`;
+          burstLock = await acquireDistributedLock(db, burstLockKey, 20000);
+
+          if (!burstLock.acquired) {
+            const findLatestBurstGen = () => db.collection('template_generations').findOne(
+              {
+                userId,
+                templateId,
+                prompt: generationPrompt,
+                createdAt: { $gte: new Date(Date.now() - 30000) }
+              },
+              { sort: { createdAt: -1 } }
+            );
+            let latestBurst = await findLatestBurstGen();
+            if (!latestBurst) {
+              await new Promise((r) => setTimeout(r, 350));
+              latestBurst = await findLatestBurstGen();
+            }
+            const latestBurstThread = latestBurst?.threadId
+              ? await db.collection('threads').findOne({ threadId: latestBurst.threadId }, { projection: { status: 1 } })
+              : null;
+
+            if (
+              latestBurst
+              && (INACTIVE_GEN_STATUSES.includes(latestBurst.status) || INACTIVE_GEN_STATUSES.includes(latestBurstThread?.status))
+            ) {
+              // Prior run already failed/cancelled cleanly inside the window: reclaim stale lock once and allow immediate re-launch
+              await db.collection('cron_locks').deleteOne({ _id: burstLockKey }).catch(() => {});
+              burstLock = await acquireDistributedLock(db, burstLockKey, 20000);
+            } else {
+              console.warn(`[generate-template] Duplicate launch burst suppressed for user=${userId} template=${templateId} existing=${latestBurst?.threadId || 'in-flight'}`);
+              return {
+                statusCode: 200,
+                headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  success: true,
+                  deduplicated: true,
+                  templateId,
+                  threadId: latestBurst?.threadId || threadId,
+                  status: 'started',
+                  autoUploadToYouTube,
+                  channelTitle: latestBurst?.channelTitle || userYouTubeChannelTitle || null,
+                  creditCost: latestBurst?.creditCost ?? 0,
+                  message: `${meta.title} is already queued and rendering.`
+                })
+              };
+            }
+          }
+        }
+      } catch (dedupErr) {
+        console.warn('[generate-template] Dedup guard warning:', dedupErr.message);
+      }
+    }
+
     // 3. Atomically record the generation in MongoDB
     if (db && userId) {
       try {
-        const generationPrompt = templateId === 'family-micro-drama'
-          ? (effectiveEpisodeMode === 'custom' ? effectiveCustomTopic : 'Next Episode in Season')
-          : (templateId === 'islamic-stories-hindi' || templateId === 'islamic-stories-60s')
-          ? (payload.storyMode === 'custom' ? (payload.customEpisodeTopic || payload.prompt || '').trim() : `${(payload.storyMode || 'random').toUpperCase()} mode${payload.seasonTag ? ' (' + payload.seasonTag + ')' : ''}${payload.seriesId ? ' (' + payload.seriesId + ')' : ''}`)
-          : templateId === 'what-actually-happens'
-          ? ((payload.storyMode === 'custom' || (payload.storyMode !== 'random' && (payload.customEpisodeTopic || payload.prompt || payload.topic)))
-            ? String(payload.customEpisodeTopic || payload.prompt || payload.topic || '').trim()
-            : 'RANDOM mode (Curated 3D Simulation Library)')
-          : templateId === 'could-you-survive'
-          ? ((payload.storyMode === 'custom' || (payload.storyMode !== 'random' && (payload.customEpisodeTopic || payload.prompt || payload.topic)))
-            ? String(payload.customEpisodeTopic || payload.prompt || payload.topic || '').trim()
-            : 'RANDOM mode (Curated 3D Survival Library)')
-          : (payload.prompt || '').trim();
 
         await db.collection('threads').updateOne(
           { threadId },
@@ -1216,6 +1318,7 @@ export const handler = async (event) => {
     });
 
     if (!tplAuthz.ok) {
+      await releaseBurstLock();
       if (db) {
         await db.collection('template_generations').updateMany(
           { threadId },
@@ -1262,6 +1365,7 @@ export const handler = async (event) => {
       });
       respText = await res.text();
     } catch (dispatchErr) {
+      await releaseBurstLock();
       await reconcileGenerationRefund(db, {
         referenceId: tplRefId,
         reason: `Template dispatch network error: ${dispatchErr.message}`
@@ -1282,6 +1386,7 @@ export const handler = async (event) => {
     console.log(`[generate-template] n8n response: status ${res.status}, body: ${respText.slice(0, 150)}`);
 
     if (!res.ok) {
+      await releaseBurstLock();
       let readableErr = `Bang AI render engine returned HTTP ${res.status}. Any reserved credits were automatically refunded.`;
       let rawErrCode = 'WORKFLOW_INACTIVE';
       try {
@@ -1351,6 +1456,7 @@ export const handler = async (event) => {
       })
     };
   } catch (err) {
+    await releaseBurstLock();
     console.error('[generate-template] Fatal error:', err);
     return {
       statusCode: 500,

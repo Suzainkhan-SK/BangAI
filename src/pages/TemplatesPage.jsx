@@ -518,6 +518,7 @@ export default function TemplatesPage({
   const [cancelNotice, setCancelNotice] = useState(null);
   const [failedExecutionInfo, setFailedExecutionInfo] = useState(null);
   const abortControllerRef = useRef(null);
+  const launchInFlightRef = useRef(false);
 
   // Fetch current user quota from backend
   const fetchQuotaStatus = async () => {
@@ -1950,6 +1951,7 @@ export default function TemplatesPage({
   // Cleanup abort controller on unmount
   useEffect(() => {
     return () => {
+      launchInFlightRef.current = false;
       if (abortControllerRef.current) {
         try { abortControllerRef.current.abort(); } catch (e) { }
       }
@@ -1969,12 +1971,14 @@ export default function TemplatesPage({
         if (res.ok && !stopped) {
           const data = await res.json();
           if (data.status === 'CANCELLED') {
+            launchInFlightRef.current = false;
             setIsGenerating(false);
             setLaunchingId(null);
             setCancelNotice('Generation cancelled.');
             return;
           }
           if (data.status === 'FAILED' || data.status === 'RENDER_FAILED' || data.status === 'EXECUTION_TIMEOUT') {
+            launchInFlightRef.current = false;
             setIsGenerating(false);
             setLaunchingId(null);
             audioEngine.playSfx('warning');
@@ -2008,6 +2012,7 @@ export default function TemplatesPage({
             return;
           }
           if (data.status === 'COMPLETED' || data.videoUrl || data.story?.videoUrl) {
+            launchInFlightRef.current = false;
             setIsGenerating(false);
             setLaunchingId(null);
             audioEngine.playSfx('boom');
@@ -2083,6 +2088,10 @@ export default function TemplatesPage({
 
   // ── Launch handler ──
   const handleLaunchTemplate = async (templateId, options = {}) => {
+    if (launchInFlightRef.current || isGenerating || launchingId) {
+      console.warn('[TemplatesPage] Duplicate launch blocked while generation is already active.');
+      return;
+    }
     audioEngine.playSfx('click');
     if (!user) { if (typeof onNavigate === 'function') onNavigate('login'); return; }
 
@@ -2153,6 +2162,7 @@ export default function TemplatesPage({
     const newThreadId = `thread-template-${templateId}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const sessionId = `session-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
+    launchInFlightRef.current = true;
     setLaunchingId(templateId);
     setIsGenerating(true);
     setGeneratingThreadId(newThreadId);
@@ -2413,6 +2423,7 @@ export default function TemplatesPage({
           resetCountdownMs: errData.resetCountdownMs || prev.resetCountdownMs
         }));
         setShowLimitModal(true);
+        launchInFlightRef.current = false;
         setIsGenerating(false);
         setLaunchingId(null);
         return;
@@ -2422,6 +2433,7 @@ export default function TemplatesPage({
         const errData = await res.json().catch(() => ({}));
         audioEngine.playSfx('warning');
         setErrorMsg(errData.error || 'AI Template generation is currently in maintenance mode.');
+        launchInFlightRef.current = false;
         setIsGenerating(false);
         setLaunchingId(null);
         return;
@@ -2448,6 +2460,7 @@ export default function TemplatesPage({
             canRetryAt: null,
             topic: effectiveRunTopic
           });
+          launchInFlightRef.current = false;
           setIsGenerating(false);
           setLaunchingId(null);
           return;
@@ -2455,28 +2468,41 @@ export default function TemplatesPage({
         throw new Error(errText);
       }
 
+      const resolvedThreadId = data.threadId || newThreadId;
+      if (data.deduplicated && data.threadId && data.threadId !== newThreadId) {
+        setGeneratingThreadId(data.threadId);
+        try {
+          const stored = JSON.parse(localStorage.getItem(threadCacheKey) || '[]');
+          localStorage.setItem(threadCacheKey, JSON.stringify(stored.filter(t => (t.threadId || t.id) !== newThreadId)));
+        } catch (_) {}
+      }
+
       // Optimistically update quota and refresh from backend
-      setQuotaStatus(prev => ({
-        ...prev,
-        usedToday: prev.usedToday + 1,
-        remaining: Math.max(0, prev.remaining - 1),
-        isLimitReached: (prev.remaining - 1) <= 0
-      }));
+      if (!data.deduplicated) {
+        setQuotaStatus(prev => ({
+          ...prev,
+          usedToday: prev.usedToday + 1,
+          remaining: Math.max(0, prev.remaining - 1),
+          isLimitReached: (prev.remaining - 1) <= 0
+        }));
+      }
       fetchQuotaStatus();
 
       audioEngine.playSfx('success');
       setSuccessInfo({
         message: 'Autonomous pipeline dispatched! Producing video now...',
-        threadId: data.threadId || newThreadId
+        threadId: resolvedThreadId
       });
     } catch (err) {
       if (err.name === 'AbortError' || controller.signal.aborted) {
+        launchInFlightRef.current = false;
         console.log('[TemplatesPage] Generation request aborted.');
         return;
       }
       console.error('[TemplatesPage] Launch error:', err);
       audioEngine.playSfx('error');
       setErrorMsg(err.message || 'Something went wrong launching this template.');
+      launchInFlightRef.current = false;
       setIsGenerating(false);
       setLaunchingId(null);
     }
@@ -2534,6 +2560,7 @@ export default function TemplatesPage({
       console.warn('[TemplatesPage] terminate-execution call error:', e.message);
     }
 
+    launchInFlightRef.current = false;
     setIsGenerating(false);
     setLaunchingId(null);
     setIsCancelling(false);
@@ -5728,12 +5755,12 @@ export default function TemplatesPage({
                               </button>
                             ) : (
                               <button
-                                disabled={isGenerating || launchingId === tpl.id}
+                                disabled={isGenerating || Boolean(launchingId)}
                                 onClick={() => handleLaunchTemplate(tpl.id)}
                                 className="btn-glow"
                                 style={{
                                   flex: 1, padding: '10px 16px', borderRadius: '10px', border: 'none',
-                                  cursor: (isGenerating || launchingId === tpl.id) ? 'not-allowed' : 'pointer',
+                                  cursor: (isGenerating || Boolean(launchingId)) ? 'not-allowed' : 'pointer',
                                   fontSize: '13px', fontWeight: 700, color: '#ffffff',
                                   display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '7px',
                                   opacity: (isGenerating && !isCurrentGenerating) ? 0.6 : 1
@@ -6090,7 +6117,7 @@ export default function TemplatesPage({
                   ) : (
                     <button
                       type="button"
-                      disabled={isGenerating}
+                      disabled={isGenerating || Boolean(launchingId)}
                       onClick={() => {
                         setPreviewTemplate(null);
                         handleLaunchTemplate(previewTemplate.id);
