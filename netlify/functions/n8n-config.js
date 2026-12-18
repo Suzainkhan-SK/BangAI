@@ -29,6 +29,7 @@ const DEFAULT_CONFIG = {
     islamicStories60s: 'HIJpCx5k7yHJbmL3',
     whatActuallyHappens: 'acD316JaqVbDreAG',
     couldYouSurvive: 'pXLjs9bya3SR6hhO',
+    kannadaSurvivalScience: 'Sw1Aez6HzUCcaRjf',
     errorHandler: 'QUdhjjLzID1ZQ0al'
   },
   webhooks: {
@@ -50,7 +51,9 @@ const DEFAULT_CONFIG = {
     template_what_actually_happens: 'https://cmpunktg37.app.n8n.cloud/webhook/what-actually-happens',
     whatActuallyHappens: 'https://cmpunktg37.app.n8n.cloud/webhook/what-actually-happens',
     template_could_you_survive: 'https://cmpunktg37.app.n8n.cloud/webhook/could-you-survive-45s',
-    couldYouSurvive: 'https://cmpunktg37.app.n8n.cloud/webhook/could-you-survive-45s'
+    couldYouSurvive: 'https://cmpunktg37.app.n8n.cloud/webhook/could-you-survive-45s',
+    template_kannada_survival_science: 'https://cmpunktg37.app.n8n.cloud/webhook/kannada-survival-science-45s',
+    kannadaSurvivalScience: 'https://cmpunktg37.app.n8n.cloud/webhook/kannada-survival-science-45s'
   }
 };
 

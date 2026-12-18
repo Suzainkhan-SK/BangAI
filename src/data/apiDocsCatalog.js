@@ -524,7 +524,7 @@ export const DOC_PAGES = [
             ['get_chat_memory / manage_chat_memory', 'Full Access', 'Reads, updates custom instructions, adds/edits/deletes persistent memory facts, and manages cross-session conversation recaps.'],
             ['build_n8n_workflow', 'Full Access', 'Generates ready-to-import n8n Workflow JSONs tailored to your goal.'],
             ['get_account_status / get_usage_summary', 'Full Access', 'Checks credits, subscription entitlements & recent ledger activity.'],
-            ['list_templates / list_vision_models / list_voices / list_music_tracks / list_subtitle_presets / list_youtube_channels', 'Full Access', 'Explores live catalogs, 590+ vision models, 23,800+ tiered voices, BYOM/Openverse music, 17+ verified kinetic subtitle presets (incl. zack-d-clean, 12 animations, 12 fonts, 10 positions incl. lower-middle) & channels.'],
+            ['list_templates / list_vision_models / list_voices / list_music_tracks / list_subtitle_presets / list_youtube_channels', 'Full Access', 'Explores live catalogs, 590+ vision models, 23,800+ tiered voices, BYOM/Openverse music, 18+ verified kinetic subtitle presets (incl. zack-d-clean & kannada-survival-pop, 12 animations, 13 fonts incl. Hindi Devanagari & Noto Sans Kannada, 10 positions incl. lower-middle) & channels.'],
             ['preview_voice / preview_subtitle', 'Full Access / Plan + Credits', 'Auditions any voice ID with synthesized speech AND renders live 1080x1920 MP4 kinetic subtitle preview clips.'],
             ['upload_custom_music', 'Plan + Credits', 'Uploads your custom MP3/WAV/M4A/OGG soundtrack track (BYOM) for Director & Template Shorts.'],
             ['list_uploaded_youtube_videos / list_autopilot_schedules', 'Full Access', 'Lists YouTube videos ready for thumbnail attachment & inspects active Autopilot schedules.'],
@@ -573,18 +573,19 @@ export const DOC_PAGES = [
     slug: 'templates-list',
     group: 'Video Pipelines',
     title: 'List Video Templates',
-    summary: 'Retrieve all 9 autonomous 1080p video templates with categories, scene counts, languages, credit prices, and account unlock status.',
+    summary: 'Retrieve all 10 autonomous 1080p video templates with categories, scene counts, languages, credit prices, and account unlock status.',
     method: 'GET',
     endpoint: '/templates',
     scope: 'read',
     tier: 'All Plans',
     responseExample: {
       success: true,
-      total: 9,
+      total: 10,
       templates: [
         { id: 'world-mysteries', label: 'World Mysteries & Paranormal', category: 'Mystery & Documentary', scenes: 5, durationSeconds: 75, aspectRatio: '9:16', resolution: '1080p', language: 'English', credits: 65, unlocked: true },
         { id: 'what-actually-happens', label: 'What Actually Happens [3D Simulation]', category: 'Science & 3D Simulation', scenes: 4, durationSeconds: 45, aspectRatio: '9:16', resolution: '1080p', language: 'English', credits: 50, unlocked: true },
         { id: 'could-you-survive', label: 'Could You Survive? [3D Tactical Survival]', category: 'Survival & 3D Simulation', scenes: 4, durationSeconds: 45, aspectRatio: '9:16', resolution: '1080p', language: 'English', credits: 50, unlocked: true },
+        { id: 'kannada-survival-science', label: 'Kannada Survival & Science [3D Simulation]', category: 'Survival & Science (Kannada)', scenes: 4, durationSeconds: 45, aspectRatio: '9:16', resolution: '1080p', language: 'Kannada', credits: 50, unlocked: true },
         { id: '3am-horror', label: '3-AM Horror', category: 'Horror & Supernatural', scenes: 5, durationSeconds: 75, aspectRatio: '9:16', resolution: '1080p', language: 'Hinglish', credits: 65, unlocked: true }
       ]
     }
@@ -600,8 +601,8 @@ export const DOC_PAGES = [
     scope: 'templates',
     tier: 'Starter+',
     params: [
-      { name: 'templateId', type: 'string', required: true, desc: 'Template slug from GET /templates (e.g. world-mysteries, what-actually-happens, could-you-survive, last-24-hours, 3am-horror, time-travel-influencer, family-micro-drama, islamic-stories-hindi, islamic-stories-60s).' },
-      { name: 'storyMode', type: 'string', required: false, desc: 'Mode selector (e.g. "random" or "custom" for what-actually-happens and could-you-survive; no series mode on 3D sims).' },
+      { name: 'templateId', type: 'string', required: true, desc: 'Template slug from GET /templates (e.g. world-mysteries, what-actually-happens, could-you-survive, kannada-survival-science, last-24-hours, 3am-horror, time-travel-influencer, family-micro-drama, islamic-stories-hindi, islamic-stories-60s).' },
+      { name: 'storyMode', type: 'string', required: false, desc: 'Mode selector (e.g. "random" or "custom" for what-actually-happens, could-you-survive, and kannada-survival-science; no series mode on 3D sims).' },
       { name: 'topic', type: 'string', required: false, desc: 'Topic or story premise (required in custom mode; optional when storyMode is "random" on random-library templates).' },
       { name: 'voiceId', type: 'string', required: false, desc: 'Optional Azure Neural (e.g. hi-IN-MadhurNeural) or Studio voice ID from GET /voices.' },
       { name: 'voiceModel', type: 'string', required: false, desc: 'Voice synthesis engine: elevenlabs-v4 (default, Expressive Audio Tags), elevenlabs-v3, elevenlabs-flash-v2-5, elevenlabs-v2, or azure.' },
@@ -891,7 +892,7 @@ export const DOC_PAGES = [
       { name: 'scenes', type: 'array', required: false, desc: 'Optional array of scene narration or visual objects from a generated video.' },
       { name: 'aspectRatio', type: 'string', required: false, desc: '16:9, 9:16, or 1:1 (auto-defaults to 9:16 when isShort is true).' },
       { name: 'isShort', type: 'boolean', required: false, desc: 'True for vertical YouTube Shorts.' },
-      { name: 'templateId', type: 'string', required: false, desc: 'Source template slug (e.g. world-mysteries, what-actually-happens, could-you-survive, islamic-stories-60s).' },
+      { name: 'templateId', type: 'string', required: false, desc: 'Source template slug (e.g. world-mysteries, what-actually-happens, could-you-survive, kannada-survival-science, islamic-stories-60s).' },
       { name: 'visualStyle', type: 'string', required: false, desc: 'Source video visual aesthetic hint.' }
     ],
     sampleBody: {
@@ -1039,17 +1040,18 @@ export const DOC_PAGES = [
     slug: 'subtitles-presets',
     group: 'Studio Catalog & Chat',
     title: 'Kinetic Subtitle Presets & Animations',
-    summary: 'Fetch all 17+ curated & Admin custom subtitle presets (including zack-d-clean), 12 kinetic animation modes, 12 Studio fonts (including Devanagari Hindi), and 10 screen alignment positions (including lower-middle for YouTube Shorts Safe Zone).',
+    summary: 'Fetch all 18+ curated & Admin custom subtitle presets (including zack-d-clean & kannada-survival-pop), 12 kinetic animation modes, 13 Studio fonts (including Devanagari Hindi & Noto Sans Kannada), and 10 screen alignment positions (including lower-middle for YouTube Shorts Safe Zone).',
     method: 'GET',
     endpoint: '/subtitles/presets',
     scope: 'read',
     tier: 'All Plans',
     responseExample: {
       success: true,
-      total: 17,
+      total: 18,
       presets: [
         { id: 'mrbeast-viral', name: 'MrBeast Viral Pop', animation: 'pop', fontFamily: 'Anton', wordColor: '#FFE600', position: 'bottom-center' },
-        { id: 'zack-d-clean', name: 'Zack D. Films Clean', animation: 'none', fontFamily: 'Poppins', wordColor: '#FFFFFF', outlineWidth: 8, position: 'lower-middle' }
+        { id: 'zack-d-clean', name: 'Zack D. Films Clean', animation: 'none', fontFamily: 'Poppins', wordColor: '#FFFFFF', outlineWidth: 8, position: 'lower-middle' },
+        { id: 'kannada-survival-pop', name: 'Kannada Survival Pop (ಕನ್ನಡ)', animation: 'pop', fontFamily: 'Noto Sans Kannada', wordColor: '#FFE500', outlineWidth: 9, position: 'lower-middle' }
       ],
       animations: [{ id: 'pop', name: 'Word Pop' }, { id: 'karaoke', name: 'Karaoke Sweep' }],
       positions: [{ id: 'lower-middle', value: 'lower-middle', name: 'Lower-Middle Safe Zone (Zack D. Films / Shorts Safe)' }, { id: 'bottom-center', value: 'bottom-center', name: 'Lower Safe Third (Recommended)' }]
@@ -1065,10 +1067,10 @@ export const DOC_PAGES = [
     scope: 'templates',
     tier: 'Starter+',
     params: [
-      { name: 'subtitleStyle', type: 'string', required: false, desc: 'Preset ID from GET /subtitles/presets (e.g. mrbeast-viral, zack-d-clean).' },
+      { name: 'subtitleStyle', type: 'string', required: false, desc: 'Preset ID from GET /subtitles/presets (e.g. mrbeast-viral, zack-d-clean, kannada-survival-pop).' },
       { name: 'subtitleSettings', type: 'object', required: false, desc: 'Custom kinetic subtitle configuration JSON (supports position: top-left..bottom-right | lower-middle Shorts Safe Zone, optional marginY, wordSpacing: compact | normal | wide | extra, animation, fontFamily, fontSize, colors).' },
       { name: 'aspectRatio', type: 'string', required: false, desc: 'Optional framing ratio ("9:16", "16:9", "1:1") for proportional Shorts-safe margin scaling.' },
-      { name: 'text', type: 'string', required: false, desc: 'Caption script to render (Hindi or English, up to 220 characters).' },
+      { name: 'text', type: 'string', required: false, desc: 'Caption script to render (Hindi, Kannada, or English, up to 220 characters).' },
       { name: 'voiceId', type: 'string', required: false, desc: 'Optional narrator voiceId.' },
       { name: 'voiceModel', type: 'string', required: false, desc: 'Optional Studio voice model (elevenlabs-v4 default; audio tags auto-stripped on captions).' },
       { name: 'enableAudioTags', type: 'boolean', required: false, desc: 'Applies inline [audio tags] to narration while rendering clean captions (default true).' },
@@ -1187,7 +1189,7 @@ export const DOC_PAGES = [
       { name: 'defaultVoiceId', type: 'string', required: false, desc: 'Default narrator voiceId.' },
       { name: 'defaultVoiceModel', type: 'string', required: false, desc: 'Default Studio voice model (elevenlabs-v4, elevenlabs-v3, elevenlabs-flash-v2-5, elevenlabs-v2, azure).' },
       { name: 'defaultEnableAudioTags', type: 'boolean', required: false, desc: 'Enable expressive inline audio tags across narration by default (true).' },
-      { name: 'defaultSubtitleStyle', type: 'string', required: false, desc: 'Default kinetic subtitle preset slug (e.g. mrbeast-viral, zack-d-clean).' },
+      { name: 'defaultSubtitleStyle', type: 'string', required: false, desc: 'Default kinetic subtitle preset slug (e.g. mrbeast-viral, zack-d-clean, kannada-survival-pop).' },
       { name: 'defaultSubtitleSettings', type: 'object', required: false, desc: 'Optional custom kinetic subtitle defaults (supports position: "lower-middle" Zack D. Films Shorts Safe Zone).' },
       { name: 'defaultMusicId', type: 'string', required: false, desc: 'Default soundtrack ID or "none".' },
       { name: 'defaultMusicVolume', type: 'number', required: false, desc: 'Default BGM level (0.0 - 0.6).' },

@@ -27,6 +27,7 @@ const TEMPLATE_NAME_MAP = {
   'islamic-stories-hindi': 'Islamic Stories [Hindi]',
   'what-actually-happens': 'What Actually Happens [3D Simulation]',
   'could-you-survive': 'Could You Survive? [3D Tactical Survival]',
+  'kannada-survival-science': 'Kannada Survival & Science [3D Simulation]',
   'world-mysteries': 'World Mysteries & Paranormal',
   'last-24-hours': 'Last 24 Hours [True Stories]',
   '3am-horror': '3-AM Horror & Paranormal',

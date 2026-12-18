@@ -183,6 +183,24 @@ export const OFFICIAL_TEMPLATES = [
     status: 'ACTIVE'
   },
   {
+    id: 'kannada-survival-science',
+    emoji: '🛡️',
+    title: 'Kannada Survival & Science [3D Simulation]',
+    category: 'Survival & Science (Kannada)',
+    desc: '4-scene 45s stylized 3D CGI survival & science physics simulation Shorts in native Kannada (ಕನ್ನಡ) with Bharadwaj narration, Noto Sans Kannada Shorts-safe subtitles, and Random Library + Custom Topic modes.',
+    tagline: '45s · 4 Scenes · 1080p · ಕನ್ನಡ',
+    duration: '45s',
+    scenes: '4 Scenes',
+    resolution: '1080p',
+    videoTitle: 'ಕಾರ್ ನೀರಲ್ಲಿ ಮುಳುಗಿದ್ರೆ ನೀವು ಬದುಕುಳಿಯುತ್ತೀರಾ?',
+    aiBrain: 'Bang AI Kannada 3D Engine & Kie Veo',
+    n8nWorkflowId: 'Sw1Aez6HzUCcaRjf',
+    webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/kannada-survival-science-45s',
+    demoImage: '/template-kannada-survival-science.jpg',
+    color: '#10b981',
+    status: 'ACTIVE'
+  },
+  {
     id: 'ancient-history',
     emoji: '🏛️',
     title: 'Ancient History & Lost Civilizations',
@@ -522,6 +540,9 @@ export default function TemplatesManagerView() {
         // Could You Survive?
         couldYouSurviveStoryMode: d.couldYouSurviveStoryMode || 'random',
         couldYouSurviveCustomTopic: d.couldYouSurviveCustomTopic || '',
+        // Kannada Survival & Science
+        kannadaSurvivalScienceStoryMode: d.kannadaSurvivalScienceStoryMode || 'random',
+        kannadaSurvivalScienceCustomTopic: d.kannadaSurvivalScienceCustomTopic || '',
         // Time Travel Influencer
         timeTravelStoryMode: d.timeTravelStoryMode || 'library',
         timeTravelTopic: d.timeTravelTopic || '',
@@ -2496,6 +2517,10 @@ export default function TemplatesManagerView() {
                           subModeSummary = auto.couldYouSurviveStoryMode === 'custom'
                             ? `✍️ Custom Survival: "${(auto.couldYouSurviveCustomTopic || '').slice(0, 32)}"`
                             : '🧭 Random 30-Scenario Survival Library';
+                        } else if (auto.templateId === 'kannada-survival-science') {
+                          subModeSummary = auto.kannadaSurvivalScienceStoryMode === 'custom'
+                            ? `✍️ Custom Kannada: "${(auto.kannadaSurvivalScienceCustomTopic || '').slice(0, 32)}"`
+                            : '🛡️ Random Kannada 3D Library (ಕನ್ನಡ)';
                         } else if (auto.templateId === 'islamic-stories-hindi') {
                           if (auto.islamicStoryMode === 'series') subModeSummary = `📖 Series: ${auto.islamicSeriesId || 'ISL-SER-001'}`;
                           else if (auto.islamicStoryMode === 'season') subModeSummary = `🌙 Season: ${auto.islamicSeasonTag || 'ramadan'}`;
@@ -3139,6 +3164,7 @@ export default function TemplatesManagerView() {
                     <option value="islamic-stories-60s">🕌 Islamic Stories 60s [Hindi - 60s · 4 Scenes]</option>
                     <option value="what-actually-happens">🔬 What Actually Happens [3D Sim - 45s · 4 Scenes · English]</option>
                     <option value="could-you-survive">🧭 Could You Survive? [3D Tactical Survival - 45s · 4 Scenes · English]</option>
+                    <option value="kannada-survival-science">🛡️ Kannada Survival &amp; Science [3D Sim - 45s · 4 Scenes · ಕನ್ನಡ]</option>
                   </select>
                 </div>
 
@@ -3615,6 +3641,63 @@ export default function TemplatesManagerView() {
                           data: { ...prev.data, couldYouSurviveCustomTopic: e.target.value.slice(0, 1500) }
                         }))}
                         placeholder="e.g., Trapped in a sinking car underwater or caught in an ocean rip current"
+                        className="admin-input"
+                        style={{ fontSize: '12px', width: '100%', resize: 'vertical' }}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {editAutoModal.data.templateId === 'kannada-survival-science' && (
+                <div style={{
+                  background: 'rgba(16, 185, 129, 0.06)',
+                  border: '1px solid rgba(16, 185, 129, 0.25)',
+                  borderRadius: '8px',
+                  padding: '12px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '10px'
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <span style={{ fontSize: '14px' }}>🛡️</span>
+                    <span style={{ fontSize: '11.5px', fontWeight: 800, color: '#10b981', textTransform: 'uppercase' }}>
+                      Kannada Survival &amp; Science (45s · 4 Scenes · ಕನ್ನಡ)
+                    </span>
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--admin-text-sub)', marginBottom: '4px' }}>
+                      Mode (Random Library or Custom Kannada Topic)
+                    </label>
+                    <select
+                      value={editAutoModal.data.kannadaSurvivalScienceStoryMode || 'random'}
+                      onChange={(e) => setEditAutoModal(prev => ({
+                        ...prev,
+                        data: { ...prev.data, kannadaSurvivalScienceStoryMode: e.target.value }
+                      }))}
+                      className="admin-select"
+                      style={{ fontSize: '12px' }}
+                    >
+                      <option value="random">🛡️ Random Library (Kannada Survival &amp; Science)</option>
+                      <option value="custom">✍️ Custom Kannada Topic</option>
+                    </select>
+                  </div>
+
+                  {(editAutoModal.data.kannadaSurvivalScienceStoryMode || 'random') === 'custom' && (
+                    <div>
+                      <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--admin-text-sub)', marginBottom: '4px' }}>
+                        Custom Kannada / Science Topic (max 1500 chars)
+                      </label>
+                      <textarea
+                        rows={3}
+                        maxLength={1500}
+                        value={editAutoModal.data.kannadaSurvivalScienceCustomTopic || ''}
+                        onChange={(e) => setEditAutoModal(prev => ({
+                          ...prev,
+                          data: { ...prev.data, kannadaSurvivalScienceCustomTopic: e.target.value.slice(0, 1500) }
+                        }))}
+                        placeholder="e.g., ಕಾರ್ ನೀರಲ್ಲಿ ಮುಳುಗಿದ್ರೆ ಏನು ಮಾಡಬೇಕು? or What happens if an elevator cable snaps?"
                         className="admin-input"
                         style={{ fontSize: '12px', width: '100%', resize: 'vertical' }}
                       />

@@ -1537,6 +1537,9 @@ export default function DesignStudioView() {
                     <button type="button" onClick={() => setAdminSampleText('ये एक AI ट्रिक आपके शॉर्ट्स को रातों-रात वायरल कर सकती है!')} className="admin-btn admin-btn-secondary" style={{ padding: '2px 8px', fontSize: 10.5 }}>
                       🇮🇳 Hindi Devanagari
                     </button>
+                    <button type="button" onClick={() => setAdminSampleText('ಕಾರ್ ನೀರಲ್ಲಿ ಮುಳುಗಿದ್ರೆ ನೀವು ಹೇಗೆ ಬದುಕುಳಿಯುತ್ತೀರಾ?')} className="admin-btn admin-btn-secondary" style={{ padding: '2px 8px', fontSize: 10.5 }}>
+                      🇮🇳 Kannada (ಕನ್ನಡ)
+                    </button>
                   </div>
                 </div>
                 <input

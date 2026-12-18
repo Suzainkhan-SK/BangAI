@@ -148,15 +148,30 @@ export const FEATURED_HINDI_VOICES = [
 
 const SLUG_TO_ID = new Map();
 const ID_TO_HERO = new Map();
-for (const v of [...CORE_HERO_VOICES, ...FEATURED_HINDI_VOICES]) {
+export const FEATURED_KANNADA_VOICES = [
+  { slug: 'bharadwaj', id: 'ZP395Tqu6ul3fSRx4wAj', name: 'Bharadwaj - Deep, Immersive Narrator', provider: 'elevenlabs', category: 'storytelling', gender: 'Male', language: 'Kannada', tier: 'starter', freeAllowed: true, badge: 'Kannada #1', useCase: 'Survival & Science Shorts', flag: '🇮🇳 Kannada' },
+  { slug: 'srivatsa', id: 'VNgMjEDVgZO0nCC0vVqY', name: 'Srivatsa - Engaging Infotainment Host', provider: 'elevenlabs', category: 'educational', gender: 'Male', language: 'Kannada', tier: 'pro', freeAllowed: true, badge: 'Kannada Pro', useCase: 'Infotainment & Explain', flag: '🇮🇳 Kannada' },
+  { slug: 'sushant', id: 'dpt1m3zwZwMGSVaWVR5I', name: 'Sushant R - Bold & Energetic Anchor', provider: 'elevenlabs', category: 'viral', gender: 'Male', language: 'Kannada', tier: 'starter', freeAllowed: true, badge: 'Kannada Bold', useCase: 'Action & Hooks', flag: '🇮🇳 Kannada' },
+  { slug: 'benne', id: '2Ck2ySzRG5oxO1flMkK0', name: 'Benne - Energetic Gen Z Reel Creator', provider: 'elevenlabs', category: 'viral', gender: 'Male', language: 'Kannada', tier: 'pro', freeAllowed: true, badge: 'Kannada Gen Z', useCase: 'Fast Reels', flag: '🇮🇳 Kannada' },
+  { slug: 'srinatha', id: 'QnERnlMSVcCo1wktWlfs', name: 'Srinatha - Kannada Factual Documentary', provider: 'elevenlabs', category: 'storytelling', gender: 'Male', language: 'Kannada', tier: 'pro', freeAllowed: true, badge: 'Documentary', useCase: 'Science Documentary', flag: '🇮🇳 Kannada' },
+  { slug: 'sapna', id: 'kn-IN-SapnaNeural', name: 'Sapna (Azure Neural)', provider: 'azure', category: 'storytelling', gender: 'Female', language: 'Kannada', tier: 'free', badge: 'HD Neural Free', useCase: 'Native Kannada Female', flag: '🇮🇳 Kannada' },
+  { slug: 'gagan', id: 'kn-IN-GaganNeural', name: 'Gagan (Azure Neural)', provider: 'azure', category: 'storytelling', gender: 'Male', language: 'Kannada', tier: 'free', badge: 'HD Neural Free', useCase: 'Native Kannada Male', flag: '🇮🇳 Kannada' }
+];
+for (const v of [...CORE_HERO_VOICES, ...FEATURED_HINDI_VOICES, ...FEATURED_KANNADA_VOICES]) {
   SLUG_TO_ID.set(v.slug.toLowerCase(), v.id);
   SLUG_TO_ID.set(v.id, v.id);
   ID_TO_HERO.set(v.id, v);
   ID_TO_HERO.set(v.slug.toLowerCase(), v);
 }
 
-export const CORE_HERO_ID_SET = new Set(CORE_HERO_VOICES.map(v => v.id));
-export const FEATURED_HINDI_ID_SET = new Set(FEATURED_HINDI_VOICES.filter(v => v.tier === 'starter').map(v => v.id));
+export const CORE_HERO_ID_SET = new Set([
+  ...CORE_HERO_VOICES.map(v => v.id),
+  'ZP395Tqu6ul3fSRx4wAj', 'kn-IN-SapnaNeural', 'kn-IN-GaganNeural'
+]);
+export const FEATURED_HINDI_ID_SET = new Set([
+  ...FEATURED_HINDI_VOICES.filter(v => v.tier === 'starter').map(v => v.id),
+  ...FEATURED_KANNADA_VOICES.filter(v => v.tier === 'starter').map(v => v.id)
+]);
 
 let tierSetsCache = null;
 function loadTierIndex() {

@@ -52,18 +52,19 @@ By unifying **serverless frontend orchestrators**, **n8n Cloud production pipeli
 
 ### 🎬 Autonomous AI Template Workflows
 *1-Click Autonomous Video Pipelines*
-- **9 Flagship Video Pipelines + AI Director:**
+- **10 Flagship Video Pipelines + AI Director:**
   - *Viral All-In-One AI* (75s multi-scene Shorts)
   - *World Mysteries & Paranormal* (English, 75s+, 65 Cr)
   - *What Actually Happens [3D Simulation]* (English, 45s · 4 Scenes · 16 Cuts, Random & Custom modes, 50 Cr, `acD316JaqVbDreAG`)
   - *Could You Survive? [3D Tactical Survival]* (English, 45s · 4 Scenes · 8 Shots, Random Library & Custom modes, 50 Cr, `pXLjs9bya3SR6hhO`, `CYS-001`)
+  - *Kannada Survival & Science [3D Simulation]* (Pure Kannada ಕನ್ನಡ, 45s · 4 Scenes · 8 Shots, Random Library & Custom modes, 50 Cr, `Sw1Aez6HzUCcaRjf`, `KSS-001`, `Noto Sans Kannada`, Bharadwaj `ZP395Tqu6ul3fSRx4wAj` @ `1.08x`)
   - *Last 24 Hours* (Hinglish, 75s+, 65 Cr)
   - *3-AM Horror* (Hinglish, 75s+, 65 Cr)
   - *Time Travel Influencer [Native Voice]* (Hindi, 75s, 45 Cr)
   - *Ghar Ki Kahani [Family Drama]* (Hindi, 75s, 45 Cr)
   - *Islamic Stories [Hindi]* (75s 70 Cr) & *Islamic Stories 60s [Hindi]* (60s · 4 Scenes, 60 Cr)
 - **Mathematical 5-Act Pacing:** Scene 1 Hook (25–27 words @ 1.30x), Scene 2 Tension, Scene 3 Peak Climax, Scene 4 Resolution, Scene 5 CTA.
-- **Smart-Paced Subtitles & Shorts Safe Zones:** Real-time phrase chunking (4–8 words) calibrated for natural speech rates (`12.2` chars/s Hindi, `15.0` chars/s English), automatically stripping inline `[audio]` tags from rendered captions, plus **17+ curated Zvid presets** (including **`zack-d-clean`**) and **10 screen positions** (including **Lower-Middle Safe Zone (`lower-middle`)** mapped to verified Zvid safe margins cleanly above the bottom 360–400px YouTube Shorts overlay).
+- **Smart-Paced Subtitles & Shorts Safe Zones:** Real-time phrase chunking (4–8 words) calibrated for natural speech rates (`12.2` chars/s Hindi, `15.0` chars/s English), automatically stripping inline `[audio]` tags from rendered captions, plus **18+ curated Zvid presets** (including **`zack-d-clean`** & **`kannada-survival-pop`**), **13 Studio fonts** (including Hindi Devanagari & **`Noto Sans Kannada`**), and **10 screen positions** (including **Lower-Middle Safe Zone (`lower-middle`)** mapped to verified Zvid safe margins cleanly above the bottom 360–400px YouTube Shorts overlay).
 - **Expressive `elevenlabs-v4` Voice Engine:** Defaults to JSON2Video **`elevenlabs-v4`** with toggleable **Expressive Audio Tags** (`[whispering]`, `[tense]`, `[excited]`, `[sighs]`) across AI Templates, AI Director, Design Studio, 24h Automations, REST API v1, and MCP (auto-routing Azure `*Neural` voices to `'azure'`).
 - **Strategy Brain:** Autonomously chooses fresh viral topics or accepts custom creator prompts.
 

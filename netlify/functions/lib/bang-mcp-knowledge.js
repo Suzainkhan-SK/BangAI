@@ -21,7 +21,7 @@ export const BANG_AI_PLATFORM_GUIDE = {
       name: '1-Click Autonomous Template Shorts',
       endpoint: 'POST /api/v1/templates/generate',
       mcpTool: 'generate_template_short',
-      summary: 'Generate a complete 5-scene (or 4-scene 45s/60s) 1080p vertical video with voiceover, subtitles, BGM, and optional direct YouTube upload across 9 specialized templates.'
+      summary: 'Generate a complete 5-scene (or 4-scene 45s/60s) 1080p vertical video with voiceover, subtitles, BGM, and optional direct YouTube upload across 10 specialized templates.'
     },
     {
       name: 'Interactive 2-Stage AI Video Director',
@@ -51,7 +51,7 @@ export const BANG_AI_PLATFORM_GUIDE = {
       name: 'Design Studio Audio & Kinetic Subtitle Catalogs',
       endpoint: 'GET /api/v1/voices + POST /api/v1/voices/preview + GET /api/v1/music + GET /api/v1/subtitles/presets + POST /api/v1/subtitles/preview',
       mcpTool: 'list_voices / preview_voice / list_music_tracks / upload_custom_music / list_subtitle_presets / preview_subtitle',
-      summary: 'Browse & audition 23,800+ tiered voices (elevenlabs-v4 flagship default with Expressive Audio Tags toggle + Azure Neural auto-routing), manage BYOM & CC0 background tracks, inspect all 17+ verified kinetic subtitle presets (including zack-d-clean, 12 animations, 12 fonts & 10 positions incl. lower-middle Shorts Safe Zone), and render live 1080x1920 subtitle previews.'
+      summary: 'Browse & audition 23,800+ tiered voices (elevenlabs-v4 flagship default with Expressive Audio Tags toggle + Azure Neural auto-routing), manage BYOM & CC0 background tracks, inspect all 18+ verified kinetic subtitle presets (including zack-d-clean & kannada-survival-pop, 12 animations, 13 fonts incl. Hindi Devanagari & Noto Sans Kannada, & 10 positions incl. lower-middle Shorts Safe Zone), and render live 1080x1920 subtitle previews.'
     }
   ],
   n8nIntegrationTips: [
@@ -89,7 +89,7 @@ export const DOC_KNOWLEDGE_INDEX = [
     url: 'https://bangai.netlify.app/docs/templates-generate',
     markdownUrl: 'https://bangai.netlify.app/docs/templates-generate.md',
     title: 'Generate Autonomous 1080p Short (POST /templates/generate)',
-    summary: 'Create a complete narrated 1080p Short across 9 templates (including English 45s What Actually Happens 3D Simulation and Could You Survive? 3D Tactical Survival) with optional YouTube auto-publishing.'
+    summary: 'Create a complete narrated 1080p Short across 10 templates (including English 45s What Actually Happens 3D Simulation, Could You Survive? 3D Tactical Survival, and pure Kannada 45s Kannada Survival & Science 3D Simulation) with optional YouTube auto-publishing.'
   },
   {
     slug: 'videos-generate',

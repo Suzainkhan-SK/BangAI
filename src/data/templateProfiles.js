@@ -1,6 +1,27 @@
 // Canonical AI Template profile metadata used by Design Studio scope selector,
 // TemplatesPage per-template customization, and SettingsPage override management.
 
+import { SUBTITLE_STYLES } from './subtitleStyles.js';
+
+export const KANNADA_DEFAULT_SUBTITLE_SETTINGS = SUBTITLE_STYLES.find((s) => s.id === 'kannada-survival-pop') || {
+  presetId: 'kannada-survival-pop',
+  animation: 'pop',
+  style: 'pop',
+  fontFamily: 'Noto Sans Kannada',
+  fontSize: 74,
+  bold: true,
+  italic: false,
+  wordColor: '#FFE500',
+  lineColor: '#FFFFFF',
+  outlineColor: '#000000',
+  outlineWidth: 9,
+  position: 'lower-middle',
+  allCaps: false,
+  transform: 'none',
+  maxWordsPerLine: 3,
+  wordSpacing: 'normal'
+};
+
 export const TEMPLATE_PROFILES = [
   {
     id: 'world-mysteries',
@@ -106,6 +127,29 @@ export const TEMPLATE_PROFILES = [
     defaultMusicVolume: 0.09,
     defaultSubtitleStyle: 'zack-d-clean',
     description: 'English 45s 4-scene 8-shot stylized 3D tactical survival simulation Shorts.'
+  },
+  {
+    id: 'kannada-survival-science',
+    emoji: '🛡️',
+    title: 'Kannada Survival & Science [3D Simulation]',
+    shortTitle: 'Kannada Survival & Science',
+    color: '#10b981',
+    isNativeVoice: false,
+    preferTemplateDefaults: true,
+    language: 'Kannada',
+    defaultVoiceId: 'ZP395Tqu6ul3fSRx4wAj',
+    defaultVoiceName: 'Bharadwaj - Deep, Immersive Narrator',
+    defaultVoiceModel: 'elevenlabs-v4',
+    defaultVoiceSpeed: 1.08,
+    defaultEnableAudioTags: false,
+    defaultMusicId: 'ambient',
+    defaultMusicVolume: 0.09,
+    defaultSubtitleStyle: 'kannada-survival-pop',
+    defaultSubtitleSettings: {
+      ...KANNADA_DEFAULT_SUBTITLE_SETTINGS,
+      presetId: 'kannada-survival-pop'
+    },
+    description: 'Native Kannada (ಕನ್ನಡ) 45s 4-scene 3D CGI survival & physics simulation Shorts.'
   }
 ];
 

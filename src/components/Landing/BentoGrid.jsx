@@ -44,7 +44,8 @@ export default function BentoGrid() {
     { icon: '🕌', id: 'islamic-stories-hindi', name: 'Islamic Stories [Hindi]', specs: '75s · 5 Scenes · Sacred Guard', cr: '70 Cr' },
     { icon: '🕌', id: 'islamic-stories-60s', name: 'Islamic Stories 60s [Hindi]', specs: '60s · 4 Scenes · 1080p', cr: '60 Cr' },
     { icon: '🔬', id: 'what-actually-happens', name: 'What Actually Happens [3D Sim]', specs: '45s · 4 Scenes · English', cr: '50 Cr' },
-    { icon: '🧭', id: 'could-you-survive', name: 'Could You Survive? [3D Survival]', specs: '45s · 4 Scenes · English', cr: '50 Cr' }
+    { icon: '🧭', id: 'could-you-survive', name: 'Could You Survive? [3D Survival]', specs: '45s · 4 Scenes · English', cr: '50 Cr' },
+    { icon: '🛡️', id: 'kannada-survival-science', name: 'Kannada Survival & Science [3D Sim]', specs: '45s · 4 Scenes · ಕನ್ನಡ', cr: '50 Cr' }
   ];
 
   const cardStyle = {

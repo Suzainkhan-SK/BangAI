@@ -66,6 +66,7 @@ export const POSITION_ALIASES = {
 export const J2V_SUBTITLE_STYLES = ['classic', 'classic-progressive', 'classic-one-word', 'boxed-line', 'boxed-word'];
 export const J2V_SUBTITLE_POSITIONS = [...ZVID_POSITIONS];
 
+const KANNADA = /[\u0C80-\u0CFF]/;
 const DEVANAGARI = /[\u0900-\u097F]/;
 const ARABIC = /[\u0600-\u06FF]/;
 const LATIN_ONLY_FONTS = ['Montserrat', 'Anton', 'Inter', 'Bebas Neue', 'Luckiest Guy', 'Bangers', 'Oswald', 'Permanent Marker'];
@@ -232,13 +233,17 @@ export function toZvidSubtitleSettings(settings, captionsOrText = '', totalDurat
     ? captionsOrText.map(c => c.text || '').join(' ')
     : String(captionsOrText || '');
   const langLower = String(language || '').toLowerCase();
-  const hasDevanagari = DEVANAGARI.test(sampleStr) || langLower.includes('hindi') || langLower.includes('marathi') || langLower.includes('nepali');
+  const hasKannada = KANNADA.test(sampleStr) || langLower.includes('kannada');
+  const hasDevanagari = !hasKannada && (DEVANAGARI.test(sampleStr) || langLower.includes('hindi') || langLower.includes('marathi') || langLower.includes('nepali'));
   const hasArabic = ARABIC.test(sampleStr) || langLower.includes('arabic') || langLower.includes('urdu');
 
   let fontFamily = normalized.fontFamily || 'Poppins';
   let transform = normalized.transform || (normalized.allCaps ? 'uppercase' : 'none');
 
-  if (hasDevanagari) {
+  if (hasKannada) {
+    fontFamily = 'Noto Sans Kannada';
+    transform = 'none';
+  } else if (hasDevanagari) {
     if (LATIN_ONLY_FONTS.includes(fontFamily)) fontFamily = 'Noto Sans Devanagari';
     transform = 'none';
   } else if (hasArabic) {
@@ -363,9 +368,10 @@ export function toJson2VideoSubtitleSettings(settings, sampleText = '') {
 }
 
 export function detectSubtitleLanguage(text = '', language = '') {
-  const hasDevanagari = DEVANAGARI.test(String(text));
+  const str = String(text);
   const lang = String(language || '').toLowerCase();
-  if (hasDevanagari) return 'hi';
+  if (KANNADA.test(str) || lang.includes('kannada')) return 'kn';
+  if (DEVANAGARI.test(str)) return 'hi';
   if (lang.indexOf('hinglish') !== -1) return 'hi-Latn';
   if (lang.indexOf('hindi') !== -1) return 'hi';
   return 'en';

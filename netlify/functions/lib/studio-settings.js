@@ -23,6 +23,36 @@ export const DEFAULT_TEMPLATE_EXECUTION_META = {
     musicVolume: 0.09,
     subtitleStyle: 'zack-d-clean',
     subtitleSettings: { presetId: 'zack-d-clean', position: 'lower-middle' }
+  },
+  'kannada-survival-science': {
+    preferTemplateDefaults: true,
+    voiceId: 'ZP395Tqu6ul3fSRx4wAj',
+    elevenLabsVoiceId: 'ZP395Tqu6ul3fSRx4wAj',
+    voiceName: 'Bharadwaj - Deep, Immersive Narrator',
+    voiceModel: 'elevenlabs-v4',
+    voiceSpeed: 1.08,
+    enableAudioTags: false,
+    musicId: 'ambient',
+    musicVolume: 0.09,
+    subtitleStyle: 'kannada-survival-pop',
+    subtitleSettings: {
+      presetId: 'kannada-survival-pop',
+      animation: 'pop',
+      style: 'pop',
+      fontFamily: 'Noto Sans Kannada',
+      fontSize: 74,
+      bold: true,
+      italic: false,
+      wordColor: '#FFE500',
+      lineColor: '#FFFFFF',
+      outlineColor: '#000000',
+      outlineWidth: 9,
+      position: 'lower-middle',
+      allCaps: false,
+      transform: 'none',
+      maxWordsPerLine: 3,
+      wordSpacing: 'normal'
+    }
   }
 };
 
@@ -247,11 +277,14 @@ export function resolveTemplateExecutionSettings({
     ? (SUBTITLE_STYLES.find(s => s.id === fallbackPresetId) || null)
     : null;
 
-  const baseSubLayer = tplSubs || globalSubs || matchedFallbackPreset || null;
+  const preferTplDef = Boolean(templateMeta?.preferTemplateDefaults);
   const metaSubStyle = String(templateMeta?.subtitleStyle || '').trim();
-  const matchedMetaPreset = (!baseSubLayer && metaSubStyle)
+  const matchedMetaPreset = metaSubStyle
     ? (SUBTITLE_STYLES.find(s => s.id === metaSubStyle) || null)
     : null;
+  const baseSubLayer = preferTplDef
+    ? (tplSubs || (matchedMetaPreset ? sanitizeSubtitleSettingsObject({ ...matchedMetaPreset, presetId: matchedMetaPreset.id }) : null) || templateMeta?.subtitleSettings || globalSubs || matchedFallbackPreset || null)
+    : (tplSubs || globalSubs || matchedFallbackPreset || null);
   let resolvedSubtitleSettings = baseSubLayer || (matchedMetaPreset ? sanitizeSubtitleSettingsObject({ ...matchedMetaPreset, presetId: matchedMetaPreset.id }) : null);
   if (expSubs) {
     const usePresetAsBase = Boolean(
@@ -280,6 +313,7 @@ export function resolveTemplateExecutionSettings({
     || exp.subtitlePreset
     || resolvedSubtitleSettings?.presetId
     || tplOverride.subtitleStyle
+    || (preferTplDef ? templateMeta?.subtitleStyle : '')
     || us.subtitleStyle
     || mp.defaultSubtitleStyle
     || templateMeta?.subtitleStyle
@@ -304,6 +338,7 @@ export function resolveTemplateExecutionSettings({
   const resolvedVoiceId = String(
     exp.voiceId
     || tplOverride.voiceId
+    || (preferTplDef ? templateMeta?.voiceId : '')
     || us.voiceId
     || mp.defaultVoiceId
     || templateMeta?.voiceId
@@ -316,6 +351,8 @@ export function resolveTemplateExecutionSettings({
     resolvedElevenLabsVoiceId = String(exp.elevenLabsVoiceId || '').trim();
   } else if (tplOverride.voiceId) {
     resolvedElevenLabsVoiceId = String(tplOverride.elevenLabsVoiceId || '').trim();
+  } else if (preferTplDef && (templateMeta?.elevenLabsVoiceId || templateMeta?.voiceId)) {
+    resolvedElevenLabsVoiceId = String(templateMeta.elevenLabsVoiceId || templateMeta.voiceId || '').trim();
   } else if (us.voiceId || mp.defaultVoiceId) {
     resolvedElevenLabsVoiceId = String(us.elevenLabsVoiceId || '').trim();
   } else if (templateMeta?.elevenLabsVoiceId || templateMeta?.voiceId) {
@@ -325,13 +362,14 @@ export function resolveTemplateExecutionSettings({
   const resolvedVoiceName = String(
     exp.voiceName
     || (tplOverride.voiceId ? tplOverride.voiceName : '')
-    || (us.voiceId ? us.voiceName : '')
+    || (preferTplDef && !tplOverride.voiceId ? (templateMeta?.voiceName || '') : '')
+    || (!preferTplDef && us.voiceId ? us.voiceName : '')
     || (!exp.voiceId && !tplOverride.voiceId && !us.voiceId ? (templateMeta?.voiceName || '') : '')
     || ''
   ).trim();
 
   const metaSpeedFallback = Number.isFinite(Number(templateMeta?.voiceSpeed)) ? Number(templateMeta.voiceSpeed) : 1.20;
-  const rawSpeed = exp.voiceSpeed ?? tplOverride.voiceSpeed ?? us.voiceSpeed ?? mp.defaultVoiceSpeed ?? templateMeta?.voiceSpeed;
+  const rawSpeed = exp.voiceSpeed ?? tplOverride.voiceSpeed ?? (preferTplDef ? templateMeta?.voiceSpeed : undefined) ?? us.voiceSpeed ?? mp.defaultVoiceSpeed ?? templateMeta?.voiceSpeed;
   const resolvedVoiceSpeed = rawSpeed !== undefined && rawSpeed !== null && rawSpeed !== ''
     ? clampVoiceSpeedBackend(rawSpeed, metaSpeedFallback)
     : metaSpeedFallback;
@@ -340,6 +378,7 @@ export function resolveTemplateExecutionSettings({
   const rawVoiceModel = exp.voiceModel
     || exp.model
     || tplOverride.voiceModel
+    || (preferTplDef ? templateMeta?.voiceModel : '')
     || us.voiceModel
     || mp.defaultVoiceModel
     || templateMeta?.voiceModel
@@ -355,9 +394,11 @@ export function resolveTemplateExecutionSettings({
       ? exp.audioTags
       : (tplOverride.enableAudioTags !== undefined
         ? tplOverride.enableAudioTags
-        : (us.enableAudioTags !== undefined
-          ? us.enableAudioTags
-          : (mp.defaultEnableAudioTags !== undefined ? mp.defaultEnableAudioTags : metaAudioTagsFallback))));
+        : (preferTplDef && templateMeta?.enableAudioTags !== undefined
+          ? templateMeta.enableAudioTags
+          : (us.enableAudioTags !== undefined
+            ? us.enableAudioTags
+            : (mp.defaultEnableAudioTags !== undefined ? mp.defaultEnableAudioTags : metaAudioTagsFallback)))));
   const resolvedEnableAudioTags = parseAudioTagsFlag(rawEnableAudioTags, metaAudioTagsFallback);
 
   const expHasMusic = exp.musicId !== undefined && exp.musicId !== null && exp.musicId !== '';
@@ -366,7 +407,7 @@ export function resolveTemplateExecutionSettings({
 
   const candidateMusicId = expHasMusic
     ? exp.musicId
-    : (tplHasMusic ? tplOverride.musicId : (globalMusicId || templateMeta?.musicId || 'cinematic'));
+    : (tplHasMusic ? tplOverride.musicId : (preferTplDef && templateMeta?.musicId ? templateMeta.musicId : (globalMusicId || templateMeta?.musicId || 'cinematic')));
 
   const explicitZeroMusic = resolvedUploadMode === 'remix_ready'
     || candidateMusicId === 'none'
@@ -374,7 +415,7 @@ export function resolveTemplateExecutionSettings({
     || (!expHasMusic && tplHasMusic && Number(tplOverride.musicVolume) === 0);
 
   const resolvedMusicId = explicitZeroMusic ? 'none' : String(candidateMusicId || 'cinematic').trim();
-  const fallbackGlobalMusicUrl = globalMusicId ? (us.musicTrackUrl || mp.defaultMusicTrackUrl || '') : '';
+  const fallbackGlobalMusicUrl = (preferTplDef && !tplHasMusic) ? '' : (globalMusicId ? (us.musicTrackUrl || mp.defaultMusicTrackUrl || '') : '');
   const resolvedMusicUrl = explicitZeroMusic
     ? ''
     : String(
@@ -387,7 +428,7 @@ export function resolveTemplateExecutionSettings({
   const metaVolFallback = Number.isFinite(Number(templateMeta?.musicVolume)) ? Number(templateMeta.musicVolume) : 0.08;
   const rawVol = expHasMusic
     ? (exp.musicVolume ?? tplOverride.musicVolume ?? us.musicVolume ?? mp.defaultMusicVolume)
-    : (tplHasMusic ? (tplOverride.musicVolume ?? (globalMusicId ? (us.musicVolume ?? mp.defaultMusicVolume) : undefined)) : (globalMusicId ? (us.musicVolume ?? mp.defaultMusicVolume) : metaVolFallback));
+    : (tplHasMusic ? (tplOverride.musicVolume ?? (globalMusicId && !preferTplDef ? (us.musicVolume ?? mp.defaultMusicVolume) : metaVolFallback)) : (preferTplDef ? metaVolFallback : (globalMusicId ? (us.musicVolume ?? mp.defaultMusicVolume) : metaVolFallback)));
   const resolvedMusicVolume = explicitZeroMusic
     ? 0
     : clampMusicVolumeBackend(rawVol, metaVolFallback);

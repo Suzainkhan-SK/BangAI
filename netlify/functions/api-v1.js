@@ -883,7 +883,15 @@ async function executeAuthenticatedRoute({
         total: presets.length,
         presets,
         animations: SUBTITLE_ANIMATIONS.map(a => ({ id: a.id, name: a.name, badge: a.badge, desc: sanitizeVendorBrand(a.desc || '') })),
-        fonts: SUBTITLE_FONTS.map(f => ({ id: f.id, family: f.family, name: f.name, tag: f.tag, supportsDevanagari: f.supportsDevanagari })),
+        fonts: SUBTITLE_FONTS.map(f => ({
+          id: f.id,
+          family: f.family,
+          name: f.name,
+          tag: f.tag,
+          script: f.script || 'latin',
+          supportsDevanagari: Boolean(f.supportsDevanagari || f.script === 'devanagari' || f.script === 'universal'),
+          supportsKannada: Boolean(f.supportsKannada || f.script === 'kannada')
+        })),
         positions: SUBTITLE_POSITIONS.map(p => ({ id: p.id, value: p.value, name: p.name, recommended: Boolean(p.recommended), shortsSafe: Boolean(p.shortsSafe) })),
         slideDirections: SLIDE_DIRECTIONS,
         wordSpacingOptions: WORD_SPACING_OPTIONS.map(o => ({ id: o.id, label: o.label, badge: o.badge, desc: o.desc }))
@@ -1196,7 +1204,8 @@ async function executeAuthenticatedRoute({
     const isIslamicTemplate = templateId === 'islamic-stories-hindi' || templateId === 'islamic-stories-60s';
     const isWahTemplate = templateId === 'what-actually-happens';
     const isCysTemplate = templateId === 'could-you-survive';
-    const isRandomCustomOnly = isWahTemplate || isCysTemplate;
+    const isKssTemplate = templateId === 'kannada-survival-science';
+    const isRandomCustomOnly = isWahTemplate || isCysTemplate || isKssTemplate;
     const rawRequestedMode = body.storyMode ? String(body.storyMode).trim().toLowerCase() : '';
     if (isRandomCustomOnly && (rawRequestedMode === 'series' || rawRequestedMode === 'season')) {
       return errResp(400, {
@@ -1220,7 +1229,7 @@ async function executeAuthenticatedRoute({
       token: auth.internalToken,
       body: {
         templateId,
-        showId: isWahTemplate ? 'WAH-001' : (isCysTemplate ? 'CYS-001' : (templateId === 'islamic-stories-60s' ? 'ISL-60-001' : (body.showId || undefined))),
+        showId: isWahTemplate ? 'WAH-001' : (isCysTemplate ? 'CYS-001' : (isKssTemplate ? 'KSS-001' : (templateId === 'islamic-stories-60s' ? 'ISL-60-001' : (body.showId || undefined)))),
         topic,
         prompt: topic,
         customEpisodeTopic: String(body.customEpisodeTopic || topic).trim(),

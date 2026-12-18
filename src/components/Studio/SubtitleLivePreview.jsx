@@ -80,6 +80,7 @@ const SCENE_BACKDROPS = [
   }
 ];
 
+const KANNADA_RE = /[\u0C80-\u0CFF]/;
 const DEVANAGARI_RE = /[\u0900-\u097F]/;
 const LATIN_ONLY_FONTS = ['Montserrat', 'Anton', 'Inter', 'Bebas Neue', 'Luckiest Guy', 'Bangers', 'Oswald', 'Permanent Marker'];
 
@@ -144,14 +145,17 @@ export default function SubtitleLivePreview({
   const isOneWord = animation === 'one-word';
   const maxWordsPerLine = isOneWord ? 1 : Math.max(1, Math.min(8, Number(subtitleSettings.maxWordsPerLine) || 3));
 
-  const hasDevanagari = DEVANAGARI_RE.test(cleanText);
+  const hasKannada = KANNADA_RE.test(cleanText);
+  const hasDevanagari = !hasKannada && DEVANAGARI_RE.test(cleanText);
   let fontFamily = subtitleSettings.fontFamily || 'Poppins';
-  const fontFallbackApplied = hasDevanagari && LATIN_ONLY_FONTS.includes(fontFamily);
-  if (fontFallbackApplied) {
+  const fontFallbackApplied = (hasKannada && fontFamily !== 'Noto Sans Kannada') || (hasDevanagari && LATIN_ONLY_FONTS.includes(fontFamily));
+  if (hasKannada && fontFamily !== 'Noto Sans Kannada') {
+    fontFamily = 'Noto Sans Kannada';
+  } else if (hasDevanagari && LATIN_ONLY_FONTS.includes(fontFamily)) {
     fontFamily = 'Noto Sans Devanagari';
   }
 
-  const transformMode = hasDevanagari
+  const transformMode = (hasKannada || hasDevanagari)
     ? 'none'
     : (subtitleSettings.transform || (subtitleSettings.allCaps === false ? 'none' : 'uppercase'));
 
@@ -849,7 +853,7 @@ export default function SubtitleLivePreview({
           {fontFallbackApplied && (
             <>
               <span>•</span>
-              <span style={{ color: '#34D399', fontWeight: 700 }}>🇮🇳 Auto Devanagari</span>
+              <span style={{ color: '#34D399', fontWeight: 700 }}>{hasKannada ? '🇮🇳 Auto Kannada' : '🇮🇳 Auto Devanagari'}</span>
             </>
           )}
           {viewMode === 'mp4' && renderedVideoUrl && (

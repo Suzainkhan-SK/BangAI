@@ -39,7 +39,8 @@ function resolveWorkflowId(n8nCfg, templateId) {
     'islamic-stories-hindi': pw.islamicStoriesHindi || 'aS5sTwGLksAYBrd1',
     'islamic-stories-60s': pw.islamicStories60s || 'HIJpCx5k7yHJbmL3',
     'what-actually-happens': pw.whatActuallyHappens || 'acD316JaqVbDreAG',
-    'could-you-survive': pw.couldYouSurvive || 'pXLjs9bya3SR6hhO'
+    'could-you-survive': pw.couldYouSurvive || 'pXLjs9bya3SR6hhO',
+    'kannada-survival-science': pw.kannadaSurvivalScience || 'Sw1Aez6HzUCcaRjf'
   };
   return map[templateId] || null;
 }
@@ -333,7 +334,8 @@ const TEMPLATE_WEBHOOKS = {
   'islamic-stories-hindi': 'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-hindi',
   'islamic-stories-60s': 'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-60s',
   'what-actually-happens': 'https://cmpunktg37.app.n8n.cloud/webhook/what-actually-happens',
-  'could-you-survive': process.env.N8N_COULD_YOU_SURVIVE_WEBHOOK_URL || 'https://cmpunktg37.app.n8n.cloud/webhook/could-you-survive-45s'
+  'could-you-survive': process.env.N8N_COULD_YOU_SURVIVE_WEBHOOK_URL || 'https://cmpunktg37.app.n8n.cloud/webhook/could-you-survive-45s',
+  'kannada-survival-science': process.env.N8N_WEBHOOK_KANNADA_SURVIVAL_SCIENCE || process.env.N8N_KANNADA_SURVIVAL_SCIENCE_WEBHOOK_URL || 'https://cmpunktg37.app.n8n.cloud/webhook/kannada-survival-science-45s'
 };
 
 const TEMPLATE_META = {
@@ -406,6 +408,20 @@ const TEMPLATE_META = {
     subtitleStyle: 'zack-d-clean',
     visualStyle: 'Stylized 3D CGI Blender Animation (Tactical Survival)',
     language: 'English'
+  },
+  'kannada-survival-science': {
+    name: 'KANNADA SURVIVAL & SCIENCE [4 Direct Video Scenes - 45s] - Webhook Based',
+    title: 'Kannada Survival & Science [Autopilot]',
+    voiceId: 'ZP395Tqu6ul3fSRx4wAj',
+    elevenLabsVoiceId: 'ZP395Tqu6ul3fSRx4wAj',
+    voiceModel: 'elevenlabs-v4',
+    voiceSpeed: 1.08,
+    enableAudioTags: false,
+    musicId: 'ambient',
+    musicVolume: 0.09,
+    subtitleStyle: 'kannada-survival-pop',
+    visualStyle: 'Stylized 3D CGI Blender Animation (Survival & Science Physics)',
+    language: 'Kannada'
   }
 };
 
@@ -431,7 +447,8 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
     'islamic-stories-hindi': n8nCfg.webhooks?.template_islamic_stories || n8nCfg.webhooks?.islamicStoriesHindi || n8nCfg.webhooks?.islamicStories || TEMPLATE_WEBHOOKS['islamic-stories-hindi'],
     'islamic-stories-60s': n8nCfg.webhooks?.template_islamic_stories_60s || n8nCfg.webhooks?.islamicStories60s || TEMPLATE_WEBHOOKS['islamic-stories-60s'],
     'what-actually-happens': n8nCfg.webhooks?.template_what_actually_happens || n8nCfg.webhooks?.whatActuallyHappens || TEMPLATE_WEBHOOKS['what-actually-happens'],
-    'could-you-survive': process.env.N8N_COULD_YOU_SURVIVE_WEBHOOK_URL || n8nCfg.webhooks?.template_could_you_survive || n8nCfg.webhooks?.couldYouSurvive || TEMPLATE_WEBHOOKS['could-you-survive']
+    'could-you-survive': process.env.N8N_COULD_YOU_SURVIVE_WEBHOOK_URL || n8nCfg.webhooks?.template_could_you_survive || n8nCfg.webhooks?.couldYouSurvive || TEMPLATE_WEBHOOKS['could-you-survive'],
+    'kannada-survival-science': process.env.N8N_WEBHOOK_KANNADA_SURVIVAL_SCIENCE || process.env.N8N_KANNADA_SURVIVAL_SCIENCE_WEBHOOK_URL || n8nCfg.webhooks?.template_kannada_survival_science || n8nCfg.webhooks?.kannadaSurvivalScience || TEMPLATE_WEBHOOKS['kannada-survival-science']
   };
   const webhookUrl = tplGov?.webhook || dynamicWebhooks[templateId];
 
@@ -681,6 +698,7 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
     const isIslamic60s = templateId === 'islamic-stories-60s';
     const isWhatActuallyHappens = templateId === 'what-actually-happens';
     const isCouldYouSurvive = templateId === 'could-you-survive';
+    const isKannadaSurvivalScience = templateId === 'kannada-survival-science';
     const islamicStoryMode = isIslamic60s
       ? (['random', 'series', 'custom'].includes(automation.islamic60sStoryMode || automation.islamicStoryMode)
         ? (automation.islamic60sStoryMode || automation.islamicStoryMode)
@@ -711,6 +729,12 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
       ? rawCysCustom.trim()
       : (nextTopic || '');
 
+    const kssStoryMode = (automation.kannadaSurvivalScienceStoryMode === 'custom') ? 'custom' : 'random';
+    const rawKssCustom = automation.kannadaSurvivalScienceCustomTopic ?? automation.customEpisodeTopic;
+    const kssCustomTopic = typeof rawKssCustom === 'string' && rawKssCustom.trim()
+      ? rawKssCustom.trim()
+      : (nextTopic || '');
+
     let displayPrompt = nextTopic;
     if (isIslamic || isIslamic60s) {
       if (islamicStoryMode === 'custom' && islamicCustomTopic) {
@@ -730,6 +754,10 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
       displayPrompt = (cysStoryMode === 'custom' && cysCustomTopic)
         ? cysCustomTopic
         : (nextTopic || 'Random Survival Scenario (Curated 45s Library)');
+    } else if (isKannadaSurvivalScience) {
+      displayPrompt = (kssStoryMode === 'custom' && kssCustomTopic)
+        ? kssCustomTopic
+        : (nextTopic || 'Random Kannada Survival & Science (Curated 45s Library)');
     }
 
     const completedDays = Number(automation.completedDays || 0) + 1;
@@ -859,6 +887,23 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
         privacyStatus: automation.privacyStatus || 'public'
       };
       if (resolvedCysMode !== 'custom') {
+        delete postPayload.prompt;
+      }
+    } else if (isKannadaSurvivalScience) {
+      const resolvedKssMode = (kssStoryMode === 'custom' && kssCustomTopic) ? 'custom' : 'random';
+      postPayload = {
+        ...postPayload,
+        templateId: 'kannada-survival-science',
+        templateName: 'KANNADA SURVIVAL & SCIENCE [4 Direct Video Scenes - 45s] - Webhook Based',
+        showId: 'KSS-001',
+        storyMode: resolvedKssMode,
+        language: 'Kannada',
+        visualStyle: meta.visualStyle || 'Stylized 3D CGI Blender Animation (Survival & Science Physics)',
+        ...(resolvedKssMode === 'custom' ? { customEpisodeTopic: kssCustomTopic, prompt: kssCustomTopic } : {}),
+        rawUserInput: displayPrompt,
+        privacyStatus: automation.privacyStatus || 'public'
+      };
+      if (resolvedKssMode !== 'custom') {
         delete postPayload.prompt;
       }
     } else if (templateId === 'time-travel-influencer') {
@@ -1305,6 +1350,8 @@ export const handler = async (event) => {
           whatActuallyHappensCustomTopic: '',
           couldYouSurviveStoryMode: 'random',
           couldYouSurviveCustomTopic: '',
+          kannadaSurvivalScienceStoryMode: 'random',
+          kannadaSurvivalScienceCustomTopic: '',
           timeTravelStoryMode: 'library',
           timeTravelTopic: '',
           timeTravelSeriesMode: 'new',
@@ -1630,6 +1677,12 @@ export const handler = async (event) => {
           ? String(payload.couldYouSurviveCustomTopic || '').slice(0, 1500)
           : String(autoDoc?.couldYouSurviveCustomTopic || '').slice(0, 1500);
 
+        // Kannada Survival & Science specific configurations (Random & Custom only, no Series)
+        const kannadaSurvivalScienceStoryMode = (payload.kannadaSurvivalScienceStoryMode || autoDoc?.kannadaSurvivalScienceStoryMode) === 'custom' ? 'custom' : 'random';
+        const kannadaSurvivalScienceCustomTopic = payload.kannadaSurvivalScienceCustomTopic !== undefined
+          ? String(payload.kannadaSurvivalScienceCustomTopic || '').slice(0, 1500)
+          : String(autoDoc?.kannadaSurvivalScienceCustomTopic || '').slice(0, 1500);
+
         // Time Travel Influencer specific configurations
         const timeTravelStoryMode = payload.timeTravelStoryMode || autoDoc?.timeTravelStoryMode || 'library';
         const timeTravelTopic = payload.timeTravelTopic !== undefined ? String(payload.timeTravelTopic || '') : (autoDoc?.timeTravelTopic || '');
@@ -1720,6 +1773,8 @@ export const handler = async (event) => {
           whatActuallyHappensCustomTopic,
           couldYouSurviveStoryMode,
           couldYouSurviveCustomTopic,
+          kannadaSurvivalScienceStoryMode,
+          kannadaSurvivalScienceCustomTopic,
           timeTravelStoryMode,
           timeTravelTopic,
           timeTravelSeriesMode,
@@ -2061,6 +2116,8 @@ export const handler = async (event) => {
           whatActuallyHappensCustomTopic: payload.whatActuallyHappensCustomTopic !== undefined ? payload.whatActuallyHappensCustomTopic : (autoDoc.whatActuallyHappensCustomTopic || ''),
           couldYouSurviveStoryMode: (payload.couldYouSurviveStoryMode || autoDoc.couldYouSurviveStoryMode) === 'custom' ? 'custom' : 'random',
           couldYouSurviveCustomTopic: payload.couldYouSurviveCustomTopic !== undefined ? payload.couldYouSurviveCustomTopic : (autoDoc.couldYouSurviveCustomTopic || ''),
+          kannadaSurvivalScienceStoryMode: (payload.kannadaSurvivalScienceStoryMode || autoDoc.kannadaSurvivalScienceStoryMode) === 'custom' ? 'custom' : 'random',
+          kannadaSurvivalScienceCustomTopic: payload.kannadaSurvivalScienceCustomTopic !== undefined ? payload.kannadaSurvivalScienceCustomTopic : (autoDoc.kannadaSurvivalScienceCustomTopic || ''),
           timeTravelStoryMode: payload.timeTravelStoryMode || autoDoc.timeTravelStoryMode || 'library',
           timeTravelTopic: payload.timeTravelTopic !== undefined ? payload.timeTravelTopic : (autoDoc.timeTravelTopic || ''),
           timeTravelSeriesMode: payload.timeTravelSeriesMode || autoDoc.timeTravelSeriesMode || 'new',

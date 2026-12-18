@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import { DEFAULT_MUSIC_ID, resolveMusicId } from '../data/musicTracks.js';
 import { DEFAULT_VOICE_MODEL, resolveVoiceModelClient } from '../data/voices.js';
 import { migrateSubtitleSettings } from '../lib/json2videoSubtitles.js';
+import { getTemplateProfile } from '../data/templateProfiles.js';
 import { getAuthToken, getStoredUser, updateUserSettings } from '../utils/authClient.js';
 
 const STORAGE_KEY = 'bangai_video_settings_v1';
@@ -214,13 +215,30 @@ export function sanitizeVideoSettings(input) {
 export function resolveEffectiveTemplateSettings(settings, templateId) {
   const safeGlobal = sanitizeVideoSettings(settings || DEFAULT_VIDEO_SETTINGS);
   const cleanId = String(templateId || '').trim();
+  const profile = cleanId ? getTemplateProfile(cleanId) : null;
+  const useTplDef = Boolean(profile?.preferTemplateDefaults);
+  const baseGlobal = useTplDef
+    ? sanitizeVideoSettings({
+        ...safeGlobal,
+        voiceId: profile.defaultVoiceId || safeGlobal.voiceId,
+        elevenLabsVoiceId: profile.defaultVoiceId || '',
+        voiceName: profile.defaultVoiceName || safeGlobal.voiceName,
+        voiceModel: profile.defaultVoiceModel || safeGlobal.voiceModel,
+        voiceSpeed: profile.defaultVoiceSpeed ?? safeGlobal.voiceSpeed,
+        enableAudioTags: profile.defaultEnableAudioTags !== undefined ? profile.defaultEnableAudioTags : safeGlobal.enableAudioTags,
+        subtitleSettings: profile.defaultSubtitleSettings || safeGlobal.subtitleSettings,
+        musicId: profile.defaultMusicId || safeGlobal.musicId,
+        musicTrackUrl: '',
+        musicVolume: profile.defaultMusicVolume ?? safeGlobal.musicVolume
+      })
+    : safeGlobal;
   const ov = cleanId && safeGlobal.templateOverrides?.[cleanId]
     ? safeGlobal.templateOverrides[cleanId]
     : null;
 
   if (!ov) {
     return {
-      ...safeGlobal,
+      ...baseGlobal,
       templateId: cleanId || null,
       hasOverride: false,
       override: null,
@@ -233,7 +251,7 @@ export function resolveEffectiveTemplateSettings(settings, templateId) {
         publish: false,
         channel: false
       },
-      effectiveVoiceModel: /^[a-z]{2,3}-[A-Z]{2,}-.*Neural$/i.test(safeGlobal.voiceId || '') ? 'azure' : (safeGlobal.voiceModel || DEFAULT_VOICE_MODEL),
+      effectiveVoiceModel: /^[a-z]{2,3}-[A-Z]{2,}-.*Neural$/i.test(baseGlobal.voiceId || '') ? 'azure' : (baseGlobal.voiceModel || DEFAULT_VOICE_MODEL),
       selectedChannelId: '',
       channelTitle: ''
     };
@@ -247,34 +265,34 @@ export function resolveEffectiveTemplateSettings(settings, templateId) {
   const hasPublishOv = Boolean(ov.uploadMode !== undefined || ov.privacyStatus !== undefined);
   const hasChannelOv = Boolean(ov.selectedChannelId);
 
-  const effectiveUploadMode = ov.uploadMode || safeGlobal.uploadMode;
+  const effectiveUploadMode = ov.uploadMode || baseGlobal.uploadMode;
   const effectiveMusicId = effectiveUploadMode === 'remix_ready'
     ? 'none'
-    : (ov.musicId !== undefined ? ov.musicId : safeGlobal.musicId);
+    : (ov.musicId !== undefined ? ov.musicId : baseGlobal.musicId);
   const effectiveIsNone = effectiveMusicId === 'none';
 
-  const effectiveVoiceId = hasVoiceOv ? ov.voiceId : safeGlobal.voiceId;
+  const effectiveVoiceId = hasVoiceOv ? ov.voiceId : baseGlobal.voiceId;
   const isEffAzure = /^[a-z]{2,3}-[A-Z]{2,}-.*Neural$/i.test(effectiveVoiceId || '');
   const effectiveVoiceModel = isEffAzure
     ? 'azure'
-    : resolveVoiceModelClient(ov.voiceModel || safeGlobal.voiceModel, 'elevenlabs');
+    : resolveVoiceModelClient(ov.voiceModel || baseGlobal.voiceModel, 'elevenlabs');
 
   return {
-    ...safeGlobal,
+    ...baseGlobal,
     templateId: cleanId,
     voiceId: effectiveVoiceId,
-    elevenLabsVoiceId: hasVoiceOv ? (ov.elevenLabsVoiceId || '') : safeGlobal.elevenLabsVoiceId,
-    voiceName: hasVoiceOv ? (ov.voiceName || '') : (safeGlobal.voiceName || ''),
-    voiceModel: ov.voiceModel || safeGlobal.voiceModel || DEFAULT_VOICE_MODEL,
+    elevenLabsVoiceId: hasVoiceOv ? (ov.elevenLabsVoiceId || '') : baseGlobal.elevenLabsVoiceId,
+    voiceName: hasVoiceOv ? (ov.voiceName || '') : (baseGlobal.voiceName || ''),
+    voiceModel: ov.voiceModel || baseGlobal.voiceModel || DEFAULT_VOICE_MODEL,
     effectiveVoiceModel,
-    enableAudioTags: ov.enableAudioTags !== undefined ? ov.enableAudioTags : (safeGlobal.enableAudioTags !== false),
-    voiceSpeed: hasSpeedOv ? ov.voiceSpeed : safeGlobal.voiceSpeed,
-    subtitleSettings: hasSubOv ? ov.subtitleSettings : safeGlobal.subtitleSettings,
+    enableAudioTags: ov.enableAudioTags !== undefined ? ov.enableAudioTags : (baseGlobal.enableAudioTags !== false),
+    voiceSpeed: hasSpeedOv ? ov.voiceSpeed : baseGlobal.voiceSpeed,
+    subtitleSettings: hasSubOv ? ov.subtitleSettings : baseGlobal.subtitleSettings,
     musicId: effectiveMusicId,
-    musicTrackUrl: effectiveIsNone ? '' : (ov.musicId !== undefined ? (ov.musicTrackUrl || '') : safeGlobal.musicTrackUrl),
-    musicVolume: effectiveIsNone ? 0 : (ov.musicVolume !== undefined ? ov.musicVolume : safeGlobal.musicVolume),
+    musicTrackUrl: effectiveIsNone ? '' : (ov.musicId !== undefined ? (ov.musicTrackUrl || '') : baseGlobal.musicTrackUrl),
+    musicVolume: effectiveIsNone ? 0 : (ov.musicVolume !== undefined ? ov.musicVolume : baseGlobal.musicVolume),
     uploadMode: effectiveUploadMode,
-    privacyStatus: ov.privacyStatus || safeGlobal.privacyStatus,
+    privacyStatus: ov.privacyStatus || baseGlobal.privacyStatus,
     selectedChannelId: hasChannelOv ? ov.selectedChannelId : '',
     channelTitle: hasChannelOv ? (ov.channelTitle || '') : '',
     hasOverride: hasVoiceOv || hasVoiceEngineOv || hasSpeedOv || hasSubOv || hasMusicOv || hasPublishOv || hasChannelOv,

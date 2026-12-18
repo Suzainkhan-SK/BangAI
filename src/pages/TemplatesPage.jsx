@@ -36,7 +36,8 @@ const ACTIVE_TEMPLATE_IDS = [
   'islamic-stories-hindi',
   'islamic-stories-60s',
   'what-actually-happens',
-  'could-you-survive'
+  'could-you-survive',
+  'kannada-survival-science'
 ];
 
 // O(1) static voice lookup map so card renders never allocate 23,858-element arrays per frame
@@ -363,6 +364,29 @@ export const ACTIVE_TEMPLATES = [
     isCouldYouSurvive: true,
     badges: ['English 3D Sim', '45s · 4 Scenes', '8 Cohesive Shots', 'Random & Custom', '9:16', '1080p'],
     sampleLine: 'Trapped in a sinking car underwater — 3D tactical survival guide'
+  },
+  {
+    id: 'kannada-survival-science',
+    emoji: '🛡️',
+    title: 'Kannada Survival & Science [3D Simulation]',
+    category: 'survival',
+    label: 'Survival & Science (Kannada)',
+    desc: 'ನೀವು ಬದುಕುಳಿಯುತ್ತೀರಾ? / ನಿಜವಾಗಿ ಏನಾಗುತ್ತೆ? — 4-scene 45s stylized 3D CGI survival & science physics simulation Shorts in native Kannada (ಕನ್ನಡ) with Bharadwaj narration, Noto Sans Kannada Shorts-safe subtitles, and Random Library + Custom Topic modes.',
+    tagline: '45s · 4 Scenes · 1080p',
+    duration: '45s',
+    scenes: '4 Scenes',
+    resolution: '1080p',
+    language: 'Kannada',
+    visualStyle: 'Stylized 3D CGI Blender Animation (Kannada Survival & Science)',
+    demoImage: '/template-kannada-survival-science.jpg',
+    videoTitle: 'ಕಾರ್ ನೀರಲ್ಲಿ ಮುಳುಗಿದ್ರೆ ನೀವು ಹೇಗೆ ಬದುಕುಳಿಯುತ್ತೀರಾ? — 3D Simulation',
+    specs: '45s · 4 Scenes · 8 Cohesive Shots · 1080p · 9:16 Vertical · ಕನ್ನಡ Only',
+    color: '#10b981',
+    aiBrain: 'Bang AI Kannada Survival Core',
+    badge: '🇮🇳 ಕನ್ನಡ · 45S · 3D CGI',
+    isKannadaSurvivalScience: true,
+    badges: ['ಕನ್ನಡ 3D Sim', '45s · 4 Scenes', '8 Cohesive Shots', 'Random & Custom', '9:16', '1080p'],
+    sampleLine: 'ನೀವು ಬದುಕುಳಿಯುತ್ತೀರಾ? / ನಿಜವಾಗಿ ಏನಾಗುತ್ತೆ?'
   }
 ];
 
@@ -488,6 +512,10 @@ export default function TemplatesPage({
   const [cysStoryMode, setCysStoryMode] = useState('random'); // 'random' | 'custom'
   const [cysCustomTopic, setCysCustomTopic] = useState('');
 
+  // Kannada Survival & Science (kannada-survival-science) isolated states — Random & Custom only (no Series)
+  const [kssStoryMode, setKssStoryMode] = useState('random'); // 'random' | 'custom'
+  const [kssCustomTopic, setKssCustomTopic] = useState('');
+
   const [episodeMode, setEpisodeMode] = useState('next'); // 'next' | 'custom'
   const [customEpisodeIdea, setCustomEpisodeIdea] = useState('');
 
@@ -549,7 +577,7 @@ export default function TemplatesPage({
     if (!tpl) return 65;
     const tplId = tpl.id;
     const isNative = tplId === 'time-travel-influencer' || tplId === 'family-micro-drama' || !!tpl.isNativeVoice;
-    const fallback = (tplId === 'what-actually-happens' || tplId === 'could-you-survive')
+    const fallback = (tplId === 'what-actually-happens' || tplId === 'could-you-survive' || tplId === 'kannada-survival-science')
       ? 50
       : (tplId === 'islamic-stories-60s' ? 60 : (tplId === 'islamic-stories-hindi' ? 70 : (isNative ? 45 : 65)));
     const raw = templateCreditCosts?.[tplId]?.credits ?? fallback;
@@ -839,6 +867,9 @@ export default function TemplatesPage({
       // Could You Survive
       couldYouSurviveStoryMode: 'random',
       couldYouSurviveCustomTopic: '',
+      // Kannada Survival & Science
+      kannadaSurvivalStoryMode: 'random',
+      kannadaSurvivalCustomTopic: '',
       // Time Travel Influencer
       timeTravelStoryMode: 'library',
       timeTravelTopic: '',
@@ -912,6 +943,8 @@ export default function TemplatesPage({
       whatActuallyHappensCustomTopic: raw.whatActuallyHappensCustomTopic || '',
       couldYouSurviveStoryMode: raw.couldYouSurviveStoryMode === 'custom' ? 'custom' : 'random',
       couldYouSurviveCustomTopic: raw.couldYouSurviveCustomTopic || '',
+      kannadaSurvivalStoryMode: raw.kannadaSurvivalStoryMode === 'custom' ? 'custom' : 'random',
+      kannadaSurvivalCustomTopic: raw.kannadaSurvivalCustomTopic || '',
       timeTravelStoryMode: raw.timeTravelStoryMode || 'library',
       timeTravelTopic: raw.timeTravelTopic || '',
       timeTravelSeriesMode: raw.timeTravelSeriesMode || 'new',
@@ -1382,6 +1415,7 @@ export default function TemplatesPage({
       const isFamilyDrama = automationConfig.templateId === 'family-micro-drama';
       const isWhatActuallyHappens = automationConfig.templateId === 'what-actually-happens';
       const isCouldYouSurvive = automationConfig.templateId === 'could-you-survive';
+      const isKannadaSurvivalScience = automationConfig.templateId === 'kannada-survival-science';
 
       let runTopic = automationConfig.topic || '';
       if (isIslamic && automationConfig.islamicStoryMode === 'custom') {
@@ -1392,6 +1426,8 @@ export default function TemplatesPage({
         runTopic = automationConfig.whatActuallyHappensCustomTopic || automationConfig.topic || '';
       } else if (isCouldYouSurvive && automationConfig.couldYouSurviveStoryMode === 'custom') {
         runTopic = automationConfig.couldYouSurviveCustomTopic || automationConfig.topic || '';
+      } else if (isKannadaSurvivalScience && automationConfig.kannadaSurvivalStoryMode === 'custom') {
+        runTopic = automationConfig.kannadaSurvivalCustomTopic || automationConfig.topic || '';
       } else if (isTimeTravel && automationConfig.timeTravelStoryMode === 'custom') {
         runTopic = automationConfig.timeTravelTopic || automationConfig.topic || '';
       } else if (isFamilyDrama && automationConfig.familyEpisodeMode === 'custom') {
@@ -1433,6 +1469,9 @@ export default function TemplatesPage({
           // Could You Survive
           couldYouSurviveStoryMode: automationConfig.couldYouSurviveStoryMode === 'custom' ? 'custom' : 'random',
           couldYouSurviveCustomTopic: automationConfig.couldYouSurviveCustomTopic || '',
+          // Kannada Survival & Science
+          kannadaSurvivalStoryMode: automationConfig.kannadaSurvivalStoryMode === 'custom' ? 'custom' : 'random',
+          kannadaSurvivalCustomTopic: automationConfig.kannadaSurvivalCustomTopic || '',
           // Time Travel Influencer
           timeTravelStoryMode: automationConfig.timeTravelStoryMode || 'library',
           timeTravelTopic: automationConfig.timeTravelTopic || '',
@@ -1995,7 +2034,7 @@ export default function TemplatesPage({
               errorMessage: isNoUnused
                 ? (generatingTemplateId === 'what-actually-happens'
                   ? 'No unused simulation topics left in library for this selection.'
-                  : (generatingTemplateId === 'could-you-survive'
+                  : (generatingTemplateId === 'could-you-survive' || generatingTemplateId === 'kannada-survival-science'
                     ? 'No unused survival scenarios left in library for this selection.'
                     : 'No unused stories left for this selection.'))
                 : (data.errorMessage || 'Our AI rendering engine encountered an unexpected hiccup. Your credit has been preserved.'),
@@ -2150,6 +2189,12 @@ export default function TemplatesPage({
       setErrorMsg('✍️ Please enter your custom "Could You Survive?" survival scenario before generating.');
       return;
     }
+    if (templateId === 'kannada-survival-science' && kssStoryMode === 'custom' && !kssCustomTopic.trim()) {
+      audioEngine.playSfx('warning');
+      setCustomizingId('kannada-survival-science');
+      setErrorMsg('✍️ Please enter your custom "Kannada Survival & Science" topic (e.g., ಕಾರ್ ನೀರಲ್ಲಿ ಮುಳುಗಿದ್ರೆ ಏನು ಮಾಡಬೇಕು?) before generating.');
+      return;
+    }
     const effectiveRunTopic = templateId === 'islamic-stories-hindi'
       ? (islamicStoryMode === 'custom' ? islamicCustomTopic.trim() : '')
       : (templateId === 'islamic-stories-60s'
@@ -2158,7 +2203,9 @@ export default function TemplatesPage({
           ? (wahStoryMode === 'custom' ? wahCustomTopic.trim() : '')
           : (templateId === 'could-you-survive'
             ? (cysStoryMode === 'custom' ? cysCustomTopic.trim() : '')
-            : targetTopic)));
+            : (templateId === 'kannada-survival-science'
+              ? (kssStoryMode === 'custom' ? kssCustomTopic.trim() : '')
+              : targetTopic))));
     const newThreadId = `thread-template-${templateId}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const sessionId = `session-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
@@ -2359,6 +2406,41 @@ export default function TemplatesPage({
           subtitleStyle: chosenSubtitlePreset,
           isRetry
         };
+      } else if (templateId === 'kannada-survival-science') {
+        const modeKss = kssStoryMode === 'custom' ? 'custom' : 'random';
+        const resolvedKssMusicId = isNoMusic ? 'none' : (effectiveSettings.musicId || 'ambient');
+        const resolvedKssMusic = isNoMusic ? null : getMusicTrackById(resolvedKssMusicId, allMusicTracks);
+        const resolvedKssMusicUrl = isNoMusic ? '' : (effectiveSettings.musicTrackUrl || resolvedKssMusic?.audioUrl || '');
+
+        launchRequestBody = {
+          templateId: 'kannada-survival-science',
+          templateName: 'KANNADA SURVIVAL & SCIENCE [4 Direct Video Scenes - 45s] - Webhook Based',
+          showId: 'KSS-001',
+          storyMode: modeKss,
+          ...(modeKss === 'custom' ? { customEpisodeTopic: kssCustomTopic.trim(), prompt: kssCustomTopic.trim() } : {}),
+          threadId: newThreadId,
+          sessionId,
+          selectedChannelId: targetChannelToUse,
+          token,
+          privacyStatus: effectiveSettings.privacyStatus || 'public',
+          aspectRatio: '9:16',
+          language: 'Kannada',
+          visualStyle: targetTpl.visualStyle || 'Stylized 3D CGI Blender Animation (Kannada Survival & Science)',
+          voiceId: chosenVoiceId || 'ZP395Tqu6ul3fSRx4wAj',
+          elevenLabsVoiceId: elevenLabsVoiceId || 'ZP395Tqu6ul3fSRx4wAj',
+          voiceName: effectiveVoiceMeta.activeVoiceDisplayName || 'Bharadwaj',
+          voiceModel: chosenVoiceModel || 'elevenlabs-v4',
+          enableAudioTags: chosenEnableAudioTags,
+          voiceSpeed: clampedSpeed,
+          voiceVolume: effectiveSettings.voiceVolume ?? 1.0,
+          musicId: resolvedKssMusicId,
+          musicTrackUrl: resolvedKssMusicUrl,
+          musicVolume: isNoMusic ? 0 : (effectiveSettings.musicVolume ?? 0.09),
+          uploadMode: effectiveSettings.uploadMode || 'standard',
+          subtitleSettings: effectiveSettings.subtitleSettings || null,
+          subtitleStyle: chosenSubtitlePreset || 'kannada-survival-pop',
+          isRetry
+        };
       } else {
         launchRequestBody = {
           templateId,
@@ -2453,7 +2535,7 @@ export default function TemplatesPage({
             isNoUnused: true,
             errorMessage: templateId === 'what-actually-happens'
               ? 'No unused simulation topics left in library for this selection.'
-              : (templateId === 'could-you-survive'
+              : (templateId === 'could-you-survive' || templateId === 'kannada-survival-science'
                 ? 'No unused survival scenarios left in library for this selection.'
                 : 'No unused stories left for this selection.'),
             detailedError: errText,
@@ -2599,7 +2681,9 @@ export default function TemplatesPage({
           ? wahCustomTopic.trim()
           : (generatingTpl.id === 'could-you-survive' && cysStoryMode === 'custom' && cysCustomTopic.trim())
             ? cysCustomTopic.trim()
-            : ((customTopics[generatingTpl.id] || '').trim() || `${generatingTpl.label} (Autonomous Selection)`)),
+            : (generatingTpl.id === 'kannada-survival-science' && kssStoryMode === 'custom' && kssCustomTopic.trim())
+              ? kssCustomTopic.trim()
+              : ((customTopics[generatingTpl.id] || '').trim() || `${generatingTpl.label} (Autonomous Selection)`)),
         'Verifying narrative accuracy & hook retention'
       ]
     },
@@ -3377,6 +3461,14 @@ export default function TemplatesPage({
                 }}>
                   🇺🇸 2 English 3D Sims
                 </span>
+                <span style={{
+                  display: 'inline-flex', alignItems: 'center', gap: '5px',
+                  padding: '4px 10px', borderRadius: '99px',
+                  background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.28)',
+                  color: '#059669', fontSize: '11px', fontWeight: 700
+                }}>
+                  🛡️ 1 ಕನ್ನಡ 3D Sim
+                </span>
               </div>
             </div>
 
@@ -3525,7 +3617,7 @@ export default function TemplatesPage({
                   fontSize: '10.5px', fontWeight: 700, padding: '2px 8px', borderRadius: '99px',
                   background: 'rgba(16, 185, 129, 0.12)', color: '#10b981', border: '1px solid rgba(16, 185, 129, 0.28)'
                 }}>
-                  All 9 templates synced
+                  All 10 templates synced
                 </span>
               )}
             </div>
@@ -3755,7 +3847,7 @@ export default function TemplatesPage({
                       {failedExecutionInfo.isNoUnused
                         ? (failedExecutionInfo.templateId === 'what-actually-happens'
                           ? 'No unused simulation topics left in the library for your account. Switch to Custom Topic to write your own scenario.'
-                          : (failedExecutionInfo.templateId === 'could-you-survive'
+                          : (failedExecutionInfo.templateId === 'could-you-survive' || failedExecutionInfo.templateId === 'kannada-survival-science'
                             ? 'No unused survival scenarios left in the library for your account. Switch to Custom Topic to write your own scenario.'
                             : 'No unused stories left for this selection. Switch to Custom Topic to write your own idea or Multi-Part Series to continue a storyline.'))
                         : (failedExecutionInfo.errorMessage || "Our AI rendering engine encountered an unexpected hiccup while processing your video. Don't worry — your credit has been 100% preserved and restored to your account.")}
@@ -3769,6 +3861,7 @@ export default function TemplatesPage({
                             const tid = failedExecutionInfo.templateId || 'islamic-stories-60s';
                             if (tid === 'what-actually-happens') setWahStoryMode('custom');
                             else if (tid === 'could-you-survive') setCysStoryMode('custom');
+                            else if (tid === 'kannada-survival-science') setKssStoryMode('custom');
                             else if (tid === 'islamic-stories-60s') setIslamic60sStoryMode('custom');
                             else setIslamicStoryMode('custom');
                             setCustomizingId(tid);
@@ -3776,15 +3869,15 @@ export default function TemplatesPage({
                           }}
                           style={{
                             padding: '7px 12px', borderRadius: '9px',
-                            background: failedExecutionInfo.templateId === 'could-you-survive' ? 'rgba(249, 115, 22, 0.15)' : (failedExecutionInfo.templateId === 'what-actually-happens' ? 'rgba(6, 182, 212, 0.15)' : 'rgba(13, 148, 136, 0.15)'),
-                            border: failedExecutionInfo.templateId === 'could-you-survive' ? '1px solid rgba(249, 115, 22, 0.45)' : (failedExecutionInfo.templateId === 'what-actually-happens' ? '1px solid rgba(6, 182, 212, 0.45)' : '1px solid rgba(13, 148, 136, 0.45)'),
-                            color: failedExecutionInfo.templateId === 'could-you-survive' ? '#f97316' : (failedExecutionInfo.templateId === 'what-actually-happens' ? '#06b6d4' : '#14b8a6'),
+                            background: failedExecutionInfo.templateId === 'kannada-survival-science' ? 'rgba(16, 185, 129, 0.15)' : (failedExecutionInfo.templateId === 'could-you-survive' ? 'rgba(249, 115, 22, 0.15)' : (failedExecutionInfo.templateId === 'what-actually-happens' ? 'rgba(6, 182, 212, 0.15)' : 'rgba(13, 148, 136, 0.15)')),
+                            border: failedExecutionInfo.templateId === 'kannada-survival-science' ? '1px solid rgba(16, 185, 129, 0.45)' : (failedExecutionInfo.templateId === 'could-you-survive' ? '1px solid rgba(249, 115, 22, 0.45)' : (failedExecutionInfo.templateId === 'what-actually-happens' ? '1px solid rgba(6, 182, 212, 0.45)' : '1px solid rgba(13, 148, 136, 0.45)')),
+                            color: failedExecutionInfo.templateId === 'kannada-survival-science' ? '#10b981' : (failedExecutionInfo.templateId === 'could-you-survive' ? '#f97316' : (failedExecutionInfo.templateId === 'what-actually-happens' ? '#06b6d4' : '#14b8a6')),
                             fontSize: '12px', fontWeight: 700, cursor: 'pointer'
                           }}
                         >
                           ✍️ Try Custom Topic
                         </button>
-                        {failedExecutionInfo.templateId !== 'what-actually-happens' && failedExecutionInfo.templateId !== 'could-you-survive' && (
+                        {failedExecutionInfo.templateId !== 'what-actually-happens' && failedExecutionInfo.templateId !== 'could-you-survive' && failedExecutionInfo.templateId !== 'kannada-survival-science' && (
                           <button
                             type="button"
                             onClick={() => {
@@ -3892,7 +3985,8 @@ export default function TemplatesPage({
                   const isIslamicStories60s = tpl.id === 'islamic-stories-60s';
                   const isWhatActuallyHappens = tpl.id === 'what-actually-happens' || !!tpl.isWhatActuallyHappens;
                 const isCouldYouSurvive = tpl.id === 'could-you-survive' || !!tpl.isCouldYouSurvive;
-                const isEnglish45sSim = isWhatActuallyHappens || isCouldYouSurvive;
+                const isKannadaSurvivalScience = tpl.id === 'kannada-survival-science' || !!tpl.isKannadaSurvivalScience;
+                const isSim45s = isWhatActuallyHappens || isCouldYouSurvive || isKannadaSurvivalScience;
                   const isNativeAudio = isTimeTravel || isFamilyDrama || !!tpl.isNativeVoice;
                   const { missingCast, hasRequiredGkkCast, savedRequiredCount } = gkkCastStats;
                   const isGkkBlocked = isFamilyDrama && !hasRequiredGkkCast;
@@ -4022,11 +4116,11 @@ export default function TemplatesPage({
                           <div style={{
                             display: 'inline-flex', alignItems: 'center', gap: '5px',
                             marginTop: '6px', fontSize: '11px',
-                            color: isCouldYouSurvive ? '#f97316' : (isWhatActuallyHappens ? '#06b6d4' : '#f59e0b'),
+                            color: isKannadaSurvivalScience ? '#10b981' : (isCouldYouSurvive ? '#f97316' : (isWhatActuallyHappens ? '#06b6d4' : '#f59e0b')),
                             fontWeight: 600
                           }}>
-                            <span>{isEnglish45sSim ? '🇺🇸' : '🇮🇳'}</span>
-                            <span>{isCouldYouSurvive ? 'Produces English language 3D tactical survival videos' : (isWhatActuallyHappens ? 'Produces English language 3D simulation videos' : 'Produces Hindi language videos only')}</span>
+                            <span>{isKannadaSurvivalScience ? '🇮🇳' : (isSim45s ? '🇺🇸' : '🇮🇳')}</span>
+                            <span>{isKannadaSurvivalScience ? 'Produces Pure Kannada (ಕನ್ನಡ Only) 3D survival & science videos' : (isCouldYouSurvive ? 'Produces English language 3D tactical survival videos' : (isWhatActuallyHappens ? 'Produces English language 3D simulation videos' : 'Produces Hindi language videos only'))}</span>
                           </div>
 
                           {/* Specific badges if declared */}
@@ -4090,12 +4184,12 @@ export default function TemplatesPage({
                           </span>
                           <span style={{
                             fontSize: '11px', fontWeight: 600,
-                            color: isCouldYouSurvive ? '#f97316' : (isWhatActuallyHappens ? '#06b6d4' : '#f59e0b'),
-                            background: isCouldYouSurvive ? 'rgba(249, 115, 22, 0.1)' : (isWhatActuallyHappens ? 'rgba(6, 182, 212, 0.1)' : 'rgba(245, 158, 11, 0.08)'),
-                            border: isCouldYouSurvive ? '1px solid rgba(249, 115, 22, 0.3)' : (isWhatActuallyHappens ? '1px solid rgba(6, 182, 212, 0.3)' : '1px solid rgba(245, 158, 11, 0.25)'),
+                            color: isKannadaSurvivalScience ? '#10b981' : (isCouldYouSurvive ? '#f97316' : (isWhatActuallyHappens ? '#06b6d4' : '#f59e0b')),
+                            background: isKannadaSurvivalScience ? 'rgba(16, 185, 129, 0.1)' : (isCouldYouSurvive ? 'rgba(249, 115, 22, 0.1)' : (isWhatActuallyHappens ? 'rgba(6, 182, 212, 0.1)' : 'rgba(245, 158, 11, 0.08)')),
+                            border: isKannadaSurvivalScience ? '1px solid rgba(16, 185, 129, 0.3)' : (isCouldYouSurvive ? '1px solid rgba(249, 115, 22, 0.3)' : (isWhatActuallyHappens ? '1px solid rgba(6, 182, 212, 0.3)' : '1px solid rgba(245, 158, 11, 0.25)')),
                             padding: '3px 8px', borderRadius: '6px'
                           }}>
-                            {isEnglish45sSim ? '🇺🇸 English Only' : '🇮🇳 Hindi Only'}
+                            {isKannadaSurvivalScience ? '🇮🇳 ಕನ್ನಡ Only' : (isSim45s ? '🇺🇸 English Only' : '🇮🇳 Hindi Only')}
                           </span>
                         </div>
 
@@ -4127,7 +4221,7 @@ export default function TemplatesPage({
                                       ? 'Customize Topic, Gender & Photo (Optional)'
                                       : (isIslamicStories || isIslamicStories60s)
                                         ? 'Customize Story Mode, Voice & Photo (Optional)'
-                                        : isEnglish45sSim
+                                        : isSim45s
                                           ? 'Customize Mode (Random / Custom) & Topic'
                                           : 'Customize Topic, Voice & Speed'}
                               </span>
@@ -4199,7 +4293,7 @@ export default function TemplatesPage({
                                         background: 'rgba(99, 102, 241, 0.18)', border: '1px solid rgba(99, 102, 241, 0.35)',
                                         color: '#a5b4fc', fontSize: '10px', fontWeight: 700
                                       }}
-                                      title="Activate these exact settings across Global Studio & all 9 templates"
+                                      title="Activate these exact settings across Global Studio & all 10 templates"
                                     >
                                       Apply to All
                                     </button>
@@ -4282,7 +4376,7 @@ export default function TemplatesPage({
                               </div>
 
                               {/* Custom Topic Input (For standard narration templates only) */}
-                              {!isNativeAudio && !isIslamicStories && !isIslamicStories60s && !isEnglish45sSim && (
+                              {!isNativeAudio && !isIslamicStories && !isIslamicStories60s && !isSim45s && (
                                 <div>
                                   <label style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px', marginBottom: '4px', textTransform: 'uppercase' }}>
                                     <Type size={11} /> Specific Topic (Optional)
@@ -4619,8 +4713,24 @@ export default function TemplatesPage({
                                 </div>
                               )}
 
-                              {isEnglish45sSim && (() => {
-                                const simCfg = isCouldYouSurvive ? {
+                              {isSim45s && (() => {
+                                const simCfg = isKannadaSurvivalScience ? {
+                                  accent: '#10b981',
+                                  bg: 'rgba(16, 185, 129, 0.15)',
+                                  footerBg: 'rgba(16, 185, 129, 0.08)',
+                                  footerBorder: 'rgba(16, 185, 129, 0.22)',
+                                  emoji: '🛡️',
+                                  modeLabel: 'Kannada Simulation Mode (Random or Custom)',
+                                  randomSub: 'Anti-Repeat Kannada Library',
+                                  customSub: 'Any Survival / Science Topic',
+                                  topicLabel: '✍️ Custom Topic (ಕನ್ನಡ or English → Pure ಕನ್ನಡ Output)',
+                                  placeholder: 'e.g., "ಕಾರ್ ನೀರಲ್ಲಿ ಮುಳುಗಿದ್ರೆ ಏನು ಮಾಡಬೇಕು?" or "What happens if an elevator cable snaps?"',
+                                  footerText: '🛡️ Pure ಕನ್ನಡ 45s 3D survival & science across 4 scenes (8 shots · Noto Sans Kannada) · 50 Credits.',
+                                  mode: kssStoryMode,
+                                  setMode: setKssStoryMode,
+                                  topic: kssCustomTopic,
+                                  setTopic: setKssCustomTopic
+                                } : isCouldYouSurvive ? {
                                   accent: '#f97316',
                                   bg: 'rgba(249, 115, 22, 0.15)',
                                   footerBg: 'rgba(249, 115, 22, 0.08)',
@@ -5817,14 +5927,18 @@ export default function TemplatesPage({
                                     ...(tpl.id === 'could-you-survive' ? {
                                       couldYouSurviveStoryMode: cysStoryMode === 'custom' ? 'custom' : 'random',
                                       couldYouSurviveCustomTopic: cysCustomTopic || ''
+                                    } : {}),
+                                    ...(tpl.id === 'kannada-survival-science' ? {
+                                      kannadaSurvivalStoryMode: kssStoryMode === 'custom' ? 'custom' : 'random',
+                                      kannadaSurvivalCustomTopic: kssCustomTopic || ''
                                     } : {})
                                   });
                                 }}
                                 style={{
                                   padding: '10px 12px', borderRadius: '10px',
-                                  border: tpl.id === 'islamic-stories-hindi' ? '1px solid rgba(5, 150, 105, 0.4)' : (tpl.id === 'islamic-stories-60s' ? '1px solid rgba(13, 148, 136, 0.4)' : (tpl.id === 'what-actually-happens' ? '1px solid rgba(6, 182, 212, 0.4)' : (tpl.id === 'could-you-survive' ? '1px solid rgba(249, 115, 22, 0.4)' : '1px solid rgba(255, 79, 0, 0.35)'))),
-                                  background: tpl.id === 'islamic-stories-hindi' ? 'rgba(5, 150, 105, 0.1)' : (tpl.id === 'islamic-stories-60s' ? 'rgba(13, 148, 136, 0.1)' : (tpl.id === 'what-actually-happens' ? 'rgba(6, 182, 212, 0.1)' : (tpl.id === 'could-you-survive' ? 'rgba(249, 115, 22, 0.1)' : 'rgba(255, 79, 0, 0.08)'))),
-                                  color: tpl.id === 'islamic-stories-hindi' ? '#059669' : (tpl.id === 'islamic-stories-60s' ? '#0d9488' : (tpl.id === 'what-actually-happens' ? '#06b6d4' : (tpl.id === 'could-you-survive' ? '#f97316' : 'var(--accent-primary, #ff4f00)'))),
+                                  border: tpl.id === 'islamic-stories-hindi' ? '1px solid rgba(5, 150, 105, 0.4)' : (tpl.id === 'islamic-stories-60s' ? '1px solid rgba(13, 148, 136, 0.4)' : (tpl.id === 'what-actually-happens' ? '1px solid rgba(6, 182, 212, 0.4)' : (tpl.id === 'could-you-survive' ? '1px solid rgba(249, 115, 22, 0.4)' : (tpl.id === 'kannada-survival-science' ? '1px solid rgba(16, 185, 129, 0.4)' : '1px solid rgba(255, 79, 0, 0.35)')))),
+                                  background: tpl.id === 'islamic-stories-hindi' ? 'rgba(5, 150, 105, 0.1)' : (tpl.id === 'islamic-stories-60s' ? 'rgba(13, 148, 136, 0.1)' : (tpl.id === 'what-actually-happens' ? 'rgba(6, 182, 212, 0.1)' : (tpl.id === 'could-you-survive' ? 'rgba(249, 115, 22, 0.1)' : (tpl.id === 'kannada-survival-science' ? 'rgba(16, 185, 129, 0.1)' : 'rgba(255, 79, 0, 0.08)')))),
+                                  color: tpl.id === 'islamic-stories-hindi' ? '#059669' : (tpl.id === 'islamic-stories-60s' ? '#0d9488' : (tpl.id === 'what-actually-happens' ? '#06b6d4' : (tpl.id === 'could-you-survive' ? '#f97316' : (tpl.id === 'kannada-survival-science' ? '#10b981' : 'var(--accent-primary, #ff4f00)')))),
                                   cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px'
                                 }}
                                 title={`Automate 24h Autopilot for ${tpl.title}`}
@@ -6796,7 +6910,8 @@ export default function TemplatesPage({
                   { id: 'islamic-stories-hindi', emoji: '🕌', title: 'Islamic Stories' },
                   { id: 'islamic-stories-60s', emoji: '🕌', title: 'Islamic Stories 60s' },
                   { id: 'what-actually-happens', emoji: '🔬', title: 'What Actually Happens' },
-                  { id: 'could-you-survive', emoji: '🧭', title: 'Could You Survive?' }
+                  { id: 'could-you-survive', emoji: '🧭', title: 'Could You Survive?' },
+                  { id: 'kannada-survival-science', emoji: '🛡️', title: 'Kannada Survival & Science' }
                 ].map(t => {
                   const isSelected = automationConfig.templateId === t.id;
                   return (
@@ -6839,8 +6954,8 @@ export default function TemplatesPage({
                       }}
                       style={{
                         padding: '10px 12px', borderRadius: '10px', cursor: 'pointer',
-                        background: isSelected ? (t.id === 'islamic-stories-hindi' ? 'rgba(5, 150, 105, 0.12)' : (t.id === 'islamic-stories-60s' ? 'rgba(13, 148, 136, 0.12)' : (t.id === 'what-actually-happens' ? 'rgba(6, 182, 212, 0.12)' : (t.id === 'could-you-survive' ? 'rgba(249, 115, 22, 0.12)' : 'rgba(255, 79, 0, 0.08)')))) : 'var(--bg-elevated)',
-                        border: isSelected ? (t.id === 'islamic-stories-hindi' ? '1.5px solid #059669' : (t.id === 'islamic-stories-60s' ? '1.5px solid #0d9488' : (t.id === 'what-actually-happens' ? '1.5px solid #06b6d4' : (t.id === 'could-you-survive' ? '1.5px solid #f97316' : '1.5px solid var(--accent-primary, #ff4f00)')))) : '1px solid var(--border-subtle)',
+                        background: isSelected ? (t.id === 'islamic-stories-hindi' ? 'rgba(5, 150, 105, 0.12)' : (t.id === 'islamic-stories-60s' ? 'rgba(13, 148, 136, 0.12)' : (t.id === 'what-actually-happens' ? 'rgba(6, 182, 212, 0.12)' : (t.id === 'could-you-survive' ? 'rgba(249, 115, 22, 0.12)' : (t.id === 'kannada-survival-science' ? 'rgba(16, 185, 129, 0.12)' : 'rgba(255, 79, 0, 0.08)'))))) : 'var(--bg-elevated)',
+                        border: isSelected ? (t.id === 'islamic-stories-hindi' ? '1.5px solid #059669' : (t.id === 'islamic-stories-60s' ? '1.5px solid #0d9488' : (t.id === 'what-actually-happens' ? '1.5px solid #06b6d4' : (t.id === 'could-you-survive' ? '1.5px solid #f97316' : (t.id === 'kannada-survival-science' ? '1.5px solid #10b981' : '1.5px solid var(--accent-primary, #ff4f00)'))))) : '1px solid var(--border-subtle)',
                         color: isSelected ? 'var(--text-primary)' : 'var(--text-secondary)',
                         textAlign: 'left', display: 'flex', alignItems: 'center', gap: '8px',
                         transition: 'all 0.15s ease'
@@ -6872,12 +6987,12 @@ export default function TemplatesPage({
                     </span>
                     <span style={{
                       fontSize: '10px', fontWeight: 600,
-                      color: selectedAutomationTpl.id === 'could-you-survive' ? '#f97316' : (selectedAutomationTpl.id === 'what-actually-happens' ? '#06b6d4' : '#f59e0b'),
-                      background: selectedAutomationTpl.id === 'could-you-survive' ? 'rgba(249, 115, 22, 0.12)' : (selectedAutomationTpl.id === 'what-actually-happens' ? 'rgba(6, 182, 212, 0.12)' : 'rgba(245, 158, 11, 0.1)'),
-                      border: selectedAutomationTpl.id === 'could-you-survive' ? '1px solid rgba(249, 115, 22, 0.3)' : (selectedAutomationTpl.id === 'what-actually-happens' ? '1px solid rgba(6, 182, 212, 0.3)' : '1px solid rgba(245, 158, 11, 0.25)'),
+                      color: selectedAutomationTpl.id === 'kannada-survival-science' ? '#10b981' : (selectedAutomationTpl.id === 'could-you-survive' ? '#f97316' : (selectedAutomationTpl.id === 'what-actually-happens' ? '#06b6d4' : '#f59e0b')),
+                      background: selectedAutomationTpl.id === 'kannada-survival-science' ? 'rgba(16, 185, 129, 0.12)' : (selectedAutomationTpl.id === 'could-you-survive' ? 'rgba(249, 115, 22, 0.12)' : (selectedAutomationTpl.id === 'what-actually-happens' ? 'rgba(6, 182, 212, 0.12)' : 'rgba(245, 158, 11, 0.1)')),
+                      border: selectedAutomationTpl.id === 'kannada-survival-science' ? '1px solid rgba(16, 185, 129, 0.3)' : (selectedAutomationTpl.id === 'could-you-survive' ? '1px solid rgba(249, 115, 22, 0.3)' : (selectedAutomationTpl.id === 'what-actually-happens' ? '1px solid rgba(6, 182, 212, 0.3)' : '1px solid rgba(245, 158, 11, 0.25)')),
                       padding: '2px 7px', borderRadius: '5px'
                     }}>
-                      {(selectedAutomationTpl.id === 'what-actually-happens' || selectedAutomationTpl.id === 'could-you-survive') ? '🇺🇸 English Only' : '🇮🇳 Hindi Only'}
+                      {selectedAutomationTpl.id === 'kannada-survival-science' ? '🇮🇳 ಕನ್ನಡ Only' : ((selectedAutomationTpl.id === 'what-actually-happens' || selectedAutomationTpl.id === 'could-you-survive') ? '🇺🇸 English Only' : '🇮🇳 Hindi Only')}
                     </span>
                   </div>
                 </div>
@@ -6885,9 +7000,27 @@ export default function TemplatesPage({
             </div>
 
             {/* Template Specific Customization & Topic Section */}
-            {(automationConfig.templateId === 'what-actually-happens' || automationConfig.templateId === 'could-you-survive') ? (() => {
+            {(automationConfig.templateId === 'what-actually-happens' || automationConfig.templateId === 'could-you-survive' || automationConfig.templateId === 'kannada-survival-science') ? (() => {
               const isCysAuto = automationConfig.templateId === 'could-you-survive';
-              const autoCfg = isCysAuto ? {
+              const isKssAuto = automationConfig.templateId === 'kannada-survival-science';
+              const autoCfg = isKssAuto ? {
+                accent: '#10b981',
+                bg: 'rgba(16, 185, 129, 0.04)',
+                border: 'rgba(16, 185, 129, 0.25)',
+                pillBg: 'rgba(16, 185, 129, 0.12)',
+                pillBorder: 'rgba(16, 185, 129, 0.3)',
+                selBg: 'rgba(16, 185, 129, 0.15)',
+                emoji: '🛡️',
+                langPill: 'ಕನ್ನಡ',
+                heading: 'Kannada Survival & Science Autopilot Customizations',
+                modeLabel: 'Kannada Simulation Mode (Random or Custom)',
+                randomSub: 'Anti-Repeat Kannada Library',
+                customSub: 'Any Survival / Science Topic',
+                topicLabel: '✍️ Custom Topic (ಕನ್ನಡ or English → Pure ಕನ್ನಡ Output)',
+                placeholder: 'e.g., "ಕಾರ್ ನೀರಲ್ಲಿ ಮುಳುಗಿದ್ರೆ ಏನು ಮಾಡಬೇಕು?" or "What happens if an elevator cable snaps?"',
+                modeKey: 'kannadaSurvivalStoryMode',
+                topicKey: 'kannadaSurvivalCustomTopic'
+              } : isCysAuto ? {
                 accent: '#f97316',
                 bg: 'rgba(249, 115, 22, 0.04)',
                 border: 'rgba(249, 115, 22, 0.25)',
@@ -6933,7 +7066,7 @@ export default function TemplatesPage({
                     <span>{autoCfg.emoji}</span> {autoCfg.heading}
                   </span>
                   <span style={{ fontSize: '10px', fontWeight: 700, color: autoCfg.accent, background: autoCfg.pillBg, padding: '2px 8px', borderRadius: '99px', border: `1px solid ${autoCfg.pillBorder}` }}>
-                    45s · 4 Scenes · English
+                    45s · 4 Scenes · {autoCfg.langPill || 'English'}
                   </span>
                 </div>
 

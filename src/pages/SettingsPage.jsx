@@ -49,6 +49,7 @@ import { getAuthToken, updateUserSettings, exportUserData } from '../utils/authC
 const LANGUAGES = [
   { id: 'Hinglish', label: 'Hinglish (Devanagari + English)' },
   { id: 'Hindi', label: 'Pure Hindi (Devanagari)' },
+  { id: 'Kannada', label: 'Pure Kannada (ಕನ್ನಡ)' },
   { id: 'English', label: 'English (Global)' },
   { id: 'Spanish', label: 'Spanish' },
   { id: 'French', label: 'French' },
@@ -67,7 +68,8 @@ const TEMPLATE_OPTIONS = [
   { id: 'islamic-stories-hindi', label: 'Islamic Stories [Hindi]' },
   { id: 'islamic-stories-60s', label: 'Islamic Stories [60s Concise]' },
   { id: 'what-actually-happens', label: 'What Actually Happens [3D Sim · 45s · English]' },
-  { id: 'could-you-survive', label: 'Could You Survive? [3D Tactical Survival · 45s · English]' }
+  { id: 'could-you-survive', label: 'Could You Survive? [3D Tactical Survival · 45s · English]' },
+  { id: 'kannada-survival-science', label: 'Kannada Survival & Science [3D Sim · 45s · ಕನ್ನಡ]' }
 ];
 
 const PRIVACY_MODES = [
@@ -327,9 +329,11 @@ export default function SettingsPage({
       const targetId = activeVoiceObj?.provider === 'azure'
         ? activeVoiceObj.id
         : (elevenLabsVoiceId || activeVoiceObj?.elevenLabsId || activeVoiceObj?.id || voiceId);
-      const sampleText = language === 'Hindi' || language === 'Hinglish'
-        ? 'नमस्ते! बैंग एआई स्टूडियो आपकी आवाज़ और तेज़ी से वीडियो तैयार करता है।'
-        : 'Welcome to Bang AI Studio. Here is how your narrator sounds at this pacing.';
+      const sampleText = language === 'Kannada'
+        ? 'ನಮಸ್ಕಾರ! ಬ್ಯಾಂಗ್ ಎಐ ಸ್ಟುಡಿಯೋ ನಿಮ್ಮ ಧ್ವನಿ ಮತ್ತು ವೇಗದಲ್ಲಿ ವಿಡಿಯೋ ತಯಾರಿಸುತ್ತದೆ.'
+        : (language === 'Hindi' || language === 'Hinglish'
+          ? 'नमस्ते! बैंग एआई स्टूडियो आपकी आवाज़ और तेज़ी से वीडियो तैयार करता है।'
+          : 'Welcome to Bang AI Studio. Here is how your narrator sounds at this pacing.');
       const audioSrc = await synthesizeVoicePreview({
         voiceId: targetId,
         speed: voiceSpeed,

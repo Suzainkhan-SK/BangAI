@@ -22,8 +22,9 @@ const TEMPLATE_WEBHOOKS = {
   'family-micro-drama':     process.env.N8N_FAMILY_WEBHOOK_URL || 'https://cmpunktg37.app.n8n.cloud/webhook/ghar-ki-kahani',
   'islamic-stories-hindi':  'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-hindi',
   'islamic-stories-60s':    'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-60s',
-  'what-actually-happens':  'https://cmpunktg37.app.n8n.cloud/webhook/what-actually-happens',
-  'could-you-survive':      process.env.N8N_COULD_YOU_SURVIVE_WEBHOOK_URL || 'https://cmpunktg37.app.n8n.cloud/webhook/could-you-survive-45s'
+  'what-actually-happens':     'https://cmpunktg37.app.n8n.cloud/webhook/what-actually-happens',
+  'could-you-survive':         process.env.N8N_COULD_YOU_SURVIVE_WEBHOOK_URL || 'https://cmpunktg37.app.n8n.cloud/webhook/could-you-survive-45s',
+  'kannada-survival-science':  process.env.N8N_WEBHOOK_KANNADA_SURVIVAL_SCIENCE || process.env.N8N_KANNADA_SURVIVAL_SCIENCE_WEBHOOK_URL || 'https://cmpunktg37.app.n8n.cloud/webhook/kannada-survival-science-45s'
 };
 
 const TEMPLATE_META = {
@@ -96,6 +97,20 @@ const TEMPLATE_META = {
     subtitleStyle: 'zack-d-clean',
     visualStyle: 'Stylized 3D CGI Blender Animation (Tactical Survival)',
     language: 'English'
+  },
+  'kannada-survival-science': {
+    name: 'KANNADA SURVIVAL & SCIENCE [4 Direct Video Scenes - 45s] - Webhook Based',
+    title: 'Kannada Survival & Science [3D Simulation]',
+    voiceId: 'ZP395Tqu6ul3fSRx4wAj',
+    elevenLabsVoiceId: 'ZP395Tqu6ul3fSRx4wAj',
+    voiceModel: 'elevenlabs-v4',
+    voiceSpeed: 1.08,
+    enableAudioTags: false,
+    musicId: 'ambient',
+    musicVolume: 0.09,
+    subtitleStyle: 'kannada-survival-pop',
+    visualStyle: 'Stylized 3D CGI Blender Animation (Survival & Science Physics)',
+    language: 'Kannada'
   }
 };
 
@@ -192,8 +207,9 @@ export const handler = async (event) => {
       'family-micro-drama':     process.env.N8N_FAMILY_WEBHOOK_URL || n8nCfg.webhooks?.template_family_micro_drama || n8nCfg.webhooks?.familyMicroDrama || TEMPLATE_WEBHOOKS['family-micro-drama'],
       'islamic-stories-hindi':  n8nCfg.webhooks?.template_islamic_stories || n8nCfg.webhooks?.islamicStoriesHindi || n8nCfg.webhooks?.islamicStories || TEMPLATE_WEBHOOKS['islamic-stories-hindi'],
       'islamic-stories-60s':    n8nCfg.webhooks?.template_islamic_stories_60s || n8nCfg.webhooks?.islamicStories60s || TEMPLATE_WEBHOOKS['islamic-stories-60s'],
-      'what-actually-happens':  n8nCfg.webhooks?.template_what_actually_happens || n8nCfg.webhooks?.whatActuallyHappens || TEMPLATE_WEBHOOKS['what-actually-happens'],
-      'could-you-survive':      process.env.N8N_COULD_YOU_SURVIVE_WEBHOOK_URL || n8nCfg.webhooks?.template_could_you_survive || n8nCfg.webhooks?.couldYouSurvive || TEMPLATE_WEBHOOKS['could-you-survive']
+      'what-actually-happens':    n8nCfg.webhooks?.template_what_actually_happens || n8nCfg.webhooks?.whatActuallyHappens || TEMPLATE_WEBHOOKS['what-actually-happens'],
+      'could-you-survive':        process.env.N8N_COULD_YOU_SURVIVE_WEBHOOK_URL || n8nCfg.webhooks?.template_could_you_survive || n8nCfg.webhooks?.couldYouSurvive || TEMPLATE_WEBHOOKS['could-you-survive'],
+      'kannada-survival-science': process.env.N8N_WEBHOOK_KANNADA_SURVIVAL_SCIENCE || process.env.N8N_KANNADA_SURVIVAL_SCIENCE_WEBHOOK_URL || n8nCfg.webhooks?.template_kannada_survival_science || n8nCfg.webhooks?.kannadaSurvivalScience || TEMPLATE_WEBHOOKS['kannada-survival-science']
     };
     const webhookUrl = tplGov.webhook || dynamicWebhooks[templateId];
 
@@ -378,9 +394,10 @@ export const handler = async (event) => {
       'family-micro-drama':     n8nCfg.productionWorkflows?.familyMicroDrama     || 'eyUjrVLtnAZ2dBqZ',
       'islamic-stories-hindi':  n8nCfg.productionWorkflows?.islamicStoriesHindi  || 'aS5sTwGLksAYBrd1',
       'islamic-stories-60s':    n8nCfg.productionWorkflows?.islamicStories60s    || 'HIJpCx5k7yHJbmL3',
-      'what-actually-happens':  n8nCfg.productionWorkflows?.whatActuallyHappens  || 'acD316JaqVbDreAG',
-      'could-you-survive':      n8nCfg.productionWorkflows?.couldYouSurvive      || 'pXLjs9bya3SR6hhO',
-      'viral-shorts':           n8nCfg.productionWorkflows?.viralShorts          || 'xRb7SGjkkpz1WhD2'
+      'what-actually-happens':    n8nCfg.productionWorkflows?.whatActuallyHappens    || 'acD316JaqVbDreAG',
+      'could-you-survive':        n8nCfg.productionWorkflows?.couldYouSurvive        || 'pXLjs9bya3SR6hhO',
+      'kannada-survival-science': n8nCfg.productionWorkflows?.kannadaSurvivalScience || 'Sw1Aez6HzUCcaRjf',
+      'viral-shorts':             n8nCfg.productionWorkflows?.viralShorts            || 'xRb7SGjkkpz1WhD2'
     };
     const workflowId = WORKFLOW_ID_MAP[templateId] || null;
 
@@ -685,6 +702,48 @@ export const handler = async (event) => {
           };
         }
       }
+    } else if (templateId === 'kannada-survival-science') {
+      const rawModeKss = String(payload.storyMode || '').trim().toLowerCase();
+      if (rawModeKss === 'series' || rawModeKss === 'season') {
+        return {
+          statusCode: 400,
+          headers: corsHeaders,
+          body: JSON.stringify({
+            success: false,
+            error: 'INVALID_STORY_MODE',
+            message: 'Kannada Survival & Science supports only "random" and "custom" modes (series/season modes are not available for this pipeline).'
+          })
+        };
+      }
+      const customTopicKss = String(payload.customEpisodeTopic || '').trim() || String(payload.prompt || payload.topic || '').trim();
+      const storyModeKss = rawModeKss === 'custom'
+        ? 'custom'
+        : (rawModeKss === 'random' ? 'random' : (customTopicKss ? 'custom' : 'random'));
+
+      if (storyModeKss === 'custom') {
+        if (!customTopicKss) {
+          return {
+            statusCode: 400,
+            headers: corsHeaders,
+            body: JSON.stringify({
+              success: false,
+              error: 'CUSTOM_TOPIC_REQUIRED',
+              message: 'Please enter a custom Kannada Survival & Science topic before generating.'
+            })
+          };
+        }
+        if (customTopicKss.length > 1500) {
+          return {
+            statusCode: 400,
+            headers: corsHeaders,
+            body: JSON.stringify({
+              success: false,
+              error: 'CUSTOM_TOPIC_TOO_LONG',
+              message: `Custom Kannada survival/science topic must not exceed 1500 characters (received ${customTopicKss.length}).`
+            })
+          };
+        }
+      }
     }
 
     const resolvedStudio = resolveTemplateExecutionSettings({
@@ -706,6 +765,10 @@ export const handler = async (event) => {
       ? ((payload.storyMode === 'custom' || (payload.storyMode !== 'random' && (payload.customEpisodeTopic || payload.prompt || payload.topic)))
         ? String(payload.customEpisodeTopic || payload.prompt || payload.topic || '').trim()
         : 'RANDOM mode (Curated 3D Survival Library)')
+      : templateId === 'kannada-survival-science'
+      ? ((payload.storyMode === 'custom' || (payload.storyMode !== 'random' && (payload.customEpisodeTopic || payload.prompt || payload.topic)))
+        ? String(payload.customEpisodeTopic || payload.prompt || payload.topic || '').trim()
+        : 'RANDOM mode (Curated Kannada 3D Library)')
       : (payload.prompt || '').trim();
 
     // Prevent double webhook dispatch + double credit deduction from rapid re-clicks, dual tabs, or replay retries
@@ -1127,6 +1190,56 @@ export const handler = async (event) => {
         language: 'English',
         visualStyle: payload.visualStyle || meta.visualStyle || 'Stylized 3D CGI Blender Animation (Tactical Survival)',
         voiceId: resolvedStudio.voiceId || 'laTmoAT4stwoPzthxjZT',
+        elevenLabsVoiceId: resolvedStudio.elevenLabsVoiceId || '',
+        voiceProvider: resolvedStudio.voiceProvider || 'elevenlabs',
+        voiceModel: resolvedStudio.voiceModel || 'elevenlabs-v4',
+        enableAudioTags: resolvedStudio.enableAudioTags === true,
+        voiceSpeed: resolvedStudio.voiceSpeed,
+        voiceVolume: resolvedStudio.voiceVolume,
+        musicId: resolvedMusicId,
+        musicTrackUrl: resolvedMusicUrl,
+        musicVolume: resolvedMusicVol,
+        uploadMode: resolvedStudio.uploadMode,
+        musicDuration: payload.musicDuration !== undefined ? Number(payload.musicDuration) : 0,
+        subtitleSettings: resolvedStudio.subtitleSettings,
+        subtitleStyle: resolvedStudio.subtitleStyle,
+        privacyStatus: resolvedStudio.privacyStatus,
+        timestamp: new Date().toISOString()
+      };
+    } else if (templateId === 'kannada-survival-science') {
+      const customTopic = String(payload.customEpisodeTopic || '').trim() || String(payload.prompt || payload.topic || '').trim();
+      const storyMode = (payload.storyMode === 'custom' || (payload.storyMode !== 'random' && customTopic.length > 0))
+        ? 'custom'
+        : 'random';
+      const displayPrompt = storyMode === 'custom' && customTopic
+        ? customTopic
+        : 'Kannada Survival & Science (Curated 45s Library)';
+
+      postPayload = {
+        storyMode,
+        templateId: 'kannada-survival-science',
+        templateName: 'KANNADA SURVIVAL & SCIENCE [4 Direct Video Scenes - 45s] - Webhook Based',
+        showId: 'KSS-001',
+        ...(storyMode === 'custom' ? { customEpisodeTopic: customTopic, prompt: customTopic } : {}),
+        rawUserInput: displayPrompt,
+        userId: userId || 'anonymous',
+        userEmail: userEmail.toLowerCase(),
+        threadId,
+        sessionId,
+        callbackUrl,
+        webhookSecret,
+        autoUploadToYouTube,
+        userYouTubeAccessToken,
+        userYouTubeChannelId,
+        userYouTubeChannelTitle,
+        autoLogToSheet,
+        userSpreadsheetId,
+        userSheetAccessToken,
+        userSheetName: userSheetName || 'Production Log',
+        aspectRatio: '9:16',
+        language: 'Kannada',
+        visualStyle: payload.visualStyle || meta.visualStyle || 'Stylized 3D CGI Blender Animation (Survival & Science Physics)',
+        voiceId: resolvedStudio.voiceId || 'ZP395Tqu6ul3fSRx4wAj',
         elevenLabsVoiceId: resolvedStudio.elevenLabsVoiceId || '',
         voiceProvider: resolvedStudio.voiceProvider || 'elevenlabs',
         voiceModel: resolvedStudio.voiceModel || 'elevenlabs-v4',

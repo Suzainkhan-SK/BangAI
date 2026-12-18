@@ -58,7 +58,7 @@ export const DEFAULT_BILLING_CONFIG = {
         fiestaAllowed: false,
         fiestaMaxModels: 1
       },
-      templatesAllowed: ['world-mysteries', '3am-horror', 'islamic-stories-hindi', 'islamic-stories-60s', 'what-actually-happens', 'could-you-survive'],
+      templatesAllowed: ['world-mysteries', '3am-horror', 'islamic-stories-hindi', 'islamic-stories-60s', 'what-actually-happens', 'could-you-survive', 'kannada-survival-science'],
       director: {
         allowed: true,
         maxFreeRevisions: 3
@@ -360,6 +360,13 @@ export const DEFAULT_BILLING_CONFIG = {
         upstreamProfile: '1080p 3D Tactical Survival (4 Scenes - 45s - 8 Shots)',
         minPlan: 'free',
         enabled: true
+      },
+      'kannada-survival-science': {
+        label: 'Kannada Survival & Science [3D Simulation]',
+        credits: 50,
+        upstreamProfile: '1080p 3D Kannada Survival & Science (4 Scenes - 45s)',
+        minPlan: 'free',
+        enabled: true
       }
     },
 
@@ -563,6 +570,9 @@ export async function getBillingConfig(db, forceRefresh = false) {
         }
         if (!saved?.features?.templates?.['could-you-survive'] && Array.isArray(merged?.plans?.free?.templatesAllowed) && !merged.plans.free.templatesAllowed.includes('could-you-survive') && !merged.plans.free.templatesAllowed.includes('all')) {
           merged.plans.free.templatesAllowed = [...merged.plans.free.templatesAllowed, 'could-you-survive'];
+        }
+        if (!saved?.features?.templates?.['kannada-survival-science'] && Array.isArray(merged?.plans?.free?.templatesAllowed) && !merged.plans.free.templatesAllowed.includes('kannada-survival-science') && !merged.plans.free.templatesAllowed.includes('all')) {
+          merged.plans.free.templatesAllowed = [...merged.plans.free.templatesAllowed, 'kannada-survival-science'];
         }
         cachedBillingConfig = merged;
         lastConfigFetchAt = now;

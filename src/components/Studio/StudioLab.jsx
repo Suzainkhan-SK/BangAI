@@ -849,8 +849,9 @@ export default function StudioLab({
 
     const chosenVoice = voices.find(v => v.id === subtitleVoiceId) || voices[0];
     const authToken = getAuthToken();
-    const isDevanagari = /[\u0900-\u097F]/.test(subtitleCustomText || '');
-    const detectedLanguage = isDevanagari ? 'Hindi' : (/[\u0600-\u06FF]/.test(subtitleCustomText || '') ? 'Arabic' : 'English');
+    const isKannada = /[\u0C80-\u0CFF]/.test(subtitleCustomText || '');
+    const isDevanagari = !isKannada && /[\u0900-\u097F]/.test(subtitleCustomText || '');
+    const detectedLanguage = isKannada ? 'Kannada' : (isDevanagari ? 'Hindi' : (/[\u0600-\u06FF]/.test(subtitleCustomText || '') ? 'Arabic' : 'English'));
 
     try {
       const res = await fetch('/.netlify/functions/preview-subtitle', {
@@ -1045,7 +1046,7 @@ export default function StudioLab({
     const fullPayload = buildFullSettingsPayload();
     if (typeof onApplyToAllTemplates === 'function') {
       onApplyToAllTemplates(fullPayload);
-      showScopeFeedback('✅ Synced these exact Voice, Subtitles & Music settings to Global + all 9 Templates!');
+      showScopeFeedback('✅ Synced these exact Voice, Subtitles & Music settings to Global + all 10 Templates!');
     }
   };
 
@@ -2384,6 +2385,13 @@ export default function StudioLab({
                         style={{ fontSize: '10px', padding: '2px 8px', borderRadius: '6px', background: 'var(--bg-input)', color: 'var(--text-muted)', border: '1px solid var(--border-subtle)', cursor: 'pointer' }}
                       >
                         🇮🇳 Hindi Sample
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSubtitleCustomText('ಕಾರ್ ನೀರಲ್ಲಿ ಮುಳುಗಿದ್ರೆ ನೀವು ಹೇಗೆ ಬದುಕುಳಿಯುತ್ತೀರಾ?')}
+                        style={{ fontSize: '10px', padding: '2px 8px', borderRadius: '6px', background: 'var(--bg-input)', color: 'var(--text-muted)', border: '1px solid var(--border-subtle)', cursor: 'pointer' }}
+                      >
+                        🇮🇳 Kannada Sample
                       </button>
                     </div>
                   </div>

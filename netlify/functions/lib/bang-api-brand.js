@@ -298,7 +298,7 @@ export function resolveVisionModelTarget(requestedModel, rawModels = [], billing
 }
 
 /**
- * Public white-label metadata for the 9 autonomous video templates (zero upstream vendor exposure).
+ * Public white-label metadata for the 10 autonomous video templates (zero upstream vendor exposure).
  */
 export const PUBLIC_TEMPLATE_DETAILS = {
   'world-mysteries': {
@@ -381,6 +381,15 @@ export const PUBLIC_TEMPLATE_DETAILS = {
     resolution: '1080p',
     language: 'English',
     description: '4-scene 45s stylized 3D tactical survival simulation Shorts in English (8 cohesive shots) with Random Library (30 verified scenarios) & Custom Topic modes.'
+  },
+  'kannada-survival-science': {
+    category: 'Survival & Science (Kannada)',
+    scenes: 4,
+    durationSeconds: 45,
+    aspectRatio: '9:16',
+    resolution: '1080p',
+    language: 'Kannada',
+    description: '4-scene 45s stylized 3D CGI survival & science physics simulation Shorts in native Kannada (ಕನ್ನಡ) with Bharadwaj narration, Noto Sans Kannada Shorts-safe subtitles, and Random Library + Custom Topic modes.'
   }
 };
 

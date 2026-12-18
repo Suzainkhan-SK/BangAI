@@ -64,7 +64,7 @@ export const MCP_TOOLS = [
         defaultVisualStyle: { type: 'string' },
         defaultAspectRatio: { type: 'string', enum: ['9:16', '16:9', '1:1'] },
         defaultThumbnailResolution: { type: 'string', enum: ['1K', '2K', '4K'] },
-        defaultSubtitleStyle: { type: 'string', description: 'Default kinetic subtitle preset slug from list_subtitle_presets (e.g. mrbeast-viral, zack-d-clean)' },
+        defaultSubtitleStyle: { type: 'string', description: 'Default kinetic subtitle preset slug from list_subtitle_presets (e.g. mrbeast-viral, zack-d-clean, kannada-survival-pop)' },
         defaultSubtitleSettings: { type: 'object', description: 'Optional custom kinetic subtitle settings JSON (supports position: "lower-middle" Shorts Safe Zone)' },
         defaultMusicId: { type: 'string', description: 'Track ID from list_music_tracks or "none"' },
         defaultMusicTrackUrl: { type: 'string' },
@@ -115,7 +115,7 @@ export const MCP_TOOLS = [
   {
     name: 'list_templates',
     title: 'List Autonomous Video Templates',
-    description: 'Lists all 9 autonomous 1080p Shorts templates with credit prices and tier availability.',
+    description: 'Lists all 10 autonomous 1080p Shorts templates with credit prices and tier availability.',
     requiredScope: 'read',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     route: { method: 'GET', path: '/templates' }
@@ -183,7 +183,7 @@ export const MCP_TOOLS = [
   {
     name: 'list_subtitle_presets',
     title: 'List Kinetic Subtitle Presets, Animations, Fonts, Word Spacing & Positions',
-    description: 'Lists all 17+ curated & Admin custom kinetic subtitle presets (including zack-d-clean) plus all 12 supported animations (pop, highlight, bounce, karaoke, one-word, fill, progressive, slide, typewriter, fade, normal, none), 12 Studio fonts (incl. Hindi Devanagari), 4 wordSpacing modes (compact, normal, wide, extra), and 10 screen positions (including lower-middle Shorts Safe Zone / Zack D. Films).',
+    description: 'Lists all 18+ curated & Admin custom kinetic subtitle presets (including zack-d-clean & kannada-survival-pop) plus all 12 supported animations (pop, highlight, bounce, karaoke, one-word, fill, progressive, slide, typewriter, fade, normal, none), 13 Studio fonts (incl. Hindi Devanagari & Noto Sans Kannada), 4 wordSpacing modes (compact, normal, wide, extra), and 10 screen positions (including lower-middle Shorts Safe Zone / Zack D. Films).',
     requiredScope: 'read',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     route: { method: 'GET', path: '/subtitles/presets' }
@@ -196,10 +196,10 @@ export const MCP_TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        subtitleStyle: { type: 'string', description: 'Preset ID from list_subtitle_presets (e.g. mrbeast-viral, zack-d-clean, ali-abdaal, hindi-story-bold)' },
+        subtitleStyle: { type: 'string', description: 'Preset ID from list_subtitle_presets (e.g. mrbeast-viral, zack-d-clean, kannada-survival-pop, ali-abdaal, hindi-story-bold)' },
         subtitleSettings: { type: 'object', description: 'Optional custom kinetic subtitle configuration object (animation, fontFamily, fontSize, wordColor, lineColor, wordSpacing, position: top-left..bottom-right | lower-middle Shorts Safe, maxWordsPerLine, etc.)' },
         aspectRatio: { type: 'string', enum: ['9:16', '16:9', '1:1'], default: '9:16', description: 'Target aspect ratio for proportional Shorts-safe margin scaling' },
-        text: { type: 'string', description: 'Caption text to render (Hindi or English supported, up to 220 characters)' },
+        text: { type: 'string', description: 'Caption text to render (Hindi, Kannada, or English supported, up to 220 characters)' },
         voiceId: { type: 'string', description: 'Optional narrator voice ID from list_voices' },
         voiceModel: { type: 'string', enum: ['elevenlabs-v4', 'elevenlabs-v3', 'elevenlabs-flash-v2-5', 'elevenlabs-v2', 'azure'], default: 'elevenlabs-v4' },
         enableAudioTags: { type: 'boolean', default: true, description: 'Applies tags to TTS when supported while cleanly stripping [tags] from rendered captions' },
@@ -272,19 +272,19 @@ export const MCP_TOOLS = [
   {
     name: 'generate_template_short',
     title: 'Generate Autonomous 1080p Template Short',
-    description: 'Queues a 1-click autonomous 1080p vertical Short from one of the 9 Bang AI templates and returns a trackable jobId.',
+    description: 'Queues a 1-click autonomous 1080p vertical Short from one of the 10 Bang AI templates and returns a trackable jobId.',
     requiredScope: 'templates',
     inputSchema: {
       type: 'object',
       required: ['templateId'],
       properties: {
         templateId: { type: 'string', enum: Object.keys(PUBLIC_TEMPLATE_DETAILS) },
-        topic: { type: 'string', description: 'Story topic, prompt, or episode subject (optional when storyMode is "random" on random-library templates such as what-actually-happens and could-you-survive)' },
-        voiceId: { type: 'string', description: 'Optional override voice ID (e.g. hi-IN-MadhurNeural, adam)' },
+        topic: { type: 'string', description: 'Story topic, prompt, or episode subject (optional when storyMode is "random" on random-library templates such as what-actually-happens, could-you-survive, and kannada-survival-science)' },
+        voiceId: { type: 'string', description: 'Optional override voice ID (e.g. hi-IN-MadhurNeural, adam, ZP395Tqu6ul3fSRx4wAj Bharadwaj)' },
         voiceModel: { type: 'string', enum: ['elevenlabs-v4', 'elevenlabs-v3', 'elevenlabs-flash-v2-5', 'elevenlabs-v2', 'azure'], default: 'elevenlabs-v4', description: 'Voice synthesis engine model (elevenlabs-v4 default with Expressive Audio Tags)' },
         enableAudioTags: { type: 'boolean', default: true, description: 'Enable expressive audio tags ([whispering], [tense], [sighs]) in narration; always stripped from subtitles' },
         voiceSpeed: { type: 'number', default: 1.2, minimum: 0.5, maximum: 4.0, description: 'Speech speed between 0.50x and 4.00x (pitch preserved)' },
-        subtitleStyle: { type: 'string', description: 'Optional subtitle preset e.g. mrbeast-viral, zack-d-clean, hormozi, neon-karaoke, progressive-bar' },
+        subtitleStyle: { type: 'string', description: 'Optional subtitle preset e.g. mrbeast-viral, zack-d-clean, kannada-survival-pop, hormozi, neon-karaoke, progressive-bar' },
         subtitleSettings: { type: 'object', description: 'Optional kinetic subtitle configuration object (supports position: "lower-middle" Shorts Safe Zone)' },
         musicId: { type: 'string', description: 'Track ID from list_music_tracks or "none" for Shorts Remix Ready' },
         musicTrackUrl: { type: 'string', description: 'Custom BYOM or HTTPS MP3 audio URL' },
@@ -294,7 +294,7 @@ export const MCP_TOOLS = [
         autoUploadToYouTube: { type: 'boolean', default: false },
         selectedChannelId: { type: 'string' },
         youtubePrivacy: { type: 'string', enum: ['public', 'unlisted', 'private'], default: 'public' },
-        storyMode: { type: 'string', enum: ['random', 'custom', 'single'], description: 'what-actually-happens and could-you-survive support random (library) and custom only (no series).' },
+        storyMode: { type: 'string', enum: ['random', 'custom', 'single'], description: 'what-actually-happens, could-you-survive, and kannada-survival-science support random (library) and custom only (no series).' },
         webhookUrl: { type: 'string' }
       }
     },
@@ -644,7 +644,7 @@ export const MCP_RESOURCES = [
   {
     uri: 'bangai://catalog/templates',
     name: 'Autonomous Video Templates Catalog',
-    description: 'Live sanitized list of all 9 autonomous 1080p video templates and costs.',
+    description: 'Live sanitized list of all 10 autonomous 1080p video templates and costs.',
     mimeType: 'application/json'
   },
   {
@@ -668,7 +668,7 @@ export const MCP_RESOURCES = [
   {
     uri: 'bangai://catalog/subtitles',
     name: 'Bang AI Kinetic Subtitle Presets Catalog',
-    description: 'All 17+ verified kinetic subtitle presets (including zack-d-clean), 12 animation modes, 12 fonts, and 10 screen positions (including lower-middle Shorts Safe Zone).',
+    description: 'All 18+ verified kinetic subtitle presets (including zack-d-clean & kannada-survival-pop), 12 animation modes, 13 fonts (incl. Hindi Devanagari & Noto Sans Kannada), and 10 screen positions (including lower-middle Shorts Safe Zone).',
     mimeType: 'application/json'
   }
 ];

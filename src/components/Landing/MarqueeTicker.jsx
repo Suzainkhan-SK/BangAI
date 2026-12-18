@@ -44,6 +44,11 @@ const STORY_REEL_STRIP = [
     thumb: '/template-could-you-survive.jpg'
   },
   {
+    title: 'Kannada Survival & Science 3D',
+    genre: '45S KANNADA PHYSICS',
+    thumb: '/template-kannada-survival-science.jpg'
+  },
+  {
     title: 'Cinematic High-CTR Thumbnails',
     genre: '4K KEYFRAME ART',
     thumb: '/landing/vision-nano-ultra.webp'

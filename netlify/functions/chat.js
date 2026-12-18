@@ -1045,7 +1045,8 @@ export const handler = async (event, context) => {
         'islamic-stories-hindi': 'Islamic Stories [Hindi]',
         'islamic-stories-60s': 'Islamic Stories 60s',
         'what-actually-happens': 'What Actually Happens [3D Sim]',
-        'could-you-survive': 'Could You Survive? [3D Tactical Survival]'
+        'could-you-survive': 'Could You Survive? [3D Tactical Survival]',
+        'kannada-survival-science': 'Kannada Survival & Science [3D Simulation]'
       };
 
       const humanizeFeature = (featureRaw, descRaw) => {

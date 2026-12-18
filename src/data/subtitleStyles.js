@@ -379,6 +379,39 @@ export const SUBTITLE_STYLES = [
     previewBg: 'linear-gradient(135deg, #3B0764, #1E1B4B)'
   },
   {
+    id: 'kannada-survival-pop',
+    name: 'Kannada Survival Pop (ಕನ್ನಡ)',
+    badge: 'Kannada #1',
+    tier: 'free',
+    description: 'Pure Kannada Noto Sans bold captions with yellow active word pop in the lower-middle Shorts safe zone.',
+    animation: 'pop',
+    style: 'pop',
+    direction: 'up',
+    fontFamily: 'Noto Sans Kannada',
+    fontSize: 74,
+    bold: true,
+    italic: false,
+    transform: 'none',
+    wordColor: '#FFE500',
+    activeWordBackground: '',
+    activeWordRadius: 8,
+    lineColor: '#FFFFFF',
+    outlineColor: '#000000',
+    outlineWidth: 9,
+    shadowColor: '#000000',
+    shadowOffset: 0,
+    boxColor: '',
+    backgroundOpacity: 0,
+    backgroundPadding: 12,
+    backgroundRadius: 10,
+    position: 'lower-middle',
+    allCaps: false,
+    maxWordsPerLine: 3,
+    wordSpacing: 'normal',
+    isCustom: false,
+    previewBg: 'linear-gradient(135deg, #064E3B, #0F172A)'
+  },
+  {
     id: 'podcast-purple-pill',
     name: 'Podcast Clip Pill',
     badge: 'Podcasts',
@@ -535,7 +568,8 @@ export const DEFAULT_SUBTITLE_SETTINGS = { ...SUBTITLE_STYLES[0] };
 export const SUBTITLE_FONTS = [
   { id: 'poppins', name: 'Poppins (Universal Latin + Hindi)', family: 'Poppins', script: 'universal' },
   { id: 'montserrat', name: 'Montserrat (Viral Bold 900)', family: 'Montserrat', script: 'latin' },
-  { id: 'noto-devanagari', name: 'Noto Sans Devanagari (Hindi / Indic #1)', family: 'Noto Sans Devanagari', script: 'devanagari' },
+  { id: 'noto-devanagari', name: 'Noto Sans Devanagari (Hindi / Indic #1)', family: 'Noto Sans Devanagari', script: 'devanagari', supportsDevanagari: true },
+  { id: 'noto-kannada', name: 'Noto Sans Kannada (Kannada / ಕನ್ನಡ #1)', family: 'Noto Sans Kannada', script: 'kannada', supportsKannada: true },
   { id: 'mukta', name: 'Mukta (Modern Hindi / Devanagari)', family: 'Mukta', script: 'devanagari' },
   { id: 'anton', name: 'Anton (Ultra Heavy Hook)', family: 'Anton', script: 'latin' },
   { id: 'bebas-neue', name: 'Bebas Neue (Condensed Punch)', family: 'Bebas Neue', script: 'latin' },
@@ -578,14 +612,18 @@ export function mergeSubtitlePresets(customPresets = [], disabledIds = []) {
 export function resolveSubtitleConfig(settings, sampleText = '', language = '') {
   const text = sampleText || '';
   const lang = (language || '').toLowerCase();
-  const hasDevanagari = /[\u0900-\u097F]/.test(text) || lang.includes('hindi') || lang.includes('hinglish') || lang.includes('marathi') || lang.includes('nepali');
+  const hasKannada = /[\u0C80-\u0CFF]/.test(text) || lang.includes('kannada');
+  const hasDevanagari = !hasKannada && (/[\u0900-\u097F]/.test(text) || lang.includes('hindi') || lang.includes('hinglish') || lang.includes('marathi') || lang.includes('nepali'));
   const hasArabic = /[\u0600-\u06FF]/.test(text) || lang.includes('arabic') || lang.includes('urdu');
 
   const normalized = ensureCamelCaseSubtitles(settings || DEFAULT_SUBTITLE_SETTINGS) || DEFAULT_SUBTITLE_SETTINGS;
   let fontFamily = normalized.fontFamily || 'Poppins';
   let allCaps = normalized.allCaps !== undefined ? normalized.allCaps : true;
 
-  if (hasDevanagari) {
+  if (hasKannada) {
+    fontFamily = 'Noto Sans Kannada';
+    allCaps = false;
+  } else if (hasDevanagari) {
     if (['Montserrat', 'Anton', 'Inter', 'Bebas Neue', 'Luckiest Guy', 'Bangers', 'Oswald', 'Permanent Marker'].includes(fontFamily)) {
       fontFamily = 'Noto Sans Devanagari';
     }

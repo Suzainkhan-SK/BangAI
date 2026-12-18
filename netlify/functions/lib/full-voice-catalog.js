@@ -7,6 +7,7 @@ import path from 'node:path';
 import {
   CORE_HERO_VOICES,
   FEATURED_HINDI_VOICES,
+  FEATURED_KANNADA_VOICES,
   getAdminCustomVoices,
   DEFAULT_VOICE_MODEL,
   VOICE_MODEL_CATALOG,
@@ -246,6 +247,7 @@ export async function getUnifiedWebsiteVoicesAsync({ origin = DEFAULT_PUBLIC_ORI
   pushGroup(customVoices, 'starter', 'admin_vault');
   pushGroup(CORE_HERO_VOICES, 'free', 'curated');
   pushGroup(FEATURED_HINDI_VOICES, 'starter', 'curated');
+  pushGroup(FEATURED_KANNADA_VOICES, 'starter', 'curated');
   pushGroup(fullRaw, 'pro', 'json2video');
 
   const summary = buildCatalogSummary(merged);

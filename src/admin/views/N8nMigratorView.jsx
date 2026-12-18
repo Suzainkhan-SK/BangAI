@@ -511,6 +511,11 @@ export default function N8nMigratorView() {
                 <td><code>https://{cleanActiveHost}/webhook/could-you-survive-45s</code></td>
                 <td><span className="admin-badge admin-badge-success">● ACTIVE</span></td>
               </tr>
+              <tr>
+                <td style={{ fontWeight: 700 }}>Template: Kannada Survival &amp; Science [45s · 3D Sim · ಕನ್ನಡ]</td>
+                <td><code>https://{cleanActiveHost}/webhook/kannada-survival-science-45s</code></td>
+                <td><span className="admin-badge admin-badge-success">● ACTIVE</span></td>
+              </tr>
             </tbody>
           </table>
         </div>

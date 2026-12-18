@@ -143,6 +143,19 @@ const FLAGSHIP_TEMPLATES = [
     color: '#f97316',
     poster: '/template-could-you-survive.jpg',
     audioSample: '/landing/voice-hindi-bermuda.mp3'
+  },
+  {
+    id: 'kannada-survival-science',
+    presetKey: 'bermuda',
+    category: 'survival',
+    emoji: '🛡️',
+    title: 'Kannada Survival & Science [3D Sim]',
+    desc: '45-second pure Kannada (ಕನ್ನಡ) stylized 3D CGI survival & physics simulation Shorts across 4 scenes with Bharadwaj voiceover & Noto Sans Kannada subtitles.',
+    specs: '45s · 4 Scenes · 1080p',
+    credits: '50 Cr',
+    color: '#10b981',
+    poster: '/template-kannada-survival-science.jpg',
+    audioSample: '/landing/voice-hindi-bermuda.mp3'
   }
 ];
 
