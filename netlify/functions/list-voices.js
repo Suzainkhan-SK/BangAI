@@ -1,4 +1,5 @@
-import { CORE_HERO_VOICES, FEATURED_HINDI_VOICES, getAdminCustomVoices, VOICE_MODEL_CATALOG, DEFAULT_VOICE_MODEL } from './lib/voice-tiers.js';
+import { getDb } from './db.js';
+import { getUnifiedWebsiteVoicesAsync, queryUnifiedVoices } from './lib/full-voice-catalog.js';
 
 const HEADERS = {
   'Content-Type': 'application/json',
@@ -8,38 +9,11 @@ const HEADERS = {
   'Cache-Control': 'public, max-age=300'
 };
 
-function normalizeVoiceItem(v, tierDefault = 'free') {
-  const tier = v.tier || tierDefault;
-  const provider = v.provider === 'azure' ? 'azure' : 'elevenlabs';
-  return {
-    voice_id: v.id,
-    id: v.slug || v.id,
-    slug: v.slug || v.id,
-    elevenLabsId: provider === 'elevenlabs' ? v.id : '',
-    defaultVoiceModel: provider === 'azure' ? 'azure' : DEFAULT_VOICE_MODEL,
-    supportsAudioTags: provider !== 'azure',
-    name: v.name,
-    category: v.category || 'general',
-    tier,
-    provider,
-    source: 'json2video',
-    freeAllowed: v.freeAllowed !== false && tier !== 'vip',
-    gender: v.gender || 'Universal',
-    language: v.language || 'English',
-    accent: v.accent || 'Standard',
-    use_case: v.useCase || 'Shorts Narration',
-    badge: v.badge || '',
-    flag: v.flag || '🌍 Multilingual',
-    description: v.description || `${v.name} (${provider === 'azure' ? 'Azure Neural HD' : 'JSON2Video Studio'})`,
-    preview_url: v.previewUrl || null,
-    labels: {
-      accent: v.accent || 'Standard',
-      gender: String(v.gender || 'neutral').toLowerCase(),
-      language: v.language || 'English',
-      use_case: v.useCase || 'narration',
-      tier
-    }
-  };
+function resolvePublicOrigin(event) {
+  const proto = String(event?.headers?.['x-forwarded-proto'] || 'https').split(',')[0].trim();
+  const host = String(event?.headers?.host || 'bangai.netlify.app').split(',')[0].trim();
+  if (!/^[a-z0-9.-]+(?::\d+)?$/i.test(host)) return 'https://bangai.netlify.app';
+  return `${proto === 'http' ? 'http' : 'https'}://${host}`;
 }
 
 export const handler = async (event) => {
@@ -48,44 +22,25 @@ export const handler = async (event) => {
   }
 
   try {
-    const customVoices = await getAdminCustomVoices();
-    const seenIds = new Set();
-    const merged = [];
-
-    for (const cv of customVoices) {
-      const item = normalizeVoiceItem(cv, cv.tier || 'starter');
-      if (!seenIds.has(item.voice_id)) {
-        seenIds.add(item.voice_id);
-        merged.push(item);
-      }
-    }
-
-    for (const v of CORE_HERO_VOICES) {
-      const item = normalizeVoiceItem(v, 'free');
-      if (!seenIds.has(item.voice_id)) {
-        seenIds.add(item.voice_id);
-        merged.push(item);
-      }
-    }
-
-    for (const v of FEATURED_HINDI_VOICES) {
-      const item = normalizeVoiceItem(v, v.tier || 'starter');
-      if (!seenIds.has(item.voice_id)) {
-        seenIds.add(item.voice_id);
-        merged.push(item);
-      }
-    }
+    const db = await getDb().catch(() => null);
+    const origin = resolvePublicOrigin(event);
+    const query = event.queryStringParameters || {};
+    const catalog = await getUnifiedWebsiteVoicesAsync({ origin, db });
+    const result = queryUnifiedVoices({
+      voices: catalog.voices,
+      summary: catalog.summary,
+      query
+    });
 
     return {
       statusCode: 200,
       headers: HEADERS,
       body: JSON.stringify({
-        voices: merged,
-        count: merged.length,
-        defaultVoiceModel: DEFAULT_VOICE_MODEL,
-        voiceModels: VOICE_MODEL_CATALOG,
+        success: true,
+        ...result,
+        count: result.total,
         source: 'json2video_unified',
-        liveCatalogueNote: 'Full 23,800+ JSON2Video Azure & ElevenLabs catalog available at /data/json2videoVoices.json'
+        liveCatalogueNote: `Full ${result.totalAvailable.toLocaleString()}-voice Azure Neural & Studio catalog across ${result.catalogSummary?.languageCount || 85} languages. Use offset/limit/language/provider/tier/gender/accent/q or compact=true to paginate, or download raw catalog at /data/json2videoVoices.json`
       })
     };
   } catch (err) {

@@ -346,7 +346,16 @@ export async function executeServerTool({
       job_status: ['get_job_status', { jobId: parsedArgs.jobId || '' }],
       templates: ['list_templates', {}],
       models: ['list_vision_models', { mode: parsedArgs.mode || 'all', resolution: parsedArgs.resolution, query: parsedArgs.query, limit: parsedArgs.limit || 20 }],
-      voices: ['list_voices', { language: parsedArgs.language, query: parsedArgs.query, limit: parsedArgs.limit || 20 }],
+      voices: ['list_voices', {
+        language: parsedArgs.language,
+        query: parsedArgs.query,
+        provider: parsedArgs.provider,
+        tier: parsedArgs.tier,
+        gender: parsedArgs.gender,
+        accent: parsedArgs.accent,
+        offset: parsedArgs.offset,
+        limit: parsedArgs.limit || 25
+      }],
       music: ['list_music_tracks', { query: parsedArgs.query }],
       subtitles: ['list_subtitle_presets', {}],
       channels: ['list_youtube_channels', {}],

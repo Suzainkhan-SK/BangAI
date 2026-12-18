@@ -4,7 +4,6 @@
 // supports Free Sandbox read/discovery + tiered creation scopes, sliding RPM limits, idempotency,
 // transparent multi-engine vision failover, signed HMAC webhooks, and full Streamable HTTP MCP.
 
-import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { ObjectId } from 'mongodb';
 import { getDb } from './db.js';
@@ -16,6 +15,12 @@ import {
   resolveVoiceModel,
   parseAudioTagsFlag
 } from './lib/voice-tiers.js';
+import {
+  getUnifiedWebsiteVoicesAsync,
+  queryUnifiedVoices,
+  toCompactVoice,
+  resolveVoicePreviewSourceAsync
+} from './lib/full-voice-catalog.js';
 import {
   PLAN_ORDER,
   verifyApiPrincipal,
@@ -34,7 +39,6 @@ import {
   buildPublicVisionCatalog,
   resolveVisionModelTarget,
   sanitizeTemplatesForApi,
-  sanitizeVoicesForApi,
   sanitizePublicJobRecord,
   buildCleanModelSlug
 } from './lib/bang-api-brand.js';
@@ -61,7 +65,6 @@ import {
   mutateUserChatMemory,
   runSyncChatRequest
 } from './lib/chat-orchestrator.js';
-import { handler as listVoicesHandler } from './list-voices.js';
 import { handler as searchMusicHandler } from './search-music.js';
 import { handler as uploadMusicHandler } from './upload-music.js';
 import { handler as previewVoiceHandler } from './preview-voice.js';
@@ -256,53 +259,8 @@ async function getSanitizedChatCatalog(db = null) {
 const CATALOG_CACHE_TTL_MS = 60 * 1000;
 let cachedVisionBuild = null;
 let lastVisionBuildAt = 0;
-let cachedVoicesBuild = null;
-let lastVoicesBuildAt = 0;
 
-let cachedFullVoicesBuild = null;
-
-function loadFullVoicesCatalog() {
-  if (cachedFullVoicesBuild) return cachedFullVoicesBuild;
-  try {
-    const raw = fs.readFileSync(new URL('../../public/data/json2videoVoices.json', import.meta.url), 'utf8');
-    const parsed = JSON.parse(raw);
-    const list = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.voices) ? parsed.voices : []);
-    cachedFullVoicesBuild = list.map(v => ({
-      voiceId: String(v.voice_id || v.voiceId || v.id || '').trim(),
-      slug: v.slug || v.id || '',
-      name: sanitizeVendorBrand(v.name || v.id || ''),
-      provider: v.provider === 'azure' ? 'azure' : 'studio',
-      defaultVoiceModel: v.provider === 'azure' ? 'azure' : DEFAULT_VOICE_MODEL,
-      supportsAudioTags: v.provider !== 'azure',
-      tier: v.tier || 'pro',
-      category: v.category || 'general',
-      gender: v.gender || 'unknown',
-      language: v.language || 'English',
-      accent: v.accent || 'Standard',
-      age: v.age || 'adult',
-      description: sanitizeVendorBrand(v.description || `${v.name || v.id} (${v.language || 'Multilingual'})`),
-      useCase: v.useCase || 'Shorts Narration',
-      previewEndpoint: v.id ? `/api/v1/voices/${encodeURIComponent(v.id)}/preview` : null,
-      synthesizeEndpoint: '/api/v1/voices/preview'
-    }));
-  } catch {
-    cachedFullVoicesBuild = [];
-  }
-  return cachedFullVoicesBuild;
-}
-
-async function getVoicesListCached() {
-  const now = Date.now();
-  if (cachedVoicesBuild && (now - lastVoicesBuildAt < 300 * 1000)) {
-    return cachedVoicesBuild;
-  }
-  const voicesOut = await delegateToHandler(listVoicesHandler, { method: 'GET' }).catch(() => ({ parsed: { voices: [] } }));
-  cachedVoicesBuild = sanitizeVoicesForApi(voicesOut?.parsed?.voices || []);
-  lastVoicesBuildAt = now;
-  return cachedVoicesBuild;
-}
-
-async function getCatalogSnapshot(auth = null, { includeVoices = false } = {}) {
+async function getCatalogSnapshot(auth = null, { includeVoices = false, origin = 'https://bangai.netlify.app' } = {}) {
   const billingCfg = auth?.cfg || {};
   const planMeta = auth?.planMeta || getPlanMeta(billingCfg, 'free');
   const userDoc = auth?.userDoc || { planId: 'free' };
@@ -325,7 +283,13 @@ async function getCatalogSnapshot(auth = null, { includeVoices = false } = {}) {
     lastVisionBuildAt = now;
   }
 
-  const voices = includeVoices ? await getVoicesListCached() : [];
+  let voices = [];
+  let voiceCatalogSummary = null;
+  if (includeVoices) {
+    const unified = await getUnifiedWebsiteVoicesAsync({ origin, db: auth?.db || null }).catch(() => ({ voices: [], summary: null }));
+    voices = unified.voices.slice(0, 1000).map(toCompactVoice);
+    voiceCatalogSummary = unified.summary || null;
+  }
   const subtitlePresets = SUBTITLE_STYLES.map(p => ({
     id: p.id,
     name: p.name,
@@ -343,6 +307,7 @@ async function getCatalogSnapshot(auth = null, { includeVoices = false } = {}) {
     chatModels,
     thinkingConfig: chatCat.thinkingConfig,
     voices,
+    voiceCatalogSummary,
     subtitlePresets,
     internalToPublic: visionEntry.internalToPublic
   };
@@ -851,63 +816,18 @@ async function executeAuthenticatedRoute({
 
   // ── 5) GET /api/v1/voices ────────────────────────────────────────────────
   if (method === 'GET' && route === '/voices') {
-    const g = String(query.gender || '').toLowerCase().trim();
-    const a = String(query.accent || '').toLowerCase().trim();
-    const l = String(query.language || '').toLowerCase().trim();
-    const p = String(query.provider || '').toLowerCase().trim();
-    const t = String(query.tier || '').toLowerCase().trim();
-    const q = String(query.q || query.query || '').toLowerCase().trim();
-    const searchFull = String(query.all || '').toLowerCase() === 'true' || Boolean(l || p || t || q);
-    const limit = Math.max(1, Math.min(200, Number(query.limit) || (searchFull ? 80 : 100)));
-
-    const curated = await getVoicesListCached();
-    let pool = curated;
-    if (searchFull) {
-      const full = loadFullVoicesCatalog();
-      if (full.length > 0) {
-        const seen = new Set(curated.map(v => v.voiceId));
-        pool = [...curated];
-        for (const fv of full) {
-          if (fv.voiceId && !seen.has(fv.voiceId)) {
-            seen.add(fv.voiceId);
-            pool.push(fv);
-          }
-        }
-      }
-    }
-
-    let voices = pool;
-    if (g) voices = voices.filter(v => String(v.gender).toLowerCase() === g);
-    if (a) voices = voices.filter(v => String(v.accent).toLowerCase().includes(a));
-    if (l) voices = voices.filter(v => String(v.language || '').toLowerCase().includes(l));
-    if (p) {
-      const pNorm = p === 'elevenlabs' ? 'studio' : p;
-      voices = voices.filter(v => String(v.provider || '').toLowerCase() === pNorm || String(v.provider || '').toLowerCase() === p);
-    }
-    if (t) voices = voices.filter(v => String(v.tier || '').toLowerCase() === t);
-    if (q) {
-      voices = voices.filter(v =>
-        String(v.name || '').toLowerCase().includes(q) ||
-        String(v.description || '').toLowerCase().includes(q) ||
-        String(v.language || '').toLowerCase().includes(q) ||
-        String(v.voiceId || '').toLowerCase().includes(q) ||
-        String(v.slug || '').toLowerCase().includes(q)
-      );
-    }
-
-    const totalMatched = voices.length;
-    const sliced = voices.slice(0, limit);
+    const catalog = await getUnifiedWebsiteVoicesAsync({ origin, db });
+    const voiceResult = queryUnifiedVoices({
+      voices: catalog.voices,
+      summary: catalog.summary,
+      query
+    });
     return {
       statusCode: 200,
       headers: rateHeaders,
       parsed: {
         success: true,
-        total: sliced.length,
-        totalAvailable: pool.length,
-        totalMatched,
-        defaultVoiceModel: DEFAULT_VOICE_MODEL,
-        voiceModels: VOICE_MODEL_CATALOG,
-        voices: sliced
+        ...voiceResult
       }
     };
   }
@@ -2895,13 +2815,12 @@ export const handler = async (event) => {
     // Dynamic white-label audio preview proxy (GET /api/v1/voices/:voiceId/preview)
     if (spec.dynamic === 'voice_preview') {
       const db = await getDb().catch(() => null);
-      const curated = await getVoicesListCached().catch(() => []);
-      const full = loadFullVoicesCatalog();
-      const targetKey = String(spec.voiceId || '').toLowerCase();
-      const rawVoice =
-        curated.find(v => String(v.voiceId || '').toLowerCase() === targetKey || String(v.slug || '').toLowerCase() === targetKey) ||
-        full.find(v => String(v.voiceId || '').toLowerCase() === targetKey || String(v.slug || '').toLowerCase() === targetKey) ||
-        null;
+      const previewMatch = await resolveVoicePreviewSourceAsync({
+        voiceId: spec.voiceId,
+        origin,
+        db
+      }).catch(() => null);
+      const rawVoice = previewMatch?.voice || null;
 
       if (db) {
         const resolved = await resolveVoiceSpecAsync(spec.voiceId).catch(() => null);
@@ -2926,7 +2845,7 @@ export const handler = async (event) => {
         }
       }
 
-      const safePreview = rawVoice?.previewUrl || rawVoice?.preview_url || '';
+      const safePreview = previewMatch?.previewUrl || rawVoice?.previewUrl || rawVoice?.preview_url || '';
       if (safePreview && /^https:\/\/(?:cdn\.json2video\.com|storage\.googleapis\.com\/eleven-public-prod)\//i.test(safePreview)) {
         try {
           const audioRes = await fetch(safePreview, { signal: AbortSignal.timeout(8000) });
@@ -3060,7 +2979,7 @@ export const handler = async (event) => {
         auth,
         origin,
         rateHeaders,
-        getCatalogSnapshot: (opts) => getCatalogSnapshot(auth, opts),
+        getCatalogSnapshot: (opts) => getCatalogSnapshot(auth, { ...(opts || {}), origin }),
         invokeRoute: async ({ method, route: subRoute, query: subQuery = {}, body: subBody = {} }) => {
           const subSpec = matchRouteSpec(subRoute, method);
           if (!subSpec) return { statusCode: 404, parsed: sanitizeErrorPayload({ error: 'ENDPOINT_NOT_FOUND' }, { requestId }) };
@@ -3210,7 +3129,7 @@ export async function invokeMcpToolDirectly({
     args,
     auth: resolvedAuth,
     origin,
-    getCatalogSnapshot: (opts) => getCatalogSnapshot(resolvedAuth, opts),
+    getCatalogSnapshot: (opts) => getCatalogSnapshot(resolvedAuth, { ...(opts || {}), origin }),
     invokeRoute
   });
 }

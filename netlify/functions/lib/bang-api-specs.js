@@ -36,7 +36,7 @@ Connect using **1-Click OAuth 2.1** (Claude.ai, Google Gemini, ChatGPT Connector
 - \`GET ${base}/api/v1/usage\` — Monthly credit consumption, refunds, quotas, and recent ledger entries
 - \`GET ${base}/api/v1/models\` — Sanitized Bang AI Vision (\`bang/...\`), Bang AI 5.0 Chat models (\`thinkingConfig\`), & Studio Voice Engine models (\`elevenlabs-v4\` default + Expressive Audio Tags)
 - \`GET ${base}/api/v1/templates\` — All 9 autonomous 1080p video templates & pricing
-- \`GET ${base}/api/v1/voices\` — Unified 23,800+ Neural & Studio voices (\`elevenlabs-v4\` default with Expressive Audio Tags; \`?language=\`, \`?provider=\`, \`?tier=\`, \`?q=\`, \`?all=true\`)
+- \`GET ${base}/api/v1/voices\` — ALL 23,858+ unified Neural & Studio website voices across 85 languages (\`elevenlabs-v4\` default; \`?language=\`, \`?provider=\`, \`?tier=\`, \`?category=\`, \`?gender=\`, \`?accent=\`, \`?q=\`, \`?offset=\`, \`?limit=\`, \`?compact=true\`, \`?all=true\`)
 - \`POST ${base}/api/v1/voices/preview\` & \`GET ${base}/api/v1/voices/:voiceId/preview\` — Audition / synthesize live spoken audio samples for any voice
 - \`GET ${base}/api/v1/subtitles/presets\` — List all 17+ verified kinetic subtitle presets (incl. \`zack-d-clean\`), 12 animation modes, 12 fonts & 10 positions (incl. \`lower-middle\` Shorts Safe Zone)
 - \`POST ${base}/api/v1/subtitles/preview\` — Render or poll a real 1080×1920 kinetic subtitle MP4 preview clip
@@ -162,17 +162,22 @@ export function generateOpenApiSpec(origin = 'https://bangai.netlify.app', { tem
       '/voices': {
         get: {
           tags: ['Account & Discovery'],
-          summary: 'List Unified 23,800+ Neural & Studio Voices',
+          summary: 'List ALL 23,858+ Unified Neural & Studio Website Voices (85 Languages)',
           parameters: [
             { name: 'language', in: 'query', schema: { type: 'string' } },
             { name: 'provider', in: 'query', schema: { type: 'string', enum: ['azure', 'studio'] } },
             { name: 'tier', in: 'query', schema: { type: 'string', enum: ['free', 'starter', 'pro', 'vip'] } },
+            { name: 'category', in: 'query', schema: { type: 'string' } },
             { name: 'gender', in: 'query', schema: { type: 'string' } },
+            { name: 'accent', in: 'query', schema: { type: 'string' } },
+            { name: 'freeAllowed', in: 'query', schema: { type: 'boolean' } },
             { name: 'all', in: 'query', schema: { type: 'boolean' } },
-            { name: 'limit', in: 'query', schema: { type: 'integer', default: 80 } },
+            { name: 'compact', in: 'query', schema: { type: 'boolean' } },
+            { name: 'offset', in: 'query', schema: { type: 'integer', default: 0 } },
+            { name: 'limit', in: 'query', schema: { type: 'integer', default: 100, maximum: 25000 } },
             { name: 'q', in: 'query', schema: { type: 'string' } }
           ],
-          responses: { 200: { description: 'Tiered Neural & Studio voices' }, ...standardErrors }
+          responses: { 200: { description: 'Tiered Neural & Studio voices with pagination and language breakdown' }, ...standardErrors }
         }
       },
       '/voices/preview': {

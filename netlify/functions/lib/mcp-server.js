@@ -140,19 +140,23 @@ export const MCP_TOOLS = [
   {
     name: 'list_voices',
     title: 'List Studio Narrator Voices',
-    description: 'Lists unified Bang AI voices (650+ Azure Neural HD + 23,200+ Studio narrators across Free, Starter, Creator Pro, and VIP tiers).',
+    description: 'Searches and lists ALL 23,858+ available Bang AI website voices (Admin custom voices + Hero voices + 657 Azure Neural HD + 23,201 Studio narrators across 85 languages and Free, Starter, Creator Pro, and VIP tiers). Always queries the complete website voice catalog and supports filtering, compact mode, and offset/limit pagination.',
     requiredScope: 'read',
     inputSchema: {
       type: 'object',
       properties: {
-        gender: { type: 'string' },
-        accent: { type: 'string' },
-        language: { type: 'string', description: 'e.g. English, Hindi, Spanish, Arabic' },
-        provider: { type: 'string', enum: ['azure', 'studio'] },
-        tier: { type: 'string', enum: ['free', 'starter', 'pro', 'vip'] },
-        all: { type: 'boolean', description: 'Set true to search the full 23,800+ voice catalog' },
-        limit: { type: 'integer', minimum: 1, maximum: 200, default: 60 },
-        query: { type: 'string' }
+        gender: { type: 'string', description: 'Filter by gender e.g. Male, Female' },
+        accent: { type: 'string', description: 'Filter by accent substring e.g. american, british, indian' },
+        language: { type: 'string', description: 'Filter by language e.g. English, Hindi, Spanish, Arabic, German, Japanese' },
+        provider: { type: 'string', enum: ['azure', 'studio'], description: 'Voice provider tier: azure (Azure Neural HD) or studio' },
+        tier: { type: 'string', enum: ['free', 'starter', 'pro', 'vip'], description: 'Plan tier filter' },
+        category: { type: 'string', description: 'Category e.g. viral, storytelling, conversational, educational, characters' },
+        freeAllowed: { type: 'boolean', description: 'Optional filter for voices unlocked on Free/non-VIP tiers' },
+        all: { type: 'boolean', description: 'Returns up to 500 compact entries by default (or paginate all 23,858+ using offset & limit)' },
+        compact: { type: 'boolean', description: 'Return compact voice objects (automatically enabled above 500 items; allows limit up to 5000 per MCP page)' },
+        offset: { type: 'integer', minimum: 0, default: 0, description: 'Pagination offset into matched voices (pair with nextOffset)' },
+        limit: { type: 'integer', minimum: 1, maximum: 5000, default: 100, description: 'Max voices to return per page (up to 500 full or 5000 compact per MCP call; use offset to page all 23,858+)' },
+        query: { type: 'string', description: 'Keyword search across voice name, voiceId, slug, language, accent, category & description' }
       }
     },
     route: { method: 'GET', path: '/voices', queryFromArgs: true }
@@ -784,6 +788,9 @@ export async function executeMcpToolCall({
       }
     }
   }
+  if (cleanName === 'list_voices' && query.limit) {
+    query.limit = String(Math.min(5000, Math.max(1, Number(query.limit) || 100)));
+  }
 
   const res = await invokeRoute({
     method: toolDef.route.method,
@@ -866,11 +873,13 @@ async function handleSingleMcpMessage(msg, ctx) {
     if (!exec.found) {
       return jsonRpcErr(msg.id, -32602, `Unknown MCP tool: ${toolName}`);
     }
+    const rawCompact = JSON.stringify(exec.payload);
+    const textBody = rawCompact.length > 120000 ? rawCompact : JSON.stringify(exec.payload, null, 2);
     return jsonRpcOk(msg.id, {
       content: [
         {
           type: 'text',
-          text: JSON.stringify(exec.payload, null, 2)
+          text: textBody
         }
       ],
       structuredContent: exec.payload,
@@ -934,7 +943,16 @@ async function handleSingleMcpMessage(msg, ctx) {
     }
     if (uri === 'bangai://catalog/voices') {
       return jsonRpcOk(msg.id, {
-        contents: [{ uri, mimeType: 'application/json', text: JSON.stringify({ voices: snap.voices }, null, 2) }]
+        contents: [{
+          uri,
+          mimeType: 'application/json',
+          text: JSON.stringify({
+            totalAvailable: snap.voiceCatalogSummary?.totalAvailable ?? snap.voices?.length ?? 0,
+            catalogSummary: snap.voiceCatalogSummary || null,
+            catalogNote: 'Showing top 1,000 compact voices. Use the list_voices MCP tool with language, gender, accent, category, provider, tier, query, offset & limit (up to 5000 per MCP page, or 25000 via GET /api/v1/voices?compact=true) to browse all 23,858+ website voices.',
+            voices: snap.voices
+          })
+        }]
       });
     }
     if (uri === 'bangai://catalog/subtitles') {
