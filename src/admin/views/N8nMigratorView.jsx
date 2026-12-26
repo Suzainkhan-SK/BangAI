@@ -502,6 +502,11 @@ export default function N8nMigratorView() {
                 <td><span className="admin-badge admin-badge-success">● ACTIVE</span></td>
               </tr>
               <tr>
+                <td style={{ fontWeight: 700 }}>Template: Islamic Stories 60s — Film-Grade Cinema [v2.0]</td>
+                <td><code>https://{cleanActiveHost}/webhook/islamic-stories-60s-cinema</code></td>
+                <td><span className="admin-badge admin-badge-success">● ACTIVE</span></td>
+              </tr>
+              <tr>
                 <td style={{ fontWeight: 700 }}>Template: What Actually Happens [45s · 3D Sim · English]</td>
                 <td><code>https://{cleanActiveHost}/webhook/what-actually-happens</code></td>
                 <td><span className="admin-badge admin-badge-success">● ACTIVE</span></td>

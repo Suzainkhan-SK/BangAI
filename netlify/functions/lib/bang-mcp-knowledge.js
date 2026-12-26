@@ -21,7 +21,7 @@ export const BANG_AI_PLATFORM_GUIDE = {
       name: '1-Click Autonomous Template Shorts',
       endpoint: 'POST /api/v1/templates/generate',
       mcpTool: 'generate_template_short',
-      summary: 'Generate a complete 5-scene (or 4-scene 45s/60s) 1080p vertical video with voiceover, subtitles, BGM, and optional direct YouTube upload across 11 specialized templates.'
+      summary: 'Generate a complete 5-scene (or 4-scene 45s/60s) 1080p vertical video with voiceover, subtitles, BGM, and optional direct YouTube upload across 12 specialized templates.'
     },
     {
       name: 'Interactive 2-Stage AI Video Director',
@@ -89,7 +89,7 @@ export const DOC_KNOWLEDGE_INDEX = [
     url: 'https://bangai.netlify.app/docs/templates-generate',
     markdownUrl: 'https://bangai.netlify.app/docs/templates-generate.md',
     title: 'Generate Autonomous 1080p Short (POST /templates/generate)',
-    summary: 'Create a complete narrated 1080p Short across 11 templates (including English 45s What Actually Happens 3D Simulation, Could You Survive? 3D Tactical Survival, pure Kannada 45s Kannada Survival & Science 3D Simulation, and Kannada Epic Mythology & Puranas 3D Cinematic) with optional YouTube auto-publishing.'
+    summary: 'Create a complete narrated 1080p Short across 12 templates (including Islamic Stories 60s Film-Grade Cinema, English 45s What Actually Happens 3D Simulation, Could You Survive? 3D Tactical Survival, pure Kannada 45s Kannada Survival & Science 3D Simulation, and Kannada Epic Mythology & Puranas 3D Cinematic) with optional YouTube auto-publishing.'
   },
   {
     slug: 'videos-generate',

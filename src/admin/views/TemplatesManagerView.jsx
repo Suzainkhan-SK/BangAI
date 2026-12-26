@@ -145,6 +145,24 @@ export const OFFICIAL_TEMPLATES = [
     status: 'ACTIVE'
   },
   {
+    id: 'islamic-stories-60s-cinema',
+    emoji: '🎬',
+    title: 'Islamic Stories 60s — Film-Grade Cinema',
+    category: 'Historical Stories',
+    desc: 'Experimental Film-Grade Cinema v2.0 60s pipeline with multi-character reference locking, Whisper word-sync karaoke, ambient SFX Foley mixing, 4 dynamic color grading themes & 3 auto-generated Hinglish thumbnails.',
+    tagline: '60s · 4 Scenes · Film Grade v2 · Whisper + Lock',
+    duration: '60s',
+    scenes: '4 Scenes',
+    resolution: '480p / 720p',
+    videoTitle: 'Zikr-e-Mojiza: Film-Grade Sacred Narrative',
+    aiBrain: 'Cinema Director v2 + Whisper + Character Lock',
+    n8nWorkflowId: 'h5pcs3YsECZKDU9B',
+    webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-60s-cinema',
+    demoImage: '/template-islamic-cinema.jpg',
+    color: '#d97706',
+    status: 'ACTIVE'
+  },
+  {
     id: 'what-actually-happens',
     emoji: '🔬',
     title: 'What Actually Happens [3D Simulation]',
@@ -334,6 +352,16 @@ export default function TemplatesManagerView() {
   const [islamic60sSeriesList, setIslamic60sSeriesList] = useState([]);
   const [loading60sMeta, setLoading60sMeta] = useState(false);
   const [editingTemplateModal, setEditingTemplateModal] = useState({ open: false, data: null });
+  const [cinemaConfig, setCinemaConfig] = useState({
+    enabled: true,
+    webhookUrl: 'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-60s-cinema',
+    activeModalCluster: 'cmpunktg',
+    defaultResolution: '480p',
+    defaultLogoUrl: 'https://bangai.netlify.app/assets/zikr-e-mojiza-logo.png',
+    defaultChannelBrand: 'Zikr-e-Mojiza'
+  });
+  const [savingCinema, setSavingCinema] = useState(false);
+  const [cinemaHealth, setCinemaHealth] = useState(null);
 
   // New Template Wizard State
   const [newTemplate, setNewTemplate] = useState({
@@ -552,6 +580,11 @@ export default function TemplatesManagerView() {
         islamic60sSeriesId: d.islamic60sSeriesId || '',
         islamic60sCustomTopic: d.islamic60sCustomTopic || '',
         islamic60sCharImageUrl: d.islamic60sCharImageUrl || '',
+        // Islamic Stories 60s Film-Grade Cinema
+        islamic60sCinemaStoryMode: d.islamic60sCinemaStoryMode || 'random',
+        islamic60sCinemaSeriesId: d.islamic60sCinemaSeriesId || '',
+        islamic60sCinemaCustomTopic: d.islamic60sCinemaCustomTopic || '',
+        islamic60sCinemaCharImageUrl: d.islamic60sCinemaCharImageUrl || '',
         // What Actually Happens
         whatActuallyHappensStoryMode: d.whatActuallyHappensStoryMode || 'random',
         whatActuallyHappensCustomTopic: d.whatActuallyHappensCustomTopic || '',
@@ -590,11 +623,50 @@ export default function TemplatesManagerView() {
     }
   };
 
+  const fetchCinemaAdminConfig = async () => {
+    try {
+      const res = await adminService.getCinemaConfig();
+      if (res?.success && res.data) {
+        setCinemaConfig(prev => ({ ...prev, ...res.data }));
+      }
+    } catch (_) {}
+  };
+
+  const handleSaveCinemaConfig = async () => {
+    setSavingCinema(true);
+    try {
+      const res = await adminService.saveCinemaConfig(cinemaConfig);
+      if (res?.success) {
+        showToast('🎬 Film-Grade Cinema Studio configuration saved & synced!');
+        fetchTemplatesData(true);
+      } else {
+        showToast(`❌ Failed saving Cinema config: ${res?.error || 'Unknown error'}`);
+      }
+    } catch (err) {
+      showToast(`❌ Error: ${err.message}`);
+    } finally {
+      setSavingCinema(false);
+    }
+  };
+
+  const handlePingCinemaEndpoints = async () => {
+    try {
+      const res = await adminService.pingModalCinema();
+      if (res?.success && res.cinemaClusters) {
+        setCinemaHealth(res.cinemaClusters);
+        showToast(`🎬 Cinema health: cmpunktg=${res.cinemaClusters.cmpunktg?.status}, cmpunktg1=${res.cinemaClusters.cmpunktg1?.status}`);
+      }
+    } catch (err) {
+      showToast(`❌ Cinema ping failed: ${err.message}`);
+    }
+  };
+
   useEffect(() => {
     fetchTemplatesData();
     handleLoadLogs(true);
     fetchAutomations(true);
     fetchIslamic60sSeriesAdmin(false);
+    fetchCinemaAdminConfig();
   }, []);
 
   useEffect(() => {
@@ -1310,6 +1382,130 @@ export default function TemplatesManagerView() {
                 style={{ padding: '8px 24px', fontSize: '13px', fontWeight: 800 }}
               >
                 {saving ? 'Saving...' : '💾 Save Governance Settings'}
+              </button>
+            </div>
+          </div>
+
+          {/* Isolated Film-Grade Cinema Studio (v2.0) Control Panel */}
+          <div className="admin-card" style={{ border: '1px solid rgba(245, 158, 11, 0.35)', background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.05), rgba(15, 23, 42, 0.35))' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px', marginBottom: '16px' }}>
+              <div>
+                <h3 style={{ fontSize: '16px', fontWeight: 800, margin: '0 0 4px 0', color: 'var(--admin-text-main)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <span>🎬</span> Experimental Film-Grade Cinema Studio (v2.0)
+                </h3>
+                <p style={{ fontSize: '12px', color: 'var(--admin-text-sub)', margin: 0 }}>
+                  Controls <code>islamic-stories-60s-cinema</code> (Workflow <code>h5pcs3YsECZKDU9B</code> &amp; isolated Modal app <code>bangai-cinema-studio</code>). Does not alter Stock Studio or standard 60s workflow.
+                </p>
+              </div>
+              <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                <button type="button" onClick={handlePingCinemaEndpoints} className="admin-btn admin-btn-secondary" style={{ fontSize: '12px' }}>
+                  ⚡ Ping Modal Health
+                </button>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 700, cursor: 'pointer', color: cinemaConfig.enabled ? 'var(--admin-accent-green)' : 'var(--admin-accent-red)' }}>
+                  <input
+                    type="checkbox"
+                    checked={cinemaConfig.enabled !== false}
+                    onChange={e => setCinemaConfig(prev => ({ ...prev, enabled: e.target.checked }))}
+                  />
+                  {cinemaConfig.enabled !== false ? 'ENABLED' : 'PAUSED'}
+                </label>
+              </div>
+            </div>
+
+            {cinemaHealth && (
+              <div className="admin-grid-2" style={{ marginBottom: '14px' }}>
+                {['cmpunktg', 'cmpunktg1'].map(ck => {
+                  const h = cinemaHealth[ck] || {};
+                  return (
+                    <div key={ck} style={{ padding: '8px 12px', borderRadius: '8px', background: 'var(--admin-bg-elevated)', border: '1px solid var(--admin-border-glass)', fontSize: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span><strong>{ck}</strong> · Whisper: {h.whisper ? 'Ready' : 'Off'}</span>
+                      <span className={`admin-badge ${h.status === 'ONLINE' ? 'admin-badge-success' : 'admin-badge-danger'}`}>
+                        {h.status} ({h.latencyMs ?? '--'}ms)
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="admin-grid-2" style={{ marginBottom: '12px' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: 'var(--admin-text-sub)', marginBottom: '4px' }}>
+                  n8n Production Webhook URL
+                </label>
+                <input
+                  type="url"
+                  value={cinemaConfig.webhookUrl || ''}
+                  onChange={e => setCinemaConfig(prev => ({ ...prev, webhookUrl: e.target.value }))}
+                  className="admin-input"
+                  style={{ width: '100%', fontSize: '12px', fontFamily: 'monospace' }}
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: 'var(--admin-text-sub)', marginBottom: '4px' }}>
+                  Active Modal Cinema Cluster
+                </label>
+                <select
+                  value={cinemaConfig.activeModalCluster || 'cmpunktg'}
+                  onChange={e => setCinemaConfig(prev => ({ ...prev, activeModalCluster: e.target.value }))}
+                  className="admin-select"
+                >
+                  <option value="cmpunktg">cmpunktg (Primary · cmpunktg--bangai-cinema-studio-serve)</option>
+                  <option value="cmpunktg1">cmpunktg1 (Backup · cmpunktg1--bangai-cinema-studio-serve)</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="admin-grid-2" style={{ marginBottom: '12px' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: 'var(--admin-text-sub)', marginBottom: '4px' }}>
+                  Default Video Render Resolution
+                </label>
+                <select
+                  value={cinemaConfig.defaultResolution || '480p'}
+                  onChange={e => setCinemaConfig(prev => ({ ...prev, defaultResolution: e.target.value }))}
+                  className="admin-select"
+                >
+                  <option value="480p">480p Base (Fastest + Lowest Cost · Crisp 1080×1920 Composite)</option>
+                  <option value="720p">720p HD Base (Higher Source Detail · Slower Render)</option>
+                </select>
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: 'var(--admin-text-sub)', marginBottom: '4px' }}>
+                  Default Channel Brand Watermark Title
+                </label>
+                <input
+                  type="text"
+                  value={cinemaConfig.defaultChannelBrand || ''}
+                  onChange={e => setCinemaConfig(prev => ({ ...prev, defaultChannelBrand: e.target.value }))}
+                  className="admin-input"
+                  style={{ width: '100%' }}
+                />
+              </div>
+            </div>
+
+            <div style={{ marginBottom: '14px' }}>
+              <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: 'var(--admin-text-sub)', marginBottom: '4px' }}>
+                Default Channel Logo URL (End-Card Badge)
+              </label>
+              <input
+                type="url"
+                value={cinemaConfig.defaultLogoUrl || ''}
+                onChange={e => setCinemaConfig(prev => ({ ...prev, defaultLogoUrl: e.target.value }))}
+                className="admin-input"
+                style={{ width: '100%', fontSize: '12px', fontFamily: 'monospace' }}
+              />
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', paddingTop: '12px', borderTop: '1px solid var(--admin-border-glass)' }}>
+              <button
+                type="button"
+                onClick={handleSaveCinemaConfig}
+                disabled={savingCinema}
+                className="admin-btn admin-btn-primary"
+                style={{ padding: '8px 20px', fontSize: '13px', fontWeight: 800, background: '#d97706' }}
+              >
+                {savingCinema ? 'Saving...' : '🎬 Save Cinema Studio Config'}
               </button>
             </div>
           </div>
@@ -2530,6 +2726,10 @@ export default function TemplatesManagerView() {
                           if (auto.islamic60sStoryMode === 'series') subModeSummary = `📖 60s Series: ${auto.islamic60sSeriesId || 'Next Part'}`;
                           else if (auto.islamic60sStoryMode === 'custom') subModeSummary = `✍️ Custom: "${(auto.islamic60sCustomTopic || '').slice(0, 32)}"`;
                           else subModeSummary = '🎲 Random 60s Library';
+                        } else if (auto.templateId === 'islamic-stories-60s-cinema') {
+                          if (auto.islamic60sCinemaStoryMode === 'series') subModeSummary = `🎬 Cinema Series: ${auto.islamic60sCinemaSeriesId || 'Next Part'}`;
+                          else if (auto.islamic60sCinemaStoryMode === 'custom') subModeSummary = `🎬 Cinema Custom: "${(auto.islamic60sCinemaCustomTopic || '').slice(0, 32)}"`;
+                          else subModeSummary = '🎬 Random Cinema Library';
                         } else if (auto.templateId === 'what-actually-happens') {
                           subModeSummary = auto.whatActuallyHappensStoryMode === 'custom'
                             ? `✍️ Custom Sim: "${(auto.whatActuallyHappensCustomTopic || '').slice(0, 32)}"`
@@ -3187,6 +3387,7 @@ export default function TemplatesManagerView() {
                     <option value="family-micro-drama">🎭 Ghar Ki Kahani [Family Drama - 75s]</option>
                     <option value="islamic-stories-hindi">🕌 Islamic Stories [Hindi - 75s]</option>
                     <option value="islamic-stories-60s">🕌 Islamic Stories 60s [Hindi - 60s · 4 Scenes]</option>
+                    <option value="islamic-stories-60s-cinema">🎬 Islamic Stories 60s — Film-Grade Cinema [v2.0 · 4 Scenes]</option>
                     <option value="what-actually-happens">🔬 What Actually Happens [3D Sim - 45s · 4 Scenes · English]</option>
                     <option value="could-you-survive">🧭 Could You Survive? [3D Tactical Survival - 45s · 4 Scenes · English]</option>
                     <option value="kannada-survival-science">🛡️ Kannada Survival &amp; Science [3D Sim - 45s · 4 Scenes · ಕನ್ನಡ]</option>
@@ -3786,6 +3987,120 @@ export default function TemplatesManagerView() {
                       />
                     </div>
                   )}
+                </div>
+              )}
+
+              {editAutoModal.data.templateId === 'islamic-stories-60s-cinema' && (
+                <div style={{
+                  background: 'rgba(245, 158, 11, 0.06)',
+                  border: '1px solid rgba(245, 158, 11, 0.3)',
+                  borderRadius: '8px',
+                  padding: '12px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '10px'
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <span style={{ fontSize: '14px' }}>🎬</span>
+                    <span style={{ fontSize: '11.5px', fontWeight: 800, color: '#f59e0b', textTransform: 'uppercase' }}>
+                      Film-Grade Cinema Studio Customizations
+                    </span>
+                  </div>
+
+                  <div className="admin-grid-2">
+                    <div>
+                      <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--admin-text-sub)', marginBottom: '4px' }}>
+                        Story Mode (Cinema)
+                      </label>
+                      <select
+                        value={editAutoModal.data.islamic60sCinemaStoryMode || 'random'}
+                        onChange={(e) => setEditAutoModal(prev => ({
+                          ...prev,
+                          data: { ...prev.data, islamic60sCinemaStoryMode: e.target.value }
+                        }))}
+                        className="admin-select"
+                        style={{ fontSize: '12px' }}
+                      >
+                        <option value="random">🎲 Random Library (60s Sheet)</option>
+                        <option value="series">📖 Multi-Part Series (60s Series Tab)</option>
+                        <option value="custom">✍️ Custom Story Topic</option>
+                      </select>
+                    </div>
+
+                    {editAutoModal.data.islamic60sCinemaStoryMode === 'series' && (
+                      <div>
+                        <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--admin-text-sub)', marginBottom: '4px' }}>
+                          Multi-Part Series
+                        </label>
+                        {islamic60sSeriesList.length > 0 ? (
+                          <select
+                            value={editAutoModal.data.islamic60sCinemaSeriesId || islamic60sSeriesList[0]?.seriesId || ''}
+                            onChange={(e) => setEditAutoModal(prev => ({
+                              ...prev,
+                              data: { ...prev.data, islamic60sCinemaSeriesId: e.target.value }
+                            }))}
+                            className="admin-select"
+                            style={{ fontSize: '12px' }}
+                          >
+                            {islamic60sSeriesList.map(s => (
+                              <option key={s.seriesId} value={s.seriesId}>
+                                {s.title} ({s.readyParts ?? s.totalParts ?? 0}/{s.totalParts ?? '?'} Parts Ready)
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <input
+                            type="text"
+                            value={editAutoModal.data.islamic60sCinemaSeriesId || ''}
+                            onChange={(e) => setEditAutoModal(prev => ({
+                              ...prev,
+                              data: { ...prev.data, islamic60sCinemaSeriesId: e.target.value }
+                            }))}
+                            placeholder="Series ID"
+                            className="admin-input"
+                            style={{ fontSize: '12px' }}
+                          />
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {editAutoModal.data.islamic60sCinemaStoryMode === 'custom' && (
+                    <div>
+                      <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--admin-text-sub)', marginBottom: '4px' }}>
+                        Custom Cinema Topic (max 1500 chars)
+                      </label>
+                      <textarea
+                        rows={3}
+                        maxLength={1500}
+                        value={editAutoModal.data.islamic60sCinemaCustomTopic || ''}
+                        onChange={(e) => setEditAutoModal(prev => ({
+                          ...prev,
+                          data: { ...prev.data, islamic60sCinemaCustomTopic: e.target.value.slice(0, 1500) }
+                        }))}
+                        placeholder="Enter custom story idea for Film-Grade Cinema..."
+                        className="admin-input"
+                        style={{ fontSize: '12px', width: '100%', resize: 'vertical' }}
+                      />
+                    </div>
+                  )}
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--admin-text-sub)', marginBottom: '4px' }}>
+                      Custom Character Anchor Image URL (Optional)
+                    </label>
+                    <input
+                      type="url"
+                      value={editAutoModal.data.islamic60sCinemaCharImageUrl || ''}
+                      onChange={(e) => setEditAutoModal(prev => ({
+                        ...prev,
+                        data: { ...prev.data, islamic60sCinemaCharImageUrl: e.target.value }
+                      }))}
+                      placeholder="https://example.com/character.jpg"
+                      className="admin-input"
+                      style={{ fontSize: '12px' }}
+                    />
+                  </div>
                 </div>
               )}
 

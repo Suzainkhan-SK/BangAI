@@ -784,6 +784,7 @@ function getFlagshipWorkflowsList(n8nDoc) {
   const familyDramaId = n8nDoc?.productionWorkflows?.familyMicroDrama || 'eyUjrVLtnAZ2dBqZ';
   const islamicStoriesId = n8nDoc?.productionWorkflows?.islamicStoriesHindi || 'aS5sTwGLksAYBrd1';
   const islamicStories60sId = n8nDoc?.productionWorkflows?.islamicStories60s || 'HIJpCx5k7yHJbmL3';
+  const islamicStories60sCinemaId = n8nDoc?.productionWorkflows?.islamicStories60sCinema || 'h5pcs3YsECZKDU9B';
   const whatActuallyHappensId = n8nDoc?.productionWorkflows?.whatActuallyHappens || 'acD316JaqVbDreAG';
   const couldYouSurviveId = n8nDoc?.productionWorkflows?.couldYouSurvive || 'pXLjs9bya3SR6hhO';
   const kannadaSurvivalScienceId = n8nDoc?.productionWorkflows?.kannadaSurvivalScience || 'Sw1Aez6HzUCcaRjf';
@@ -798,6 +799,7 @@ function getFlagshipWorkflowsList(n8nDoc) {
     { id: familyDramaId, name: 'Ghar Ki Kahani - Family Drama - Webhook Based', key: 'familyMicroDrama' },
     { id: islamicStoriesId, name: 'ISLAMIC STORIES-HINDI [5 Direct Video Scenes - 75s] - Webhook Based', key: 'islamicStoriesHindi' },
     { id: islamicStories60sId, name: 'ISLAMIC STORIES-HINDI [4 Direct Video Scenes - 60s] - Webhook Based', key: 'islamicStories60s' },
+    { id: islamicStories60sCinemaId, name: 'ZIKR-E-MOJIZA FILM-GRADE [4 Direct Video Scenes - 60s] - Webhook Based', key: 'islamicStories60sCinema' },
     { id: whatActuallyHappensId, name: 'WHAT ACTUALLY HAPPENS [4 Direct Video Scenes - 45s] - Webhook Based', key: 'whatActuallyHappens' },
     { id: couldYouSurviveId, name: 'COULD YOU SURVIVE [4 Direct Video Scenes - 45s] - Webhook Based', key: 'couldYouSurvive' },
     { id: kannadaSurvivalScienceId, name: 'KANNADA SURVIVAL & SCIENCE [4 Direct Video Scenes - 45s] - Webhook Based', key: 'kannadaSurvivalScience' },
@@ -1262,8 +1264,9 @@ export async function handler(event) {
         }
 
         function extractFlagshipWorkflows(workflows) {
-          const map = { viralShorts: null, worldMysteries: null, last24Hours: null, horror3am: null, timeTravelInfluencer: null, familyMicroDrama: null, islamicStoriesHindi: null, islamicStories60s: null, whatActuallyHappens: null, couldYouSurvive: null, kannadaSurvivalScience: null, kannadaEpicMythology: null, errorHandler: null };
-          const isIslamic60sName = (n) => /islamic\s*stories/i.test(n) && (/60s|4\s*direct\s*video\s*scenes/i.test(n));
+          const map = { viralShorts: null, worldMysteries: null, last24Hours: null, horror3am: null, timeTravelInfluencer: null, familyMicroDrama: null, islamicStoriesHindi: null, islamicStories60s: null, islamicStories60sCinema: null, whatActuallyHappens: null, couldYouSurvive: null, kannadaSurvivalScience: null, kannadaEpicMythology: null, errorHandler: null };
+          const isIslamic60sCinemaName = (n) => /zikr-e-mojiza|film-?grade/i.test(n);
+          const isIslamic60sName = (n) => !isIslamic60sCinemaName(n) && /islamic\s*stories/i.test(n) && (/60s|4\s*direct\s*video\s*scenes/i.test(n));
           // Tier 1: Look specifically for 'Webhook Based' (exact production flagship pipelines)
           for (const wf of workflows) {
             const name = wf.name || '';
@@ -1274,8 +1277,9 @@ export async function handler(event) {
             else if (/3-?\s*am\s*horror/i.test(name) && /webhook\s*based/i.test(name)) map.horror3am = wf.id;
             else if (/time\s*travel\s*influencer/i.test(name) && /webhook\s*based/i.test(name)) map.timeTravelInfluencer = wf.id;
             else if (/ghar\s*ki\s*kahani|family\s*micro\s*drama/i.test(name) && /webhook\s*based/i.test(name)) map.familyMicroDrama = wf.id;
+            else if (isIslamic60sCinemaName(name) && /webhook\s*based/i.test(name)) map.islamicStories60sCinema = wf.id;
             else if (isIslamic60sName(name) && /webhook\s*based/i.test(name)) map.islamicStories60s = wf.id;
-            else if (/islamic\s*stories/i.test(name) && !isIslamic60sName(name) && /webhook\s*based/i.test(name)) map.islamicStoriesHindi = wf.id;
+            else if (/islamic\s*stories/i.test(name) && !isIslamic60sName(name) && !isIslamic60sCinemaName(name) && /webhook\s*based/i.test(name)) map.islamicStoriesHindi = wf.id;
             else if (/what\s*actually\s*happens/i.test(name) && /webhook\s*based/i.test(name)) map.whatActuallyHappens = wf.id;
             else if (/could\s*you\s*survive/i.test(name) && /webhook\s*based/i.test(name)) map.couldYouSurvive = wf.id;
             else if (/kannada\s*survival/i.test(name) && /webhook\s*based/i.test(name)) map.kannadaSurvivalScience = wf.id;
@@ -1292,8 +1296,9 @@ export async function handler(event) {
             if (!map.horror3am && /3-?\s*am\s*horror/i.test(name)) map.horror3am = wf.id;
             if (!map.timeTravelInfluencer && /time\s*travel\s*influencer/i.test(name)) map.timeTravelInfluencer = wf.id;
             if (!map.familyMicroDrama && /ghar\s*ki\s*kahani|family\s*micro\s*drama/i.test(name)) map.familyMicroDrama = wf.id;
+            if (!map.islamicStories60sCinema && isIslamic60sCinemaName(name)) map.islamicStories60sCinema = wf.id;
             if (!map.islamicStories60s && isIslamic60sName(name)) map.islamicStories60s = wf.id;
-            if (!map.islamicStoriesHindi && /islamic\s*stories/i.test(name) && !isIslamic60sName(name)) map.islamicStoriesHindi = wf.id;
+            if (!map.islamicStoriesHindi && /islamic\s*stories/i.test(name) && !isIslamic60sName(name) && !isIslamic60sCinemaName(name)) map.islamicStoriesHindi = wf.id;
             if (!map.whatActuallyHappens && /what\s*actually\s*happens/i.test(name)) map.whatActuallyHappens = wf.id;
             if (!map.couldYouSurvive && /could\s*you\s*survive/i.test(name)) map.couldYouSurvive = wf.id;
             if (!map.kannadaSurvivalScience && /kannada\s*survival/i.test(name)) map.kannadaSurvivalScience = wf.id;
@@ -1334,8 +1339,8 @@ export async function handler(event) {
 
                 // Sort so all flagship workflows are created FIRST
                 srcWorkflows.sort((a, b) => {
-                  const aFlag = /viral\s*all-in-one|world\s*mysteries|last\s*24\s*hours|3-?\s*am\s*horror|time\s*travel\s*influencer|ghar\s*ki\s*kahani|family\s*micro\s*drama|islamic\s*stories|what\s*actually\s*happens|could\s*you\s*survive|kannada\s*survival/i.test(a.name || '');
-                  const bFlag = /viral\s*all-in-one|world\s*mysteries|last\s*24\s*hours|3-?\s*am\s*horror|time\s*travel\s*influencer|ghar\s*ki\s*kahani|family\s*micro\s*drama|islamic\s*stories|what\s*actually\s*happens|could\s*you\s*survive|kannada\s*survival/i.test(b.name || '');
+                  const aFlag = /viral\s*all-in-one|world\s*mysteries|last\s*24\s*hours|3-?\s*am\s*horror|time\s*travel\s*influencer|ghar\s*ki\s*kahani|family\s*micro\s*drama|islamic\s*stories|zikr-e-mojiza|film-?grade|what\s*actually\s*happens|could\s*you\s*survive|kannada\s*survival|kannada\s*epic/i.test(a.name || '');
+                  const bFlag = /viral\s*all-in-one|world\s*mysteries|last\s*24\s*hours|3-?\s*am\s*horror|time\s*travel\s*influencer|ghar\s*ki\s*kahani|family\s*micro\s*drama|islamic\s*stories|zikr-e-mojiza|film-?grade|what\s*actually\s*happens|could\s*you\s*survive|kannada\s*survival|kannada\s*epic/i.test(b.name || '');
                   return (bFlag ? 1 : 0) - (aFlag ? 1 : 0);
                 });
 
@@ -1405,7 +1410,8 @@ export async function handler(event) {
                         else if (/3-?\s*am\s*horror/i.test(name) && !/before|copy|draft/i.test(name) && !flagshipMap.horror3am) flagshipMap.horror3am = newWf.id;
                         else if (/time\s*travel\s*influencer/i.test(name) && !/before|copy|draft/i.test(name) && !flagshipMap.timeTravelInfluencer) flagshipMap.timeTravelInfluencer = newWf.id;
                         else if (/ghar\s*ki\s*kahani|family\s*micro\s*drama/i.test(name) && !/before|copy|draft/i.test(name) && !flagshipMap.familyMicroDrama) flagshipMap.familyMicroDrama = newWf.id;
-                        else if (/islamic\s*stories/i.test(name) && /60s|4\s*direct\s*video\s*scenes/i.test(name) && !/before|copy|draft/i.test(name) && !flagshipMap.islamicStories60s) flagshipMap.islamicStories60s = newWf.id;
+                        else if (/zikr-e-mojiza|film-?grade/i.test(name) && !/before|copy|draft/i.test(name) && !flagshipMap.islamicStories60sCinema) flagshipMap.islamicStories60sCinema = newWf.id;
+                        else if (/islamic\s*stories/i.test(name) && /60s|4\s*direct\s*video\s*scenes/i.test(name) && !/zikr-e-mojiza|film-?grade|before|copy|draft/i.test(name) && !flagshipMap.islamicStories60s) flagshipMap.islamicStories60s = newWf.id;
                         else if (/islamic\s*stories/i.test(name) && !/60s|4\s*direct\s*video\s*scenes/i.test(name) && !/before|copy|draft/i.test(name) && !flagshipMap.islamicStoriesHindi) flagshipMap.islamicStoriesHindi = newWf.id;
                         else if (/what\s*actually\s*happens/i.test(name) && !/before|copy|draft/i.test(name) && !flagshipMap.whatActuallyHappens) flagshipMap.whatActuallyHappens = newWf.id;
                         else if (/could\s*you\s*survive/i.test(name) && !/before|copy|draft/i.test(name) && !flagshipMap.couldYouSurvive) flagshipMap.couldYouSurvive = newWf.id;
@@ -1476,6 +1482,7 @@ export async function handler(event) {
                   else if (tmpl.role === 'familyMicroDrama') flagshipMap.familyMicroDrama = newWf.id;
                   else if (tmpl.role === 'islamicStoriesHindi') flagshipMap.islamicStoriesHindi = newWf.id;
                   else if (tmpl.role === 'islamicStories60s') flagshipMap.islamicStories60s = newWf.id;
+                  else if (tmpl.role === 'islamicStories60sCinema') flagshipMap.islamicStories60sCinema = newWf.id;
                   else if (tmpl.role === 'whatActuallyHappens') flagshipMap.whatActuallyHappens = newWf.id;
                   else if (tmpl.role === 'couldYouSurvive') flagshipMap.couldYouSurvive = newWf.id;
                   else if (tmpl.role === 'kannadaSurvivalScience') flagshipMap.kannadaSurvivalScience = newWf.id;
@@ -1521,6 +1528,7 @@ export async function handler(event) {
             if (preciseMap.familyMicroDrama) flagshipMap.familyMicroDrama = preciseMap.familyMicroDrama;
             if (preciseMap.islamicStoriesHindi) flagshipMap.islamicStoriesHindi = preciseMap.islamicStoriesHindi;
             if (preciseMap.islamicStories60s) flagshipMap.islamicStories60s = preciseMap.islamicStories60s;
+            if (preciseMap.islamicStories60sCinema) flagshipMap.islamicStories60sCinema = preciseMap.islamicStories60sCinema;
             if (preciseMap.whatActuallyHappens) flagshipMap.whatActuallyHappens = preciseMap.whatActuallyHappens;
             if (preciseMap.couldYouSurvive) flagshipMap.couldYouSurvive = preciseMap.couldYouSurvive;
             if (preciseMap.kannadaSurvivalScience) flagshipMap.kannadaSurvivalScience = preciseMap.kannadaSurvivalScience;
@@ -1541,6 +1549,7 @@ export async function handler(event) {
           familyMicroDrama: flagshipMap.familyMicroDrama || currentDoc?.productionWorkflows?.familyMicroDrama || 'eyUjrVLtnAZ2dBqZ',
           islamicStoriesHindi: flagshipMap.islamicStoriesHindi || currentDoc?.productionWorkflows?.islamicStoriesHindi || 'aS5sTwGLksAYBrd1',
           islamicStories60s: flagshipMap.islamicStories60s || currentDoc?.productionWorkflows?.islamicStories60s || 'HIJpCx5k7yHJbmL3',
+          islamicStories60sCinema: flagshipMap.islamicStories60sCinema || currentDoc?.productionWorkflows?.islamicStories60sCinema || 'h5pcs3YsECZKDU9B',
           whatActuallyHappens: flagshipMap.whatActuallyHappens || currentDoc?.productionWorkflows?.whatActuallyHappens || 'acD316JaqVbDreAG',
           couldYouSurvive: flagshipMap.couldYouSurvive || currentDoc?.productionWorkflows?.couldYouSurvive || 'pXLjs9bya3SR6hhO',
           kannadaSurvivalScience: flagshipMap.kannadaSurvivalScience || currentDoc?.productionWorkflows?.kannadaSurvivalScience || 'Sw1Aez6HzUCcaRjf',
@@ -1571,6 +1580,8 @@ export async function handler(event) {
           islamicStories: `${cleanDestBaseUrl}/webhook/islamic-stories-hindi`,
           template_islamic_stories_60s: `${cleanDestBaseUrl}/webhook/islamic-stories-60s`,
           islamicStories60s: `${cleanDestBaseUrl}/webhook/islamic-stories-60s`,
+          template_islamic_stories_60s_cinema: `${cleanDestBaseUrl}/webhook/islamic-stories-60s-cinema`,
+          islamicStories60sCinema: `${cleanDestBaseUrl}/webhook/islamic-stories-60s-cinema`,
           template_what_actually_happens: `${cleanDestBaseUrl}/webhook/what-actually-happens`,
           whatActuallyHappens: `${cleanDestBaseUrl}/webhook/what-actually-happens`,
           template_could_you_survive: `${cleanDestBaseUrl}/webhook/could-you-survive-45s`,
@@ -1737,6 +1748,12 @@ export async function handler(event) {
                   creds: 'Google Sheets OAuth2, Mistral AI / Groq API, Kie.ai API, Zvid API, YouTube OAuth2'
                 },
                 {
+                  name: 'ZIKR-E-MOJIZA FILM-GRADE [4 Direct Video Scenes - 60s] - Webhook Based',
+                  id: newProductionWorkflows.islamicStories60sCinema,
+                  url: `${cleanDestBaseUrl}/workflow/${newProductionWorkflows.islamicStories60sCinema}`,
+                  creds: 'Google Sheets OAuth2, OpenAI/xKiro, Kie.ai API, ElevenLabs v4, Modal Cinema Studio, YouTube OAuth2'
+                },
+                {
                   name: 'WHAT ACTUALLY HAPPENS [4 Direct Video Scenes - 45s] - Webhook Based',
                   id: newProductionWorkflows.whatActuallyHappens,
                   url: `${cleanDestBaseUrl}/workflow/${newProductionWorkflows.whatActuallyHappens}`,
@@ -1852,9 +1869,11 @@ export async function handler(event) {
               detected.timeTravelInfluencer = wf.id;
             } else if (/ghar\s*ki\s*kahani|family\s*micro\s*drama/i.test(name) && !/before|copy|draft|backup|test/i.test(name) && !detected.familyMicroDrama) {
               detected.familyMicroDrama = wf.id;
-            } else if (/islamic\s*stories/i.test(name) && (/60s|4\s*direct\s*video\s*scenes/i.test(name)) && !/before|copy|draft|backup|test/i.test(name) && !detected.islamicStories60s) {
+            } else if (/zikr-e-mojiza|film-?grade/i.test(name) && !/before|copy|draft|backup|test/i.test(name) && !detected.islamicStories60sCinema) {
+              detected.islamicStories60sCinema = wf.id;
+            } else if (/islamic\s*stories/i.test(name) && (/60s|4\s*direct\s*video\s*scenes/i.test(name)) && !/zikr-e-mojiza|film-?grade|before|copy|draft|backup|test/i.test(name) && !detected.islamicStories60s) {
               detected.islamicStories60s = wf.id;
-            } else if (/islamic\s*stories/i.test(name) && !(/60s|4\s*direct\s*video\s*scenes/i.test(name)) && !/before|copy|draft|backup|test/i.test(name) && !detected.islamicStoriesHindi) {
+            } else if (/islamic\s*stories/i.test(name) && !(/60s|4\s*direct\s*video\s*scenes|zikr-e-mojiza|film-?grade/i.test(name)) && !/before|copy|draft|backup|test/i.test(name) && !detected.islamicStoriesHindi) {
               detected.islamicStoriesHindi = wf.id;
             } else if (/what\s*actually\s*happens/i.test(name) && !/before|copy|draft|backup|test/i.test(name) && !detected.whatActuallyHappens) {
               detected.whatActuallyHappens = wf.id;
@@ -1882,6 +1901,7 @@ export async function handler(event) {
             familyMicroDrama: detected.familyMicroDrama || n8nDoc?.productionWorkflows?.familyMicroDrama || 'eyUjrVLtnAZ2dBqZ',
             islamicStoriesHindi: detected.islamicStoriesHindi || n8nDoc?.productionWorkflows?.islamicStoriesHindi || 'aS5sTwGLksAYBrd1',
             islamicStories60s: detected.islamicStories60s || n8nDoc?.productionWorkflows?.islamicStories60s || 'HIJpCx5k7yHJbmL3',
+            islamicStories60sCinema: detected.islamicStories60sCinema || n8nDoc?.productionWorkflows?.islamicStories60sCinema || 'h5pcs3YsECZKDU9B',
             whatActuallyHappens: detected.whatActuallyHappens || n8nDoc?.productionWorkflows?.whatActuallyHappens || 'acD316JaqVbDreAG',
             couldYouSurvive: detected.couldYouSurvive || n8nDoc?.productionWorkflows?.couldYouSurvive || 'pXLjs9bya3SR6hhO',
             kannadaSurvivalScience: detected.kannadaSurvivalScience || n8nDoc?.productionWorkflows?.kannadaSurvivalScience || 'Sw1Aez6HzUCcaRjf',
@@ -2582,30 +2602,104 @@ export async function handler(event) {
       case 'get-modal-status': {
         const sysCol = db.collection('system_config');
         const doc = await sysCol.findOne({ _id: 'modal_configuration' });
+        const platDoc = await sysCol.findOne({ _id: 'platform_settings' });
+        const defaultCinemaClusters = {
+          cmpunktg: { url: 'https://cmpunktg--bangai-cinema-studio-serve.modal.run', status: 'ONLINE' },
+          cmpunktg1: { url: 'https://cmpunktg1--bangai-cinema-studio-serve.modal.run', status: 'ONLINE' }
+        };
+        const cinemaClustersRaw = doc?.cinemaClusters || defaultCinemaClusters;
+        const cinemaHealth = {};
+        await Promise.all(
+          Object.entries(cinemaClustersRaw).map(async ([cKey, cVal]) => {
+            const baseUrl = String(cVal?.url || cVal?.api || `https://${cKey}--bangai-cinema-studio-serve.modal.run`).replace(/\/+$/, '');
+            const start = Date.now();
+            try {
+              const ctrl = new AbortController();
+              const timer = setTimeout(() => ctrl.abort(), 5000);
+              const res = await fetch(`${baseUrl}/health`, { signal: ctrl.signal });
+              clearTimeout(timer);
+              const json = res.ok ? await res.json().catch(() => null) : null;
+              cinemaHealth[cKey] = {
+                url: baseUrl,
+                status: res.ok && json?.ok ? 'ONLINE' : 'DEGRADED',
+                latencyMs: Date.now() - start,
+                version: json?.version || '2.0',
+                whisper: !!json?.whisper,
+                themes: json?.themes || []
+              };
+            } catch (e) {
+              cinemaHealth[cKey] = {
+                url: baseUrl,
+                status: 'OFFLINE',
+                latencyMs: Date.now() - start,
+                error: e.message
+              };
+            }
+          })
+        );
         return {
           statusCode: 200,
           headers: corsHeaders,
           body: JSON.stringify({
             success: true,
-            data: doc || {
-              activeCluster: 'cmpunktg',
-              backupCluster: 'cmpunktg1',
-              clusters: {
-                cmpunktg: { ui: 'https://cmpunktg--bangai-stock-studio-ui.modal.run', api: 'https://cmpunktg--bangai-stock-studio-serve.modal.run', status: 'ONLINE', latencyMs: 145 },
-                cmpunktg1: { ui: 'https://cmpunktg1--bangai-stock-studio-ui.modal.run', api: 'https://cmpunktg1--bangai-stock-studio-serve.modal.run', status: 'ONLINE', latencyMs: 160 }
-              },
-              maxWorkers: 20,
-              activeWorkers: 3,
-              storageUsageGb: 4.8,
-              maxStorageGb: 50
+            data: {
+              ...(doc || {
+                activeCluster: 'cmpunktg',
+                backupCluster: 'cmpunktg1',
+                clusters: {
+                  cmpunktg: { ui: 'https://cmpunktg--bangai-stock-studio-ui.modal.run', api: 'https://cmpunktg--bangai-stock-studio-serve.modal.run', status: 'ONLINE', latencyMs: 145 },
+                  cmpunktg1: { ui: 'https://cmpunktg1--bangai-stock-studio-ui.modal.run', api: 'https://cmpunktg1--bangai-stock-studio-serve.modal.run', status: 'ONLINE', latencyMs: 160 }
+                },
+                maxWorkers: 20,
+                activeWorkers: 3,
+                storageUsageGb: 4.8,
+                maxStorageGb: 50
+              }),
+              cinemaActiveCluster: platDoc?.cinemaStudio?.activeModalCluster || doc?.cinemaActiveCluster || 'cmpunktg',
+              cinemaBackupCluster: doc?.cinemaBackupCluster || 'cmpunktg1',
+              cinemaClusters: cinemaHealth,
+              cinemaStudio: platDoc?.cinemaStudio || null
             }
           })
         };
       }
 
       case 'switch-modal-cluster': {
-        const { targetCluster } = body;
+        const { targetCluster, targetType } = body;
         const sysCol = db.collection('system_config');
+        if (targetType === 'cinema') {
+          const cleanUrl = `https://${targetCluster}--bangai-cinema-studio-serve.modal.run`;
+          await Promise.all([
+            sysCol.updateOne(
+              { _id: 'modal_configuration' },
+              {
+                $set: {
+                  cinemaActiveCluster: targetCluster,
+                  updatedAt: new Date().toISOString()
+                }
+              },
+              { upsert: true }
+            ),
+            sysCol.updateOne(
+              { _id: 'platform_settings' },
+              {
+                $set: {
+                  'cinemaStudio.activeModalCluster': targetCluster,
+                  'cinemaStudio.modalCinemaUrl': cleanUrl,
+                  updatedAt: new Date().toISOString()
+                }
+              },
+              { upsert: true }
+            )
+          ]);
+          await logAdminAction(db, 'MODAL_CINEMA_CLUSTER_SWITCH', { targetCluster }, clientIp);
+          return {
+            statusCode: 200,
+            headers: corsHeaders,
+            body: JSON.stringify({ success: true, cinemaActiveCluster: targetCluster, modalCinemaUrl: cleanUrl })
+          };
+        }
+
         await sysCol.updateOne(
           { _id: 'modal_configuration' },
           {
@@ -2623,6 +2717,158 @@ export async function handler(event) {
           statusCode: 200,
           headers: corsHeaders,
           body: JSON.stringify({ success: true, activeCluster: targetCluster })
+        };
+      }
+
+      case 'ping-modal-cinema': {
+        const sysCol = db.collection('system_config');
+        const doc = await sysCol.findOne({ _id: 'modal_configuration' });
+        const targets = {
+          cmpunktg: doc?.cinemaClusters?.cmpunktg?.url || 'https://cmpunktg--bangai-cinema-studio-serve.modal.run',
+          cmpunktg1: doc?.cinemaClusters?.cmpunktg1?.url || 'https://cmpunktg1--bangai-cinema-studio-serve.modal.run'
+        };
+        const results = {};
+        await Promise.all(
+          Object.entries(targets).map(async ([k, rawUrl]) => {
+            const url = String(rawUrl).replace(/\/+$/, '');
+            const start = Date.now();
+            try {
+              const ctrl = new AbortController();
+              const timer = setTimeout(() => ctrl.abort(), 7000);
+              const res = await fetch(`${url}/health`, { signal: ctrl.signal });
+              clearTimeout(timer);
+              const json = res.ok ? await res.json().catch(() => null) : null;
+              results[k] = {
+                url,
+                status: res.ok && json?.ok ? 'ONLINE' : 'DEGRADED',
+                latencyMs: Date.now() - start,
+                version: json?.version || '2.0',
+                whisper: !!json?.whisper,
+                themes: json?.themes || []
+              };
+            } catch (e) {
+              results[k] = {
+                url,
+                status: 'OFFLINE',
+                latencyMs: Date.now() - start,
+                error: e.message
+              };
+            }
+          })
+        );
+        return {
+          statusCode: 200,
+          headers: corsHeaders,
+          body: JSON.stringify({ success: true, cinemaClusters: results })
+        };
+      }
+
+      case 'get-cinema-config': {
+        const sysCol = db.collection('system_config');
+        const [platDoc, modalDoc, n8nDoc, tplDoc] = await Promise.all([
+          sysCol.findOne({ _id: 'platform_settings' }),
+          sysCol.findOne({ _id: 'modal_configuration' }),
+          sysCol.findOne({ _id: 'n8n_configuration' }),
+          sysCol.findOne({ _id: 'templates_configuration' })
+        ]);
+        const tplRow = Array.isArray(tplDoc?.templates)
+          ? tplDoc.templates.find(t => t && t.id === 'islamic-stories-60s-cinema')
+          : null;
+        const cinemaCfg = platDoc?.cinemaStudio || {};
+        const activeModalCluster = cinemaCfg.activeModalCluster || modalDoc?.cinemaActiveCluster || 'cmpunktg';
+        return {
+          statusCode: 200,
+          headers: corsHeaders,
+          body: JSON.stringify({
+            success: true,
+            data: {
+              enabled: tplRow ? tplRow.active !== false : (cinemaCfg.enabled !== false),
+              webhookUrl: tplRow?.webhook || n8nDoc?.webhooks?.template_islamic_stories_60s_cinema || cinemaCfg.webhookUrl || 'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-60s-cinema',
+              workflowId: n8nDoc?.productionWorkflows?.islamicStories60sCinema || 'h5pcs3YsECZKDU9B',
+              activeModalCluster,
+              modalCinemaUrl: modalDoc?.cinemaClusters?.[activeModalCluster]?.url || cinemaCfg.modalCinemaUrl || `https://${activeModalCluster}--bangai-cinema-studio-serve.modal.run`,
+              backupModalCinemaUrl: cinemaCfg.backupModalCinemaUrl || 'https://cmpunktg1--bangai-cinema-studio-serve.modal.run',
+              defaultResolution: ['480p', '720p'].includes(cinemaCfg.defaultResolution) ? cinemaCfg.defaultResolution : '480p',
+              defaultLogoUrl: cinemaCfg.defaultLogoUrl || 'https://bangai.netlify.app/assets/zikr-e-mojiza-logo.png',
+              defaultChannelBrand: cinemaCfg.defaultChannelBrand || 'Zikr-e-Mojiza',
+              defaultVoiceId: cinemaCfg.defaultVoiceId || 'MbS9nsh44HIwAcjGIOe2',
+              defaultSpeed: Number(cinemaCfg.defaultSpeed || 1.06)
+            }
+          })
+        };
+      }
+
+      case 'save-cinema-config': {
+        const cfg = body?.config || body || {};
+        const sysCol = db.collection('system_config');
+        const activeModalCluster = cfg.activeModalCluster === 'cmpunktg1' ? 'cmpunktg1' : 'cmpunktg';
+        const defaultResolution = cfg.defaultResolution === '720p' ? '720p' : '480p';
+        const webhookUrl = String(cfg.webhookUrl || 'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-60s-cinema').trim();
+        const enabled = cfg.enabled !== false;
+        const modalCinemaUrl = String(cfg.modalCinemaUrl || `https://${activeModalCluster}--bangai-cinema-studio-serve.modal.run`).replace(/\/+$/, '');
+        const defaultLogoUrl = String(cfg.defaultLogoUrl || 'https://bangai.netlify.app/assets/zikr-e-mojiza-logo.png').trim();
+        const defaultChannelBrand = String(cfg.defaultChannelBrand || 'Zikr-e-Mojiza').trim();
+        const nowIso = new Date().toISOString();
+
+        const nextCinemaStudio = {
+          enabled,
+          webhookUrl,
+          activeModalCluster,
+          modalCinemaUrl,
+          backupModalCinemaUrl: activeModalCluster === 'cmpunktg'
+            ? 'https://cmpunktg1--bangai-cinema-studio-serve.modal.run'
+            : 'https://cmpunktg--bangai-cinema-studio-serve.modal.run',
+          defaultResolution,
+          defaultLogoUrl,
+          defaultChannelBrand,
+          defaultVoiceId: String(cfg.defaultVoiceId || 'MbS9nsh44HIwAcjGIOe2').trim(),
+          defaultSpeed: Number(cfg.defaultSpeed || 1.06),
+          updatedAt: nowIso
+        };
+
+        await Promise.all([
+          sysCol.updateOne(
+            { _id: 'platform_settings' },
+            { $set: { cinemaStudio: nextCinemaStudio, updatedAt: nowIso } },
+            { upsert: true }
+          ),
+          sysCol.updateOne(
+            { _id: 'modal_configuration' },
+            { $set: { cinemaActiveCluster: activeModalCluster, updatedAt: nowIso } },
+            { upsert: true }
+          ),
+          sysCol.updateOne(
+            { _id: 'n8n_configuration' },
+            {
+              $set: {
+                'webhooks.template_islamic_stories_60s_cinema': webhookUrl,
+                'webhooks.islamicStories60sCinema': webhookUrl,
+                updatedAt: nowIso
+              }
+            },
+            { upsert: true }
+          )
+        ]);
+
+        const tplDoc = await sysCol.findOne({ _id: 'templates_configuration' });
+        if (tplDoc && Array.isArray(tplDoc.templates)) {
+          const updatedList = tplDoc.templates.map(t => (
+            t && t.id === 'islamic-stories-60s-cinema'
+              ? { ...t, active: enabled, webhook: webhookUrl, resolution: defaultResolution }
+              : t
+          ));
+          await sysCol.updateOne(
+            { _id: 'templates_configuration' },
+            { $set: { templates: updatedList, updatedAt: nowIso } }
+          );
+        }
+
+        await logAdminAction(db, 'CINEMA_CONFIG_SAVED', { activeModalCluster, defaultResolution, enabled }, clientIp);
+
+        return {
+          statusCode: 200,
+          headers: corsHeaders,
+          body: JSON.stringify({ success: true, data: nextCinemaStudio })
         };
       }
 
@@ -4896,6 +5142,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
           familyMicroDrama: 'https://cmpunktg37.app.n8n.cloud/webhook/ghar-ki-kahani',
           islamicStoriesHindi: 'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-hindi',
           islamicStories60s: 'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-60s',
+          islamicStories60sCinema: 'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-60s-cinema',
           whatActuallyHappens: 'https://cmpunktg37.app.n8n.cloud/webhook/what-actually-happens',
           couldYouSurvive: 'https://cmpunktg37.app.n8n.cloud/webhook/could-you-survive-45s',
           kannadaSurvivalScience: 'https://cmpunktg37.app.n8n.cloud/webhook/kannada-survival-science-45s',
@@ -5019,6 +5266,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
         const familyDramaId = n8nDoc?.productionWorkflows?.familyMicroDrama || 'eyUjrVLtnAZ2dBqZ';
         const islamicStoriesId = n8nDoc?.productionWorkflows?.islamicStoriesHindi || n8nDoc?.productionWorkflows?.islamicStories || 'aS5sTwGLksAYBrd1';
         const islamicStories60sId = n8nDoc?.productionWorkflows?.islamicStories60s || 'HIJpCx5k7yHJbmL3';
+        const islamicStories60sCinemaId = n8nDoc?.productionWorkflows?.islamicStories60sCinema || 'h5pcs3YsECZKDU9B';
         const whatActuallyHappensId = n8nDoc?.productionWorkflows?.whatActuallyHappens || 'acD316JaqVbDreAG';
         const couldYouSurviveId = n8nDoc?.productionWorkflows?.couldYouSurvive || 'pXLjs9bya3SR6hhO';
         const kannadaSurvivalScienceId = n8nDoc?.productionWorkflows?.kannadaSurvivalScience || 'Sw1Aez6HzUCcaRjf';
@@ -5120,6 +5368,18 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
             status: 'ACTIVE',
             published: true,
             category: 'Autonomous Niche Template'
+          },
+          {
+            id: islamicStories60sCinemaId,
+            key: 'islamicStories60sCinema',
+            slug: 'islamic-stories-60s-cinema',
+            name: 'ZIKR-E-MOJIZA FILM-GRADE [4 Direct Video Scenes - 60s] - Webhook Based',
+            webhook: `${activeBaseUrl}/webhook/islamic-stories-60s-cinema`,
+            n8nUrl: `${activeBaseUrl}/workflow/${islamicStories60sCinemaId}`,
+            nodesCount: 275,
+            status: 'ACTIVE',
+            published: true,
+            category: 'Film-Grade Cinema Pipeline (v2.0)'
           },
           {
             id: whatActuallyHappensId,
@@ -8749,6 +9009,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
             { id: 'family-micro-drama', name: 'Ghar Ki Kahani [Family Drama]', category: 'Serial Drama', icon: '🎭', webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/ghar-ki-kahani', active: true, tier: 'Pro', promptFormula: 'Pune serial micro-drama with locked cast character references' },
             { id: 'islamic-stories-hindi', name: 'Islamic Stories [Hindi]', category: 'Historical Stories', icon: '🕌', webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-hindi', active: true, tier: 'Free', promptFormula: 'Verified 75s 5-scene Devanagari Hindi Islamic stories with luminous sacred guard' },
             { id: 'islamic-stories-60s', name: 'Islamic Stories 60s [Hindi]', category: 'Historical Stories', icon: '🕌', webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-60s', active: true, tier: 'Free', promptFormula: 'Autonomous 4-scene 60s Hindi Islamic shorts with anti-repeat library' },
+            { id: 'islamic-stories-60s-cinema', name: 'Islamic Stories 60s — Film-Grade Cinema', category: 'Historical Stories', icon: '🎬', webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-60s-cinema', active: true, tier: 'Free', promptFormula: 'Film-Grade Cinema v2.0: character reference locking, Whisper word-sync, Foley audio, 4 dynamic color themes & 3 Hinglish thumbnails' },
             { id: 'what-actually-happens', name: 'What Actually Happens [3D Simulation]', category: 'Science', icon: '🔬', webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/what-actually-happens', active: true, tier: 'Free', promptFormula: 'Autonomous 4-scene 45s 16-cut 3D physics & biology simulation Shorts in English' },
             { id: 'could-you-survive', name: 'Could You Survive? [3D Tactical Survival]', category: 'Survival & 3D Simulation', icon: '🧭', webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/could-you-survive-45s', active: true, tier: 'Free', promptFormula: 'Autonomous 4-scene 45s 8-shot stylized 3D tactical survival simulation Shorts in English' },
             { id: 'kannada-survival-science', name: 'Kannada Survival & Science [3D Simulation]', category: 'Survival & Science (Kannada)', icon: '🛡️', webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/kannada-survival-science-45s', active: true, tier: 'Free', promptFormula: 'Autonomous 4-scene 45s stylized 3D CGI survival & science physics simulation Shorts in pure Kannada (ಕನ್ನಡ)' },
@@ -8824,6 +9085,23 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
               };
               if (insertIdx >= 0) nextList.splice(insertIdx, 0, kssEntry);
               else nextList.push(kssEntry);
+              patch.templates = nextList;
+              needsUpdate = true;
+            }
+            if (!nextList.some(t => t && t.id === 'islamic-stories-60s-cinema')) {
+              const insertIdx = nextList.findIndex(t => t && t.id === 'ancient-history');
+              const cinemaEntry = {
+                id: 'islamic-stories-60s-cinema',
+                name: 'Islamic Stories 60s — Film-Grade Cinema',
+                category: 'Historical Stories',
+                icon: '🎬',
+                webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-60s-cinema',
+                active: true,
+                tier: 'Free',
+                promptFormula: 'Film-Grade Cinema v2.0: character reference locking, Whisper word-sync, Foley audio, 4 dynamic color themes & 3 Hinglish thumbnails'
+              };
+              if (insertIdx >= 0) nextList.splice(insertIdx, 0, cinemaEntry);
+              else nextList.push(cinemaEntry);
               patch.templates = nextList;
               needsUpdate = true;
             }
@@ -9262,6 +9540,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
           'family-micro-drama': 'Ghar Ki Kahani [Family Drama]',
           'islamic-stories-hindi': 'Islamic Stories [Hindi]',
           'islamic-stories-60s': 'Islamic Stories 60s [Hindi]',
+          'islamic-stories-60s-cinema': 'Islamic Stories 60s — Film-Grade Cinema',
           'what-actually-happens': 'What Actually Happens [3D Simulation]',
           'could-you-survive': 'Could You Survive? [3D Tactical Survival]',
           'kannada-survival-science': 'Kannada Survival & Science [3D Simulation]',

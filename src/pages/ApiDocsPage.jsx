@@ -939,7 +939,7 @@ export default function ApiDocsPage({ user, onNavigateToDashboard, onNavigate })
 
             <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
               {[
-                { id: 'templates', label: `Templates (${templatesCatalog.length || 11})` },
+                { id: 'templates', label: `Templates (${templatesCatalog.length || 12})` },
                 { id: 'models', label: `Vision Models (${modelsCatalog.length || '650+'})` },
                 { id: 'voices', label: `Voices (${voicesCatalog.length || 37} featured · ${voicesTotalAvailable.toLocaleString()}+ full)` },
                 { id: 'music', label: `Music (${musicCatalog.length || 10})` },
@@ -1356,7 +1356,7 @@ export default function ApiDocsPage({ user, onNavigateToDashboard, onNavigate })
             <tbody>
               {[
                 { tier: 'Free Sandbox', rpm: '15 RPM', keys: '1 Key', caps: 'Read & Discovery (/me, /models, /templates, /voices, /music, /channels, /credits/estimate, read-only MCP)' },
-                { tier: 'Starter', rpm: '15 RPM', keys: '1 Key', caps: 'All Free + 11 Autonomous 1080p Templates, YouTube Video Upload, Media Upload & Job Polling/Cancel' },
+                { tier: 'Starter', rpm: '15 RPM', keys: '1 Key', caps: 'All Free + 12 Autonomous 1080p Templates, YouTube Video Upload, Media Upload & Job Polling/Cancel' },
                 { tier: 'Creator Pro', rpm: '40 RPM', keys: '2 Keys', caps: 'All Starter + 1K/2K/4K Neural Thumbnails, AI Prompt Architect, YouTube Thumbnail Attach & Interactive AI Director' },
                 { tier: 'Studio Agency', rpm: '100 RPM', keys: '5 Keys', caps: 'All Pro + Cloud Stock Studio Shorts, Bang AI 5.0 Chat Completions & Live HMAC-SHA256 Webhooks' }
               ].map(row => (

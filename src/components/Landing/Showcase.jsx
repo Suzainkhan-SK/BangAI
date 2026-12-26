@@ -117,6 +117,21 @@ const FLAGSHIP_TEMPLATES = [
     youtubeUrl: 'https://youtube.com/shorts/r3LTM0G7BTc'
   },
   {
+    id: 'islamic-stories-60s-cinema',
+    presetKey: 'bermuda',
+    category: 'mysteries',
+    emoji: '🎬',
+    title: 'Islamic Stories 60s — Film-Grade Cinema',
+    desc: 'Experimental v2.0 film-grade pipeline: Character reference lock, Whisper sync, Foley audio, 4 themes & 3 Hinglish thumbnails.',
+    specs: '60s · 4 Scenes · Film Grade v2',
+    credits: '65 Cr',
+    color: '#d97706',
+    poster: '/template-islamic-cinema.jpg',
+    audioSample: '/landing/voice-hindi-bermuda.mp3',
+    youtubeId: 'r3LTM0G7BTc',
+    youtubeUrl: 'https://youtube.com/shorts/r3LTM0G7BTc'
+  },
+  {
     id: 'what-actually-happens',
     presetKey: 'bermuda',
     category: 'mysteries',

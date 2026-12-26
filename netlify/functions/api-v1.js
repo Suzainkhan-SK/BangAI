@@ -1199,9 +1199,12 @@ async function executeAuthenticatedRoute({
     const replay = await checkIdempotencyReplay(db, { userId: auth.userId, idempotencyKey: idemKey, type: 'template', rateHeaders });
     if (replay) return replay;
 
-    const templateId = String(body.templateId || 'world-mysteries').trim();
+    const rawTemplateId = String(body.templateId || 'world-mysteries').trim();
+    const templateId = (rawTemplateId === 'islamic_stories_60s_cinema' || rawTemplateId === 'islamic-stories-cinema')
+      ? 'islamic-stories-60s-cinema'
+      : rawTemplateId;
     const topic = String(body.topic || body.prompt || '').trim();
-    const isIslamicTemplate = templateId === 'islamic-stories-hindi' || templateId === 'islamic-stories-60s';
+    const isIslamicTemplate = templateId === 'islamic-stories-hindi' || templateId === 'islamic-stories-60s' || templateId === 'islamic-stories-60s-cinema';
     const isWahTemplate = templateId === 'what-actually-happens';
     const isCysTemplate = templateId === 'could-you-survive';
     const isKssTemplate = templateId === 'kannada-survival-science';
@@ -1230,12 +1233,12 @@ async function executeAuthenticatedRoute({
       token: auth.internalToken,
       body: {
         templateId,
-        showId: isWahTemplate ? 'WAH-001' : (isCysTemplate ? 'CYS-001' : (isKssTemplate ? 'KSS-001' : (isKemTemplate ? 'KEM-001' : (templateId === 'islamic-stories-60s' ? 'ISL-60-001' : (body.showId || undefined))))),
+        showId: isWahTemplate ? 'WAH-001' : (isCysTemplate ? 'CYS-001' : (isKssTemplate ? 'KSS-001' : (isKemTemplate ? 'KEM-001' : ((templateId === 'islamic-stories-60s' || templateId === 'islamic-stories-60s-cinema') ? 'ISL-60-001' : (body.showId || undefined))))),
         topic,
         prompt: topic,
         customEpisodeTopic: String(body.customEpisodeTopic || topic).trim(),
         episodeMode: body.episodeMode || 'next',
-        seasonTag: (templateId === 'islamic-stories-60s' || isRandomCustomOnly) ? '' : (body.seasonTag || ''),
+        seasonTag: (templateId === 'islamic-stories-60s' || templateId === 'islamic-stories-60s-cinema' || isRandomCustomOnly) ? '' : (body.seasonTag || ''),
         seriesId: isRandomCustomOnly ? null : (body.seriesId || null),
         characterMode: body.characterMode || (body.characterImageUrl ? 'upload' : 'random'),
         characterImageUrl: body.characterImageUrl || '',
@@ -1256,7 +1259,10 @@ async function executeAuthenticatedRoute({
         ...(body.musicVolume !== undefined ? { musicVolume: body.musicVolume } : {}),
         ...(body.musicDuration !== undefined ? { musicDuration: body.musicDuration } : {}),
         seriesMode: body.seriesMode || 'auto',
-        storyMode: resolvedStoryMode
+        storyMode: resolvedStoryMode,
+        ...(body.videoResolution ? { videoResolution: body.videoResolution } : {}),
+        ...(body.logoUrl ? { logoUrl: body.logoUrl } : {}),
+        ...(body.channelBrand ? { channelBrand: body.channelBrand } : {})
       }
     });
 

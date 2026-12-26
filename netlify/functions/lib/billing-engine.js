@@ -58,7 +58,7 @@ export const DEFAULT_BILLING_CONFIG = {
         fiestaAllowed: false,
         fiestaMaxModels: 1
       },
-      templatesAllowed: ['world-mysteries', '3am-horror', 'islamic-stories-hindi', 'islamic-stories-60s', 'what-actually-happens', 'could-you-survive', 'kannada-survival-science', 'kannada-epic-mythology'],
+      templatesAllowed: ['world-mysteries', '3am-horror', 'islamic-stories-hindi', 'islamic-stories-60s', 'islamic-stories-60s-cinema', 'what-actually-happens', 'could-you-survive', 'kannada-survival-science', 'kannada-epic-mythology'],
       director: {
         allowed: true,
         maxFreeRevisions: 3
@@ -344,6 +344,13 @@ export const DEFAULT_BILLING_CONFIG = {
         label: 'Islamic Stories 60s [Hindi]',
         credits: 60,
         upstreamProfile: '1080p Full Stack + Sacred Guard (4 Scenes - 60s)',
+        minPlan: 'free',
+        enabled: true
+      },
+      'islamic-stories-60s-cinema': {
+        label: 'Islamic Stories 60s — Film-Grade Cinema',
+        credits: 65,
+        upstreamProfile: 'Film-Grade Cinema v2.0 (Character Lock + Whisper + Dynamic Themes)',
         minPlan: 'free',
         enabled: true
       },
@@ -2153,6 +2160,10 @@ export async function reconcileGenerationRefund(db, {
  */
 export function getModalHmacSecret() {
   return process.env.BANGAI_MODAL_HMAC_SECRET || process.env.MODAL_HMAC_SECRET || 'bangai-modal-hmac-prod-9a8b7c6d5e4f3a2b1c0';
+}
+
+export function getModalCinemaSecret() {
+  return process.env.BANGAI_MODAL_CINEMA_SECRET || '';
 }
 
 export function signModalHeaders(bodyOrPath = '') {

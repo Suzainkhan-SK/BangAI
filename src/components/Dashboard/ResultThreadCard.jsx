@@ -12,7 +12,7 @@ import { MUSIC_TRACKS, getMusicTrackById } from '../../data/musicTracks';
 import { SUBTITLE_STYLES } from '../../data/subtitleStyles';
 import { audioEngine } from '../../audio/audioEngine';
 import { useBreakpoint } from '../../hooks/useMediaQuery';
-import { generateThumbnailPromptFromVideo } from '../../services/thumbnailService';
+import { generateThumbnailPromptFromVideo, attachThumbnailToYoutubeVideo } from '../../services/thumbnailService';
 
 function YoutubeIcon({ size = 16, color = 'currentColor' }) {
   return (
@@ -24,6 +24,7 @@ function YoutubeIcon({ size = 16, color = 'currentColor' }) {
 
 const TEMPLATE_NAME_MAP = {
   'islamic-stories-60s': 'Islamic Stories 60s [Hindi]',
+  'islamic-stories-60s-cinema': 'Islamic Stories 60s — Film-Grade Cinema',
   'islamic-stories-hindi': 'Islamic Stories [Hindi]',
   'what-actually-happens': 'What Actually Happens [3D Simulation]',
   'could-you-survive': 'Could You Survive? [3D Tactical Survival]',
@@ -110,6 +111,9 @@ export default function ResultThreadCard({
   const [videoMeta, setVideoMeta] = useState(null);
   const [thumbCrafting, setThumbCrafting] = useState(false);
   const [thumbError, setThumbError] = useState(null);
+  const [thumbAttachingIdx, setThumbAttachingIdx] = useState(null);
+  const [thumbAttachedIdx, setThumbAttachedIdx] = useState(null);
+  const [thumbAttachFeedback, setThumbAttachFeedback] = useState(null);
 
   const videoRef = useRef(null);
   const modalVideoRef = useRef(null);
@@ -253,6 +257,18 @@ export default function ResultThreadCard({
     const createdAt = shortData.createdAt || null;
     const completedAt = pick(shortData.storyTimestamp, st.timestamp, shortData.updatedAt);
 
+    const rawThumbs = pick(shortData.thumbnail_urls, shortData.thumbnailUrls, st.thumbnail_urls, st.thumbnailUrls);
+    const primaryThumb = pick(shortData.thumbnail_url, shortData.thumbnailUrl, st.thumbnail_url, st.thumbnailUrl);
+    const thumbnailUrls = Array.isArray(rawThumbs) && rawThumbs.length > 0
+      ? rawThumbs.filter(Boolean)
+      : (primaryThumb ? [primaryThumb] : []);
+    const themeId = pick(shortData.theme_id, st.theme_id);
+    const whisperAligned = pick(shortData.whisper_aligned, st.whisper_aligned);
+    const hinglishTitle = pick(shortData.hinglish_title, st.hinglish_title);
+    const quranOrHadithRef = pick(shortData.quran_or_hadith_ref, st.quran_or_hadith_ref);
+    const hookLine1 = pick(shortData.hook_line1, st.hook_line1);
+    const hookLine2 = pick(shortData.hook_line2, st.hook_line2);
+
     return {
       voiceId,
       elevenLabsVoiceId,
@@ -282,7 +298,14 @@ export default function ResultThreadCard({
       channelTitle,
       bytesUploaded,
       createdAt,
-      completedAt
+      completedAt,
+      thumbnailUrls,
+      themeId,
+      whisperAligned,
+      hinglishTitle,
+      quranOrHadithRef,
+      hookLine1,
+      hookLine2
     };
   }, [shortData, voiceName, musicName, visualStyleName, voiceCatalogReady]);
 
@@ -588,6 +611,37 @@ export default function ResultThreadCard({
     }
   };
 
+  const handleAttachGeneratedThumb = async (imageUrl, idx) => {
+    const ytId = extractYoutubeVideoId(
+      shortData.videoId || shortData.story?.videoId || shortData.youtubeUrl || shortData.story?.youtubeUrl
+    );
+    if (!ytId) {
+      setThumbAttachFeedback({ ok: false, text: 'Upload the video to YouTube first to attach a thumbnail directly.' });
+      audioEngine.playSfx('warning');
+      return;
+    }
+    setThumbAttachingIdx(idx);
+    setThumbAttachFeedback(null);
+    audioEngine.playSfx('click');
+    try {
+      await attachThumbnailToYoutubeVideo({
+        videoId: ytId,
+        youtubeUrl: shortData.youtubeUrl || shortData.story?.youtubeUrl || `https://youtube.com/shorts/${ytId}`,
+        channelId: resolved.channelId || '',
+        threadId: shortData.threadId || shortData.id || '',
+        imageUrl
+      });
+      setThumbAttachedIdx(idx);
+      setThumbAttachFeedback({ ok: true, text: `Variant #${idx + 1} set as live YouTube thumbnail!` });
+      audioEngine.playSfx('success');
+    } catch (err) {
+      setThumbAttachFeedback({ ok: false, text: err.message || 'Could not attach thumbnail to YouTube.' });
+      audioEngine.playSfx('error');
+    } finally {
+      setThumbAttachingIdx(null);
+    }
+  };
+
   const ACT_COLORS = ['#6366f1', '#0ea5e9', '#10b981', '#f59e0b', '#ec4899'];
   const ACT_LABELS = ['Hook', 'Setup', 'Build', 'Climax', 'Resolution'];
 
@@ -639,10 +693,30 @@ export default function ResultThreadCard({
                 ⏱️ Built in {stats.buildTimeLabel}
               </span>
             )}
+            {resolved.themeId && (
+              <span className="badge" style={{ background: 'rgba(245, 158, 11, 0.14)', color: '#fbbf24', border: '1px solid rgba(245, 158, 11, 0.35)', textTransform: 'capitalize' }}>
+                🎨 {String(resolved.themeId).replace(/_/g, ' ')}
+              </span>
+            )}
+            {resolved.whisperAligned === true && (
+              <span className="badge badge-emerald" title="Frame-accurate Faster-Whisper forced word-sync">
+                🎙️ Whisper Word-Sync
+              </span>
+            )}
+            {resolved.quranOrHadithRef && (
+              <span className="badge" style={{ background: 'rgba(16, 185, 129, 0.12)', color: '#34d399', border: '1px solid rgba(16, 185, 129, 0.3)' }}>
+                📖 {resolved.quranOrHadithRef}
+              </span>
+            )}
           </div>
           <h2 className="result-title" style={{ marginTop: '8px', fontSize: isMobile ? '18px' : '22px' }}>
             {shortData.title || '—'}
           </h2>
+          {resolved.hinglishTitle && resolved.hinglishTitle !== shortData.title && (
+            <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '4px', fontWeight: 600 }}>
+              ✨ {resolved.hinglishTitle}
+            </div>
+          )}
         </div>
 
         <div style={{
@@ -991,6 +1065,7 @@ export default function ResultThreadCard({
       {activeTab === 'storyboard' && (
         <div className="storyboard-layout">
           {shortData.videoUrl ? (
+            <>
             <div className="shorts-mockup-wrapper">
               {/* Left Column: Sleek 9:16 Smartphone Canvas + Scene Jump Pills */}
               <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px', width: '100%' }}>
@@ -1256,6 +1331,129 @@ export default function ResultThreadCard({
                 </div>
               </div>
             </div>
+
+            {resolved.thumbnailUrls.length > 0 && (
+              <div style={{
+                marginTop: '14px',
+                padding: '14px 16px',
+                borderRadius: '14px',
+                background: 'var(--bg-card)',
+                border: '1px solid rgba(245, 158, 11, 0.3)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '10px'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <ImageIcon size={15} color="#f59e0b" />
+                    <span style={{ fontSize: '13px', fontWeight: 800, color: 'var(--text-primary)' }}>
+                      🎬 Auto-Generated Film-Grade Hinglish Thumbnails ({resolved.thumbnailUrls.length})
+                    </span>
+                  </div>
+                  {(resolved.hookLine1 || resolved.hookLine2) && (
+                    <span style={{ fontSize: '11px', color: '#fbbf24', fontWeight: 700 }}>
+                      {[resolved.hookLine1, resolved.hookLine2].filter(Boolean).join(' · ')}
+                    </span>
+                  )}
+                </div>
+
+                {thumbAttachFeedback && (
+                  <div style={{
+                    padding: '8px 12px',
+                    borderRadius: '8px',
+                    fontSize: '11.5px',
+                    fontWeight: 700,
+                    background: thumbAttachFeedback.ok ? 'rgba(16, 185, 129, 0.14)' : 'rgba(239, 68, 68, 0.14)',
+                    border: `1px solid ${thumbAttachFeedback.ok ? 'rgba(16, 185, 129, 0.4)' : 'rgba(239, 68, 68, 0.4)'}`,
+                    color: thumbAttachFeedback.ok ? '#34d399' : '#fca5a5'
+                  }}>
+                    {thumbAttachFeedback.text}
+                  </div>
+                )}
+
+                <div style={{
+                  display: 'grid',
+                  gridTemplateColumns: isMobile ? '1fr' : `repeat(${Math.min(3, resolved.thumbnailUrls.length)}, minmax(0, 1fr))`,
+                  gap: '12px'
+                }}>
+                  {resolved.thumbnailUrls.slice(0, 3).map((tUrl, tIdx) => {
+                    const variantNames = ['Variant A · Gold Impact', 'Variant B · Crimson Split', 'Variant C · Curiosity'];
+                    const isAttaching = thumbAttachingIdx === tIdx;
+                    const isAttached = thumbAttachedIdx === tIdx;
+                    const hasYtVideo = Boolean(extractYoutubeVideoId(shortData.videoId || shortData.youtubeUrl));
+                    return (
+                      <div key={`${tUrl}-${tIdx}`} style={{
+                        borderRadius: '12px',
+                        overflow: 'hidden',
+                        border: isAttached ? '1.5px solid #10b981' : '1px solid var(--border-subtle)',
+                        background: 'var(--bg-elevated)',
+                        display: 'flex',
+                        flexDirection: 'column'
+                      }}>
+                        <div style={{ position: 'relative', aspectRatio: '9/16', maxHeight: '240px', background: '#090d16', overflow: 'hidden' }}>
+                          <img
+                            src={tUrl}
+                            alt={variantNames[tIdx] || `Thumbnail Variant ${tIdx + 1}`}
+                            style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                            loading="lazy"
+                          />
+                          <span style={{
+                            position: 'absolute',
+                            top: '8px',
+                            left: '8px',
+                            padding: '2px 7px',
+                            borderRadius: '6px',
+                            background: 'rgba(0,0,0,0.72)',
+                            color: '#fbbf24',
+                            fontSize: '10px',
+                            fontWeight: 800
+                          }}>
+                            #{tIdx + 1}
+                          </span>
+                        </div>
+                        <div style={{ padding: '8px 10px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                          <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-secondary)' }}>
+                            {variantNames[tIdx] || `Variant ${tIdx + 1}`}
+                          </span>
+                          <div style={{ display: 'flex', gap: '6px' }}>
+                            <button
+                              type="button"
+                              onClick={() => handleAttachGeneratedThumb(tUrl, tIdx)}
+                              disabled={isAttaching || !hasYtVideo}
+                              className="btn-outline"
+                              style={{
+                                flex: 1,
+                                padding: '6px 8px',
+                                fontSize: '10.5px',
+                                fontWeight: 700,
+                                justifyContent: 'center',
+                                borderColor: isAttached ? '#10b981' : 'rgba(245, 158, 11, 0.45)',
+                                color: isAttached ? '#10b981' : (hasYtVideo ? '#fbbf24' : 'var(--text-muted)')
+                              }}
+                              title={hasYtVideo ? 'Set this thumbnail directly on the uploaded YouTube video' : 'Upload video to YouTube first to attach'}
+                            >
+                              {isAttaching ? 'Setting…' : (isAttached ? '✓ Active YT Thumb' : 'Set as YT Thumbnail')}
+                            </button>
+                            <a
+                              href={tUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              download={`thumbnail-variant-${tIdx + 1}.jpg`}
+                              className="btn-outline"
+                              style={{ padding: '6px 8px', fontSize: '10.5px', display: 'inline-flex', alignItems: 'center' }}
+                              title="Open / Download Thumbnail JPEG"
+                            >
+                              <Download size={12} />
+                            </a>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+            </>
           ) : (
             <div className="preview-canvas">
               <div className="preview-scene-nav">

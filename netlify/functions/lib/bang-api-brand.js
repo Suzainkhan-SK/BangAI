@@ -364,6 +364,15 @@ export const PUBLIC_TEMPLATE_DETAILS = {
     language: 'Hindi',
     description: 'Compact 4-scene 60-second historical Shorts optimized for YouTube Shorts completion rate.'
   },
+  'islamic-stories-60s-cinema': {
+    category: 'Film-Grade Cinema Stories',
+    scenes: 4,
+    durationSeconds: 60,
+    aspectRatio: '9:16',
+    resolution: '1080p',
+    language: 'Hindi',
+    description: 'Experimental Film-Grade Cinema v2.0 60s pipeline with multi-character reference locking, Whisper word-sync, Foley audio, 4 dynamic lighting themes & 3 Hinglish thumbnails.'
+  },
   'what-actually-happens': {
     category: 'Science & 3D Simulation',
     scenes: 4,

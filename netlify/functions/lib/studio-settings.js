@@ -12,6 +12,20 @@ import { normalizeSubtitlePosition } from '../../../src/lib/json2videoSubtitles.
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 export const DEFAULT_TEMPLATE_EXECUTION_META = {
+  'islamic-stories-60s-cinema': {
+    preferTemplateDefaults: true,
+    voiceId: 'MbS9nsh44HIwAcjGIOe2',
+    elevenLabsVoiceId: 'MbS9nsh44HIwAcjGIOe2',
+    voiceName: 'Aaditya K / Zurqan (Calm Deep)',
+    voiceModel: 'elevenlabs-v4',
+    voiceSpeed: 1.06,
+    enableAudioTags: false,
+    musicId: 'none',
+    musicVolume: 0,
+    subtitleStyle: 'none',
+    privacyStatus: 'private',
+    subtitleSettings: { presetId: 'none', position: 'lower-middle' }
+  },
   'could-you-survive': {
     voiceId: 'laTmoAT4stwoPzthxjZT',
     elevenLabsVoiceId: 'laTmoAT4stwoPzthxjZT',
@@ -359,9 +373,11 @@ export function resolveTemplateExecutionSettings({
     exp.privacyStatus
     || exp.youtubePrivacy
     || tplOverride.privacyStatus
+    || (preferTplDef && templateMeta?.privacyStatus ? templateMeta.privacyStatus : '')
     || us.privacyStatus
     || us.defaultPrivacy
     || mp.defaultPrivacyStatus
+    || templateMeta?.privacyStatus
     || 'public'
   ).toLowerCase().trim();
   const resolvedPrivacyStatus = ['public', 'private', 'unlisted'].includes(rawPriv) ? rawPriv : 'public';

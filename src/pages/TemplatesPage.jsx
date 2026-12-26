@@ -35,6 +35,7 @@ const ACTIVE_TEMPLATE_IDS = [
   'family-micro-drama',
   'islamic-stories-hindi',
   'islamic-stories-60s',
+  'islamic-stories-60s-cinema',
   'what-actually-happens',
   'could-you-survive',
   'kannada-survival-science',
@@ -319,6 +320,29 @@ export const ACTIVE_TEMPLATES = [
     youtubeId: 'r3LTM0G7BTc'
   },
   {
+    id: 'islamic-stories-60s-cinema',
+    emoji: '🎬',
+    title: 'Islamic Stories 60s — Film-Grade Cinema',
+    category: 'islamic',
+    label: 'Film-Grade Cinema',
+    desc: 'Experimental Film-Grade Cinema v2.0 60s pipeline with multi-character reference locking, Whisper word-sync karaoke, ambient SFX Foley mixing, 4 dynamic lighting themes & 3 Hinglish thumbnails.',
+    tagline: '60s · 4 Scenes · Film Grade v2',
+    duration: '60s',
+    scenes: '4 Scenes',
+    resolution: '480p / 720p',
+    demoImage: '/template-islamic-cinema.jpg',
+    videoTitle: 'Film-Grade Sacred Short (Character Lock + Whisper)',
+    specs: '60s · 4 Scenes · Whisper Sync + Foley · 9:16 Vertical · Hindi',
+    color: '#d97706',
+    aiBrain: 'Bang AI Cinema Engine v2.0',
+    badge: '🎬 FILM-GRADE v2.0',
+    isIslamicStories60sCinema: true,
+    badges: ['Character Lock', 'Whisper Sync', 'Foley SFX', '4 Dynamic Themes', '3 Hinglish Thumbs', '60s · 4 Scenes'],
+    sampleLine: 'फ़िल्म-ग्रेड विज़ुअल और फ़ॉली साउंड के साथ 60 सेकंड का इस्लामी वाक़िया',
+    youtubeUrl: 'https://youtube.com/shorts/r3LTM0G7BTc',
+    youtubeId: 'r3LTM0G7BTc'
+  },
+  {
     id: 'what-actually-happens',
     emoji: '🔬',
     title: 'What Actually Happens [3D Simulation]',
@@ -529,6 +553,13 @@ export default function TemplatesPage({
   const [islamic60sCustomTopic, setIslamic60sCustomTopic] = useState('');
   const [islamic60sCharImageUrl, setIslamic60sCharImageUrl] = useState('');
 
+  // Islamic Stories 60s — Film-Grade Cinema (islamic-stories-60s-cinema) isolated states
+  const [islamic60sCinemaStoryMode, setIslamic60sCinemaStoryMode] = useState('random');
+  const [islamic60sCinemaSeriesId, setIslamic60sCinemaSeriesId] = useState('');
+  const [islamic60sCinemaCustomTopic, setIslamic60sCinemaCustomTopic] = useState('');
+  const [islamic60sCinemaCharImageUrl, setIslamic60sCinemaCharImageUrl] = useState('');
+  const [islamic60sCinemaResolution, setIslamic60sCinemaResolution] = useState(''); // '' = inherit admin default ('480p'/'720p')
+
   // What Actually Happens (what-actually-happens) isolated states — Random & Custom only (no Series)
   const [wahStoryMode, setWahStoryMode] = useState('random'); // 'random' | 'custom'
   const [wahCustomTopic, setWahCustomTopic] = useState('');
@@ -606,9 +637,11 @@ export default function TemplatesPage({
     if (!tpl) return 65;
     const tplId = tpl.id;
     const isNative = tplId === 'time-travel-influencer' || tplId === 'family-micro-drama' || !!tpl.isNativeVoice;
-    const fallback = (tplId === 'what-actually-happens' || tplId === 'could-you-survive' || tplId === 'kannada-survival-science' || tplId === 'kannada-epic-mythology')
-      ? 50
-      : (tplId === 'islamic-stories-60s' ? 60 : (tplId === 'islamic-stories-hindi' ? 70 : (isNative ? 45 : 65)));
+    const fallback = (tplId === 'islamic-stories-60s-cinema')
+      ? 65
+      : ((tplId === 'what-actually-happens' || tplId === 'could-you-survive' || tplId === 'kannada-survival-science' || tplId === 'kannada-epic-mythology')
+        ? 50
+        : (tplId === 'islamic-stories-60s' ? 60 : (tplId === 'islamic-stories-hindi' ? 70 : (isNative ? 45 : 65))));
     const raw = templateCreditCosts?.[tplId]?.credits ?? fallback;
     return Math.max(1, Math.round(Number(raw) * (promoMultiplier || 1)));
   };
@@ -625,8 +658,10 @@ export default function TemplatesPage({
         setIslamic60sSeasons(seasonList);
         if (sList.length > 0) {
           setIslamic60sSeriesId(prev => (prev && sList.some(s => s.seriesId === prev) ? prev : sList[0].seriesId));
+          setIslamic60sCinemaSeriesId(prev => (prev && sList.some(s => s.seriesId === prev) ? prev : sList[0].seriesId));
         } else {
           setIslamic60sSeriesId('');
+          setIslamic60sCinemaSeriesId('');
         }
         if (seasonList.length === 0 && islamic60sStoryMode === 'season') {
           setIslamic60sStoryMode('random');
@@ -890,6 +925,11 @@ export default function TemplatesPage({
       islamic60sSeriesId: islamic60sSeriesList[0]?.seriesId || '',
       islamic60sCustomTopic: '',
       islamic60sCharImageUrl: '',
+      // Islamic Stories 60s — Film-Grade Cinema
+      islamic60sCinemaStoryMode: 'random',
+      islamic60sCinemaSeriesId: islamic60sSeriesList[0]?.seriesId || '',
+      islamic60sCinemaCustomTopic: '',
+      islamic60sCinemaCharImageUrl: '',
       // What Actually Happens
       whatActuallyHappensStoryMode: 'random',
       whatActuallyHappensCustomTopic: '',
@@ -971,6 +1011,10 @@ export default function TemplatesPage({
       islamic60sSeriesId: raw.islamic60sSeriesId || islamic60sSeriesList[0]?.seriesId || '',
       islamic60sCustomTopic: raw.islamic60sCustomTopic || '',
       islamic60sCharImageUrl: raw.islamic60sCharImageUrl || '',
+      islamic60sCinemaStoryMode: raw.islamic60sCinemaStoryMode || 'random',
+      islamic60sCinemaSeriesId: raw.islamic60sCinemaSeriesId || islamic60sSeriesList[0]?.seriesId || '',
+      islamic60sCinemaCustomTopic: raw.islamic60sCinemaCustomTopic || '',
+      islamic60sCinemaCharImageUrl: raw.islamic60sCinemaCharImageUrl || '',
       whatActuallyHappensStoryMode: raw.whatActuallyHappensStoryMode === 'custom' ? 'custom' : 'random',
       whatActuallyHappensCustomTopic: raw.whatActuallyHappensCustomTopic || '',
       couldYouSurviveStoryMode: raw.couldYouSurviveStoryMode === 'custom' ? 'custom' : 'random',
@@ -1445,6 +1489,7 @@ export default function TemplatesPage({
       const runSubStyle = runSubSettings?.presetId || automationConfig.subtitleStyle || 'mrbeast-viral';
       const isIslamic = automationConfig.templateId === 'islamic-stories-hindi';
       const isIslamic60s = automationConfig.templateId === 'islamic-stories-60s';
+      const isIslamic60sCinema = automationConfig.templateId === 'islamic-stories-60s-cinema';
       const isTimeTravel = automationConfig.templateId === 'time-travel-influencer';
       const isFamilyDrama = automationConfig.templateId === 'family-micro-drama';
       const isWhatActuallyHappens = automationConfig.templateId === 'what-actually-happens';
@@ -1457,6 +1502,8 @@ export default function TemplatesPage({
         runTopic = automationConfig.islamicCustomTopic || automationConfig.topic || '';
       } else if (isIslamic60s && (automationConfig.islamic60sStoryMode || 'random') === 'custom') {
         runTopic = automationConfig.islamic60sCustomTopic || automationConfig.topic || '';
+      } else if (isIslamic60sCinema && (automationConfig.islamic60sCinemaStoryMode || 'random') === 'custom') {
+        runTopic = automationConfig.islamic60sCinemaCustomTopic || automationConfig.topic || '';
       } else if (isWhatActuallyHappens && automationConfig.whatActuallyHappensStoryMode === 'custom') {
         runTopic = automationConfig.whatActuallyHappensCustomTopic || automationConfig.topic || '';
       } else if (isCouldYouSurvive && automationConfig.couldYouSurviveStoryMode === 'custom') {
@@ -1500,6 +1547,11 @@ export default function TemplatesPage({
           islamic60sSeriesId: automationConfig.islamic60sSeriesId || islamic60sSeriesList[0]?.seriesId || '',
           islamic60sCustomTopic: automationConfig.islamic60sCustomTopic || '',
           islamic60sCharImageUrl: automationConfig.islamic60sCharImageUrl || '',
+          // Islamic Stories 60s — Film-Grade Cinema
+          islamic60sCinemaStoryMode: automationConfig.islamic60sCinemaStoryMode || 'random',
+          islamic60sCinemaSeriesId: automationConfig.islamic60sCinemaSeriesId || islamic60sSeriesList[0]?.seriesId || '',
+          islamic60sCinemaCustomTopic: automationConfig.islamic60sCinemaCustomTopic || '',
+          islamic60sCinemaCharImageUrl: automationConfig.islamic60sCinemaCharImageUrl || '',
           // What Actually Happens
           whatActuallyHappensStoryMode: automationConfig.whatActuallyHappensStoryMode === 'custom' ? 'custom' : 'random',
           whatActuallyHappensCustomTopic: automationConfig.whatActuallyHappensCustomTopic || '',
@@ -2203,6 +2255,20 @@ export default function TemplatesPage({
       setErrorMsg('✍️ Please enter your custom Islamic episode topic before generating.');
       return;
     }
+    if (templateId === 'islamic-stories-60s-cinema') {
+      if (islamic60sCinemaStoryMode === 'custom' && !islamic60sCinemaCustomTopic.trim()) {
+        audioEngine.playSfx('warning');
+        setCustomizingId('islamic-stories-60s-cinema');
+        setErrorMsg('✍️ Please enter your custom story topic for Film-Grade Cinema before generating.');
+        return;
+      }
+      if (islamic60sCinemaStoryMode === 'series' && (!islamic60sCinemaSeriesId || islamic60sSeriesList.length === 0)) {
+        audioEngine.playSfx('warning');
+        setCustomizingId('islamic-stories-60s-cinema');
+        setErrorMsg('📖 No 60s Multi-Part Series are available in the sheet yet. Choose Random Library or Custom Topic instead.');
+        return;
+      }
+    }
     if (templateId === 'islamic-stories-60s') {
       if (islamic60sStoryMode === 'custom' && !islamic60sCustomTopic.trim()) {
         audioEngine.playSfx('warning');
@@ -2245,15 +2311,17 @@ export default function TemplatesPage({
       ? (islamicStoryMode === 'custom' ? islamicCustomTopic.trim() : '')
       : (templateId === 'islamic-stories-60s'
         ? (islamic60sStoryMode === 'custom' ? islamic60sCustomTopic.trim() : '')
-        : (templateId === 'what-actually-happens'
-          ? (wahStoryMode === 'custom' ? wahCustomTopic.trim() : '')
-          : (templateId === 'could-you-survive'
-            ? (cysStoryMode === 'custom' ? cysCustomTopic.trim() : '')
-            : (templateId === 'kannada-survival-science'
-              ? (kssStoryMode === 'custom' ? kssCustomTopic.trim() : '')
-              : (templateId === 'kannada-epic-mythology'
-                ? (kemStoryMode === 'custom' ? kemCustomTopic.trim() : '')
-                : targetTopic)))));
+        : (templateId === 'islamic-stories-60s-cinema'
+          ? (islamic60sCinemaStoryMode === 'custom' ? islamic60sCinemaCustomTopic.trim() : '')
+          : (templateId === 'what-actually-happens'
+            ? (wahStoryMode === 'custom' ? wahCustomTopic.trim() : '')
+            : (templateId === 'could-you-survive'
+              ? (cysStoryMode === 'custom' ? cysCustomTopic.trim() : '')
+              : (templateId === 'kannada-survival-science'
+                ? (kssStoryMode === 'custom' ? kssCustomTopic.trim() : '')
+                : (templateId === 'kannada-epic-mythology'
+                  ? (kemStoryMode === 'custom' ? kemCustomTopic.trim() : '')
+                  : targetTopic))))));
     const newThreadId = `thread-template-${templateId}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const sessionId = `session-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
@@ -2349,7 +2417,44 @@ export default function TemplatesPage({
       const chGender = launchChannel?.characterGender || '';
 
       let launchRequestBody;
-      if (templateId === 'islamic-stories-60s') {
+      if (templateId === 'islamic-stories-60s-cinema') {
+        const modeCinema = islamic60sCinemaStoryMode === 'series' ? 'series' : (islamic60sCinemaStoryMode === 'custom' ? 'custom' : 'random');
+        const effectiveCinemaVoiceId = chosenVoiceId || 'MbS9nsh44HIwAcjGIOe2';
+        const effectiveCinemaElId = elevenLabsVoiceId || effectiveCinemaVoiceId || 'MbS9nsh44HIwAcjGIOe2';
+        launchRequestBody = {
+          templateId: 'islamic-stories-60s-cinema',
+          templateName: 'ZIKR-E-MOJIZA FILM-GRADE [4 Direct Video Scenes - 60s] - Webhook Based',
+          showId: 'ISL-60-001',
+          storyMode: modeCinema,
+          seasonTag: '',
+          ...(modeCinema === 'series' ? { seriesId: islamic60sCinemaSeriesId } : {}),
+          ...(modeCinema === 'custom' ? { customEpisodeTopic: islamic60sCinemaCustomTopic.trim(), prompt: islamic60sCinemaCustomTopic.trim() } : {}),
+          characterImages: islamic60sCinemaCharImageUrl.trim() ? { custom: islamic60sCinemaCharImageUrl.trim() } : {},
+          ...(islamic60sCinemaResolution ? { videoResolution: islamic60sCinemaResolution } : {}),
+          threadId: newThreadId,
+          sessionId,
+          selectedChannelId: targetChannelToUse,
+          token,
+          privacyStatus: effectiveSettings.privacyStatus || 'private',
+          aspectRatio: '9:16',
+          language: 'Hindi',
+          visualStyle: targetTpl.visualStyle || 'Historical Arab-Islamic Film-Grade Realism',
+          voiceId: effectiveCinemaVoiceId,
+          elevenLabsVoiceId: effectiveCinemaElId,
+          voiceName: effectiveVoiceMeta.activeVoiceDisplayName || 'Aaditya K / Zurqan (Calm Deep)',
+          voiceModel: chosenVoiceModel || 'elevenlabs-v4',
+          enableAudioTags: Boolean(effectiveSettings.enableAudioTags === true),
+          voiceSpeed: Math.max(SPEED_MIN, Math.min(SPEED_MAX, Number(effectiveSettings.voiceSpeed ?? 1.06))),
+          voiceVolume: effectiveSettings.voiceVolume ?? 1.0,
+          musicId: 'none',
+          musicTrackUrl: '',
+          musicVolume: 0,
+          uploadMode: effectiveSettings.uploadMode || 'standard',
+          subtitleSettings: effectiveSettings.subtitleSettings || null,
+          subtitleStyle: chosenSubtitlePreset || 'none',
+          isRetry
+        };
+      } else if (templateId === 'islamic-stories-60s') {
         const mode60 = (islamic60sStoryMode === 'season' && islamic60sSeasons.length === 0) ? 'random' : islamic60sStoryMode;
 
         launchRequestBody = {
@@ -3950,6 +4055,7 @@ export default function TemplatesPage({
                             else if (tid === 'could-you-survive') setCysStoryMode('custom');
                             else if (tid === 'kannada-survival-science') setKssStoryMode('custom');
                             else if (tid === 'kannada-epic-mythology') setKemStoryMode('custom');
+                            else if (tid === 'islamic-stories-60s-cinema') setIslamic60sCinemaStoryMode('custom');
                             else if (tid === 'islamic-stories-60s') setIslamic60sStoryMode('custom');
                             else setIslamicStoryMode('custom');
                             setCustomizingId(tid);
@@ -3971,7 +4077,8 @@ export default function TemplatesPage({
                             onClick={() => {
                               audioEngine.playSfx('click');
                               const tid = failedExecutionInfo.templateId || 'islamic-stories-60s';
-                              if (tid === 'islamic-stories-60s') setIslamic60sStoryMode('series');
+                              if (tid === 'islamic-stories-60s-cinema') setIslamic60sCinemaStoryMode('series');
+                              else if (tid === 'islamic-stories-60s') setIslamic60sStoryMode('series');
                               else setIslamicStoryMode('series');
                               setCustomizingId(tid);
                               setFailedExecutionInfo(null);
@@ -4071,6 +4178,7 @@ export default function TemplatesPage({
                   const isFamilyDrama = tpl.id === 'family-micro-drama';
                   const isIslamicStories = tpl.id === 'islamic-stories-hindi';
                   const isIslamicStories60s = tpl.id === 'islamic-stories-60s';
+                  const isIslamicStories60sCinema = tpl.id === 'islamic-stories-60s-cinema';
                   const isWhatActuallyHappens = tpl.id === 'what-actually-happens' || !!tpl.isWhatActuallyHappens;
                 const isCouldYouSurvive = tpl.id === 'could-you-survive' || !!tpl.isCouldYouSurvive;
                 const isKannadaSurvivalScience = tpl.id === 'kannada-survival-science' || !!tpl.isKannadaSurvivalScience;
@@ -4309,7 +4417,7 @@ export default function TemplatesPage({
                                     ? 'Customize Cast Photos & Episode'
                                     : isTimeTravel
                                       ? 'Customize Topic, Gender & Photo (Optional)'
-                                      : (isIslamicStories || isIslamicStories60s)
+                                      : (isIslamicStories || isIslamicStories60s || isIslamicStories60sCinema)
                                         ? 'Customize Story Mode, Voice & Photo (Optional)'
                                         : isSim45s
                                           ? 'Customize Mode (Random / Custom) & Topic'
@@ -4466,7 +4574,7 @@ export default function TemplatesPage({
                               </div>
 
                               {/* Custom Topic Input (For standard narration templates only) */}
-                              {!isNativeAudio && !isIslamicStories && !isIslamicStories60s && !isSim45s && (
+                              {!isNativeAudio && !isIslamicStories && !isIslamicStories60s && !isIslamicStories60sCinema && !isSim45s && (
                                 <div>
                                   <label style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px', marginBottom: '4px', textTransform: 'uppercase' }}>
                                     <Type size={11} /> Specific Topic (Optional)
@@ -4799,6 +4907,153 @@ export default function TemplatesPage({
                                     fontSize: '10.5px', color: '#0d9488'
                                   }}>
                                     ✨ 100% Devanagari Hindi narration, authentic Quran &amp; Sahih Hadith sources, and luminous white-light rule for sacred figures.
+                                  </div>
+                                </div>
+                              )}
+
+                              {isIslamicStories60sCinema && (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                                  <div>
+                                    <label style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px', marginBottom: '6px', textTransform: 'uppercase' }}>
+                                      <span>🎬</span> Film-Grade Story Mode
+                                    </label>
+                                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '6px' }}>
+                                      {[
+                                        { id: 'random', label: '🎲 Random', sub: '60s Sheet Library' },
+                                        { id: 'series', label: '📖 Series', sub: islamic60sSeriesList.length > 0 ? `${islamic60sSeriesList.length} Series` : 'Series Sheet' },
+                                        { id: 'custom', label: '✍️ Custom', sub: 'Your Idea' }
+                                      ].map(m => (
+                                        <button
+                                          key={m.id}
+                                          type="button"
+                                          onClick={() => {
+                                            if (typeof audioEngine !== 'undefined') audioEngine.playSfx('click');
+                                            setIslamic60sCinemaStoryMode(m.id);
+                                          }}
+                                          style={{
+                                            padding: '8px 8px', borderRadius: '8px', cursor: 'pointer',
+                                            background: islamic60sCinemaStoryMode === m.id ? 'rgba(217, 119, 6, 0.16)' : 'var(--bg-card)',
+                                            border: islamic60sCinemaStoryMode === m.id ? '1.5px solid #d97706' : '1px solid var(--border-subtle)',
+                                            color: islamic60sCinemaStoryMode === m.id ? '#f59e0b' : 'var(--text-secondary)',
+                                            fontSize: '11px', fontWeight: islamic60sCinemaStoryMode === m.id ? 700 : 500,
+                                            display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '2px',
+                                            transition: 'all 0.15s ease'
+                                          }}
+                                        >
+                                          <span>{m.label}</span>
+                                          <span style={{ fontSize: '9px', opacity: 0.8 }}>{m.sub}</span>
+                                        </button>
+                                      ))}
+                                    </div>
+                                  </div>
+
+                                  {islamic60sCinemaStoryMode === 'series' && (
+                                    <div>
+                                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' }}>
+                                        <label style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                                          📖 Select 60s Multi-Part Series
+                                        </label>
+                                        <button
+                                          type="button"
+                                          onClick={() => fetchIslamic60sMeta(true)}
+                                          style={{ background: 'none', border: 'none', color: '#f59e0b', fontSize: '10px', fontWeight: 700, cursor: 'pointer', padding: 0 }}
+                                        >
+                                          {islamic60sMetaLoading ? 'Refreshing...' : '↻ Refresh Sheet'}
+                                        </button>
+                                      </div>
+                                      {islamic60sSeriesList.length === 0 ? (
+                                        <div style={{ padding: '10px', borderRadius: '8px', background: 'var(--bg-card)', border: '1px dashed rgba(217, 119, 6, 0.4)', fontSize: '11px', color: 'var(--text-muted)' }}>
+                                          No 60s series found yet. Choose Random Library or Custom Topic.
+                                        </div>
+                                      ) : (
+                                        <select
+                                          value={islamic60sCinemaSeriesId}
+                                          onChange={e => setIslamic60sCinemaSeriesId(e.target.value)}
+                                          style={{
+                                            width: '100%', padding: '7px 10px', borderRadius: '8px',
+                                            background: 'var(--bg-card)', color: 'var(--text-primary)',
+                                            border: '1px solid var(--border-subtle)', fontSize: '12px', outline: 'none'
+                                          }}
+                                        >
+                                          {islamic60sSeriesList.map(s => (
+                                            <option key={s.seriesId} value={s.seriesId}>
+                                              {s.title} ({s.readyParts ?? s.totalParts ?? 0}/{s.totalParts ?? '?'} Parts)
+                                            </option>
+                                          ))}
+                                        </select>
+                                      )}
+                                    </div>
+                                  )}
+
+                                  {islamic60sCinemaStoryMode === 'custom' && (
+                                    <div>
+                                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
+                                        <label style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                                          ✍️ Custom Cinema Episode Topic
+                                        </label>
+                                        <span style={{ fontSize: '10px', color: islamic60sCinemaCustomTopic.length > 1400 ? '#ef4444' : 'var(--text-muted)' }}>
+                                          {islamic60sCinemaCustomTopic.length}/1500
+                                        </span>
+                                      </div>
+                                      <textarea
+                                        value={islamic60sCinemaCustomTopic}
+                                        onChange={e => setIslamic60sCinemaCustomTopic(e.target.value.slice(0, 1500))}
+                                        maxLength={1500}
+                                        rows={3}
+                                        placeholder="e.g. हज़रत मूसा अलैहिस्सलाम और फ़िरऔन के जादूगर, या कोई मुक़द्दस वाक़िया..."
+                                        style={{
+                                          width: '100%', padding: '8px 10px', borderRadius: '8px',
+                                          border: islamic60sCinemaCustomTopic.trim() ? '1.5px solid #d97706' : '1px solid var(--border-subtle)',
+                                          background: 'var(--bg-card)', color: 'var(--text-primary)',
+                                          fontSize: '12px', outline: 'none', resize: 'vertical', boxSizing: 'border-box'
+                                        }}
+                                      />
+                                    </div>
+                                  )}
+
+                                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                                    <div>
+                                      <label style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)', display: 'block', marginBottom: '4px', textTransform: 'uppercase' }}>
+                                        🎞️ Source Clip Res
+                                      </label>
+                                      <select
+                                        value={islamic60sCinemaResolution}
+                                        onChange={e => setIslamic60sCinemaResolution(e.target.value)}
+                                        style={{
+                                          width: '100%', padding: '7px 8px', borderRadius: '8px',
+                                          background: 'var(--bg-card)', color: 'var(--text-primary)',
+                                          border: '1px solid var(--border-subtle)', fontSize: '11.5px', outline: 'none'
+                                        }}
+                                      >
+                                        <option value="">Admin Default (480p / 720p)</option>
+                                        <option value="480p">480p Fast (Recommended)</option>
+                                        <option value="720p">720p HD Detail</option>
+                                      </select>
+                                    </div>
+                                    <div>
+                                      <label style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)', display: 'block', marginBottom: '4px', textTransform: 'uppercase' }}>
+                                        🖼️ Character Anchor (Opt)
+                                      </label>
+                                      <input
+                                        type="text"
+                                        value={islamic60sCinemaCharImageUrl}
+                                        onChange={e => setIslamic60sCinemaCharImageUrl(e.target.value)}
+                                        placeholder="https://... (optional)"
+                                        style={{
+                                          width: '100%', padding: '7px 8px', borderRadius: '8px',
+                                          background: 'var(--bg-card)', color: 'var(--text-primary)',
+                                          border: '1px solid var(--border-subtle)', fontSize: '11.5px', boxSizing: 'border-box', outline: 'none'
+                                        }}
+                                      />
+                                    </div>
+                                  </div>
+
+                                  <div style={{
+                                    padding: '6px 8px', borderRadius: '6px',
+                                    background: 'rgba(217, 119, 6, 0.08)', border: '1px solid rgba(217, 119, 6, 0.25)',
+                                    fontSize: '10.5px', color: '#fbbf24'
+                                  }}>
+                                    🎬 Film-Grade v2.0: Auto-locks character portraits per scene, Whisper word-sync karaoke, Foley ambient SFX, private YouTube default &amp; 3 Hinglish thumbnails.
                                   </div>
                                 </div>
                               )}
@@ -6026,6 +6281,13 @@ export default function TemplatesPage({
                                       islamic60sCustomTopic: islamic60sCustomTopic || '',
                                       islamic60sCharImageUrl: islamic60sCharImageUrl || ''
                                     } : {}),
+                                    ...(tpl.id === 'islamic-stories-60s-cinema' ? {
+                                      islamic60sCinemaStoryMode: islamic60sCinemaStoryMode || 'random',
+                                      islamic60sCinemaSeriesId: islamic60sCinemaSeriesId || islamic60sSeriesList[0]?.seriesId || '',
+                                      islamic60sCinemaCustomTopic: islamic60sCinemaCustomTopic || '',
+                                      islamic60sCinemaCharImageUrl: islamic60sCinemaCharImageUrl || '',
+                                      privacyStatus: tplSettings.privacyStatus || 'private'
+                                    } : {}),
                                     ...(tpl.id === 'what-actually-happens' ? {
                                       whatActuallyHappensStoryMode: wahStoryMode === 'custom' ? 'custom' : 'random',
                                       whatActuallyHappensCustomTopic: wahCustomTopic || ''
@@ -6046,9 +6308,9 @@ export default function TemplatesPage({
                                 }}
                                 style={{
                                   padding: '10px 12px', borderRadius: '10px',
-                                  border: tpl.id === 'islamic-stories-hindi' ? '1px solid rgba(5, 150, 105, 0.4)' : (tpl.id === 'islamic-stories-60s' ? '1px solid rgba(13, 148, 136, 0.4)' : (tpl.id === 'what-actually-happens' ? '1px solid rgba(6, 182, 212, 0.4)' : (tpl.id === 'could-you-survive' ? '1px solid rgba(249, 115, 22, 0.4)' : (tpl.id === 'kannada-survival-science' ? '1px solid rgba(16, 185, 129, 0.4)' : (tpl.id === 'kannada-epic-mythology' ? '1px solid rgba(245, 158, 11, 0.4)' : '1px solid rgba(255, 79, 0, 0.35)'))))),
-                                  background: tpl.id === 'islamic-stories-hindi' ? 'rgba(5, 150, 105, 0.1)' : (tpl.id === 'islamic-stories-60s' ? 'rgba(13, 148, 136, 0.1)' : (tpl.id === 'what-actually-happens' ? 'rgba(6, 182, 212, 0.1)' : (tpl.id === 'could-you-survive' ? 'rgba(249, 115, 22, 0.1)' : (tpl.id === 'kannada-survival-science' ? 'rgba(16, 185, 129, 0.1)' : (tpl.id === 'kannada-epic-mythology' ? 'rgba(245, 158, 11, 0.1)' : 'rgba(255, 79, 0, 0.08)'))))),
-                                  color: tpl.id === 'islamic-stories-hindi' ? '#059669' : (tpl.id === 'islamic-stories-60s' ? '#0d9488' : (tpl.id === 'what-actually-happens' ? '#06b6d4' : (tpl.id === 'could-you-survive' ? '#f97316' : (tpl.id === 'kannada-survival-science' ? '#10b981' : (tpl.id === 'kannada-epic-mythology' ? '#f59e0b' : 'var(--accent-primary, #ff4f00)'))))),
+                                  border: tpl.id === 'islamic-stories-hindi' ? '1px solid rgba(5, 150, 105, 0.4)' : (tpl.id === 'islamic-stories-60s' ? '1px solid rgba(13, 148, 136, 0.4)' : (tpl.id === 'islamic-stories-60s-cinema' ? '1px solid rgba(217, 119, 6, 0.45)' : (tpl.id === 'what-actually-happens' ? '1px solid rgba(6, 182, 212, 0.4)' : (tpl.id === 'could-you-survive' ? '1px solid rgba(249, 115, 22, 0.4)' : (tpl.id === 'kannada-survival-science' ? '1px solid rgba(16, 185, 129, 0.4)' : (tpl.id === 'kannada-epic-mythology' ? '1px solid rgba(245, 158, 11, 0.4)' : '1px solid rgba(255, 79, 0, 0.35)')))))),
+                                  background: tpl.id === 'islamic-stories-hindi' ? 'rgba(5, 150, 105, 0.1)' : (tpl.id === 'islamic-stories-60s' ? 'rgba(13, 148, 136, 0.1)' : (tpl.id === 'islamic-stories-60s-cinema' ? 'rgba(217, 119, 6, 0.12)' : (tpl.id === 'what-actually-happens' ? 'rgba(6, 182, 212, 0.1)' : (tpl.id === 'could-you-survive' ? 'rgba(249, 115, 22, 0.1)' : (tpl.id === 'kannada-survival-science' ? 'rgba(16, 185, 129, 0.1)' : (tpl.id === 'kannada-epic-mythology' ? 'rgba(245, 158, 11, 0.1)' : 'rgba(255, 79, 0, 0.08)')))))),
+                                  color: tpl.id === 'islamic-stories-hindi' ? '#059669' : (tpl.id === 'islamic-stories-60s' ? '#0d9488' : (tpl.id === 'islamic-stories-60s-cinema' ? '#f59e0b' : (tpl.id === 'what-actually-happens' ? '#06b6d4' : (tpl.id === 'could-you-survive' ? '#f97316' : (tpl.id === 'kannada-survival-science' ? '#10b981' : (tpl.id === 'kannada-epic-mythology' ? '#f59e0b' : 'var(--accent-primary, #ff4f00)')))))),
                                   cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px'
                                 }}
                                 title={`Automate 24h Autopilot for ${tpl.title}`}
@@ -7019,6 +7281,7 @@ export default function TemplatesPage({
                   { id: 'family-micro-drama', emoji: '🎭', title: 'Ghar Ki Kahani' },
                   { id: 'islamic-stories-hindi', emoji: '🕌', title: 'Islamic Stories' },
                   { id: 'islamic-stories-60s', emoji: '🕌', title: 'Islamic Stories 60s' },
+                  { id: 'islamic-stories-60s-cinema', emoji: '🎬', title: 'Islamic 60s Cinema' },
                   { id: 'what-actually-happens', emoji: '🔬', title: 'What Actually Happens' },
                   { id: 'could-you-survive', emoji: '🧭', title: 'Could You Survive?' },
                   { id: 'kannada-survival-science', emoji: '🛡️', title: 'Kannada Survival & Science' },
@@ -7065,8 +7328,8 @@ export default function TemplatesPage({
                       }}
                       style={{
                         padding: '10px 12px', borderRadius: '10px', cursor: 'pointer',
-                        background: isSelected ? (t.id === 'islamic-stories-hindi' ? 'rgba(5, 150, 105, 0.12)' : (t.id === 'islamic-stories-60s' ? 'rgba(13, 148, 136, 0.12)' : (t.id === 'what-actually-happens' ? 'rgba(6, 182, 212, 0.12)' : (t.id === 'could-you-survive' ? 'rgba(249, 115, 22, 0.12)' : (t.id === 'kannada-survival-science' ? 'rgba(16, 185, 129, 0.12)' : (t.id === 'kannada-epic-mythology' ? 'rgba(245, 158, 11, 0.12)' : 'rgba(255, 79, 0, 0.08)')))))) : 'var(--bg-elevated)',
-                        border: isSelected ? (t.id === 'islamic-stories-hindi' ? '1.5px solid #059669' : (t.id === 'islamic-stories-60s' ? '1.5px solid #0d9488' : (t.id === 'what-actually-happens' ? '1.5px solid #06b6d4' : (t.id === 'could-you-survive' ? '1.5px solid #f97316' : (t.id === 'kannada-survival-science' ? '1.5px solid #10b981' : (t.id === 'kannada-epic-mythology' ? '1.5px solid #f59e0b' : '1.5px solid var(--accent-primary, #ff4f00)')))))) : '1px solid var(--border-subtle)',
+                        background: isSelected ? (t.id === 'islamic-stories-hindi' ? 'rgba(5, 150, 105, 0.12)' : (t.id === 'islamic-stories-60s' ? 'rgba(13, 148, 136, 0.12)' : (t.id === 'islamic-stories-60s-cinema' ? 'rgba(217, 119, 6, 0.14)' : (t.id === 'what-actually-happens' ? 'rgba(6, 182, 212, 0.12)' : (t.id === 'could-you-survive' ? 'rgba(249, 115, 22, 0.12)' : (t.id === 'kannada-survival-science' ? 'rgba(16, 185, 129, 0.12)' : (t.id === 'kannada-epic-mythology' ? 'rgba(245, 158, 11, 0.12)' : 'rgba(255, 79, 0, 0.08)'))))))) : 'var(--bg-elevated)',
+                        border: isSelected ? (t.id === 'islamic-stories-hindi' ? '1.5px solid #059669' : (t.id === 'islamic-stories-60s' ? '1.5px solid #0d9488' : (t.id === 'islamic-stories-60s-cinema' ? '1.5px solid #d97706' : (t.id === 'what-actually-happens' ? '1.5px solid #06b6d4' : (t.id === 'could-you-survive' ? '1.5px solid #f97316' : (t.id === 'kannada-survival-science' ? '1.5px solid #10b981' : (t.id === 'kannada-epic-mythology' ? '1.5px solid #f59e0b' : '1.5px solid var(--accent-primary, #ff4f00)'))))))) : '1px solid var(--border-subtle)',
                         color: isSelected ? 'var(--text-primary)' : 'var(--text-secondary)',
                         textAlign: 'left', display: 'flex', alignItems: 'center', gap: '8px',
                         transition: 'all 0.15s ease'
@@ -7261,7 +7524,138 @@ export default function TemplatesPage({
                 )}
               </div>
               );
-            })() : automationConfig.templateId === 'islamic-stories-60s' ? (
+            })() : automationConfig.templateId === 'islamic-stories-60s-cinema' ? (
+              <div style={{
+                padding: '14px', borderRadius: '12px',
+                background: 'rgba(217, 119, 6, 0.05)', border: '1px solid rgba(217, 119, 6, 0.3)',
+                display: 'flex', flexDirection: 'column', gap: '12px'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <span style={{ fontSize: '12px', fontWeight: 800, color: '#f59e0b', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <span>🎬</span> Film-Grade Cinema Autopilot Customizations
+                  </span>
+                  <span style={{ fontSize: '10px', fontWeight: 700, color: '#fbbf24', background: 'rgba(217, 119, 6, 0.12)', padding: '2px 8px', borderRadius: '99px', border: '1px solid rgba(217, 119, 6, 0.3)' }}>
+                    60s · Whisper + Character Lock
+                  </span>
+                </div>
+
+                <div>
+                  <label style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px', marginBottom: '6px', textTransform: 'uppercase' }}>
+                    <span>🎬</span> Cinema Story Mode
+                  </label>
+                  <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(3, 1fr)', gap: '6px' }}>
+                    {[
+                      { id: 'random', label: '🎲 Random Library', sub: 'Anti-Repeat 60s Library' },
+                      { id: 'series', label: '📖 Multi-Part Series', sub: islamic60sSeriesList.length > 0 ? `${islamic60sSeriesList.length} 60s Series` : 'From 60s Series Sheet' },
+                      { id: 'custom', label: '✍️ Custom Topic', sub: 'Your Own Story Idea' }
+                    ].map(m => {
+                      const isModeSel = (automationConfig.islamic60sCinemaStoryMode || 'random') === m.id;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => {
+                            if (typeof audioEngine !== 'undefined') audioEngine.playSfx('click');
+                            setAutomationConfig(prev => ({
+                              ...prev,
+                              islamic60sCinemaStoryMode: m.id,
+                              islamic60sCinemaSeriesId: m.id === 'series'
+                                ? (prev.islamic60sCinemaSeriesId || islamic60sSeriesList[0]?.seriesId || '')
+                                : prev.islamic60sCinemaSeriesId
+                            }));
+                          }}
+                          style={{
+                            padding: '8px 10px', borderRadius: '8px', cursor: 'pointer',
+                            background: isModeSel ? 'rgba(217, 119, 6, 0.16)' : 'var(--bg-elevated)',
+                            border: isModeSel ? '1.5px solid #d97706' : '1px solid var(--border-subtle)',
+                            color: isModeSel ? '#f59e0b' : 'var(--text-secondary)',
+                            fontSize: '11px', fontWeight: isModeSel ? 700 : 500,
+                            display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '2px',
+                            transition: 'all 0.15s ease', textAlign: 'center'
+                          }}
+                        >
+                          <span>{m.label}</span>
+                          <span style={{ fontSize: '9px', opacity: 0.8 }}>{m.sub}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {automationConfig.islamic60sCinemaStoryMode === 'series' && (
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' }}>
+                      <label style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                        📖 60s Multi-Part Series
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => fetchIslamic60sMeta(true)}
+                        disabled={islamic60sMetaLoading}
+                        style={{ background: 'transparent', border: 'none', color: '#f59e0b', fontSize: '10.5px', fontWeight: 700, cursor: 'pointer', padding: 0 }}
+                      >
+                        {islamic60sMetaLoading ? 'Refreshing...' : '↻ Refresh'}
+                      </button>
+                    </div>
+                    {islamic60sSeriesList.length === 0 ? (
+                      <div style={{ padding: '10px 12px', borderRadius: '8px', background: 'var(--bg-elevated)', border: '1px dashed rgba(217, 119, 6, 0.4)', fontSize: '11.5px', color: 'var(--text-muted)' }}>
+                        No 60s series found yet. Click Refresh once series are added.
+                      </div>
+                    ) : (
+                      <select
+                        value={automationConfig.islamic60sCinemaSeriesId || islamic60sSeriesList[0]?.seriesId || ''}
+                        onChange={e => setAutomationConfig(prev => ({ ...prev, islamic60sCinemaSeriesId: e.target.value }))}
+                        style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', background: 'var(--bg-input)', color: 'var(--text-primary)', border: '1px solid var(--border-medium)', fontSize: '12px', outline: 'none' }}
+                      >
+                        {islamic60sSeriesList.map(s => (
+                          <option key={s.seriesId} value={s.seriesId}>
+                            {s.title} ({s.readyParts ?? s.totalParts ?? 0}/{s.totalParts ?? '?'} Parts Ready)
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                )}
+
+                {automationConfig.islamic60sCinemaStoryMode === 'custom' && (
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
+                      <label style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                        ✍️ Custom Cinema Episode Topic
+                      </label>
+                      <span style={{ fontSize: '10px', color: (automationConfig.islamic60sCinemaCustomTopic || '').length > 1400 ? '#ef4444' : 'var(--text-muted)' }}>
+                        {(automationConfig.islamic60sCinemaCustomTopic || '').length}/1500
+                      </span>
+                    </div>
+                    <textarea
+                      value={automationConfig.islamic60sCinemaCustomTopic || ''}
+                      onChange={e => setAutomationConfig(prev => ({ ...prev, islamic60sCinemaCustomTopic: e.target.value.slice(0, 1500) }))}
+                      maxLength={1500}
+                      rows={3}
+                      placeholder="Enter custom story idea for Film-Grade Cinema..."
+                      style={{
+                        width: '100%', padding: '8px 10px', borderRadius: '8px',
+                        border: (automationConfig.islamic60sCinemaCustomTopic || '').trim() ? '1.5px solid #d97706' : '1px solid var(--border-medium)',
+                        background: 'var(--bg-input)', color: 'var(--text-primary)', fontSize: '12px', outline: 'none', resize: 'vertical', boxSizing: 'border-box'
+                      }}
+                    />
+                  </div>
+                )}
+
+                <div>
+                  <label style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)', display: 'block', marginBottom: '4px', textTransform: 'uppercase' }}>
+                    🖼️ Custom Character Photo (Optional URL)
+                  </label>
+                  <input
+                    type="text"
+                    value={automationConfig.islamic60sCinemaCharImageUrl || ''}
+                    onChange={e => setAutomationConfig(prev => ({ ...prev, islamic60sCinemaCharImageUrl: e.target.value }))}
+                    placeholder="https://example.com/character.jpg (optional)"
+                    style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', background: 'var(--bg-input)', color: 'var(--text-primary)', border: '1px solid var(--border-medium)', fontSize: '12px', outline: 'none', boxSizing: 'border-box' }}
+                  />
+                </div>
+              </div>
+            ) : automationConfig.templateId === 'islamic-stories-60s' ? (
               <div style={{
                 padding: '14px', borderRadius: '12px',
                 background: 'rgba(13, 148, 136, 0.04)', border: '1px solid rgba(13, 148, 136, 0.25)',

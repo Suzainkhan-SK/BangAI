@@ -7,7 +7,7 @@ import crypto from 'crypto';
 import { getDb } from './db.js';
 import { verifyToken, getFreshGoogleToken } from './google-oauth.js';
 import { getN8nConfig } from './n8n-config.js';
-import { authorizeTemplateGeneration, reconcileGenerationRefund, findUserByIdentity, assertUserActive, acquireDistributedLock, releaseDistributedLock } from './lib/billing-engine.js';
+import { authorizeTemplateGeneration, reconcileGenerationRefund, findUserByIdentity, assertUserActive, acquireDistributedLock, releaseDistributedLock, getModalCinemaSecret } from './lib/billing-engine.js';
 import { verifySeriesOwnership, getIslamic60sSheetMeta } from './template-series.js';
 import { getUserTemplateQuota, resolveTemplateGovernance } from './template-quota.js';
 import { resolveTemplateExecutionSettings } from './lib/studio-settings.js';
@@ -22,6 +22,7 @@ const TEMPLATE_WEBHOOKS = {
   'family-micro-drama':     process.env.N8N_FAMILY_WEBHOOK_URL || 'https://cmpunktg37.app.n8n.cloud/webhook/ghar-ki-kahani',
   'islamic-stories-hindi':  'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-hindi',
   'islamic-stories-60s':    'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-60s',
+  'islamic-stories-60s-cinema': process.env.N8N_WEBHOOK_ISLAMIC_STORIES_60S_CINEMA || 'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-60s-cinema',
   'what-actually-happens':     'https://cmpunktg37.app.n8n.cloud/webhook/what-actually-happens',
   'could-you-survive':         process.env.N8N_COULD_YOU_SURVIVE_WEBHOOK_URL || 'https://cmpunktg37.app.n8n.cloud/webhook/could-you-survive-45s',
   'kannada-survival-science':  process.env.N8N_WEBHOOK_KANNADA_SURVIVAL_SCIENCE || process.env.N8N_KANNADA_SURVIVAL_SCIENCE_WEBHOOK_URL || 'https://cmpunktg37.app.n8n.cloud/webhook/kannada-survival-science-45s',
@@ -76,6 +77,22 @@ const TEMPLATE_META = {
     title: 'Islamic Stories 60s [Hindi]',
     musicId: 'cinematic',
     visualStyle: 'Cinematic Realistic Historical',
+    language: 'Hindi'
+  },
+  'islamic-stories-60s-cinema': {
+    name: 'ZIKR-E-MOJIZA FILM-GRADE [4 Direct Video Scenes - 60s] - Webhook Based',
+    title: 'Islamic Stories 60s — Film-Grade Cinema',
+    voiceId: 'MbS9nsh44HIwAcjGIOe2',
+    elevenLabsVoiceId: 'MbS9nsh44HIwAcjGIOe2',
+    voiceName: 'Aaditya K / Zurqan (Calm Deep)',
+    voiceModel: 'elevenlabs-v4',
+    voiceSpeed: 1.06,
+    enableAudioTags: false,
+    musicId: 'none',
+    musicVolume: 0,
+    subtitleStyle: 'none',
+    privacyStatus: 'private',
+    visualStyle: 'Historical Arab-Islamic Film-Grade Realism',
     language: 'Hindi'
   },
   'what-actually-happens': {
@@ -211,7 +228,10 @@ export const handler = async (event) => {
   let releaseBurstLock = async () => {};
   try {
     const payload = JSON.parse(event.body || '{}');
-    const templateId = payload.templateId || 'world-mysteries';
+    const rawTplId = payload.templateId || 'world-mysteries';
+    const templateId = (rawTplId === 'islamic_stories_60s_cinema' || rawTplId === 'islamic-stories-cinema')
+      ? 'islamic-stories-60s-cinema'
+      : rawTplId;
     const n8nCfg = await getN8nConfig();
     const db = await getDb();
     const tplGov = await resolveTemplateGovernance(db, templateId);
@@ -223,6 +243,7 @@ export const handler = async (event) => {
       'family-micro-drama':     process.env.N8N_FAMILY_WEBHOOK_URL || n8nCfg.webhooks?.template_family_micro_drama || n8nCfg.webhooks?.familyMicroDrama || TEMPLATE_WEBHOOKS['family-micro-drama'],
       'islamic-stories-hindi':  n8nCfg.webhooks?.template_islamic_stories || n8nCfg.webhooks?.islamicStoriesHindi || n8nCfg.webhooks?.islamicStories || TEMPLATE_WEBHOOKS['islamic-stories-hindi'],
       'islamic-stories-60s':    n8nCfg.webhooks?.template_islamic_stories_60s || n8nCfg.webhooks?.islamicStories60s || TEMPLATE_WEBHOOKS['islamic-stories-60s'],
+      'islamic-stories-60s-cinema': process.env.N8N_WEBHOOK_ISLAMIC_STORIES_60S_CINEMA || n8nCfg.webhooks?.template_islamic_stories_60s_cinema || n8nCfg.webhooks?.islamicStories60sCinema || TEMPLATE_WEBHOOKS['islamic-stories-60s-cinema'],
       'what-actually-happens':    n8nCfg.webhooks?.template_what_actually_happens || n8nCfg.webhooks?.whatActuallyHappens || TEMPLATE_WEBHOOKS['what-actually-happens'],
       'could-you-survive':        process.env.N8N_COULD_YOU_SURVIVE_WEBHOOK_URL || n8nCfg.webhooks?.template_could_you_survive || n8nCfg.webhooks?.couldYouSurvive || TEMPLATE_WEBHOOKS['could-you-survive'],
       'kannada-survival-science': process.env.N8N_WEBHOOK_KANNADA_SURVIVAL_SCIENCE || process.env.N8N_KANNADA_SURVIVAL_SCIENCE_WEBHOOK_URL || n8nCfg.webhooks?.template_kannada_survival_science || n8nCfg.webhooks?.kannadaSurvivalScience || TEMPLATE_WEBHOOKS['kannada-survival-science'],
@@ -411,6 +432,7 @@ export const handler = async (event) => {
       'family-micro-drama':     n8nCfg.productionWorkflows?.familyMicroDrama     || 'eyUjrVLtnAZ2dBqZ',
       'islamic-stories-hindi':  n8nCfg.productionWorkflows?.islamicStoriesHindi  || 'aS5sTwGLksAYBrd1',
       'islamic-stories-60s':    n8nCfg.productionWorkflows?.islamicStories60s    || 'HIJpCx5k7yHJbmL3',
+      'islamic-stories-60s-cinema': n8nCfg.productionWorkflows?.islamicStories60sCinema || 'h5pcs3YsECZKDU9B',
       'what-actually-happens':    n8nCfg.productionWorkflows?.whatActuallyHappens    || 'acD316JaqVbDreAG',
       'could-you-survive':        n8nCfg.productionWorkflows?.couldYouSurvive        || 'pXLjs9bya3SR6hhO',
       'kannada-survival-science': n8nCfg.productionWorkflows?.kannadaSurvivalScience || 'Sw1Aez6HzUCcaRjf',
@@ -593,7 +615,7 @@ export const handler = async (event) => {
           };
         }
       }
-    } else if (templateId === 'islamic-stories-60s') {
+    } else if (templateId === 'islamic-stories-60s' || templateId === 'islamic-stories-60s-cinema') {
       const storyMode60 = ['random', 'series', 'custom', 'season'].includes(payload.storyMode)
         ? payload.storyMode
         : 'random';
@@ -815,7 +837,7 @@ export const handler = async (event) => {
 
     const generationPrompt = templateId === 'family-micro-drama'
       ? (effectiveEpisodeMode === 'custom' ? effectiveCustomTopic : 'Next Episode in Season')
-      : (templateId === 'islamic-stories-hindi' || templateId === 'islamic-stories-60s')
+      : (templateId === 'islamic-stories-hindi' || templateId === 'islamic-stories-60s' || templateId === 'islamic-stories-60s-cinema')
       ? (payload.storyMode === 'custom' ? (payload.customEpisodeTopic || payload.prompt || '').trim() : `${(payload.storyMode || 'random').toUpperCase()} mode${payload.seasonTag ? ' (' + payload.seasonTag + ')' : ''}${payload.seriesId ? ' (' + payload.seriesId + ')' : ''}`)
       : templateId === 'what-actually-happens'
       ? ((payload.storyMode === 'custom' || (payload.storyMode !== 'random' && (payload.customEpisodeTopic || payload.prompt || payload.topic)))
@@ -1108,7 +1130,7 @@ export const handler = async (event) => {
         privacyStatus: resolvedStudio.privacyStatus,
         timestamp: new Date().toISOString()
       };
-    } else if (templateId === 'islamic-stories-60s') {
+    } else if (templateId === 'islamic-stories-60s' || templateId === 'islamic-stories-60s-cinema') {
       const storyMode = ['random', 'series', 'custom'].includes(payload.storyMode)
         ? payload.storyMode
         : 'random';
@@ -1168,6 +1190,102 @@ export const handler = async (event) => {
         subtitleSettings: resolvedStudio.subtitleSettings,
         subtitleStyle: resolvedStudio.subtitleStyle,
         privacyStatus: resolvedStudio.privacyStatus,
+        timestamp: new Date().toISOString()
+      };
+    } else if (templateId === 'islamic-stories-60s-cinema') {
+      const storyMode = ['random', 'series', 'custom'].includes(payload.storyMode)
+        ? payload.storyMode
+        : 'random';
+      const seasonTag = '';
+      const seriesId = storyMode === 'series' ? String(payload.seriesId || '').trim() : '';
+      const customTopic = storyMode === 'custom'
+        ? (String(payload.customEpisodeTopic || '').trim() || String(payload.prompt || '').trim())
+        : '';
+
+      let displayPrompt = '';
+      if (storyMode === 'custom' && customTopic) {
+        displayPrompt = customTopic;
+      } else if (storyMode === 'series' && seriesId) {
+        displayPrompt = `Series: ${seriesId}`;
+      } else {
+        displayPrompt = 'Random Islamic Story (Film-Grade Cinema 60s Library)';
+      }
+
+      const [platDoc, modalDoc] = db
+        ? await Promise.all([
+            db.collection('system_config').findOne({ _id: 'platform_settings' }).catch(() => null),
+            db.collection('system_config').findOne({ _id: 'modal_configuration' }).catch(() => null)
+          ])
+        : [null, null];
+      const cinemaCfg = platDoc?.cinemaStudio || {};
+      const activeCluster = cinemaCfg.activeModalCluster || modalDoc?.cinemaActiveCluster || 'cmpunktg';
+      const resolvedCinemaBase = modalDoc?.cinemaClusters?.[activeCluster]?.url
+        || cinemaCfg.modalCinemaUrl
+        || `https://${activeCluster}--bangai-cinema-studio-serve.modal.run`;
+      const normalizedCinemaUrl = String(resolvedCinemaBase).replace(/\/+$/, '');
+      const resolvedResolution = ['480p', '720p'].includes(String(payload.videoResolution || '').trim())
+        ? String(payload.videoResolution).trim()
+        : (['480p', '720p'].includes(String(cinemaCfg.defaultResolution || '').trim()) ? cinemaCfg.defaultResolution : '480p');
+      const resolvedLogoUrl = String(
+        payload.logoUrl
+        || targetChannel?.avatarUrl
+        || targetChannel?.thumbnail
+        || cinemaCfg.defaultLogoUrl
+        || 'https://bangai.netlify.app/assets/zikr-e-mojiza-logo.png'
+      ).trim();
+      const resolvedChannelBrand = String(
+        payload.channelBrand
+        || userYouTubeChannelTitle
+        || cinemaCfg.defaultChannelBrand
+        || 'Zikr-e-Mojiza'
+      ).trim();
+
+      postPayload = {
+        storyMode,
+        templateId: 'islamic-stories-60s-cinema',
+        templateName: meta.name,
+        showId: 'ISL-60-001',
+        ...(storyMode === 'series' ? { seriesId } : {}),
+        ...(storyMode === 'custom' ? { customEpisodeTopic: customTopic, prompt: customTopic } : {}),
+        seasonTag,
+        rawUserInput: displayPrompt,
+        userId: userId || 'anonymous',
+        userEmail: userEmail.toLowerCase(),
+        threadId,
+        sessionId,
+        callbackUrl,
+        webhookSecret,
+        modalCinemaUrl: normalizedCinemaUrl,
+        modalHmacSecret: getModalCinemaSecret(),
+        videoResolution: resolvedResolution,
+        logoUrl: resolvedLogoUrl,
+        channelBrand: resolvedChannelBrand,
+        autoUploadToYouTube,
+        userYouTubeAccessToken,
+        userYouTubeChannelId,
+        userYouTubeChannelTitle,
+        autoLogToSheet,
+        userSpreadsheetId,
+        userSheetAccessToken,
+        userSheetName: userSheetName || 'Production Log',
+        characterImages: (payload.characterImages && typeof payload.characterImages === 'object') ? payload.characterImages : {},
+        aspectRatio: '9:16',
+        language: 'Hindi',
+        visualStyle: payload.visualStyle || meta.visualStyle || 'Historical Arab-Islamic Film-Grade Realism',
+        voiceId: resolvedStudio.voiceId || 'MbS9nsh44HIwAcjGIOe2',
+        elevenLabsVoiceId: resolvedStudio.elevenLabsVoiceId || resolvedStudio.voiceId || 'MbS9nsh44HIwAcjGIOe2',
+        voiceProvider: resolvedStudio.voiceProvider || 'elevenlabs',
+        voiceModel: resolvedStudio.voiceModel || 'elevenlabs-v4',
+        enableAudioTags: resolvedStudio.enableAudioTags === true,
+        voiceSpeed: resolvedStudio.voiceSpeed ?? 1.06,
+        voiceVolume: resolvedStudio.voiceVolume ?? 1.0,
+        musicId: resolvedMusicId || 'none',
+        musicTrackUrl: resolvedMusicUrl || '',
+        musicVolume: Number.isFinite(resolvedMusicVol) ? resolvedMusicVol : 0,
+        uploadMode: resolvedStudio.uploadMode,
+        subtitleSettings: resolvedStudio.subtitleSettings,
+        subtitleStyle: resolvedStudio.subtitleStyle,
+        privacyStatus: resolvedStudio.privacyStatus || 'private',
         timestamp: new Date().toISOString()
       };
     } else if (templateId === 'what-actually-happens') {

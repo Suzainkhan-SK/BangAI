@@ -101,6 +101,26 @@ export const TEMPLATE_PROFILES = [
     description: '60s 4-scene Hindi Islamic Short.'
   },
   {
+    id: 'islamic-stories-60s-cinema',
+    emoji: '🎬',
+    title: 'Islamic Stories 60s — Film-Grade Cinema',
+    shortTitle: 'Islamic 60s Cinema',
+    color: '#d97706',
+    isNativeVoice: false,
+    preferTemplateDefaults: true,
+    language: 'Hindi',
+    defaultVoiceId: 'MbS9nsh44HIwAcjGIOe2',
+    defaultVoiceName: 'Aaditya K / Zurqan (Calm Deep)',
+    defaultVoiceModel: 'elevenlabs-v4',
+    defaultVoiceSpeed: 1.06,
+    defaultEnableAudioTags: false,
+    defaultMusicId: 'none',
+    defaultMusicVolume: 0,
+    defaultSubtitleStyle: 'none',
+    defaultPrivacyStatus: 'private',
+    description: 'Film-Grade Cinema v2.0 60s Shorts with Character Lock, Whisper Sync, Foley SFX & 3 Hinglish Thumbnails.'
+  },
+  {
     id: 'what-actually-happens',
     emoji: '🔬',
     title: 'What Actually Happens [3D Simulation]',

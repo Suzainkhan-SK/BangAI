@@ -348,6 +348,17 @@ export const handler = async (event, context) => {
             videoUrl: latest.videoUrl || null,
             youtubeUrl: latest.youtubeUrl || null,
             videoId: latest.videoId || null,
+            thumbnailUrl: latest.thumbnail_url || latest.thumbnailUrl || latest.story?.thumbnail_url || latest.story?.thumbnailUrl || null,
+            thumbnail_url: latest.thumbnail_url || latest.thumbnailUrl || latest.story?.thumbnail_url || latest.story?.thumbnailUrl || null,
+            thumbnailUrls: latest.thumbnail_urls || latest.thumbnailUrls || latest.story?.thumbnail_urls || latest.story?.thumbnailUrls || [],
+            thumbnail_urls: latest.thumbnail_urls || latest.thumbnailUrls || latest.story?.thumbnail_urls || latest.story?.thumbnailUrls || [],
+            theme_id: latest.theme_id || latest.story?.theme_id || null,
+            whisper_aligned: latest.whisper_aligned ?? latest.story?.whisper_aligned ?? null,
+            hinglish_title: latest.hinglish_title || latest.story?.hinglish_title || null,
+            hook_line1: latest.hook_line1 || latest.story?.hook_line1 || null,
+            hook_line2: latest.hook_line2 || latest.story?.hook_line2 || null,
+            badge_label: latest.badge_label || latest.story?.badge_label || null,
+            quran_or_hadith_ref: latest.quran_or_hadith_ref || latest.story?.quran_or_hadith_ref || null,
             threadId: latest.threadId,
             templateId: latest.templateId || latest.story?.templateId || null,
             templateName: latest.templateName || latest.story?.templateName || null,
@@ -557,6 +568,23 @@ export const handler = async (event, context) => {
       if (data.videoUrl) updateDoc.videoUrl = data.videoUrl;
       if (data.youtubeUrl) updateDoc.youtubeUrl = data.youtubeUrl;
       if (data.videoId) updateDoc.videoId = data.videoId;
+      if (data.templateId) updateDoc.templateId = data.templateId;
+      if (data.templateName) updateDoc.templateName = data.templateName;
+      if (data.thumbnail_url || data.thumbnailUrl) {
+        updateDoc.thumbnail_url = data.thumbnail_url || data.thumbnailUrl;
+        updateDoc.thumbnailUrl = updateDoc.thumbnail_url;
+      }
+      if (Array.isArray(data.thumbnail_urls || data.thumbnailUrls)) {
+        updateDoc.thumbnail_urls = data.thumbnail_urls || data.thumbnailUrls;
+        updateDoc.thumbnailUrls = updateDoc.thumbnail_urls;
+      }
+      if (data.theme_id) updateDoc.theme_id = data.theme_id;
+      if (data.whisper_aligned !== undefined) updateDoc.whisper_aligned = !!data.whisper_aligned;
+      if (data.hinglish_title) updateDoc.hinglish_title = data.hinglish_title;
+      if (data.hook_line1) updateDoc.hook_line1 = data.hook_line1;
+      if (data.hook_line2) updateDoc.hook_line2 = data.hook_line2;
+      if (data.badge_label) updateDoc.badge_label = data.badge_label;
+      if (data.quran_or_hadith_ref) updateDoc.quran_or_hadith_ref = data.quran_or_hadith_ref;
       if (data.youtubeDescription) updateDoc.youtubeDescription = data.youtubeDescription;
       if (data.tags) updateDoc.tags = data.tags;
       if (data.changedFields) updateDoc.changedFields = data.changedFields;
@@ -646,6 +674,18 @@ export const handler = async (event, context) => {
         if (data.videoUrl) genPatch.videoUrl = data.videoUrl;
         if (data.youtubeUrl) genPatch.youtubeUrl = data.youtubeUrl;
         if (data.videoId) genPatch.videoId = data.videoId;
+        if (updateDoc.thumbnail_url) {
+          genPatch.thumbnail_url = updateDoc.thumbnail_url;
+          genPatch.thumbnailUrl = updateDoc.thumbnail_url;
+        }
+        if (Array.isArray(updateDoc.thumbnail_urls)) {
+          genPatch.thumbnail_urls = updateDoc.thumbnail_urls;
+          genPatch.thumbnailUrls = updateDoc.thumbnail_urls;
+        }
+        if (updateDoc.theme_id) genPatch.theme_id = updateDoc.theme_id;
+        if (updateDoc.whisper_aligned !== undefined) genPatch.whisper_aligned = updateDoc.whisper_aligned;
+        if (updateDoc.hinglish_title) genPatch.hinglish_title = updateDoc.hinglish_title;
+        if (updateDoc.quran_or_hadith_ref) genPatch.quran_or_hadith_ref = updateDoc.quran_or_hadith_ref;
         if (data.title || data.suggestedTitle) genPatch.title = data.title || data.suggestedTitle;
         if (updateDoc.errorMessage || data.errorMessage) genPatch.errorMessage = updateDoc.errorMessage || data.errorMessage;
         if (updateDoc.uploadStatus) genPatch.uploadStatus = updateDoc.uploadStatus;
@@ -663,6 +703,9 @@ export const handler = async (event, context) => {
         };
         if (data.videoUrl) autoHistPatch['topicsHistory.$.videoUrl'] = data.videoUrl;
         if (data.youtubeUrl) autoHistPatch['topicsHistory.$.youtubeUrl'] = data.youtubeUrl;
+        if (updateDoc.thumbnail_url) autoHistPatch['topicsHistory.$.thumbnail_url'] = updateDoc.thumbnail_url;
+        if (Array.isArray(updateDoc.thumbnail_urls)) autoHistPatch['topicsHistory.$.thumbnail_urls'] = updateDoc.thumbnail_urls;
+        if (updateDoc.theme_id) autoHistPatch['topicsHistory.$.theme_id'] = updateDoc.theme_id;
         if (updateDoc.uploadStatus) autoHistPatch['topicsHistory.$.uploadStatus'] = updateDoc.uploadStatus;
         if (updateDoc.errorMessage || data.errorMessage || data.uploadError) {
           autoHistPatch['topicsHistory.$.errorMessage'] = updateDoc.errorMessage || data.errorMessage || data.uploadError;

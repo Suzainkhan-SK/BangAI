@@ -67,6 +67,7 @@ const TEMPLATE_OPTIONS = [
   { id: 'family-micro-drama', label: 'Ghar Ki Kahani [Family Drama]' },
   { id: 'islamic-stories-hindi', label: 'Islamic Stories [Hindi]' },
   { id: 'islamic-stories-60s', label: 'Islamic Stories [60s Concise]' },
+  { id: 'islamic-stories-60s-cinema', label: 'Islamic Stories 60s — Film-Grade Cinema [v2.0]' },
   { id: 'what-actually-happens', label: 'What Actually Happens [3D Sim · 45s · English]' },
   { id: 'could-you-survive', label: 'Could You Survive? [3D Tactical Survival · 45s · English]' },
   { id: 'kannada-survival-science', label: 'Kannada Survival & Science [3D Sim · 45s · ಕನ್ನಡ]' },

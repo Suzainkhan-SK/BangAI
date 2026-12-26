@@ -229,7 +229,8 @@ export function resolveEffectiveTemplateSettings(settings, templateId) {
         subtitleSettings: profile.defaultSubtitleSettings || safeGlobal.subtitleSettings,
         musicId: profile.defaultMusicId || safeGlobal.musicId,
         musicTrackUrl: profile.defaultMusicTrackUrl || '',
-        musicVolume: profile.defaultMusicVolume ?? safeGlobal.musicVolume
+        musicVolume: profile.defaultMusicVolume ?? safeGlobal.musicVolume,
+        privacyStatus: profile.defaultPrivacyStatus || safeGlobal.privacyStatus
       })
     : safeGlobal;
   const ov = cleanId && safeGlobal.templateOverrides?.[cleanId]

@@ -9,6 +9,7 @@ const TEMPLATE_KEYS = [
   'family-micro-drama',
   'islamic-stories-hindi',
   'islamic-stories-60s',
+  'islamic-stories-60s-cinema',
   'what-actually-happens',
   'could-you-survive',
   'kannada-survival-science',
@@ -1543,6 +1544,7 @@ export default function BillingManagerView() {
                 <option value="template_3am-horror">template_3am-horror</option>
                 <option value="template_islamic-stories-hindi">template_islamic-stories-hindi</option>
                 <option value="template_islamic-stories-60s">template_islamic-stories-60s</option>
+                <option value="template_islamic-stories-60s-cinema">template_islamic-stories-60s-cinema</option>
                 <option value="template_what-actually-happens">template_what-actually-happens</option>
                 <option value="template_could-you-survive">template_could-you-survive</option>
                 <option value="template_kannada-survival-science">template_kannada-survival-science</option>

@@ -12,6 +12,7 @@ const DEFAULT_WEBHOOKS = [
   { id: 'familyMicroDrama', name: 'Template: Ghar Ki Kahani [Family Drama]', path: '/webhook/ghar-ki-kahani', latency: 114, status: 'ONLINE' },
   { id: 'islamicStoriesHindi', name: 'Template: Islamic Stories 75s [Hindi]', path: '/webhook/islamic-stories-hindi', latency: 109, status: 'ONLINE' },
   { id: 'islamicStories60s', name: 'Template: Islamic Stories 60s [Hindi]', path: '/webhook/islamic-stories-60s', latency: 107, status: 'ONLINE' },
+  { id: 'islamicStories60sCinema', name: 'Template: Islamic Stories 60s — Film-Grade Cinema [v2.0]', path: '/webhook/islamic-stories-60s-cinema', latency: 110, status: 'ONLINE' },
   { id: 'whatActuallyHappens', name: 'Template: What Actually Happens [45s · English]', path: '/webhook/what-actually-happens', latency: 110, status: 'ONLINE' },
   { id: 'couldYouSurvive', name: 'Template: Could You Survive? [45s · English]', path: '/webhook/could-you-survive-45s', latency: 108, status: 'ONLINE' },
   { id: 'kannadaSurvivalScience', name: 'Template: Kannada Survival & Science [45s · ಕನ್ನಡ]', path: '/webhook/kannada-survival-science-45s', latency: 106, status: 'ONLINE' },

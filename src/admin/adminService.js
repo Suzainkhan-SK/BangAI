@@ -166,7 +166,10 @@ export const adminService = {
 
   // 6. Modal.com Dual-Cluster Hub
   getModalStatus: async () => adminFetch('get-modal-status', 'GET'),
-  switchModalCluster: async (targetCluster) => adminFetch('switch-modal-cluster', 'POST', { targetCluster }),
+  switchModalCluster: async (targetCluster, targetType = 'stock') => adminFetch('switch-modal-cluster', 'POST', { targetCluster, targetType }),
+  pingModalCinema: async () => adminFetch('ping-modal-cinema', 'POST', {}),
+  getCinemaConfig: async () => adminFetch('get-cinema-config', 'GET'),
+  saveCinemaConfig: async (config) => adminFetch('save-cinema-config', 'POST', { config }),
 
   // 7. Platform Page Settings
   getPlatformSettings: async () => adminFetch('get-platform-settings', 'GET'),
