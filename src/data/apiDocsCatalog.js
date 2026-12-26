@@ -261,7 +261,7 @@ export const DOC_PAGES = [
         table: {
           headers: ['Product Capability', 'Endpoint / Tool', 'What It Delivers'],
           rows: [
-            ['Autonomous 1080p Shorts', 'POST /templates/generate', 'Script, 23,800+ Azure & Studio voices, 17 Zvid subtitle styles (10 positions incl. Shorts-safe lower-middle), BYOM/CC0 music, Shorts Remix Ready & optional YouTube upload in 1 call.'],
+            ['Autonomous 1080p Shorts', 'POST /templates/generate', 'Script, 23,800+ Azure & Studio voices, 18+ curated & custom kinetic subtitle styles (incl. zack-d-clean & kannada-survival-pop, 13 fonts incl. Hindi Devanagari & Noto Sans Kannada, 10 positions incl. Shorts-safe lower-middle), BYOM/CC0 music, Shorts Remix Ready & optional YouTube upload in 1 call.'],
             ['Interactive AI Video Director', 'POST /videos/generate + /approve', 'Multi-stage storyboard & scene review with voice/style/music customization and revision loops.'],
             ['Custom Soundtrack & Media', 'POST /music/upload + GET /music', 'Upload custom MP3/WAV/M4A/OGG BYOM tracks, browse commercial-safe Openverse CC0 audio, or search Admin Vault soundtracks.'],
             ['High-CTR Neural Thumbnails', 'POST /thumbnails/generate + /attach', '590+ Bang AI Vision models (1K/2K/4K, T2I & I2I) + 1-click attach directly to YouTube videos.'],
@@ -1101,7 +1101,7 @@ export const DOC_PAGES = [
     tier: 'All Plans',
     responseExample: {
       success: true,
-      total: 8,
+      total: 10,
       tracks: [{ id: 'dark-mystery', name: 'Dark Mystery & Suspense', genre: 'Horror & Thriller', source: 'curated', license: 'Royalty-Free Studio', tempo: '90 BPM' }]
     }
   },

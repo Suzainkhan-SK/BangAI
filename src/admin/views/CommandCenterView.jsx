@@ -318,7 +318,7 @@ export default function CommandCenterView({ onNavigatePage }) {
             onClick={() => onNavigatePage('telemetry')}
             className="admin-btn admin-btn-secondary"
           >
-            📡 Ping 6 Webhooks
+            📡 Ping 14 Webhooks
           </button>
           <button
             type="button"

@@ -870,7 +870,7 @@ export default function WorkflowManagerView() {
   // 1B. Universal Publish / Unpublish ALL Workflows via MCP
   const handleUniversalPublish = async (shouldPublish) => {
     const actionLabel = shouldPublish ? 'PUBLISH & ACTIVATE' : 'UNPUBLISH (Draft mode)';
-    const totalWfs = flagshipWorkflows.length || 6;
+    const totalWfs = flagshipWorkflows.length || 12;
     const warning = shouldPublish
       ? `Confirm: Are you sure you want to PUBLISH all ${totalWfs} production workflows in n8n Cloud? This will make all webhook triggers live.`
       : `⚠️ Confirm: Are you sure you want to UNPUBLISH all ${totalWfs} production workflows in n8n Cloud? Webhook triggers will be paused until re-published.`;
@@ -929,7 +929,7 @@ export default function WorkflowManagerView() {
     }
 
     const targetDesc = targetWorkflow === 'all'
-      ? `ALL ${workflows.length || 6} flagship workflows simultaneously`
+      ? `ALL ${workflows.length || 14} flagship workflows simultaneously`
       : `workflow "${workflows.find(w => w.id === targetWorkflow)?.name || targetWorkflow}"`;
 
     const confirmed = window.confirm(
@@ -1017,7 +1017,7 @@ export default function WorkflowManagerView() {
     }
 
     const targetDesc = targetWorkflow === 'all'
-      ? `ALL ${workflows.length || 6} flagship workflows simultaneously`
+      ? `ALL ${workflows.length || 14} flagship workflows simultaneously`
       : `workflow "${workflows.find(w => w.id === targetWorkflow)?.name || targetWorkflow}"`;
 
     const summaryText = cleanKeys.length === 1
@@ -1103,7 +1103,7 @@ export default function WorkflowManagerView() {
   // 4. Auto-Detect Workflow IDs from active n8n instance
   const handleAutoDetectIds = async () => {
     const confirmed = window.confirm(
-      `Scan active n8n instance (${activeHost}) via MCP and auto-detect all ${workflows.length || 6} flagship workflow IDs?\n\n` +
+      `Scan active n8n instance (${activeHost}) via MCP and auto-detect all ${workflows.length || 14} flagship workflow IDs?\n\n` +
       `Use this whenever you migrate to a new 14-day free trial n8n account to automatically re-wire workflow IDs without editing code.`
     );
     if (!confirmed) return;
@@ -1113,7 +1113,7 @@ export default function WorkflowManagerView() {
     try {
       const res = await adminService.autoDetectWorkflowIds();
       if (res.success && res.detectedWorkflows) {
-        setToastMsg(`🎉 Auto-detected all ${workflows.length || 6} flagship workflows! MongoDB configuration updated.`);
+        setToastMsg(`🎉 Auto-detected all ${workflows.length || 14} flagship workflows! MongoDB configuration updated.`);
         fetchWorkflows(true);
       } else {
         setToastMsg(`⚠️ Detection notice: ${res.error || 'Could not find all matching workflows'}`);
@@ -1187,7 +1187,7 @@ export default function WorkflowManagerView() {
 
         {/* Global Action Controls */}
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-          {/* Universal Publish All (4) */}
+          {/* Universal Publish All */}
           <button
             type="button"
             onClick={() => handleUniversalPublish(true)}
@@ -1207,10 +1207,10 @@ export default function WorkflowManagerView() {
               cursor: universalToggling ? 'not-allowed' : 'pointer',
               transition: 'all 0.15s ease'
             }}
-            title={`Publish (Activate) all ${flagshipWorkflows.length || 6} production workflows in n8n Cloud simultaneously`}
+            title={`Publish (Activate) all ${flagshipWorkflows.length || 12} production workflows in n8n Cloud simultaneously`}
           >
             <span>{universalToggling === 'publish' ? '⏳' : '▶️'}</span>
-            {universalToggling === 'publish' ? 'Publishing All...' : `Publish All (${flagshipWorkflows.length || 6})`}
+            {universalToggling === 'publish' ? 'Publishing All...' : `Publish All (${flagshipWorkflows.length || 12})`}
           </button>
 
           {/* Universal Unpublish All */}
@@ -1233,10 +1233,10 @@ export default function WorkflowManagerView() {
               cursor: universalToggling ? 'not-allowed' : 'pointer',
               transition: 'all 0.15s ease'
             }}
-            title={`Unpublish (Draft mode) all ${flagshipWorkflows.length || 6} production workflows in n8n Cloud simultaneously`}
+            title={`Unpublish (Draft mode) all ${flagshipWorkflows.length || 12} production workflows in n8n Cloud simultaneously`}
           >
             <span>{universalToggling === 'unpublish' ? '⏳' : '⏸️'}</span>
-            {universalToggling === 'unpublish' ? 'Unpublishing All...' : `Unpublish All (${flagshipWorkflows.length || 6})`}
+            {universalToggling === 'unpublish' ? 'Unpublishing All...' : `Unpublish All (${flagshipWorkflows.length || 12})`}
           </button>
 
           <button
@@ -1501,7 +1501,7 @@ export default function WorkflowManagerView() {
         </div>
       </div>
 
-      {/* 3. Flagship Production Pipelines (6 Modern Interactive Cards) */}
+      {/* 3. Flagship Production Pipelines (12 Interactive Cards) */}
       <div>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: '10px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -1516,7 +1516,7 @@ export default function WorkflowManagerView() {
               background: 'var(--admin-bg-elevated)',
               color: 'var(--admin-text-sub)'
             }}>
-              {flagshipWorkflows.length || 6} Automated Workflows
+              {flagshipWorkflows.length || 12} Automated Workflows
             </span>
           </div>
 
@@ -1540,10 +1540,10 @@ export default function WorkflowManagerView() {
                 cursor: universalToggling ? 'not-allowed' : 'pointer',
                 transition: 'all 0.15s ease'
               }}
-              title={`Publish all ${flagshipWorkflows.length || 6} production workflows in n8n Cloud simultaneously`}
+              title={`Publish all ${flagshipWorkflows.length || 12} production workflows in n8n Cloud simultaneously`}
             >
               <span>{universalToggling === 'publish' ? '⏳' : '▶️'}</span>
-              {universalToggling === 'publish' ? 'Publishing All...' : `Publish All (${flagshipWorkflows.length || 6})`}
+              {universalToggling === 'publish' ? 'Publishing All...' : `Publish All (${flagshipWorkflows.length || 12})`}
             </button>
 
             <button
@@ -1589,10 +1589,10 @@ export default function WorkflowManagerView() {
                 cursor: universalToggling ? 'not-allowed' : 'pointer',
                 transition: 'all 0.15s ease'
               }}
-              title={`Unpublish (Draft mode) all ${flagshipWorkflows.length || 6} production workflows in n8n Cloud simultaneously`}
+              title={`Unpublish (Draft mode) all ${flagshipWorkflows.length || 12} production workflows in n8n Cloud simultaneously`}
             >
               <span>{universalToggling === 'unpublish' ? '⏳' : '⏸️'}</span>
-              {universalToggling === 'unpublish' ? 'Unpublishing All...' : `Unpublish All (${flagshipWorkflows.length || 6})`}
+              {universalToggling === 'unpublish' ? 'Unpublishing All...' : `Unpublish All (${flagshipWorkflows.length || 12})`}
             </button>
           </div>
         </div>
@@ -2696,7 +2696,7 @@ export default function WorkflowManagerView() {
                       Universal Error Detection Engine
                     </div>
                     <div style={{ fontSize: '11px', color: 'var(--admin-text-sub)' }}>
-                      Detect unhandled node errors across all {flagshipWorkflows.length || 5} workflows
+                      Detect unhandled node errors across all {flagshipWorkflows.length || 12} workflows
                     </div>
                   </div>
                   <input
@@ -3295,7 +3295,7 @@ export default function WorkflowManagerView() {
                   className="admin-input"
                   style={{ minWidth: '220px', padding: '6px 10px', fontSize: '12px', fontWeight: 600 }}
                 >
-                  <option value="all">🌐 ALL {flagshipWorkflows.length || 8} Flagship Workflows (Universal)</option>
+                  <option value="all">🌐 ALL {flagshipWorkflows.length || 12} Flagship Workflows (Universal)</option>
                   {flagshipWorkflows.map(wf => (
                     <option key={wf.id} value={wf.id}>
                       {wf.name.length > 40 ? wf.name.slice(0, 37) + '...' : wf.name}
@@ -4122,7 +4122,7 @@ export default function WorkflowManagerView() {
                 <div style={{ fontSize: '11px', color: '#10b981', marginTop: '6px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px' }}>
                   <span>⚡ Dynamic Node Scanner:</span>
                   <span style={{ color: 'var(--admin-text-sub)' }}>
-                    Automatically detects key configuration arrays across all {flagshipWorkflows.length || 8} Flagship Workflows. Even if you swap or add a new service later, it will be automatically discovered and controlled here.
+                    Automatically detects key configuration arrays across all {flagshipWorkflows.length || 12} Flagship Workflows. Even if you swap or add a new service later, it will be automatically discovered and controlled here.
                   </span>
                 </div>
               </div>
@@ -4171,7 +4171,7 @@ export default function WorkflowManagerView() {
                   className="admin-input"
                   style={{ minWidth: '220px', padding: '6px 10px', fontSize: '12px', fontWeight: 600 }}
                 >
-                  <option value="all">🌐 ALL {flagshipWorkflows.length || 8} Flagship Workflows (Universal)</option>
+                  <option value="all">🌐 ALL {flagshipWorkflows.length || 12} Flagship Workflows (Universal)</option>
                   {flagshipWorkflows.map(wf => (
                     <option key={wf.id} value={wf.id}>
                       {wf.name.length > 40 ? wf.name.slice(0, 37) + '...' : wf.name}
@@ -4794,7 +4794,7 @@ export default function WorkflowManagerView() {
               }}
             >
               <option value="all">
-                🌟 All {flagshipWorkflows.length || 5} Flagship Workflows (Simultaneous Cloud Push/Remove)
+                🌟 All {flagshipWorkflows.length || 12} Flagship Workflows (Simultaneous Cloud Push/Remove)
               </option>
               {flagshipWorkflows.map(wf => {
                 let count = '?';
@@ -5031,7 +5031,7 @@ export default function WorkflowManagerView() {
             <div>
               <span style={{ fontWeight: 700, color: 'var(--admin-text-main)' }}>Video Render Engine: </span>
               <code>Config: Zvid Master</code> manages render queue tokens for stitching 5 multi-track visual scenes into 75-second high-definition MP4 videos.
-              Paste <code>zvid_...</code> rotation keys (one per line) to expand render throughput across all {flagshipWorkflows.length || 5} workflows simultaneously.
+              Paste <code>zvid_...</code> rotation keys (one per line) to expand render throughput across all {flagshipWorkflows.length || 12} workflows simultaneously.
             </div>
           </div>
         )}

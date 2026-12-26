@@ -939,10 +939,10 @@ export default function ApiDocsPage({ user, onNavigateToDashboard, onNavigate })
 
             <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
               {[
-                { id: 'templates', label: `Templates (${templatesCatalog.length || 7})` },
+                { id: 'templates', label: `Templates (${templatesCatalog.length || 11})` },
                 { id: 'models', label: `Vision Models (${modelsCatalog.length || '650+'})` },
                 { id: 'voices', label: `Voices (${voicesCatalog.length || 37} featured · ${voicesTotalAvailable.toLocaleString()}+ full)` },
-                { id: 'music', label: `Music (${musicCatalog.length || 8})` },
+                { id: 'music', label: `Music (${musicCatalog.length || 10})` },
                 { id: 'channels', label: `YouTube Channels (${channelsCatalog.length})` }
               ].map(st => (
                 <button
@@ -1209,7 +1209,7 @@ export default function ApiDocsPage({ user, onNavigateToDashboard, onNavigate })
                   Native Bang AI MCP Server & AI Agent Integrations
                 </h2>
                 <p style={{ margin: 0, fontSize: '13.5px', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
-                  Connect Bang AI directly inside Claude.ai, Google Gemini, ChatGPT, Cursor, Windsurf, Claude Code, or n8n AI Agents at <code>{originBase}/mcp</code> — equipped with 28 tools, 9 live resources, full Web + API + Autopilot generation history, persistent creator preferences, and zero artificial MCP limits beyond your subscription & Bang Credits.
+                  Connect Bang AI directly inside Claude.ai, Google Gemini, ChatGPT, Cursor, Windsurf, Claude Code, or n8n AI Agents at <code>{originBase}/mcp</code> — equipped with 35 tools, 11 live resources, full Web + API + Autopilot generation history, persistent creator preferences, and zero artificial MCP limits beyond your subscription & Bang Credits.
                 </p>
               </div>
               <button

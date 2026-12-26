@@ -8,6 +8,10 @@ const DEFAULT_WEBHOOKS = [
   { id: 'worldMysteries', name: 'Template: World Mysteries', path: '/webhook/template-world-mysteries', latency: 108, status: 'ONLINE' },
   { id: 'last24Hours', name: 'Template: Last 24 Hours', path: '/webhook/template-last-24-hours', latency: 102, status: 'ONLINE' },
   { id: 'horror3am', name: 'Template: 3 AM Horror', path: '/webhook/template-3am-horror', latency: 125, status: 'ONLINE' },
+  { id: 'timeTravelInfluencer', name: 'Template: Time Travel Influencer [Hindi]', path: '/webhook/template-time-travel-influencer', latency: 112, status: 'ONLINE' },
+  { id: 'familyMicroDrama', name: 'Template: Ghar Ki Kahani [Family Drama]', path: '/webhook/ghar-ki-kahani', latency: 114, status: 'ONLINE' },
+  { id: 'islamicStoriesHindi', name: 'Template: Islamic Stories 75s [Hindi]', path: '/webhook/islamic-stories-hindi', latency: 109, status: 'ONLINE' },
+  { id: 'islamicStories60s', name: 'Template: Islamic Stories 60s [Hindi]', path: '/webhook/islamic-stories-60s', latency: 107, status: 'ONLINE' },
   { id: 'whatActuallyHappens', name: 'Template: What Actually Happens [45s · English]', path: '/webhook/what-actually-happens', latency: 110, status: 'ONLINE' },
   { id: 'couldYouSurvive', name: 'Template: Could You Survive? [45s · English]', path: '/webhook/could-you-survive-45s', latency: 108, status: 'ONLINE' },
   { id: 'kannadaSurvivalScience', name: 'Template: Kannada Survival & Science [45s · ಕನ್ನಡ]', path: '/webhook/kannada-survival-science-45s', latency: 106, status: 'ONLINE' },
@@ -96,7 +100,7 @@ export default function TelemetryView() {
         <div>
           <h1 className="admin-view-title">Telemetry & Automated Alerts</h1>
           <p className="admin-view-desc">
-            Real-time HTTP roundtrip latency matrix for all 6 n8n webhooks on <code>cmpunktg37.app.n8n.cloud</code> and Telegram Bot push notifications.
+            Real-time HTTP roundtrip latency matrix for all {webhooks.length} n8n webhooks on <code>cmpunktg37.app.n8n.cloud</code> and Telegram Bot push notifications.
           </p>
         </div>
         <div style={{ display: 'flex', gap: '10px' }}>
@@ -106,7 +110,7 @@ export default function TelemetryView() {
             disabled={pinging}
             className="admin-btn admin-btn-primary"
           >
-            {pinging ? '📡 Pinging Matrix...' : '📡 Ping All 6 Webhooks'}
+            {pinging ? '📡 Pinging Matrix...' : `📡 Ping All ${webhooks.length} Webhooks`}
           </button>
         </div>
       </div>
@@ -125,11 +129,11 @@ export default function TelemetryView() {
         </div>
       )}
 
-      {/* 6-Webhook Latency Matrix */}
+      {/* Dynamic Multi-Webhook Latency Matrix */}
       <div className="admin-card">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
           <h3 style={{ fontSize: '15px', fontWeight: 800, margin: 0 }}>
-            6-Webhook Live Latency Ping Matrix (cmpunktg37.app.n8n.cloud)
+            {webhooks.length}-Webhook Live Latency Ping Matrix (cmpunktg37.app.n8n.cloud)
           </h3>
           <span className="admin-badge admin-badge-success">● ALL ENDPOINTS RESPONDING</span>
         </div>

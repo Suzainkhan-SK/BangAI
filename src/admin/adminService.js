@@ -239,7 +239,7 @@ export const adminService = {
   deleteUser: async (email) =>
     adminFetch('delete-user', 'POST', { email }),
 
-  // 10. Telemetry & 6-Webhook Latency Ping & Telegram
+  // 10. Telemetry & 14-Webhook Latency Ping & Telegram
   pingWebhooks: async () => adminFetch('ping-webhooks', 'POST'),
   sendTelegramAlert: async (botToken, chatId, message) =>
     adminFetch('send-telegram-alert', 'POST', { botToken, chatId, message }),

@@ -4880,7 +4880,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
       }
 
       // ----------------------------------------------------
-      // [7] TELEMETRY & 6-WEBHOOK LATENCY PING
+      // [7] TELEMETRY & 14-WEBHOOK LATENCY PING
       // ----------------------------------------------------
       case 'ping-webhooks': {
         const sysCol = db.collection('system_config');
@@ -4999,7 +4999,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
       }
 
       // ----------------------------------------------------
-      // [11] WORKFLOW NODE MANAGEMENT (4 FLAGSHIP WORKFLOWS)
+      // [11] WORKFLOW NODE MANAGEMENT (12 FLAGSHIP WORKFLOWS)
       // ----------------------------------------------------
       case 'get-workflows': {
         const sysCol = db.collection('system_config');

@@ -276,7 +276,7 @@ export default function N8nMigratorView() {
               className="admin-btn admin-btn-primary"
               style={{ padding: '8px 18px', fontSize: '13px' }}
             >
-              {publishing ? 'Publishing...' : `▶️ Publish All (${migrationResult.checklist?.length || 9}) Flagship Workflows`}
+              {publishing ? 'Publishing...' : `▶️ Publish All (${migrationResult.checklist?.length || 12}) Flagship Workflows`}
             </button>
           </div>
 
