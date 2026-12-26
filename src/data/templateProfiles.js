@@ -150,6 +150,30 @@ export const TEMPLATE_PROFILES = [
       presetId: 'kannada-survival-pop'
     },
     description: 'Native Kannada (ಕನ್ನಡ) 45s 4-scene 3D CGI survival & physics simulation Shorts.'
+  },
+  {
+    id: 'kannada-epic-mythology',
+    emoji: '🔱',
+    title: 'Kannada Epic Mythology & Puranas [3D Cinematic]',
+    shortTitle: 'Kannada Epic Mythology',
+    color: '#f59e0b',
+    isNativeVoice: false,
+    preferTemplateDefaults: true,
+    language: 'Kannada',
+    defaultVoiceId: 'ZP395Tqu6ul3fSRx4wAj',
+    defaultVoiceName: 'Bharadwaj - Deep, Immersive Narrator',
+    defaultVoiceModel: 'elevenlabs-v4',
+    defaultVoiceSpeed: 1.08,
+    defaultEnableAudioTags: false,
+    defaultMusicId: 'epic',
+    defaultMusicTrackUrl: 'https://bangai.netlify.app/music/epic.mp3',
+    defaultMusicVolume: 0.09,
+    defaultSubtitleStyle: 'kannada-survival-pop',
+    defaultSubtitleSettings: {
+      ...KANNADA_DEFAULT_SUBTITLE_SETTINGS,
+      presetId: 'kannada-survival-pop'
+    },
+    description: 'Native Kannada (ಕನ್ನಡ) 45s 4-scene 8-shot Epic Cinematic 3D Mythological CGI Shorts.'
   }
 ];
 

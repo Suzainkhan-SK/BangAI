@@ -787,6 +787,7 @@ function getFlagshipWorkflowsList(n8nDoc) {
   const whatActuallyHappensId = n8nDoc?.productionWorkflows?.whatActuallyHappens || 'acD316JaqVbDreAG';
   const couldYouSurviveId = n8nDoc?.productionWorkflows?.couldYouSurvive || 'pXLjs9bya3SR6hhO';
   const kannadaSurvivalScienceId = n8nDoc?.productionWorkflows?.kannadaSurvivalScience || 'Sw1Aez6HzUCcaRjf';
+  const kannadaEpicMythologyId = n8nDoc?.productionWorkflows?.kannadaEpicMythology || 'U8bifESWroOy6wAY';
 
   return [
     { id: studioId, name: 'Viral All-In-One AI [5 Direct Video Scenes - 75s]', key: 'viralShorts' },
@@ -799,7 +800,8 @@ function getFlagshipWorkflowsList(n8nDoc) {
     { id: islamicStories60sId, name: 'ISLAMIC STORIES-HINDI [4 Direct Video Scenes - 60s] - Webhook Based', key: 'islamicStories60s' },
     { id: whatActuallyHappensId, name: 'WHAT ACTUALLY HAPPENS [4 Direct Video Scenes - 45s] - Webhook Based', key: 'whatActuallyHappens' },
     { id: couldYouSurviveId, name: 'COULD YOU SURVIVE [4 Direct Video Scenes - 45s] - Webhook Based', key: 'couldYouSurvive' },
-    { id: kannadaSurvivalScienceId, name: 'KANNADA SURVIVAL & SCIENCE [4 Direct Video Scenes - 45s] - Webhook Based', key: 'kannadaSurvivalScience' }
+    { id: kannadaSurvivalScienceId, name: 'KANNADA SURVIVAL & SCIENCE [4 Direct Video Scenes - 45s] - Webhook Based', key: 'kannadaSurvivalScience' },
+    { id: kannadaEpicMythologyId, name: 'KANNADA EPIC MYTHOLOGY & PURANAS [4 Direct Video Scenes - 45s] - Webhook Based', key: 'kannadaEpicMythology' }
   ];
 }
 
@@ -1260,7 +1262,7 @@ export async function handler(event) {
         }
 
         function extractFlagshipWorkflows(workflows) {
-          const map = { viralShorts: null, worldMysteries: null, last24Hours: null, horror3am: null, timeTravelInfluencer: null, familyMicroDrama: null, islamicStoriesHindi: null, islamicStories60s: null, whatActuallyHappens: null, couldYouSurvive: null, kannadaSurvivalScience: null, errorHandler: null };
+          const map = { viralShorts: null, worldMysteries: null, last24Hours: null, horror3am: null, timeTravelInfluencer: null, familyMicroDrama: null, islamicStoriesHindi: null, islamicStories60s: null, whatActuallyHappens: null, couldYouSurvive: null, kannadaSurvivalScience: null, kannadaEpicMythology: null, errorHandler: null };
           const isIslamic60sName = (n) => /islamic\s*stories/i.test(n) && (/60s|4\s*direct\s*video\s*scenes/i.test(n));
           // Tier 1: Look specifically for 'Webhook Based' (exact production flagship pipelines)
           for (const wf of workflows) {
@@ -1277,6 +1279,7 @@ export async function handler(event) {
             else if (/what\s*actually\s*happens/i.test(name) && /webhook\s*based/i.test(name)) map.whatActuallyHappens = wf.id;
             else if (/could\s*you\s*survive/i.test(name) && /webhook\s*based/i.test(name)) map.couldYouSurvive = wf.id;
             else if (/kannada\s*survival/i.test(name) && /webhook\s*based/i.test(name)) map.kannadaSurvivalScience = wf.id;
+            else if (/kannada\s*epic\s*mythology/i.test(name) && /webhook\s*based/i.test(name)) map.kannadaEpicMythology = wf.id;
             else if (/universal\s*error\s*recovery\s*handler/i.test(name)) map.errorHandler = wf.id;
           }
           // Tier 2: Fallback if no Webhook Based match found
@@ -1294,6 +1297,7 @@ export async function handler(event) {
             if (!map.whatActuallyHappens && /what\s*actually\s*happens/i.test(name)) map.whatActuallyHappens = wf.id;
             if (!map.couldYouSurvive && /could\s*you\s*survive/i.test(name)) map.couldYouSurvive = wf.id;
             if (!map.kannadaSurvivalScience && /kannada\s*survival/i.test(name)) map.kannadaSurvivalScience = wf.id;
+            if (!map.kannadaEpicMythology && /kannada\s*epic\s*mythology/i.test(name)) map.kannadaEpicMythology = wf.id;
             if (!map.errorHandler && /error\s*recovery\s*handler/i.test(name)) map.errorHandler = wf.id;
           }
           return map;
@@ -1406,6 +1410,7 @@ export async function handler(event) {
                         else if (/what\s*actually\s*happens/i.test(name) && !/before|copy|draft/i.test(name) && !flagshipMap.whatActuallyHappens) flagshipMap.whatActuallyHappens = newWf.id;
                         else if (/could\s*you\s*survive/i.test(name) && !/before|copy|draft/i.test(name) && !flagshipMap.couldYouSurvive) flagshipMap.couldYouSurvive = newWf.id;
                         else if (/kannada\s*survival/i.test(name) && !/before|copy|draft/i.test(name) && !flagshipMap.kannadaSurvivalScience) flagshipMap.kannadaSurvivalScience = newWf.id;
+                        else if (/kannada\s*epic\s*mythology/i.test(name) && !/before|copy|draft/i.test(name) && !flagshipMap.kannadaEpicMythology) flagshipMap.kannadaEpicMythology = newWf.id;
                       } else {
                         const errText = await createRes.text().catch(() => '');
                         console.warn(`[migrate-n8n] Create ${summary.name} failed (${createRes.status}):`, errText.slice(0, 200));
@@ -1474,6 +1479,7 @@ export async function handler(event) {
                   else if (tmpl.role === 'whatActuallyHappens') flagshipMap.whatActuallyHappens = newWf.id;
                   else if (tmpl.role === 'couldYouSurvive') flagshipMap.couldYouSurvive = newWf.id;
                   else if (tmpl.role === 'kannadaSurvivalScience') flagshipMap.kannadaSurvivalScience = newWf.id;
+                  else if (tmpl.role === 'kannadaEpicMythology') flagshipMap.kannadaEpicMythology = newWf.id;
                   else if (tmpl.role === 'errorHandler') flagshipMap.errorHandler = newWf.id;
                 } else {
                   const errText = await createRes.text().catch(() => '');
@@ -1518,6 +1524,7 @@ export async function handler(event) {
             if (preciseMap.whatActuallyHappens) flagshipMap.whatActuallyHappens = preciseMap.whatActuallyHappens;
             if (preciseMap.couldYouSurvive) flagshipMap.couldYouSurvive = preciseMap.couldYouSurvive;
             if (preciseMap.kannadaSurvivalScience) flagshipMap.kannadaSurvivalScience = preciseMap.kannadaSurvivalScience;
+            if (preciseMap.kannadaEpicMythology) flagshipMap.kannadaEpicMythology = preciseMap.kannadaEpicMythology;
             if (preciseMap.errorHandler) flagshipMap.errorHandler = preciseMap.errorHandler;
           }
         } catch (rescanErr) {
@@ -1537,6 +1544,7 @@ export async function handler(event) {
           whatActuallyHappens: flagshipMap.whatActuallyHappens || currentDoc?.productionWorkflows?.whatActuallyHappens || 'acD316JaqVbDreAG',
           couldYouSurvive: flagshipMap.couldYouSurvive || currentDoc?.productionWorkflows?.couldYouSurvive || 'pXLjs9bya3SR6hhO',
           kannadaSurvivalScience: flagshipMap.kannadaSurvivalScience || currentDoc?.productionWorkflows?.kannadaSurvivalScience || 'Sw1Aez6HzUCcaRjf',
+          kannadaEpicMythology: flagshipMap.kannadaEpicMythology || currentDoc?.productionWorkflows?.kannadaEpicMythology || 'U8bifESWroOy6wAY',
           errorHandler: flagshipMap.errorHandler || currentDoc?.productionWorkflows?.errorHandler || 'QUdhjjLzID1ZQ0al'
         };
 
@@ -1568,7 +1576,9 @@ export async function handler(event) {
           template_could_you_survive: `${cleanDestBaseUrl}/webhook/could-you-survive-45s`,
           couldYouSurvive: `${cleanDestBaseUrl}/webhook/could-you-survive-45s`,
           template_kannada_survival_science: `${cleanDestBaseUrl}/webhook/kannada-survival-science-45s`,
-          kannadaSurvivalScience: `${cleanDestBaseUrl}/webhook/kannada-survival-science-45s`
+          kannadaSurvivalScience: `${cleanDestBaseUrl}/webhook/kannada-survival-science-45s`,
+          template_kannada_epic_mythology: `${cleanDestBaseUrl}/webhook/kannada-epic-mythology-45s`,
+          kannadaEpicMythology: `${cleanDestBaseUrl}/webhook/kannada-epic-mythology-45s`
         };
 
         // Update MongoDB configuration
@@ -1743,6 +1753,12 @@ export async function handler(event) {
                   id: newProductionWorkflows.kannadaSurvivalScience,
                   url: `${cleanDestBaseUrl}/workflow/${newProductionWorkflows.kannadaSurvivalScience}`,
                   creds: 'Google Sheets OAuth2, xKiro LLM, Kie.ai API, CloudConvert, Zvid API, YouTube OAuth2'
+                },
+                {
+                  name: 'KANNADA EPIC MYTHOLOGY & PURANAS [4 Direct Video Scenes - 45s] - Webhook Based',
+                  id: newProductionWorkflows.kannadaEpicMythology,
+                  url: `${cleanDestBaseUrl}/workflow/${newProductionWorkflows.kannadaEpicMythology}`,
+                  creds: 'Google Sheets OAuth2, xKiro LLM, Kie.ai API, CloudConvert, Zvid API, YouTube OAuth2'
                 }
               ]
             }
@@ -1846,6 +1862,8 @@ export async function handler(event) {
               detected.couldYouSurvive = wf.id;
             } else if (/kannada\s*survival/i.test(name) && !/before|copy|draft|backup|test/i.test(name) && !detected.kannadaSurvivalScience) {
               detected.kannadaSurvivalScience = wf.id;
+            } else if (/kannada\s*epic\s*mythology/i.test(name) && !/before|copy|draft|backup|test/i.test(name) && !detected.kannadaEpicMythology) {
+              detected.kannadaEpicMythology = wf.id;
             } else if (/universal\s*error\s*recovery\s*handler/i.test(name) && !detected.errorHandler) {
               detected.errorHandler = wf.id;
             }
@@ -1867,6 +1885,7 @@ export async function handler(event) {
             whatActuallyHappens: detected.whatActuallyHappens || n8nDoc?.productionWorkflows?.whatActuallyHappens || 'acD316JaqVbDreAG',
             couldYouSurvive: detected.couldYouSurvive || n8nDoc?.productionWorkflows?.couldYouSurvive || 'pXLjs9bya3SR6hhO',
             kannadaSurvivalScience: detected.kannadaSurvivalScience || n8nDoc?.productionWorkflows?.kannadaSurvivalScience || 'Sw1Aez6HzUCcaRjf',
+            kannadaEpicMythology: detected.kannadaEpicMythology || n8nDoc?.productionWorkflows?.kannadaEpicMythology || 'U8bifESWroOy6wAY',
             errorHandler: detected.errorHandler || n8nDoc?.productionWorkflows?.errorHandler || n8nDoc?.errorWorkflowId || 'QUdhjjLzID1ZQ0al'
           };
 
@@ -4879,7 +4898,8 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
           islamicStories60s: 'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-60s',
           whatActuallyHappens: 'https://cmpunktg37.app.n8n.cloud/webhook/what-actually-happens',
           couldYouSurvive: 'https://cmpunktg37.app.n8n.cloud/webhook/could-you-survive-45s',
-          kannadaSurvivalScience: 'https://cmpunktg37.app.n8n.cloud/webhook/kannada-survival-science-45s'
+          kannadaSurvivalScience: 'https://cmpunktg37.app.n8n.cloud/webhook/kannada-survival-science-45s',
+          kannadaEpicMythology: 'https://cmpunktg37.app.n8n.cloud/webhook/kannada-epic-mythology-45s'
         };
 
         const results = {};
@@ -5002,6 +5022,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
         const whatActuallyHappensId = n8nDoc?.productionWorkflows?.whatActuallyHappens || 'acD316JaqVbDreAG';
         const couldYouSurviveId = n8nDoc?.productionWorkflows?.couldYouSurvive || 'pXLjs9bya3SR6hhO';
         const kannadaSurvivalScienceId = n8nDoc?.productionWorkflows?.kannadaSurvivalScience || 'Sw1Aez6HzUCcaRjf';
+        const kannadaEpicMythologyId = n8nDoc?.productionWorkflows?.kannadaEpicMythology || 'U8bifESWroOy6wAY';
 
         const defaultWorkflows = [
           {
@@ -5131,6 +5152,18 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
             name: 'KANNADA SURVIVAL & SCIENCE [4 Direct Video Scenes - 45s] - Webhook Based',
             webhook: `${activeBaseUrl}/webhook/kannada-survival-science-45s`,
             n8nUrl: `${activeBaseUrl}/workflow/${kannadaSurvivalScienceId}`,
+            nodesCount: 229,
+            status: 'ACTIVE',
+            published: true,
+            category: 'Autonomous Niche Template'
+          },
+          {
+            id: kannadaEpicMythologyId,
+            key: 'kannadaEpicMythology',
+            slug: 'kannada-epic-mythology',
+            name: 'KANNADA EPIC MYTHOLOGY & PURANAS [4 Direct Video Scenes - 45s] - Webhook Based',
+            webhook: `${activeBaseUrl}/webhook/kannada-epic-mythology-45s`,
+            n8nUrl: `${activeBaseUrl}/workflow/${kannadaEpicMythologyId}`,
             nodesCount: 229,
             status: 'ACTIVE',
             published: true,
@@ -5668,6 +5701,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
           const whatActuallyHappensMatch = list.find(w => w.name && /what\s*actually\s*happens/i.test(w.name));
           const couldYouSurviveMatch = list.find(w => w.name && /could\s*you\s*survive/i.test(w.name));
           const kannadaSurvivalMatch = list.find(w => w.name && /kannada\s*survival/i.test(w.name));
+          const kannadaMythologyMatch = list.find(w => w.name && /kannada\s*epic\s*mythology/i.test(w.name));
 
           const detectedWorkflows = {
             ...(n8nDoc?.productionWorkflows || {}),
@@ -5677,7 +5711,8 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
             horror3am: horrorMatch?.id || n8nDoc?.productionWorkflows?.horror3am || 'IKN6whZ04sz071Yy',
             whatActuallyHappens: whatActuallyHappensMatch?.id || n8nDoc?.productionWorkflows?.whatActuallyHappens || 'acD316JaqVbDreAG',
             couldYouSurvive: couldYouSurviveMatch?.id || n8nDoc?.productionWorkflows?.couldYouSurvive || 'pXLjs9bya3SR6hhO',
-            kannadaSurvivalScience: kannadaSurvivalMatch?.id || n8nDoc?.productionWorkflows?.kannadaSurvivalScience || 'Sw1Aez6HzUCcaRjf'
+            kannadaSurvivalScience: kannadaSurvivalMatch?.id || n8nDoc?.productionWorkflows?.kannadaSurvivalScience || 'Sw1Aez6HzUCcaRjf',
+            kannadaEpicMythology: kannadaMythologyMatch?.id || n8nDoc?.productionWorkflows?.kannadaEpicMythology || 'U8bifESWroOy6wAY'
           };
 
           await sysCol.updateOne(
@@ -5708,7 +5743,8 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
                 horror3am: horrorMatch ? { id: horrorMatch.id, name: horrorMatch.name } : null,
                 whatActuallyHappens: whatActuallyHappensMatch ? { id: whatActuallyHappensMatch.id, name: whatActuallyHappensMatch.name } : null,
                 couldYouSurvive: couldYouSurviveMatch ? { id: couldYouSurviveMatch.id, name: couldYouSurviveMatch.name } : null,
-                kannadaSurvivalScience: kannadaSurvivalMatch ? { id: kannadaSurvivalMatch.id, name: kannadaSurvivalMatch.name } : null
+                kannadaSurvivalScience: kannadaSurvivalMatch ? { id: kannadaSurvivalMatch.id, name: kannadaSurvivalMatch.name } : null,
+                kannadaEpicMythology: kannadaMythologyMatch ? { id: kannadaMythologyMatch.id, name: kannadaMythologyMatch.name } : null
               }
             })
           };
@@ -8716,6 +8752,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
             { id: 'what-actually-happens', name: 'What Actually Happens [3D Simulation]', category: 'Science', icon: '🔬', webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/what-actually-happens', active: true, tier: 'Free', promptFormula: 'Autonomous 4-scene 45s 16-cut 3D physics & biology simulation Shorts in English' },
             { id: 'could-you-survive', name: 'Could You Survive? [3D Tactical Survival]', category: 'Survival & 3D Simulation', icon: '🧭', webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/could-you-survive-45s', active: true, tier: 'Free', promptFormula: 'Autonomous 4-scene 45s 8-shot stylized 3D tactical survival simulation Shorts in English' },
             { id: 'kannada-survival-science', name: 'Kannada Survival & Science [3D Simulation]', category: 'Survival & Science (Kannada)', icon: '🛡️', webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/kannada-survival-science-45s', active: true, tier: 'Free', promptFormula: 'Autonomous 4-scene 45s stylized 3D CGI survival & science physics simulation Shorts in pure Kannada (ಕನ್ನಡ)' },
+            { id: 'kannada-epic-mythology', name: 'Kannada Epic Mythology & Puranas [3D Cinematic]', category: 'Mythology & Puranas (Kannada)', icon: '🔱', webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/kannada-epic-mythology-45s', active: true, tier: 'Free', promptFormula: 'Autonomous 4-scene 45s epic cinematic 3D mythological CGI Shorts in native Kannada (ಕನ್ನಡ)' },
             { id: 'ancient-history', name: 'Ancient History & Lost Civilizations', category: 'History', icon: '🏛️', webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/template-ancient-history', active: true, tier: 'Pro', promptFormula: 'Forgotten dynasties, ancient monoliths, and lost technological wonders' },
             { id: 'dark-psychology', name: 'Dark Psychology & Human Behavior', category: 'Science', icon: '🧠', webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/template-dark-psychology', active: true, tier: 'Pro', promptFormula: 'Subconscious micro-signals, cognitive quirks, and psychological principles' },
             { id: 'cosmic-space', name: 'Deep Space & Cosmic Wonders', category: 'Science', icon: '🌌', webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/template-cosmic-space', active: false, tier: 'Pro', promptFormula: 'Black hole anomalies, quantum paradoxes, and deep cosmos discoveries' },
@@ -8787,6 +8824,23 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
               };
               if (insertIdx >= 0) nextList.splice(insertIdx, 0, kssEntry);
               else nextList.push(kssEntry);
+              patch.templates = nextList;
+              needsUpdate = true;
+            }
+            if (!nextList.some(t => t && t.id === 'kannada-epic-mythology')) {
+              const insertIdx = nextList.findIndex(t => t && t.id === 'ancient-history');
+              const kemEntry = {
+                id: 'kannada-epic-mythology',
+                name: 'Kannada Epic Mythology & Puranas [3D Cinematic]',
+                category: 'Mythology & Puranas (Kannada)',
+                icon: '🔱',
+                webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/kannada-epic-mythology-45s',
+                active: true,
+                tier: 'Free',
+                promptFormula: 'Autonomous 4-scene 45s epic cinematic 3D mythological CGI Shorts in native Kannada (ಕನ್ನಡ)'
+              };
+              if (insertIdx >= 0) nextList.splice(insertIdx, 0, kemEntry);
+              else nextList.push(kemEntry);
               patch.templates = nextList;
               needsUpdate = true;
             }
@@ -9211,6 +9265,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
           'what-actually-happens': 'What Actually Happens [3D Simulation]',
           'could-you-survive': 'Could You Survive? [3D Tactical Survival]',
           'kannada-survival-science': 'Kannada Survival & Science [3D Simulation]',
+          'kannada-epic-mythology': 'Kannada Epic Mythology & Puranas [3D Cinematic]',
           'ancient-history': 'Ancient History & Lost Civilizations',
           'dark-psychology': 'Dark Psychology & Human Behavior',
           'cosmic-space': 'Deep Space & Cosmic Wonders',
@@ -9691,6 +9746,8 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
           'couldYouSurviveStoryMode', 'couldYouSurviveCustomTopic',
           // Kannada Survival & Science
           'kannadaSurvivalScienceStoryMode', 'kannadaSurvivalScienceCustomTopic',
+          // Kannada Epic Mythology & Puranas
+          'kannadaEpicMythologyStoryMode', 'kannadaEpicMythologyCustomTopic',
           // Time Travel Influencer
           'timeTravelStoryMode', 'timeTravelTopic', 'timeTravelSeriesMode', 'timeTravelSeriesId', 'timeTravelCharacterMode', 'timeTravelCharImageUrl', 'timeTravelGender',
           // Ghar Ki Kahani

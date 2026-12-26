@@ -30,6 +30,7 @@ const DEFAULT_CONFIG = {
     whatActuallyHappens: 'acD316JaqVbDreAG',
     couldYouSurvive: 'pXLjs9bya3SR6hhO',
     kannadaSurvivalScience: 'Sw1Aez6HzUCcaRjf',
+    kannadaEpicMythology: 'U8bifESWroOy6wAY',
     errorHandler: 'QUdhjjLzID1ZQ0al'
   },
   webhooks: {
@@ -53,7 +54,9 @@ const DEFAULT_CONFIG = {
     template_could_you_survive: 'https://cmpunktg37.app.n8n.cloud/webhook/could-you-survive-45s',
     couldYouSurvive: 'https://cmpunktg37.app.n8n.cloud/webhook/could-you-survive-45s',
     template_kannada_survival_science: 'https://cmpunktg37.app.n8n.cloud/webhook/kannada-survival-science-45s',
-    kannadaSurvivalScience: 'https://cmpunktg37.app.n8n.cloud/webhook/kannada-survival-science-45s'
+    kannadaSurvivalScience: 'https://cmpunktg37.app.n8n.cloud/webhook/kannada-survival-science-45s',
+    template_kannada_epic_mythology: 'https://cmpunktg37.app.n8n.cloud/webhook/kannada-epic-mythology-45s',
+    kannadaEpicMythology: 'https://cmpunktg37.app.n8n.cloud/webhook/kannada-epic-mythology-45s'
   }
 };
 

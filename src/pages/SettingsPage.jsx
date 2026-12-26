@@ -69,7 +69,8 @@ const TEMPLATE_OPTIONS = [
   { id: 'islamic-stories-60s', label: 'Islamic Stories [60s Concise]' },
   { id: 'what-actually-happens', label: 'What Actually Happens [3D Sim · 45s · English]' },
   { id: 'could-you-survive', label: 'Could You Survive? [3D Tactical Survival · 45s · English]' },
-  { id: 'kannada-survival-science', label: 'Kannada Survival & Science [3D Sim · 45s · ಕನ್ನಡ]' }
+  { id: 'kannada-survival-science', label: 'Kannada Survival & Science [3D Sim · 45s · ಕನ್ನಡ]' },
+  { id: 'kannada-epic-mythology', label: 'Kannada Epic Mythology & Puranas [3D · 45s · ಕನ್ನಡ]' }
 ];
 
 const PRIVACY_MODES = [

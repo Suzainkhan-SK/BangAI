@@ -516,6 +516,11 @@ export default function N8nMigratorView() {
                 <td><code>https://{cleanActiveHost}/webhook/kannada-survival-science-45s</code></td>
                 <td><span className="admin-badge admin-badge-success">● ACTIVE</span></td>
               </tr>
+              <tr>
+                <td style={{ fontWeight: 700 }}>Template: Kannada Epic Mythology &amp; Puranas [45s · 3D · ಕನ್ನಡ]</td>
+                <td><code>https://{cleanActiveHost}/webhook/kannada-epic-mythology-45s</code></td>
+                <td><span className="admin-badge admin-badge-success">● ACTIVE</span></td>
+              </tr>
             </tbody>
           </table>
         </div>

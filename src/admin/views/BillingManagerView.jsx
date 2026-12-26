@@ -11,7 +11,8 @@ const TEMPLATE_KEYS = [
   'islamic-stories-60s',
   'what-actually-happens',
   'could-you-survive',
-  'kannada-survival-science'
+  'kannada-survival-science',
+  'kannada-epic-mythology'
 ];
 
 const API_SCOPE_OPTIONS = [
@@ -1545,6 +1546,7 @@ export default function BillingManagerView() {
                 <option value="template_what-actually-happens">template_what-actually-happens</option>
                 <option value="template_could-you-survive">template_could-you-survive</option>
                 <option value="template_kannada-survival-science">template_kannada-survival-science</option>
+                <option value="template_kannada-epic-mythology">template_kannada-epic-mythology</option>
                 <option value="template_last-24-hours">template_last-24-hours</option>
                 <option value="template_time-travel-influencer">template_time-travel-influencer</option>
                 <option value="template_family-micro-drama">template_family-micro-drama</option>

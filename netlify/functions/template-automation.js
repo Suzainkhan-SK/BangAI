@@ -40,7 +40,8 @@ function resolveWorkflowId(n8nCfg, templateId) {
     'islamic-stories-60s': pw.islamicStories60s || 'HIJpCx5k7yHJbmL3',
     'what-actually-happens': pw.whatActuallyHappens || 'acD316JaqVbDreAG',
     'could-you-survive': pw.couldYouSurvive || 'pXLjs9bya3SR6hhO',
-    'kannada-survival-science': pw.kannadaSurvivalScience || 'Sw1Aez6HzUCcaRjf'
+    'kannada-survival-science': pw.kannadaSurvivalScience || 'Sw1Aez6HzUCcaRjf',
+    'kannada-epic-mythology': pw.kannadaEpicMythology || 'U8bifESWroOy6wAY'
   };
   return map[templateId] || null;
 }
@@ -335,7 +336,8 @@ const TEMPLATE_WEBHOOKS = {
   'islamic-stories-60s': 'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-60s',
   'what-actually-happens': 'https://cmpunktg37.app.n8n.cloud/webhook/what-actually-happens',
   'could-you-survive': process.env.N8N_COULD_YOU_SURVIVE_WEBHOOK_URL || 'https://cmpunktg37.app.n8n.cloud/webhook/could-you-survive-45s',
-  'kannada-survival-science': process.env.N8N_WEBHOOK_KANNADA_SURVIVAL_SCIENCE || process.env.N8N_KANNADA_SURVIVAL_SCIENCE_WEBHOOK_URL || 'https://cmpunktg37.app.n8n.cloud/webhook/kannada-survival-science-45s'
+  'kannada-survival-science': process.env.N8N_WEBHOOK_KANNADA_SURVIVAL_SCIENCE || process.env.N8N_KANNADA_SURVIVAL_SCIENCE_WEBHOOK_URL || 'https://cmpunktg37.app.n8n.cloud/webhook/kannada-survival-science-45s',
+  'kannada-epic-mythology': process.env.N8N_WEBHOOK_KANNADA_EPIC_MYTHOLOGY || process.env.N8N_KANNADA_EPIC_MYTHOLOGY_WEBHOOK_URL || 'https://cmpunktg37.app.n8n.cloud/webhook/kannada-epic-mythology-45s'
 };
 
 const TEMPLATE_META = {
@@ -422,6 +424,21 @@ const TEMPLATE_META = {
     subtitleStyle: 'kannada-survival-pop',
     visualStyle: 'Stylized 3D CGI Blender Animation (Survival & Science Physics)',
     language: 'Kannada'
+  },
+  'kannada-epic-mythology': {
+    name: 'KANNADA EPIC MYTHOLOGY & PURANAS [4 Direct Video Scenes - 45s] - Webhook Based',
+    title: 'Kannada Epic Mythology & Puranas [Autopilot]',
+    voiceId: 'ZP395Tqu6ul3fSRx4wAj',
+    elevenLabsVoiceId: 'ZP395Tqu6ul3fSRx4wAj',
+    voiceModel: 'elevenlabs-v4',
+    voiceSpeed: 1.08,
+    enableAudioTags: false,
+    musicId: 'epic',
+    musicTrackUrl: 'https://bangai.netlify.app/music/epic.mp3',
+    musicVolume: 0.09,
+    subtitleStyle: 'kannada-survival-pop',
+    visualStyle: 'Epic Cinematic 3D Mythological CGI (Mahabharata & Puranas)',
+    language: 'Kannada'
   }
 };
 
@@ -448,7 +465,8 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
     'islamic-stories-60s': n8nCfg.webhooks?.template_islamic_stories_60s || n8nCfg.webhooks?.islamicStories60s || TEMPLATE_WEBHOOKS['islamic-stories-60s'],
     'what-actually-happens': n8nCfg.webhooks?.template_what_actually_happens || n8nCfg.webhooks?.whatActuallyHappens || TEMPLATE_WEBHOOKS['what-actually-happens'],
     'could-you-survive': process.env.N8N_COULD_YOU_SURVIVE_WEBHOOK_URL || n8nCfg.webhooks?.template_could_you_survive || n8nCfg.webhooks?.couldYouSurvive || TEMPLATE_WEBHOOKS['could-you-survive'],
-    'kannada-survival-science': process.env.N8N_WEBHOOK_KANNADA_SURVIVAL_SCIENCE || process.env.N8N_KANNADA_SURVIVAL_SCIENCE_WEBHOOK_URL || n8nCfg.webhooks?.template_kannada_survival_science || n8nCfg.webhooks?.kannadaSurvivalScience || TEMPLATE_WEBHOOKS['kannada-survival-science']
+    'kannada-survival-science': process.env.N8N_WEBHOOK_KANNADA_SURVIVAL_SCIENCE || process.env.N8N_KANNADA_SURVIVAL_SCIENCE_WEBHOOK_URL || n8nCfg.webhooks?.template_kannada_survival_science || n8nCfg.webhooks?.kannadaSurvivalScience || TEMPLATE_WEBHOOKS['kannada-survival-science'],
+    'kannada-epic-mythology': process.env.N8N_WEBHOOK_KANNADA_EPIC_MYTHOLOGY || process.env.N8N_KANNADA_EPIC_MYTHOLOGY_WEBHOOK_URL || n8nCfg.webhooks?.template_kannada_epic_mythology || n8nCfg.webhooks?.kannadaEpicMythology || TEMPLATE_WEBHOOKS['kannada-epic-mythology']
   };
   const webhookUrl = tplGov?.webhook || dynamicWebhooks[templateId];
 
@@ -699,6 +717,7 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
     const isWhatActuallyHappens = templateId === 'what-actually-happens';
     const isCouldYouSurvive = templateId === 'could-you-survive';
     const isKannadaSurvivalScience = templateId === 'kannada-survival-science';
+    const isKannadaEpicMythology = templateId === 'kannada-epic-mythology';
     const islamicStoryMode = isIslamic60s
       ? (['random', 'series', 'custom'].includes(automation.islamic60sStoryMode || automation.islamicStoryMode)
         ? (automation.islamic60sStoryMode || automation.islamicStoryMode)
@@ -735,6 +754,12 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
       ? rawKssCustom.trim()
       : (nextTopic || '');
 
+    const kemStoryMode = (automation.kannadaEpicMythologyStoryMode === 'custom') ? 'custom' : 'random';
+    const rawKemCustom = automation.kannadaEpicMythologyCustomTopic ?? automation.customEpisodeTopic;
+    const kemCustomTopic = typeof rawKemCustom === 'string' && rawKemCustom.trim()
+      ? rawKemCustom.trim()
+      : (nextTopic || '');
+
     let displayPrompt = nextTopic;
     if (isIslamic || isIslamic60s) {
       if (islamicStoryMode === 'custom' && islamicCustomTopic) {
@@ -758,6 +783,10 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
       displayPrompt = (kssStoryMode === 'custom' && kssCustomTopic)
         ? kssCustomTopic
         : (nextTopic || 'Random Kannada Survival & Science (Curated 45s Library)');
+    } else if (isKannadaEpicMythology) {
+      displayPrompt = (kemStoryMode === 'custom' && kemCustomTopic)
+        ? kemCustomTopic
+        : (nextTopic || 'Random Kannada Epic Mythology & Puranas (Curated 45s Library)');
     }
 
     const completedDays = Number(automation.completedDays || 0) + 1;
@@ -904,6 +933,23 @@ export async function executeAutonomousRun(db, automation, isManualTrigger = fal
         privacyStatus: automation.privacyStatus || 'public'
       };
       if (resolvedKssMode !== 'custom') {
+        delete postPayload.prompt;
+      }
+    } else if (isKannadaEpicMythology) {
+      const resolvedKemMode = (kemStoryMode === 'custom' && kemCustomTopic) ? 'custom' : 'random';
+      postPayload = {
+        ...postPayload,
+        templateId: 'kannada-epic-mythology',
+        templateName: 'KANNADA EPIC MYTHOLOGY & PURANAS [4 Direct Video Scenes - 45s] - Webhook Based',
+        showId: 'KEM-001',
+        storyMode: resolvedKemMode,
+        language: 'Kannada',
+        visualStyle: meta.visualStyle || 'Epic Cinematic 3D Mythological CGI (Mahabharata & Puranas)',
+        ...(resolvedKemMode === 'custom' ? { customEpisodeTopic: kemCustomTopic, prompt: kemCustomTopic } : {}),
+        rawUserInput: displayPrompt,
+        privacyStatus: automation.privacyStatus || 'public'
+      };
+      if (resolvedKemMode !== 'custom') {
         delete postPayload.prompt;
       }
     } else if (templateId === 'time-travel-influencer') {
@@ -1352,6 +1398,8 @@ export const handler = async (event) => {
           couldYouSurviveCustomTopic: '',
           kannadaSurvivalScienceStoryMode: 'random',
           kannadaSurvivalScienceCustomTopic: '',
+          kannadaEpicMythologyStoryMode: 'random',
+          kannadaEpicMythologyCustomTopic: '',
           timeTravelStoryMode: 'library',
           timeTravelTopic: '',
           timeTravelSeriesMode: 'new',
@@ -1683,6 +1731,12 @@ export const handler = async (event) => {
           ? String(payload.kannadaSurvivalScienceCustomTopic || '').slice(0, 1500)
           : String(autoDoc?.kannadaSurvivalScienceCustomTopic || '').slice(0, 1500);
 
+        // Kannada Epic Mythology & Puranas specific configurations (Random & Custom only, no Series)
+        const kannadaEpicMythologyStoryMode = (payload.kannadaEpicMythologyStoryMode || autoDoc?.kannadaEpicMythologyStoryMode) === 'custom' ? 'custom' : 'random';
+        const kannadaEpicMythologyCustomTopic = payload.kannadaEpicMythologyCustomTopic !== undefined
+          ? String(payload.kannadaEpicMythologyCustomTopic || '').slice(0, 1500)
+          : String(autoDoc?.kannadaEpicMythologyCustomTopic || '').slice(0, 1500);
+
         // Time Travel Influencer specific configurations
         const timeTravelStoryMode = payload.timeTravelStoryMode || autoDoc?.timeTravelStoryMode || 'library';
         const timeTravelTopic = payload.timeTravelTopic !== undefined ? String(payload.timeTravelTopic || '') : (autoDoc?.timeTravelTopic || '');
@@ -1775,6 +1829,8 @@ export const handler = async (event) => {
           couldYouSurviveCustomTopic,
           kannadaSurvivalScienceStoryMode,
           kannadaSurvivalScienceCustomTopic,
+          kannadaEpicMythologyStoryMode,
+          kannadaEpicMythologyCustomTopic,
           timeTravelStoryMode,
           timeTravelTopic,
           timeTravelSeriesMode,
@@ -2118,6 +2174,8 @@ export const handler = async (event) => {
           couldYouSurviveCustomTopic: payload.couldYouSurviveCustomTopic !== undefined ? payload.couldYouSurviveCustomTopic : (autoDoc.couldYouSurviveCustomTopic || ''),
           kannadaSurvivalScienceStoryMode: (payload.kannadaSurvivalScienceStoryMode || autoDoc.kannadaSurvivalScienceStoryMode) === 'custom' ? 'custom' : 'random',
           kannadaSurvivalScienceCustomTopic: payload.kannadaSurvivalScienceCustomTopic !== undefined ? payload.kannadaSurvivalScienceCustomTopic : (autoDoc.kannadaSurvivalScienceCustomTopic || ''),
+          kannadaEpicMythologyStoryMode: (payload.kannadaEpicMythologyStoryMode || autoDoc.kannadaEpicMythologyStoryMode) === 'custom' ? 'custom' : 'random',
+          kannadaEpicMythologyCustomTopic: payload.kannadaEpicMythologyCustomTopic !== undefined ? payload.kannadaEpicMythologyCustomTopic : (autoDoc.kannadaEpicMythologyCustomTopic || ''),
           timeTravelStoryMode: payload.timeTravelStoryMode || autoDoc.timeTravelStoryMode || 'library',
           timeTravelTopic: payload.timeTravelTopic !== undefined ? payload.timeTravelTopic : (autoDoc.timeTravelTopic || ''),
           timeTravelSeriesMode: payload.timeTravelSeriesMode || autoDoc.timeTravelSeriesMode || 'new',

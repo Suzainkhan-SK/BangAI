@@ -153,6 +153,23 @@ export const MUSIC_TRACKS = [
     tags: ['Comedy', 'Fun', 'Meme Shorts', 'Happy', 'Facts']
   },
   {
+    id: 'epic',
+    name: 'Epic Mythic Action',
+    artist: 'Public Domain FreePD',
+    genre: 'Epic & Mythological',
+    tempo: '130 BPM',
+    mood: 'epic',
+    moodLabel: 'Mythological & Heroic',
+    duration: '2:13',
+    source: 'self-hosted',
+    audioUrl: 'https://bangai.netlify.app/music/epic.mp3',
+    previewUrl: 'https://bangai.netlify.app/music/epic.mp3',
+    color: '#D97706',
+    duckingDefault: 16,
+    isCopyrightFree: true,
+    tags: ['Mythology', 'Puranas', 'Epic', 'Mahabharata', 'Heroic']
+  },
+  {
     id: 'corporate',
     name: 'Inspiring Visionary Ambient',
     artist: 'Pixabay CC0 Music',
@@ -175,7 +192,7 @@ export const MUSIC_ID_ALIASES = {
   mystery: 'mystery2',
   dark: 'mystery2',
   suspense: 'mystery2',
-  epic: 'synth',
+  epic: 'epic',
   cinematic: 'synth',
   action2: 'action',
   tension: 'action',

@@ -53,6 +53,37 @@ export const DEFAULT_TEMPLATE_EXECUTION_META = {
       maxWordsPerLine: 3,
       wordSpacing: 'normal'
     }
+  },
+  'kannada-epic-mythology': {
+    preferTemplateDefaults: true,
+    voiceId: 'ZP395Tqu6ul3fSRx4wAj',
+    elevenLabsVoiceId: 'ZP395Tqu6ul3fSRx4wAj',
+    voiceName: 'Bharadwaj - Deep, Immersive Narrator',
+    voiceModel: 'elevenlabs-v4',
+    voiceSpeed: 1.08,
+    enableAudioTags: false,
+    musicId: 'epic',
+    musicTrackUrl: 'https://bangai.netlify.app/music/epic.mp3',
+    musicVolume: 0.09,
+    subtitleStyle: 'kannada-survival-pop',
+    subtitleSettings: {
+      presetId: 'kannada-survival-pop',
+      animation: 'pop',
+      style: 'pop',
+      fontFamily: 'Noto Sans Kannada',
+      fontSize: 74,
+      bold: true,
+      italic: false,
+      wordColor: '#FFE500',
+      lineColor: '#FFFFFF',
+      outlineColor: '#000000',
+      outlineWidth: 9,
+      position: 'lower-middle',
+      allCaps: false,
+      transform: 'none',
+      maxWordsPerLine: 3,
+      wordSpacing: 'normal'
+    }
   }
 };
 

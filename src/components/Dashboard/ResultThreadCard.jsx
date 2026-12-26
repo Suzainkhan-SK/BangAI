@@ -28,6 +28,7 @@ const TEMPLATE_NAME_MAP = {
   'what-actually-happens': 'What Actually Happens [3D Simulation]',
   'could-you-survive': 'Could You Survive? [3D Tactical Survival]',
   'kannada-survival-science': 'Kannada Survival & Science [3D Simulation]',
+  'kannada-epic-mythology': 'Kannada Epic Mythology & Puranas [3D Cinematic]',
   'world-mysteries': 'World Mysteries & Paranormal',
   'last-24-hours': 'Last 24 Hours [True Stories]',
   '3am-horror': '3-AM Horror & Paranormal',

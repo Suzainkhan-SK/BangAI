@@ -1205,7 +1205,8 @@ async function executeAuthenticatedRoute({
     const isWahTemplate = templateId === 'what-actually-happens';
     const isCysTemplate = templateId === 'could-you-survive';
     const isKssTemplate = templateId === 'kannada-survival-science';
-    const isRandomCustomOnly = isWahTemplate || isCysTemplate || isKssTemplate;
+    const isKemTemplate = templateId === 'kannada-epic-mythology';
+    const isRandomCustomOnly = isWahTemplate || isCysTemplate || isKssTemplate || isKemTemplate;
     const rawRequestedMode = body.storyMode ? String(body.storyMode).trim().toLowerCase() : '';
     if (isRandomCustomOnly && (rawRequestedMode === 'series' || rawRequestedMode === 'season')) {
       return errResp(400, {
@@ -1229,7 +1230,7 @@ async function executeAuthenticatedRoute({
       token: auth.internalToken,
       body: {
         templateId,
-        showId: isWahTemplate ? 'WAH-001' : (isCysTemplate ? 'CYS-001' : (isKssTemplate ? 'KSS-001' : (templateId === 'islamic-stories-60s' ? 'ISL-60-001' : (body.showId || undefined)))),
+        showId: isWahTemplate ? 'WAH-001' : (isCysTemplate ? 'CYS-001' : (isKssTemplate ? 'KSS-001' : (isKemTemplate ? 'KEM-001' : (templateId === 'islamic-stories-60s' ? 'ISL-60-001' : (body.showId || undefined))))),
         topic,
         prompt: topic,
         customEpisodeTopic: String(body.customEpisodeTopic || topic).trim(),

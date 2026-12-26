@@ -156,6 +156,19 @@ const FLAGSHIP_TEMPLATES = [
     color: '#10b981',
     poster: '/template-kannada-survival-science.jpg',
     audioSample: '/landing/voice-hindi-bermuda.mp3'
+  },
+  {
+    id: 'kannada-epic-mythology',
+    presetKey: 'bermuda',
+    category: 'mysteries',
+    emoji: '🔱',
+    title: 'Kannada Epic Mythology & Puranas [3D]',
+    desc: '45-second pure Kannada (ಕನ್ನಡ) epic 3D mythological CGI Shorts across 4 scenes (8 cohesive shots) covering Mahabharata, Ramayana & Puranas with Bharadwaj narration & Noto Sans Kannada subtitles.',
+    specs: '45s · 4 Scenes · 1080p',
+    credits: '50 Cr',
+    color: '#f59e0b',
+    poster: '/template-kannada-epic-mythology.jpg',
+    audioSample: '/landing/voice-hindi-bermuda.mp3'
   }
 ];
 
@@ -250,10 +263,10 @@ export default function Showcase({ onSelectPreset }) {
   return (
     <section id="showcase" className="landing-section">
       <div className="container" style={{ maxWidth: '1200px' }}>
-        {/* Part 1 Header: All 9 Flagship Templates */}
+        {/* Part 1 Header: All 11 Flagship Templates */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '16px', marginBottom: '32px' }}>
           <div>
-            <div className="landing-eyebrow">[04] // ALL 9 FLAGSHIP TEMPLATES</div>
+            <div className="landing-eyebrow">[04] // ALL 11 FLAGSHIP TEMPLATES</div>
             <h2 className="font-display" style={{ fontSize: 'clamp(28px, 4.5vw, 42px)', fontWeight: 900, letterSpacing: '-0.03em', margin: '0 0 8px', color: 'var(--text-primary)' }}>
               Built-In Viral Formats Ready to Launch
             </h2>
@@ -264,7 +277,7 @@ export default function Showcase({ onSelectPreset }) {
 
           <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
             {[
-              { id: 'all', label: 'All Formats (9)' },
+              { id: 'all', label: 'All Formats (11)' },
               { id: 'mysteries', label: 'Mysteries & Sacred' },
               { id: 'survival', label: 'Survival & 3D' },
               { id: 'stories', label: 'Stories & Drama' },

@@ -24,7 +24,8 @@ const TEMPLATE_WEBHOOKS = {
   'islamic-stories-60s':    'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-60s',
   'what-actually-happens':     'https://cmpunktg37.app.n8n.cloud/webhook/what-actually-happens',
   'could-you-survive':         process.env.N8N_COULD_YOU_SURVIVE_WEBHOOK_URL || 'https://cmpunktg37.app.n8n.cloud/webhook/could-you-survive-45s',
-  'kannada-survival-science':  process.env.N8N_WEBHOOK_KANNADA_SURVIVAL_SCIENCE || process.env.N8N_KANNADA_SURVIVAL_SCIENCE_WEBHOOK_URL || 'https://cmpunktg37.app.n8n.cloud/webhook/kannada-survival-science-45s'
+  'kannada-survival-science':  process.env.N8N_WEBHOOK_KANNADA_SURVIVAL_SCIENCE || process.env.N8N_KANNADA_SURVIVAL_SCIENCE_WEBHOOK_URL || 'https://cmpunktg37.app.n8n.cloud/webhook/kannada-survival-science-45s',
+  'kannada-epic-mythology':    process.env.N8N_WEBHOOK_KANNADA_EPIC_MYTHOLOGY || process.env.N8N_KANNADA_EPIC_MYTHOLOGY_WEBHOOK_URL || 'https://cmpunktg37.app.n8n.cloud/webhook/kannada-epic-mythology-45s'
 };
 
 const TEMPLATE_META = {
@@ -110,6 +111,21 @@ const TEMPLATE_META = {
     musicVolume: 0.09,
     subtitleStyle: 'kannada-survival-pop',
     visualStyle: 'Stylized 3D CGI Blender Animation (Survival & Science Physics)',
+    language: 'Kannada'
+  },
+  'kannada-epic-mythology': {
+    name: 'KANNADA EPIC MYTHOLOGY & PURANAS [4 Direct Video Scenes - 45s] - Webhook Based',
+    title: 'Kannada Epic Mythology & Puranas [3D Cinematic]',
+    voiceId: 'ZP395Tqu6ul3fSRx4wAj',
+    elevenLabsVoiceId: 'ZP395Tqu6ul3fSRx4wAj',
+    voiceModel: 'elevenlabs-v4',
+    voiceSpeed: 1.08,
+    enableAudioTags: false,
+    musicId: 'epic',
+    musicTrackUrl: 'https://bangai.netlify.app/music/epic.mp3',
+    musicVolume: 0.09,
+    subtitleStyle: 'kannada-survival-pop',
+    visualStyle: 'Epic Cinematic 3D Mythological CGI (Mahabharata & Puranas)',
     language: 'Kannada'
   }
 };
@@ -209,7 +225,8 @@ export const handler = async (event) => {
       'islamic-stories-60s':    n8nCfg.webhooks?.template_islamic_stories_60s || n8nCfg.webhooks?.islamicStories60s || TEMPLATE_WEBHOOKS['islamic-stories-60s'],
       'what-actually-happens':    n8nCfg.webhooks?.template_what_actually_happens || n8nCfg.webhooks?.whatActuallyHappens || TEMPLATE_WEBHOOKS['what-actually-happens'],
       'could-you-survive':        process.env.N8N_COULD_YOU_SURVIVE_WEBHOOK_URL || n8nCfg.webhooks?.template_could_you_survive || n8nCfg.webhooks?.couldYouSurvive || TEMPLATE_WEBHOOKS['could-you-survive'],
-      'kannada-survival-science': process.env.N8N_WEBHOOK_KANNADA_SURVIVAL_SCIENCE || process.env.N8N_KANNADA_SURVIVAL_SCIENCE_WEBHOOK_URL || n8nCfg.webhooks?.template_kannada_survival_science || n8nCfg.webhooks?.kannadaSurvivalScience || TEMPLATE_WEBHOOKS['kannada-survival-science']
+      'kannada-survival-science': process.env.N8N_WEBHOOK_KANNADA_SURVIVAL_SCIENCE || process.env.N8N_KANNADA_SURVIVAL_SCIENCE_WEBHOOK_URL || n8nCfg.webhooks?.template_kannada_survival_science || n8nCfg.webhooks?.kannadaSurvivalScience || TEMPLATE_WEBHOOKS['kannada-survival-science'],
+      'kannada-epic-mythology':   process.env.N8N_WEBHOOK_KANNADA_EPIC_MYTHOLOGY || process.env.N8N_KANNADA_EPIC_MYTHOLOGY_WEBHOOK_URL || n8nCfg.webhooks?.template_kannada_epic_mythology || n8nCfg.webhooks?.kannadaEpicMythology || TEMPLATE_WEBHOOKS['kannada-epic-mythology']
     };
     const webhookUrl = tplGov.webhook || dynamicWebhooks[templateId];
 
@@ -397,6 +414,7 @@ export const handler = async (event) => {
       'what-actually-happens':    n8nCfg.productionWorkflows?.whatActuallyHappens    || 'acD316JaqVbDreAG',
       'could-you-survive':        n8nCfg.productionWorkflows?.couldYouSurvive        || 'pXLjs9bya3SR6hhO',
       'kannada-survival-science': n8nCfg.productionWorkflows?.kannadaSurvivalScience || 'Sw1Aez6HzUCcaRjf',
+      'kannada-epic-mythology':   n8nCfg.productionWorkflows?.kannadaEpicMythology   || 'U8bifESWroOy6wAY',
       'viral-shorts':             n8nCfg.productionWorkflows?.viralShorts            || 'xRb7SGjkkpz1WhD2'
     };
     const workflowId = WORKFLOW_ID_MAP[templateId] || null;
@@ -744,6 +762,48 @@ export const handler = async (event) => {
           };
         }
       }
+    } else if (templateId === 'kannada-epic-mythology') {
+      const rawModeKem = String(payload.storyMode || '').trim().toLowerCase();
+      if (rawModeKem === 'series' || rawModeKem === 'season') {
+        return {
+          statusCode: 400,
+          headers: corsHeaders,
+          body: JSON.stringify({
+            success: false,
+            error: 'INVALID_STORY_MODE',
+            message: 'Kannada Epic Mythology & Puranas supports only "random" and "custom" modes (series/season modes are not available for this pipeline).'
+          })
+        };
+      }
+      const customTopicKem = String(payload.customEpisodeTopic || '').trim() || String(payload.prompt || payload.topic || '').trim();
+      const storyModeKem = rawModeKem === 'custom'
+        ? 'custom'
+        : (rawModeKem === 'random' ? 'random' : (customTopicKem ? 'custom' : 'random'));
+
+      if (storyModeKem === 'custom') {
+        if (!customTopicKem) {
+          return {
+            statusCode: 400,
+            headers: corsHeaders,
+            body: JSON.stringify({
+              success: false,
+              error: 'CUSTOM_TOPIC_REQUIRED',
+              message: 'Please enter a custom Kannada Epic Mythology / Purana topic before generating.'
+            })
+          };
+        }
+        if (customTopicKem.length > 1500) {
+          return {
+            statusCode: 400,
+            headers: corsHeaders,
+            body: JSON.stringify({
+              success: false,
+              error: 'CUSTOM_TOPIC_TOO_LONG',
+              message: `Custom Kannada Mythology topic must not exceed 1500 characters (received ${customTopicKem.length}).`
+            })
+          };
+        }
+      }
     }
 
     const resolvedStudio = resolveTemplateExecutionSettings({
@@ -769,6 +829,10 @@ export const handler = async (event) => {
       ? ((payload.storyMode === 'custom' || (payload.storyMode !== 'random' && (payload.customEpisodeTopic || payload.prompt || payload.topic)))
         ? String(payload.customEpisodeTopic || payload.prompt || payload.topic || '').trim()
         : 'RANDOM mode (Curated Kannada 3D Library)')
+      : templateId === 'kannada-epic-mythology'
+      ? ((payload.storyMode === 'custom' || (payload.storyMode !== 'random' && (payload.customEpisodeTopic || payload.prompt || payload.topic)))
+        ? String(payload.customEpisodeTopic || payload.prompt || payload.topic || '').trim()
+        : 'RANDOM mode (Curated Kannada Mythology Library)')
       : (payload.prompt || '').trim();
 
     // Prevent double webhook dispatch + double credit deduction from rapid re-clicks, dual tabs, or replay retries
@@ -1256,6 +1320,56 @@ export const handler = async (event) => {
         privacyStatus: resolvedStudio.privacyStatus,
         timestamp: new Date().toISOString()
       };
+    } else if (templateId === 'kannada-epic-mythology') {
+      const customTopic = String(payload.customEpisodeTopic || '').trim() || String(payload.prompt || payload.topic || '').trim();
+      const storyMode = (payload.storyMode === 'custom' || (payload.storyMode !== 'random' && customTopic.length > 0))
+        ? 'custom'
+        : 'random';
+      const displayPrompt = storyMode === 'custom' && customTopic
+        ? customTopic
+        : 'Kannada Epic Mythology & Puranas (Curated 45s Library)';
+
+      postPayload = {
+        storyMode,
+        templateId: 'kannada-epic-mythology',
+        templateName: 'KANNADA EPIC MYTHOLOGY & PURANAS [4 Direct Video Scenes - 45s] - Webhook Based',
+        showId: 'KEM-001',
+        ...(storyMode === 'custom' ? { customEpisodeTopic: customTopic, prompt: customTopic } : {}),
+        rawUserInput: displayPrompt,
+        userId: userId || 'anonymous',
+        userEmail: userEmail.toLowerCase(),
+        threadId,
+        sessionId,
+        callbackUrl,
+        webhookSecret,
+        autoUploadToYouTube,
+        userYouTubeAccessToken,
+        userYouTubeChannelId,
+        userYouTubeChannelTitle,
+        autoLogToSheet,
+        userSpreadsheetId,
+        userSheetAccessToken,
+        userSheetName: userSheetName || 'Production Log',
+        aspectRatio: '9:16',
+        language: 'Kannada',
+        visualStyle: payload.visualStyle || meta.visualStyle || 'Epic Cinematic 3D Mythological CGI (Mahabharata & Puranas)',
+        voiceId: resolvedStudio.voiceId || 'ZP395Tqu6ul3fSRx4wAj',
+        elevenLabsVoiceId: resolvedStudio.elevenLabsVoiceId || '',
+        voiceProvider: resolvedStudio.voiceProvider || 'elevenlabs',
+        voiceModel: resolvedStudio.voiceModel || 'elevenlabs-v4',
+        enableAudioTags: resolvedStudio.enableAudioTags === true,
+        voiceSpeed: resolvedStudio.voiceSpeed,
+        voiceVolume: resolvedStudio.voiceVolume,
+        musicId: resolvedMusicId,
+        musicTrackUrl: resolvedMusicUrl,
+        musicVolume: resolvedMusicVol,
+        uploadMode: resolvedStudio.uploadMode,
+        musicDuration: payload.musicDuration !== undefined ? Number(payload.musicDuration) : 0,
+        subtitleSettings: resolvedStudio.subtitleSettings,
+        subtitleStyle: resolvedStudio.subtitleStyle,
+        privacyStatus: resolvedStudio.privacyStatus,
+        timestamp: new Date().toISOString()
+      };
     } else {
       postPayload = {
         templateId,
@@ -1505,19 +1619,23 @@ export const handler = async (event) => {
       try {
         const parsedResp = JSON.parse(respText);
         const rawMsg = parsedResp?.message || parsedResp?.errorMessage || parsedResp?.error || '';
-        if (rawMsg && /no unused (?:stories|simulation topics) left/i.test(String(rawMsg))) {
-          readableErr = /simulation topics/i.test(String(rawMsg))
-            ? 'No unused simulation topics left in library for this selection.'
-            : 'No unused stories left for this selection.';
+        if (rawMsg && /no unused (?:stories|simulation topics|kannada epic mythology topics) left/i.test(String(rawMsg))) {
+          readableErr = /kannada epic mythology topics/i.test(String(rawMsg))
+            ? 'No unused Kannada Epic Mythology topics left in library for this selection.'
+            : (/simulation topics/i.test(String(rawMsg))
+              ? 'No unused simulation topics left in library for this selection.'
+              : 'No unused stories left for this selection.');
           rawErrCode = 'NO_UNUSED_STORIES';
         } else if (rawMsg) {
           readableErr = String(rawMsg);
         }
       } catch (_) {
-        if (/no unused (?:stories|simulation topics) left/i.test(respText)) {
-          readableErr = /simulation topics/i.test(respText)
-            ? 'No unused simulation topics left in library for this selection.'
-            : 'No unused stories left for this selection.';
+        if (/no unused (?:stories|simulation topics|kannada epic mythology topics) left/i.test(respText)) {
+          readableErr = /kannada epic mythology topics/i.test(respText)
+            ? 'No unused Kannada Epic Mythology topics left in library for this selection.'
+            : (/simulation topics/i.test(respText)
+              ? 'No unused simulation topics left in library for this selection.'
+              : 'No unused stories left for this selection.');
           rawErrCode = 'NO_UNUSED_STORIES';
         }
       }

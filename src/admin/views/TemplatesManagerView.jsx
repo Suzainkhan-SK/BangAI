@@ -201,6 +201,24 @@ export const OFFICIAL_TEMPLATES = [
     status: 'ACTIVE'
   },
   {
+    id: 'kannada-epic-mythology',
+    emoji: '🔱',
+    title: 'Kannada Epic Mythology & Puranas [3D Cinematic]',
+    category: 'Mythology & Puranas (Kannada)',
+    desc: '4-scene 45s epic cinematic 3D mythological CGI Shorts in native Kannada (ಕನ್ನಡ) covering Mahabharata, Ramayana, Shiva/Shakti, Dashavatara & Karnataka temple legends with Bharadwaj narration, Noto Sans Kannada Shorts-safe subtitles, and Random Library + Custom Topic modes.',
+    tagline: '45s · 4 Scenes · 1080p · ಕನ್ನಡ',
+    duration: '45s',
+    scenes: '4 Scenes',
+    resolution: '1080p',
+    videoTitle: 'ಮಹಾಭಾರತ ಮತ್ತು ಪುರಾಣ ರಹಸ್ಯ — 3D Cinematic',
+    aiBrain: 'Bang AI Kannada Mythology Engine & Kie Veo',
+    n8nWorkflowId: 'U8bifESWroOy6wAY',
+    webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/kannada-epic-mythology-45s',
+    demoImage: '/template-kannada-epic-mythology.jpg',
+    color: '#f59e0b',
+    status: 'ACTIVE'
+  },
+  {
     id: 'ancient-history',
     emoji: '🏛️',
     title: 'Ancient History & Lost Civilizations',
@@ -543,6 +561,9 @@ export default function TemplatesManagerView() {
         // Kannada Survival & Science
         kannadaSurvivalScienceStoryMode: d.kannadaSurvivalScienceStoryMode || 'random',
         kannadaSurvivalScienceCustomTopic: d.kannadaSurvivalScienceCustomTopic || '',
+        // Kannada Epic Mythology & Puranas
+        kannadaEpicMythologyStoryMode: d.kannadaEpicMythologyStoryMode || 'random',
+        kannadaEpicMythologyCustomTopic: d.kannadaEpicMythologyCustomTopic || '',
         // Time Travel Influencer
         timeTravelStoryMode: d.timeTravelStoryMode || 'library',
         timeTravelTopic: d.timeTravelTopic || '',
@@ -2521,6 +2542,10 @@ export default function TemplatesManagerView() {
                           subModeSummary = auto.kannadaSurvivalScienceStoryMode === 'custom'
                             ? `✍️ Custom Kannada: "${(auto.kannadaSurvivalScienceCustomTopic || '').slice(0, 32)}"`
                             : '🛡️ Random Kannada 3D Library (ಕನ್ನಡ)';
+                        } else if (auto.templateId === 'kannada-epic-mythology') {
+                          subModeSummary = auto.kannadaEpicMythologyStoryMode === 'custom'
+                            ? `✍️ Custom Mythology: "${(auto.kannadaEpicMythologyCustomTopic || '').slice(0, 32)}"`
+                            : '🔱 Random Kannada Mythology Library (ಕನ್ನಡ)';
                         } else if (auto.templateId === 'islamic-stories-hindi') {
                           if (auto.islamicStoryMode === 'series') subModeSummary = `📖 Series: ${auto.islamicSeriesId || 'ISL-SER-001'}`;
                           else if (auto.islamicStoryMode === 'season') subModeSummary = `🌙 Season: ${auto.islamicSeasonTag || 'ramadan'}`;
@@ -3165,6 +3190,7 @@ export default function TemplatesManagerView() {
                     <option value="what-actually-happens">🔬 What Actually Happens [3D Sim - 45s · 4 Scenes · English]</option>
                     <option value="could-you-survive">🧭 Could You Survive? [3D Tactical Survival - 45s · 4 Scenes · English]</option>
                     <option value="kannada-survival-science">🛡️ Kannada Survival &amp; Science [3D Sim - 45s · 4 Scenes · ಕನ್ನಡ]</option>
+                    <option value="kannada-epic-mythology">🔱 Kannada Epic Mythology &amp; Puranas [3D Cinematic - 45s · 4 Scenes · ಕನ್ನಡ]</option>
                   </select>
                 </div>
 
@@ -3698,6 +3724,63 @@ export default function TemplatesManagerView() {
                           data: { ...prev.data, kannadaSurvivalScienceCustomTopic: e.target.value.slice(0, 1500) }
                         }))}
                         placeholder="e.g., ಕಾರ್ ನೀರಲ್ಲಿ ಮುಳುಗಿದ್ರೆ ಏನು ಮಾಡಬೇಕು? or What happens if an elevator cable snaps?"
+                        className="admin-input"
+                        style={{ fontSize: '12px', width: '100%', resize: 'vertical' }}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {editAutoModal.data.templateId === 'kannada-epic-mythology' && (
+                <div style={{
+                  background: 'rgba(245, 158, 11, 0.06)',
+                  border: '1px solid rgba(245, 158, 11, 0.25)',
+                  borderRadius: '8px',
+                  padding: '12px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '10px'
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <span style={{ fontSize: '14px' }}>🔱</span>
+                    <span style={{ fontSize: '11.5px', fontWeight: 800, color: '#f59e0b', textTransform: 'uppercase' }}>
+                      Kannada Epic Mythology &amp; Puranas (45s · 4 Scenes · ಕನ್ನಡ)
+                    </span>
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--admin-text-sub)', marginBottom: '4px' }}>
+                      Mode (Random Library or Custom Purana Topic)
+                    </label>
+                    <select
+                      value={editAutoModal.data.kannadaEpicMythologyStoryMode || 'random'}
+                      onChange={(e) => setEditAutoModal(prev => ({
+                        ...prev,
+                        data: { ...prev.data, kannadaEpicMythologyStoryMode: e.target.value }
+                      }))}
+                      className="admin-select"
+                      style={{ fontSize: '12px' }}
+                    >
+                      <option value="random">🔱 Random Library (Kannada Epic Mythology &amp; Puranas)</option>
+                      <option value="custom">✍️ Custom Purana / Mythology Topic</option>
+                    </select>
+                  </div>
+
+                  {(editAutoModal.data.kannadaEpicMythologyStoryMode || 'random') === 'custom' && (
+                    <div>
+                      <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--admin-text-sub)', marginBottom: '4px' }}>
+                        Custom Kannada Mythology Topic (max 1500 chars)
+                      </label>
+                      <textarea
+                        rows={3}
+                        maxLength={1500}
+                        value={editAutoModal.data.kannadaEpicMythologyCustomTopic || ''}
+                        onChange={(e) => setEditAutoModal(prev => ({
+                          ...prev,
+                          data: { ...prev.data, kannadaEpicMythologyCustomTopic: e.target.value.slice(0, 1500) }
+                        }))}
+                        placeholder="e.g., ಕರ್ಣನ ಕವಚ ಕುಂಡಲದ ರಹಸ್ಯ, ಬರ್ಬರೀಕನ ಮೂರು ಬಾಣಗಳ ಶಕ್ತಿ, ಗೋಕರ್ಣದ ಆತ್ಮಲಿಂಗದ ಕಥೆ"
                         className="admin-input"
                         style={{ fontSize: '12px', width: '100%', resize: 'vertical' }}
                       />

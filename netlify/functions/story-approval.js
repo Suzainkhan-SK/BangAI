@@ -200,11 +200,13 @@ export const handler = async (event, context) => {
           if (execInfo && (execInfo.status === 'error' || execInfo.status === 'crashed' || execInfo.status === 'canceled')) {
             const canRetryAt = new Date(Date.now() + cooldownMinutes * 60 * 1000);
             const rawExecErr = execInfo.error?.message || `n8n execution status: ${execInfo.status}`;
-            const isUnusedExhausted = /no unused (?:stories|simulation topics) left/i.test(rawExecErr);
+            const isUnusedExhausted = /no unused (?:stories|simulation topics|kannada epic mythology topics) left/i.test(rawExecErr);
             const failDoc = {
               status: 'FAILED',
               errorMessage: isUnusedExhausted
-                ? (/simulation topics/i.test(rawExecErr) ? 'No unused simulation topics left in library for this selection.' : 'No unused stories left for this selection.')
+                ? (/kannada epic mythology topics/i.test(rawExecErr)
+                  ? 'No unused Kannada Epic Mythology topics left in library for this selection.'
+                  : (/simulation topics/i.test(rawExecErr) ? 'No unused simulation topics left in library for this selection.' : 'No unused stories left for this selection.'))
                 : friendlyMsg,
               detailedError: rawExecErr,
               failedNode: execInfo.lastNodeExecuted || null,
@@ -507,11 +509,13 @@ export const handler = async (event, context) => {
       if (status === 'FAILED' || status === 'EXECUTION_TIMEOUT') {
         const canRetryAt = new Date(Date.now() + 5 * 60 * 1000);
         const rawErr = String(data.errorMessage || data.detailedError || '');
-        const isUnusedExhausted = /no unused (?:stories|simulation topics) left/i.test(rawErr);
+        const isUnusedExhausted = /no unused (?:stories|simulation topics|kannada epic mythology topics) left/i.test(rawErr);
         updateDoc.canRetryAt = canRetryAt.toISOString();
         updateDoc.retryCooldownSeconds = 300;
         updateDoc.errorMessage = isUnusedExhausted
-          ? (/simulation topics/i.test(rawErr) ? 'No unused simulation topics left in library for this selection.' : 'No unused stories left for this selection.')
+          ? (/kannada epic mythology topics/i.test(rawErr)
+            ? 'No unused Kannada Epic Mythology topics left in library for this selection.'
+            : (/simulation topics/i.test(rawErr) ? 'No unused simulation topics left in library for this selection.' : 'No unused stories left for this selection.'))
           : (data.errorMessage || 'Our AI rendering engine encountered an unexpected error while processing your video. Your credit has been preserved.');
         updateDoc.detailedError = data.detailedError || data.errorMessage || null;
         updateDoc.failedNode = data.failedNode || null;

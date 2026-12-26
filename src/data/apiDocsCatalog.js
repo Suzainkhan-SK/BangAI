@@ -573,19 +573,20 @@ export const DOC_PAGES = [
     slug: 'templates-list',
     group: 'Video Pipelines',
     title: 'List Video Templates',
-    summary: 'Retrieve all 10 autonomous 1080p video templates with categories, scene counts, languages, credit prices, and account unlock status.',
+    summary: 'Retrieve all 11 autonomous 1080p video templates with categories, scene counts, languages, credit prices, and account unlock status.',
     method: 'GET',
     endpoint: '/templates',
     scope: 'read',
     tier: 'All Plans',
     responseExample: {
       success: true,
-      total: 10,
+      total: 11,
       templates: [
         { id: 'world-mysteries', label: 'World Mysteries & Paranormal', category: 'Mystery & Documentary', scenes: 5, durationSeconds: 75, aspectRatio: '9:16', resolution: '1080p', language: 'English', credits: 65, unlocked: true },
         { id: 'what-actually-happens', label: 'What Actually Happens [3D Simulation]', category: 'Science & 3D Simulation', scenes: 4, durationSeconds: 45, aspectRatio: '9:16', resolution: '1080p', language: 'English', credits: 50, unlocked: true },
         { id: 'could-you-survive', label: 'Could You Survive? [3D Tactical Survival]', category: 'Survival & 3D Simulation', scenes: 4, durationSeconds: 45, aspectRatio: '9:16', resolution: '1080p', language: 'English', credits: 50, unlocked: true },
         { id: 'kannada-survival-science', label: 'Kannada Survival & Science [3D Simulation]', category: 'Survival & Science (Kannada)', scenes: 4, durationSeconds: 45, aspectRatio: '9:16', resolution: '1080p', language: 'Kannada', credits: 50, unlocked: true },
+        { id: 'kannada-epic-mythology', label: 'Kannada Epic Mythology & Puranas [3D Cinematic]', category: 'Mythology & Puranas (Kannada)', scenes: 4, durationSeconds: 45, aspectRatio: '9:16', resolution: '1080p', language: 'Kannada', credits: 50, unlocked: true },
         { id: '3am-horror', label: '3-AM Horror', category: 'Horror & Supernatural', scenes: 5, durationSeconds: 75, aspectRatio: '9:16', resolution: '1080p', language: 'Hinglish', credits: 65, unlocked: true }
       ]
     }
@@ -601,8 +602,8 @@ export const DOC_PAGES = [
     scope: 'templates',
     tier: 'Starter+',
     params: [
-      { name: 'templateId', type: 'string', required: true, desc: 'Template slug from GET /templates (e.g. world-mysteries, what-actually-happens, could-you-survive, kannada-survival-science, last-24-hours, 3am-horror, time-travel-influencer, family-micro-drama, islamic-stories-hindi, islamic-stories-60s).' },
-      { name: 'storyMode', type: 'string', required: false, desc: 'Mode selector (e.g. "random" or "custom" for what-actually-happens, could-you-survive, and kannada-survival-science; no series mode on 3D sims).' },
+      { name: 'templateId', type: 'string', required: true, desc: 'Template slug from GET /templates (e.g. world-mysteries, what-actually-happens, could-you-survive, kannada-survival-science, kannada-epic-mythology, last-24-hours, 3am-horror, time-travel-influencer, family-micro-drama, islamic-stories-hindi, islamic-stories-60s).' },
+      { name: 'storyMode', type: 'string', required: false, desc: 'Mode selector (e.g. "random" or "custom" for what-actually-happens, could-you-survive, kannada-survival-science, and kannada-epic-mythology; no series mode on 3D sims).' },
       { name: 'topic', type: 'string', required: false, desc: 'Topic or story premise (required in custom mode; optional when storyMode is "random" on random-library templates).' },
       { name: 'voiceId', type: 'string', required: false, desc: 'Optional Azure Neural (e.g. hi-IN-MadhurNeural) or Studio voice ID from GET /voices.' },
       { name: 'voiceModel', type: 'string', required: false, desc: 'Voice synthesis engine: elevenlabs-v4 (default, Expressive Audio Tags), elevenlabs-v3, elevenlabs-flash-v2-5, elevenlabs-v2, or azure.' },
@@ -892,7 +893,7 @@ export const DOC_PAGES = [
       { name: 'scenes', type: 'array', required: false, desc: 'Optional array of scene narration or visual objects from a generated video.' },
       { name: 'aspectRatio', type: 'string', required: false, desc: '16:9, 9:16, or 1:1 (auto-defaults to 9:16 when isShort is true).' },
       { name: 'isShort', type: 'boolean', required: false, desc: 'True for vertical YouTube Shorts.' },
-      { name: 'templateId', type: 'string', required: false, desc: 'Source template slug (e.g. world-mysteries, what-actually-happens, could-you-survive, kannada-survival-science, islamic-stories-60s).' },
+      { name: 'templateId', type: 'string', required: false, desc: 'Source template slug (e.g. world-mysteries, what-actually-happens, could-you-survive, kannada-survival-science, kannada-epic-mythology, islamic-stories-60s).' },
       { name: 'visualStyle', type: 'string', required: false, desc: 'Source video visual aesthetic hint.' }
     ],
     sampleBody: {

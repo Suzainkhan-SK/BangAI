@@ -49,6 +49,11 @@ const STORY_REEL_STRIP = [
     thumb: '/template-kannada-survival-science.jpg'
   },
   {
+    title: 'Kannada Epic Mythology & Puranas',
+    genre: '45S KANNADA MYTHOLOGY',
+    thumb: '/template-kannada-epic-mythology.jpg'
+  },
+  {
     title: 'Cinematic High-CTR Thumbnails',
     genre: '4K KEYFRAME ART',
     thumb: '/landing/vision-nano-ultra.webp'

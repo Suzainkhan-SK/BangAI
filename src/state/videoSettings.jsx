@@ -228,7 +228,7 @@ export function resolveEffectiveTemplateSettings(settings, templateId) {
         enableAudioTags: profile.defaultEnableAudioTags !== undefined ? profile.defaultEnableAudioTags : safeGlobal.enableAudioTags,
         subtitleSettings: profile.defaultSubtitleSettings || safeGlobal.subtitleSettings,
         musicId: profile.defaultMusicId || safeGlobal.musicId,
-        musicTrackUrl: '',
+        musicTrackUrl: profile.defaultMusicTrackUrl || '',
         musicVolume: profile.defaultMusicVolume ?? safeGlobal.musicVolume
       })
     : safeGlobal;

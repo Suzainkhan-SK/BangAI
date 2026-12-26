@@ -298,7 +298,7 @@ export function resolveVisionModelTarget(requestedModel, rawModels = [], billing
 }
 
 /**
- * Public white-label metadata for the 10 autonomous video templates (zero upstream vendor exposure).
+ * Public white-label metadata for the 11 autonomous video templates (zero upstream vendor exposure).
  */
 export const PUBLIC_TEMPLATE_DETAILS = {
   'world-mysteries': {
@@ -390,6 +390,15 @@ export const PUBLIC_TEMPLATE_DETAILS = {
     resolution: '1080p',
     language: 'Kannada',
     description: '4-scene 45s stylized 3D CGI survival & science physics simulation Shorts in native Kannada (ಕನ್ನಡ) with Bharadwaj narration, Noto Sans Kannada Shorts-safe subtitles, and Random Library + Custom Topic modes.'
+  },
+  'kannada-epic-mythology': {
+    category: 'Mythology & Puranas (Kannada)',
+    scenes: 4,
+    durationSeconds: 45,
+    aspectRatio: '9:16',
+    resolution: '1080p',
+    language: 'Kannada',
+    description: '4-scene 45s epic cinematic 3D mythological CGI Shorts in native Kannada (ಕನ್ನಡ) covering Mahabharata, Ramayana, Shiva/Shakti, Dashavatara & Karnataka temple legends with Bharadwaj narration, Noto Sans Kannada Shorts-safe subtitles, and Random Library + Custom Topic modes.'
   }
 };
 

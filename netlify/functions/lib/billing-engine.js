@@ -58,7 +58,7 @@ export const DEFAULT_BILLING_CONFIG = {
         fiestaAllowed: false,
         fiestaMaxModels: 1
       },
-      templatesAllowed: ['world-mysteries', '3am-horror', 'islamic-stories-hindi', 'islamic-stories-60s', 'what-actually-happens', 'could-you-survive', 'kannada-survival-science'],
+      templatesAllowed: ['world-mysteries', '3am-horror', 'islamic-stories-hindi', 'islamic-stories-60s', 'what-actually-happens', 'could-you-survive', 'kannada-survival-science', 'kannada-epic-mythology'],
       director: {
         allowed: true,
         maxFreeRevisions: 3
@@ -367,6 +367,13 @@ export const DEFAULT_BILLING_CONFIG = {
         upstreamProfile: '1080p 3D Kannada Survival & Science (4 Scenes - 45s)',
         minPlan: 'free',
         enabled: true
+      },
+      'kannada-epic-mythology': {
+        label: 'Kannada Epic Mythology & Puranas [3D Cinematic]',
+        credits: 50,
+        upstreamProfile: '1080p 3D Kannada Epic Mythology & Puranas (4 Scenes - 45s - 8 Shots)',
+        minPlan: 'free',
+        enabled: true
       }
     },
 
@@ -573,6 +580,9 @@ export async function getBillingConfig(db, forceRefresh = false) {
         }
         if (!saved?.features?.templates?.['kannada-survival-science'] && Array.isArray(merged?.plans?.free?.templatesAllowed) && !merged.plans.free.templatesAllowed.includes('kannada-survival-science') && !merged.plans.free.templatesAllowed.includes('all')) {
           merged.plans.free.templatesAllowed = [...merged.plans.free.templatesAllowed, 'kannada-survival-science'];
+        }
+        if (!saved?.features?.templates?.['kannada-epic-mythology'] && Array.isArray(merged?.plans?.free?.templatesAllowed) && !merged.plans.free.templatesAllowed.includes('kannada-epic-mythology') && !merged.plans.free.templatesAllowed.includes('all')) {
+          merged.plans.free.templatesAllowed = [...merged.plans.free.templatesAllowed, 'kannada-epic-mythology'];
         }
         cachedBillingConfig = merged;
         lastConfigFetchAt = now;
