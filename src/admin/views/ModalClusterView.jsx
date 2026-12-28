@@ -186,18 +186,18 @@ export default function ModalClusterView() {
         </div>
       </div>
 
-      {/* Film-Grade Cinema Studio v2.0 (Isolated Dual-Cluster Renderers) */}
+      {/* Film-Grade Cinema Studio v3.1 (Isolated Dual-Cluster Renderers) */}
       <div className="admin-card" style={{ marginBottom: '24px', border: '1px solid rgba(245, 158, 11, 0.35)', background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.05), rgba(15, 23, 42, 0.4))' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '14px' }}>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <span style={{ fontSize: '18px' }}>🎬</span>
               <h3 style={{ fontSize: '16px', fontWeight: 800, margin: 0 }}>
-                Film-Grade Cinema Studio (bangai-cinema-studio v2.0 — Isolated)
+                Film-Grade Cinema Studio (bangai-cinema-studio v3.1 — Isolated)
               </h3>
             </div>
             <p style={{ fontSize: '12px', color: 'var(--admin-text-sub)', margin: '4px 0 0 0' }}>
-              Dedicated dual-cluster cinema compositor (Whisper word-sync, Foley audio, 4 themes, 3 Hinglish thumbnails). Completely isolated from Stock Studio.
+              Dedicated dual-cluster cinema compositor (Method 1 speed retiming, Part-1/Part-2 Whisper sync, balanced Foley audio, 4 themes, 3 Hinglish thumbnails). Completely isolated from Stock Studio.
             </p>
           </div>
           <button type="button" onClick={handlePingCinema} className="admin-btn admin-btn-secondary">

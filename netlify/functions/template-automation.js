@@ -406,7 +406,7 @@ const TEMPLATE_META = {
     musicVolume: 0,
     subtitleStyle: 'none',
     privacyStatus: 'private',
-    visualStyle: 'Historical Arab-Islamic Film-Grade Realism',
+    visualStyle: 'Live-Action IMAX 65mm Historical Epic Cinema (24fps)',
     language: 'Hindi'
   },
   'what-actually-happens': {

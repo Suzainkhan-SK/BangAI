@@ -92,7 +92,7 @@ const TEMPLATE_META = {
     musicVolume: 0,
     subtitleStyle: 'none',
     privacyStatus: 'private',
-    visualStyle: 'Historical Arab-Islamic Film-Grade Realism',
+    visualStyle: 'Live-Action IMAX 65mm Historical Epic Cinema (24fps)',
     language: 'Hindi'
   },
   'what-actually-happens': {
@@ -1271,7 +1271,7 @@ export const handler = async (event) => {
         characterImages: (payload.characterImages && typeof payload.characterImages === 'object') ? payload.characterImages : {},
         aspectRatio: '9:16',
         language: 'Hindi',
-        visualStyle: payload.visualStyle || meta.visualStyle || 'Historical Arab-Islamic Film-Grade Realism',
+        visualStyle: payload.visualStyle || meta.visualStyle || 'Live-Action IMAX 65mm Historical Epic Cinema (24fps)',
         voiceId: resolvedStudio.voiceId || 'MbS9nsh44HIwAcjGIOe2',
         elevenLabsVoiceId: resolvedStudio.elevenLabsVoiceId || resolvedStudio.voiceId || 'MbS9nsh44HIwAcjGIOe2',
         voiceProvider: resolvedStudio.voiceProvider || 'elevenlabs',
