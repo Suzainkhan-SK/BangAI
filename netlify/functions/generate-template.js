@@ -15,18 +15,18 @@ export { getUserTemplateQuota };
 
 // Webhook endpoints for autonomous template workflows on n8n Cloud
 const TEMPLATE_WEBHOOKS = {
-  'world-mysteries':        'https://cmpunktg37.app.n8n.cloud/webhook/template-world-mysteries',
-  'last-24-hours':          'https://cmpunktg37.app.n8n.cloud/webhook/template-last-24-hours',
-  '3am-horror':             'https://cmpunktg37.app.n8n.cloud/webhook/template-3am-horror',
-  'time-travel-influencer': 'https://cmpunktg37.app.n8n.cloud/webhook/template-time-travel-influencer',
-  'family-micro-drama':     process.env.N8N_FAMILY_WEBHOOK_URL || 'https://cmpunktg37.app.n8n.cloud/webhook/ghar-ki-kahani',
-  'islamic-stories-hindi':  'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-hindi',
-  'islamic-stories-60s':    'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-60s',
-  'islamic-stories-60s-cinema': process.env.N8N_WEBHOOK_ISLAMIC_STORIES_60S_CINEMA || 'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-60s-cinema',
-  'what-actually-happens':     'https://cmpunktg37.app.n8n.cloud/webhook/what-actually-happens',
-  'could-you-survive':         process.env.N8N_COULD_YOU_SURVIVE_WEBHOOK_URL || 'https://cmpunktg37.app.n8n.cloud/webhook/could-you-survive-45s',
-  'kannada-survival-science':  process.env.N8N_WEBHOOK_KANNADA_SURVIVAL_SCIENCE || process.env.N8N_KANNADA_SURVIVAL_SCIENCE_WEBHOOK_URL || 'https://cmpunktg37.app.n8n.cloud/webhook/kannada-survival-science-45s',
-  'kannada-epic-mythology':    process.env.N8N_WEBHOOK_KANNADA_EPIC_MYTHOLOGY || process.env.N8N_KANNADA_EPIC_MYTHOLOGY_WEBHOOK_URL || 'https://cmpunktg37.app.n8n.cloud/webhook/kannada-epic-mythology-45s'
+  'world-mysteries':        'https://cmpunktg39.app.n8n.cloud/webhook/template-world-mysteries',
+  'last-24-hours':          'https://cmpunktg39.app.n8n.cloud/webhook/template-last-24-hours',
+  '3am-horror':             'https://cmpunktg39.app.n8n.cloud/webhook/template-3am-horror',
+  'time-travel-influencer': 'https://cmpunktg39.app.n8n.cloud/webhook/template-time-travel-influencer',
+  'family-micro-drama':     process.env.N8N_FAMILY_WEBHOOK_URL || 'https://cmpunktg39.app.n8n.cloud/webhook/ghar-ki-kahani',
+  'islamic-stories-hindi':  'https://cmpunktg39.app.n8n.cloud/webhook/islamic-stories-hindi',
+  'islamic-stories-60s':    'https://cmpunktg39.app.n8n.cloud/webhook/islamic-stories-60s',
+  'islamic-stories-60s-cinema': process.env.N8N_WEBHOOK_ISLAMIC_STORIES_60S_CINEMA || 'https://cmpunktg39.app.n8n.cloud/webhook/islamic-stories-60s-cinema',
+  'what-actually-happens':     'https://cmpunktg39.app.n8n.cloud/webhook/what-actually-happens',
+  'could-you-survive':         process.env.N8N_COULD_YOU_SURVIVE_WEBHOOK_URL || 'https://cmpunktg39.app.n8n.cloud/webhook/could-you-survive-45s',
+  'kannada-survival-science':  process.env.N8N_WEBHOOK_KANNADA_SURVIVAL_SCIENCE || process.env.N8N_KANNADA_SURVIVAL_SCIENCE_WEBHOOK_URL || 'https://cmpunktg39.app.n8n.cloud/webhook/kannada-survival-science-45s',
+  'kannada-epic-mythology':    process.env.N8N_WEBHOOK_KANNADA_EPIC_MYTHOLOGY || process.env.N8N_KANNADA_EPIC_MYTHOLOGY_WEBHOOK_URL || 'https://cmpunktg39.app.n8n.cloud/webhook/kannada-epic-mythology-45s'
 };
 
 const TEMPLATE_META = {
@@ -425,19 +425,19 @@ export const handler = async (event) => {
     const meta = TEMPLATE_META[templateId] || TEMPLATE_META['world-mysteries'];
 
     const WORKFLOW_ID_MAP = {
-      'world-mysteries':        n8nCfg.productionWorkflows?.worldMysteries        || 'UBPu8d4kxOFVt2M6',
-      'last-24-hours':          n8nCfg.productionWorkflows?.last24Hours          || 'DWEGE7Ms5zWKu84G',
-      '3am-horror':             n8nCfg.productionWorkflows?.horror3am            || 'IKN6whZ04sz071Yy',
-      'time-travel-influencer': n8nCfg.productionWorkflows?.timeTravelInfluencer || '4OaCrHworE0v4tWl',
-      'family-micro-drama':     n8nCfg.productionWorkflows?.familyMicroDrama     || 'eyUjrVLtnAZ2dBqZ',
-      'islamic-stories-hindi':  n8nCfg.productionWorkflows?.islamicStoriesHindi  || 'aS5sTwGLksAYBrd1',
-      'islamic-stories-60s':    n8nCfg.productionWorkflows?.islamicStories60s    || 'HIJpCx5k7yHJbmL3',
-      'islamic-stories-60s-cinema': n8nCfg.productionWorkflows?.islamicStories60sCinema || 'h5pcs3YsECZKDU9B',
-      'what-actually-happens':    n8nCfg.productionWorkflows?.whatActuallyHappens    || 'acD316JaqVbDreAG',
-      'could-you-survive':        n8nCfg.productionWorkflows?.couldYouSurvive        || 'pXLjs9bya3SR6hhO',
-      'kannada-survival-science': n8nCfg.productionWorkflows?.kannadaSurvivalScience || 'Sw1Aez6HzUCcaRjf',
-      'kannada-epic-mythology':   n8nCfg.productionWorkflows?.kannadaEpicMythology   || 'U8bifESWroOy6wAY',
-      'viral-shorts':             n8nCfg.productionWorkflows?.viralShorts            || 'xRb7SGjkkpz1WhD2'
+      'world-mysteries':        n8nCfg.productionWorkflows?.worldMysteries        || '4mPz7jVbayTXDDyT',
+      'last-24-hours':          n8nCfg.productionWorkflows?.last24Hours          || 'XWhfsut7demFWBH4',
+      '3am-horror':             n8nCfg.productionWorkflows?.horror3am            || 'TX75gJoHbehKfXKE',
+      'time-travel-influencer': n8nCfg.productionWorkflows?.timeTravelInfluencer || 'Ce1W6UXDQ55lZxdL',
+      'family-micro-drama':     n8nCfg.productionWorkflows?.familyMicroDrama     || '3vHrJytq52J2O5mb',
+      'islamic-stories-hindi':  n8nCfg.productionWorkflows?.islamicStoriesHindi  || 'aMkhEhvtjm0vL4Ke',
+      'islamic-stories-60s':    n8nCfg.productionWorkflows?.islamicStories60s    || '7obh7Mrn5oRb4x55',
+      'islamic-stories-60s-cinema': n8nCfg.productionWorkflows?.islamicStories60sCinema || 'NlObKwtAYFxRE5ak',
+      'what-actually-happens':    n8nCfg.productionWorkflows?.whatActuallyHappens    || 'pNxOvAeGVWWpxJS2',
+      'could-you-survive':        n8nCfg.productionWorkflows?.couldYouSurvive        || 'ErSE0VJUr7zV8eFk',
+      'kannada-survival-science': n8nCfg.productionWorkflows?.kannadaSurvivalScience || 'om7i5TDJx2j5TWHg',
+      'kannada-epic-mythology':   n8nCfg.productionWorkflows?.kannadaEpicMythology   || 'u9AMBoaPMOhOMmNm',
+      'viral-shorts':             n8nCfg.productionWorkflows?.viralShorts            || 'NzR4AjwWniNUyqwd'
     };
     const workflowId = WORKFLOW_ID_MAP[templateId] || null;
 

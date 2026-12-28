@@ -82,7 +82,7 @@ export default function CommandCenterView({ onNavigatePage }) {
   };
 
   const isMaintenance = data?.settings?.maintenanceMode?.enabled;
-  const n8nHost = data?.activeN8nInstance || 'cmpunktg37.app.n8n.cloud';
+  const n8nHost = data?.activeN8nInstance || 'cmpunktg39.app.n8n.cloud';
   const modalCluster = data?.activeModalCluster || 'cmpunktg';
   const totalUsers = data?.totalUsers !== undefined ? data.totalUsers : 6;
   const totalKeys = data?.totalKeys || 31;

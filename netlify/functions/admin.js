@@ -776,19 +776,19 @@ function verifyAdminToken(token) {
 
 // Helper: Resolve complete flagship workflows array for Node Manager, Failover & Health Inspector
 function getFlagshipWorkflowsList(n8nDoc) {
-  const studioId = n8nDoc?.productionWorkflows?.viralShorts || n8nDoc?.workflowId || 'xRb7SGjkkpz1WhD2';
-  const mysteriesId = n8nDoc?.productionWorkflows?.worldMysteries || 'UBPu8d4kxOFVt2M6';
-  const last24hId = n8nDoc?.productionWorkflows?.last24Hours || 'DWEGE7Ms5zWKu84G';
-  const horrorId = n8nDoc?.productionWorkflows?.horror3am || 'IKN6whZ04sz071Yy';
-  const timeTravelId = n8nDoc?.productionWorkflows?.timeTravelInfluencer || '4OaCrHworE0v4tWl';
-  const familyDramaId = n8nDoc?.productionWorkflows?.familyMicroDrama || 'eyUjrVLtnAZ2dBqZ';
-  const islamicStoriesId = n8nDoc?.productionWorkflows?.islamicStoriesHindi || 'aS5sTwGLksAYBrd1';
-  const islamicStories60sId = n8nDoc?.productionWorkflows?.islamicStories60s || 'HIJpCx5k7yHJbmL3';
-  const islamicStories60sCinemaId = n8nDoc?.productionWorkflows?.islamicStories60sCinema || 'h5pcs3YsECZKDU9B';
-  const whatActuallyHappensId = n8nDoc?.productionWorkflows?.whatActuallyHappens || 'acD316JaqVbDreAG';
-  const couldYouSurviveId = n8nDoc?.productionWorkflows?.couldYouSurvive || 'pXLjs9bya3SR6hhO';
-  const kannadaSurvivalScienceId = n8nDoc?.productionWorkflows?.kannadaSurvivalScience || 'Sw1Aez6HzUCcaRjf';
-  const kannadaEpicMythologyId = n8nDoc?.productionWorkflows?.kannadaEpicMythology || 'U8bifESWroOy6wAY';
+  const studioId = n8nDoc?.productionWorkflows?.viralShorts || n8nDoc?.workflowId || 'NzR4AjwWniNUyqwd';
+  const mysteriesId = n8nDoc?.productionWorkflows?.worldMysteries || '4mPz7jVbayTXDDyT';
+  const last24hId = n8nDoc?.productionWorkflows?.last24Hours || 'XWhfsut7demFWBH4';
+  const horrorId = n8nDoc?.productionWorkflows?.horror3am || 'TX75gJoHbehKfXKE';
+  const timeTravelId = n8nDoc?.productionWorkflows?.timeTravelInfluencer || 'Ce1W6UXDQ55lZxdL';
+  const familyDramaId = n8nDoc?.productionWorkflows?.familyMicroDrama || '3vHrJytq52J2O5mb';
+  const islamicStoriesId = n8nDoc?.productionWorkflows?.islamicStoriesHindi || 'aMkhEhvtjm0vL4Ke';
+  const islamicStories60sId = n8nDoc?.productionWorkflows?.islamicStories60s || '7obh7Mrn5oRb4x55';
+  const islamicStories60sCinemaId = n8nDoc?.productionWorkflows?.islamicStories60sCinema || 'NlObKwtAYFxRE5ak';
+  const whatActuallyHappensId = n8nDoc?.productionWorkflows?.whatActuallyHappens || 'pNxOvAeGVWWpxJS2';
+  const couldYouSurviveId = n8nDoc?.productionWorkflows?.couldYouSurvive || 'ErSE0VJUr7zV8eFk';
+  const kannadaSurvivalScienceId = n8nDoc?.productionWorkflows?.kannadaSurvivalScience || 'om7i5TDJx2j5TWHg';
+  const kannadaEpicMythologyId = n8nDoc?.productionWorkflows?.kannadaEpicMythology || 'u9AMBoaPMOhOMmNm';
 
   return [
     { id: studioId, name: 'Viral All-In-One AI [5 Direct Video Scenes - 75s]', key: 'viralShorts' },
@@ -849,7 +849,7 @@ function makeHttpRequest(options, bodyData = null) {
 
 // Helper: Call n8n Cloud MCP Server via JSON-RPC 2.0 over SSE
 async function callN8nMcp(hostUrl, token, toolName, args = {}) {
-  const cleanHost = String(hostUrl || 'https://cmpunktg37.app.n8n.cloud').replace(/^https?:\/\//, '').replace(/\/$/, '');
+  const cleanHost = String(hostUrl || 'https://cmpunktg39.app.n8n.cloud').replace(/^https?:\/\//, '').replace(/\/$/, '');
   const url = `https://${cleanHost}/mcp-server/http`;
   const payload = {
     jsonrpc: '2.0',
@@ -1146,7 +1146,7 @@ export async function handler(event) {
         const xkiroPool = xkiroDoc?.pool || xkiroDoc?.keys || [];
         const totalKeys = j2vPool.length + elevenPool.length + thumbPool.length + xkiroPool.length;
 
-        const activeHost = n8nDoc?.activeInstance || 'https://cmpunktg37.app.n8n.cloud';
+        const activeHost = n8nDoc?.activeInstance || 'https://cmpunktg39.app.n8n.cloud';
         const cleanHost = activeHost.replace(/^https?:\/\//, '').replace(/\/$/, '');
         const j2vTotalSeconds = Array.isArray(j2vDoc?.keyMeta)
           ? j2vDoc.keyMeta.reduce((acc, m) => acc + Math.max(0, Number(m?.seconds || 0)), 0)
@@ -1209,7 +1209,7 @@ export async function handler(event) {
 
         const cleanDestHost = String(newHost).replace(/^https?:\/\//, '').replace(/\/$/, '');
         const cleanDestBaseUrl = `https://${cleanDestHost}`;
-        const cleanSrcHost = String(currentDoc.activeInstance || 'cmpunktg37.app.n8n.cloud').replace(/^https?:\/\//, '').replace(/\/$/, '');
+        const cleanSrcHost = String(currentDoc.activeInstance || 'cmpunktg39.app.n8n.cloud').replace(/^https?:\/\//, '').replace(/\/$/, '');
 
         // Snapshot current instance for instant rollback
         const previousSnapshot = {
@@ -1317,7 +1317,7 @@ export async function handler(event) {
           const srcSubMatch = cleanSrcHost.match(/^(cmpunktg\d+)/i);
           if (cleanSrcHost.includes('cmpunktg1outlook')) srcEmail = 'cmpunktg1@outlook.com';
           else if (srcSubMatch) srcEmail = `${srcSubMatch[1].toLowerCase()}@gmail.com`;
-          if (!srcEmail) srcEmail = currentDoc?.adminCredentials?.email || 'cmpunktg37@gmail.com';
+          if (!srcEmail) srcEmail = currentDoc?.adminCredentials?.email || 'cmpunktg39@gmail.com';
 
           const srcPassword = currentDoc?.adminCredentials?.password || process.env.N8N_ADMIN_PASSWORD || '@Suzainkhan6361';
 
@@ -1389,6 +1389,9 @@ export async function handler(event) {
                       jsonStr = jsonStr.replaceAll(cleanSrcHost, cleanDestHost);
                       jsonStr = jsonStr.replace(/cmpunktg(?:[a-z0-9-]+)(?=\.app\.n8n\.cloud)/gi, cleanDestSub);
                       const payload = JSON.parse(jsonStr);
+                      if (payload?.settings?.errorWorkflow && flagshipMap.errorHandler) {
+                        payload.settings.errorWorkflow = flagshipMap.errorHandler;
+                      }
 
                       const createRes = await fetch(`https://${cleanDestHost}/rest/workflows`, {
                         method: 'POST',
@@ -1463,6 +1466,9 @@ export async function handler(event) {
                 const cleanDestSub = cleanDestHost.split('.')[0];
                 jsonStr = jsonStr.replace(/cmpunktg(?:[a-z0-9-]+)(?=\.app\.n8n\.cloud)/gi, cleanDestSub);
                 const payload = JSON.parse(jsonStr);
+                if (payload?.settings?.errorWorkflow && flagshipMap.errorHandler) {
+                  payload.settings.errorWorkflow = flagshipMap.errorHandler;
+                }
 
                 const createRes = await fetch(`https://${cleanDestHost}/rest/workflows`, {
                   method: 'POST',
@@ -1541,20 +1547,20 @@ export async function handler(event) {
 
         // Final mapped flagship IDs
         const newProductionWorkflows = {
-          viralShorts: flagshipMap.viralShorts || currentDoc?.productionWorkflows?.viralShorts || 'xRb7SGjkkpz1WhD2',
-          worldMysteries: flagshipMap.worldMysteries || currentDoc?.productionWorkflows?.worldMysteries || 'UBPu8d4kxOFVt2M6',
-          last24Hours: flagshipMap.last24Hours || currentDoc?.productionWorkflows?.last24Hours || 'DWEGE7Ms5zWKu84G',
-          horror3am: flagshipMap.horror3am || currentDoc?.productionWorkflows?.horror3am || 'IKN6whZ04sz071Yy',
-          timeTravelInfluencer: flagshipMap.timeTravelInfluencer || currentDoc?.productionWorkflows?.timeTravelInfluencer || '4OaCrHworE0v4tWl',
-          familyMicroDrama: flagshipMap.familyMicroDrama || currentDoc?.productionWorkflows?.familyMicroDrama || 'eyUjrVLtnAZ2dBqZ',
-          islamicStoriesHindi: flagshipMap.islamicStoriesHindi || currentDoc?.productionWorkflows?.islamicStoriesHindi || 'aS5sTwGLksAYBrd1',
-          islamicStories60s: flagshipMap.islamicStories60s || currentDoc?.productionWorkflows?.islamicStories60s || 'HIJpCx5k7yHJbmL3',
-          islamicStories60sCinema: flagshipMap.islamicStories60sCinema || currentDoc?.productionWorkflows?.islamicStories60sCinema || 'h5pcs3YsECZKDU9B',
-          whatActuallyHappens: flagshipMap.whatActuallyHappens || currentDoc?.productionWorkflows?.whatActuallyHappens || 'acD316JaqVbDreAG',
-          couldYouSurvive: flagshipMap.couldYouSurvive || currentDoc?.productionWorkflows?.couldYouSurvive || 'pXLjs9bya3SR6hhO',
-          kannadaSurvivalScience: flagshipMap.kannadaSurvivalScience || currentDoc?.productionWorkflows?.kannadaSurvivalScience || 'Sw1Aez6HzUCcaRjf',
-          kannadaEpicMythology: flagshipMap.kannadaEpicMythology || currentDoc?.productionWorkflows?.kannadaEpicMythology || 'U8bifESWroOy6wAY',
-          errorHandler: flagshipMap.errorHandler || currentDoc?.productionWorkflows?.errorHandler || 'QUdhjjLzID1ZQ0al'
+          viralShorts: flagshipMap.viralShorts || currentDoc?.productionWorkflows?.viralShorts || 'NzR4AjwWniNUyqwd',
+          worldMysteries: flagshipMap.worldMysteries || currentDoc?.productionWorkflows?.worldMysteries || '4mPz7jVbayTXDDyT',
+          last24Hours: flagshipMap.last24Hours || currentDoc?.productionWorkflows?.last24Hours || 'XWhfsut7demFWBH4',
+          horror3am: flagshipMap.horror3am || currentDoc?.productionWorkflows?.horror3am || 'TX75gJoHbehKfXKE',
+          timeTravelInfluencer: flagshipMap.timeTravelInfluencer || currentDoc?.productionWorkflows?.timeTravelInfluencer || 'Ce1W6UXDQ55lZxdL',
+          familyMicroDrama: flagshipMap.familyMicroDrama || currentDoc?.productionWorkflows?.familyMicroDrama || '3vHrJytq52J2O5mb',
+          islamicStoriesHindi: flagshipMap.islamicStoriesHindi || currentDoc?.productionWorkflows?.islamicStoriesHindi || 'aMkhEhvtjm0vL4Ke',
+          islamicStories60s: flagshipMap.islamicStories60s || currentDoc?.productionWorkflows?.islamicStories60s || '7obh7Mrn5oRb4x55',
+          islamicStories60sCinema: flagshipMap.islamicStories60sCinema || currentDoc?.productionWorkflows?.islamicStories60sCinema || 'NlObKwtAYFxRE5ak',
+          whatActuallyHappens: flagshipMap.whatActuallyHappens || currentDoc?.productionWorkflows?.whatActuallyHappens || 'pNxOvAeGVWWpxJS2',
+          couldYouSurvive: flagshipMap.couldYouSurvive || currentDoc?.productionWorkflows?.couldYouSurvive || 'ErSE0VJUr7zV8eFk',
+          kannadaSurvivalScience: flagshipMap.kannadaSurvivalScience || currentDoc?.productionWorkflows?.kannadaSurvivalScience || 'om7i5TDJx2j5TWHg',
+          kannadaEpicMythology: flagshipMap.kannadaEpicMythology || currentDoc?.productionWorkflows?.kannadaEpicMythology || 'u9AMBoaPMOhOMmNm',
+          errorHandler: flagshipMap.errorHandler || currentDoc?.productionWorkflows?.errorHandler || 'D1FRykhzajWawMWN'
         };
 
         // Dual format webhooks: snake_case for generators, camelCase for UI tables
@@ -1622,7 +1628,7 @@ export async function handler(event) {
           { upsert: true }
         );
 
-        // Also sync templates_configuration webhook URLs to destination n8n host
+        // Also sync templates_configuration, platform_settings.cinemaStudio, and n8n_master_templates to destination n8n host
         try {
           const tplCfgDoc = await sysCol.findOne({ _id: 'templates_configuration' });
           if (tplCfgDoc && Array.isArray(tplCfgDoc.templates)) {
@@ -1638,8 +1644,16 @@ export async function handler(event) {
               { $set: { templates: updatedTpls, updatedAt: new Date().toISOString() } }
             );
           }
+          await sysCol.updateOne(
+            { _id: 'platform_settings' },
+            { $set: { 'cinemaStudio.webhookUrl': newWebhooks.islamicStories60sCinema, 'cinemaStudio.updatedAt': new Date().toISOString() } }
+          );
+          const masterCol = db.collection('n8n_master_templates');
+          await Promise.all(Object.entries(newProductionWorkflows).map(([roleKey, wfIdVal]) =>
+            wfIdVal ? masterCol.updateOne({ _id: roleKey }, { $set: { activeInstance: cleanDestBaseUrl, workflowId: wfIdVal, updatedAt: new Date().toISOString() } }) : Promise.resolve()
+          ));
         } catch (tplSyncErr) {
-          console.warn('[migrate-n8n] templates_configuration webhook sync notice:', tplSyncErr.message);
+          console.warn('[migrate-n8n] templates_configuration / master_templates sync notice:', tplSyncErr.message);
         }
 
         // Mirror update to Netlify environment variables via Netlify REST API
@@ -1845,7 +1859,7 @@ export async function handler(event) {
       case 'auto-detect-workflow-ids': {
         const sysCol = db.collection('system_config');
         const n8nDoc = await sysCol.findOne({ _id: 'n8n_configuration' });
-        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg37.app.n8n.cloud';
+        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg39.app.n8n.cloud';
         const cleanHost = activeBaseUrl.replace(/^https?:\/\//, '').replace(/\/$/, '');
         const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN || '';
 
@@ -1897,16 +1911,16 @@ export async function handler(event) {
             worldMysteries: detected.worldMysteries || n8nDoc?.productionWorkflows?.worldMysteries,
             last24Hours: detected.last24Hours || n8nDoc?.productionWorkflows?.last24Hours,
             horror3am: detected.horror3am || n8nDoc?.productionWorkflows?.horror3am,
-            timeTravelInfluencer: detected.timeTravelInfluencer || n8nDoc?.productionWorkflows?.timeTravelInfluencer || '4OaCrHworE0v4tWl',
-            familyMicroDrama: detected.familyMicroDrama || n8nDoc?.productionWorkflows?.familyMicroDrama || 'eyUjrVLtnAZ2dBqZ',
-            islamicStoriesHindi: detected.islamicStoriesHindi || n8nDoc?.productionWorkflows?.islamicStoriesHindi || 'aS5sTwGLksAYBrd1',
-            islamicStories60s: detected.islamicStories60s || n8nDoc?.productionWorkflows?.islamicStories60s || 'HIJpCx5k7yHJbmL3',
-            islamicStories60sCinema: detected.islamicStories60sCinema || n8nDoc?.productionWorkflows?.islamicStories60sCinema || 'h5pcs3YsECZKDU9B',
-            whatActuallyHappens: detected.whatActuallyHappens || n8nDoc?.productionWorkflows?.whatActuallyHappens || 'acD316JaqVbDreAG',
-            couldYouSurvive: detected.couldYouSurvive || n8nDoc?.productionWorkflows?.couldYouSurvive || 'pXLjs9bya3SR6hhO',
-            kannadaSurvivalScience: detected.kannadaSurvivalScience || n8nDoc?.productionWorkflows?.kannadaSurvivalScience || 'Sw1Aez6HzUCcaRjf',
-            kannadaEpicMythology: detected.kannadaEpicMythology || n8nDoc?.productionWorkflows?.kannadaEpicMythology || 'U8bifESWroOy6wAY',
-            errorHandler: detected.errorHandler || n8nDoc?.productionWorkflows?.errorHandler || n8nDoc?.errorWorkflowId || 'QUdhjjLzID1ZQ0al'
+            timeTravelInfluencer: detected.timeTravelInfluencer || n8nDoc?.productionWorkflows?.timeTravelInfluencer || 'Ce1W6UXDQ55lZxdL',
+            familyMicroDrama: detected.familyMicroDrama || n8nDoc?.productionWorkflows?.familyMicroDrama || '3vHrJytq52J2O5mb',
+            islamicStoriesHindi: detected.islamicStoriesHindi || n8nDoc?.productionWorkflows?.islamicStoriesHindi || 'aMkhEhvtjm0vL4Ke',
+            islamicStories60s: detected.islamicStories60s || n8nDoc?.productionWorkflows?.islamicStories60s || '7obh7Mrn5oRb4x55',
+            islamicStories60sCinema: detected.islamicStories60sCinema || n8nDoc?.productionWorkflows?.islamicStories60sCinema || 'NlObKwtAYFxRE5ak',
+            whatActuallyHappens: detected.whatActuallyHappens || n8nDoc?.productionWorkflows?.whatActuallyHappens || 'pNxOvAeGVWWpxJS2',
+            couldYouSurvive: detected.couldYouSurvive || n8nDoc?.productionWorkflows?.couldYouSurvive || 'ErSE0VJUr7zV8eFk',
+            kannadaSurvivalScience: detected.kannadaSurvivalScience || n8nDoc?.productionWorkflows?.kannadaSurvivalScience || 'om7i5TDJx2j5TWHg',
+            kannadaEpicMythology: detected.kannadaEpicMythology || n8nDoc?.productionWorkflows?.kannadaEpicMythology || 'u9AMBoaPMOhOMmNm',
+            errorHandler: detected.errorHandler || n8nDoc?.productionWorkflows?.errorHandler || n8nDoc?.errorWorkflowId || 'D1FRykhzajWawMWN'
           };
 
           await sysCol.updateOne(
@@ -2783,8 +2797,8 @@ export async function handler(event) {
             success: true,
             data: {
               enabled: tplRow ? tplRow.active !== false : (cinemaCfg.enabled !== false),
-              webhookUrl: tplRow?.webhook || n8nDoc?.webhooks?.template_islamic_stories_60s_cinema || cinemaCfg.webhookUrl || 'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-60s-cinema',
-              workflowId: n8nDoc?.productionWorkflows?.islamicStories60sCinema || 'h5pcs3YsECZKDU9B',
+              webhookUrl: tplRow?.webhook || n8nDoc?.webhooks?.template_islamic_stories_60s_cinema || cinemaCfg.webhookUrl || 'https://cmpunktg39.app.n8n.cloud/webhook/islamic-stories-60s-cinema',
+              workflowId: n8nDoc?.productionWorkflows?.islamicStories60sCinema || 'NlObKwtAYFxRE5ak',
               activeModalCluster,
               modalCinemaUrl: modalDoc?.cinemaClusters?.[activeModalCluster]?.url || cinemaCfg.modalCinemaUrl || `https://${activeModalCluster}--bangai-cinema-studio-serve.modal.run`,
               backupModalCinemaUrl: cinemaCfg.backupModalCinemaUrl || 'https://cmpunktg1--bangai-cinema-studio-serve.modal.run',
@@ -2803,7 +2817,7 @@ export async function handler(event) {
         const sysCol = db.collection('system_config');
         const activeModalCluster = cfg.activeModalCluster === 'cmpunktg1' ? 'cmpunktg1' : 'cmpunktg';
         const defaultResolution = cfg.defaultResolution === '720p' ? '720p' : '480p';
-        const webhookUrl = String(cfg.webhookUrl || 'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-60s-cinema').trim();
+        const webhookUrl = String(cfg.webhookUrl || 'https://cmpunktg39.app.n8n.cloud/webhook/islamic-stories-60s-cinema').trim();
         const enabled = cfg.enabled !== false;
         const modalCinemaUrl = String(cfg.modalCinemaUrl || `https://${activeModalCluster}--bangai-cinema-studio-serve.modal.run`).replace(/\/+$/, '');
         const defaultLogoUrl = String(cfg.defaultLogoUrl || 'https://bangai.netlify.app/assets/zikr-e-mojiza-logo.png').trim();
@@ -5132,21 +5146,21 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
         const sysCol = db.collection('system_config');
         const doc = await sysCol.findOne({ _id: 'n8n_configuration' });
         const webhooks = doc?.webhooks || {
-          viralShorts: 'https://cmpunktg37.app.n8n.cloud/webhook/viral-shorts-ai',
-          storyApproval: 'https://cmpunktg37.app.n8n.cloud/webhook/story-approval',
-          youtubeUpload: 'https://cmpunktg37.app.n8n.cloud/webhook/viral-shorts-ai-youtube-upload',
-          worldMysteries: 'https://cmpunktg37.app.n8n.cloud/webhook/template-world-mysteries',
-          last24Hours: 'https://cmpunktg37.app.n8n.cloud/webhook/template-last-24-hours',
-          horror3am: 'https://cmpunktg37.app.n8n.cloud/webhook/template-3am-horror',
-          timeTravelInfluencer: 'https://cmpunktg37.app.n8n.cloud/webhook/template-time-travel-influencer',
-          familyMicroDrama: 'https://cmpunktg37.app.n8n.cloud/webhook/ghar-ki-kahani',
-          islamicStoriesHindi: 'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-hindi',
-          islamicStories60s: 'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-60s',
-          islamicStories60sCinema: 'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-60s-cinema',
-          whatActuallyHappens: 'https://cmpunktg37.app.n8n.cloud/webhook/what-actually-happens',
-          couldYouSurvive: 'https://cmpunktg37.app.n8n.cloud/webhook/could-you-survive-45s',
-          kannadaSurvivalScience: 'https://cmpunktg37.app.n8n.cloud/webhook/kannada-survival-science-45s',
-          kannadaEpicMythology: 'https://cmpunktg37.app.n8n.cloud/webhook/kannada-epic-mythology-45s'
+          viralShorts: 'https://cmpunktg39.app.n8n.cloud/webhook/viral-shorts-ai',
+          storyApproval: 'https://cmpunktg39.app.n8n.cloud/webhook/story-approval',
+          youtubeUpload: 'https://cmpunktg39.app.n8n.cloud/webhook/viral-shorts-ai-youtube-upload',
+          worldMysteries: 'https://cmpunktg39.app.n8n.cloud/webhook/template-world-mysteries',
+          last24Hours: 'https://cmpunktg39.app.n8n.cloud/webhook/template-last-24-hours',
+          horror3am: 'https://cmpunktg39.app.n8n.cloud/webhook/template-3am-horror',
+          timeTravelInfluencer: 'https://cmpunktg39.app.n8n.cloud/webhook/template-time-travel-influencer',
+          familyMicroDrama: 'https://cmpunktg39.app.n8n.cloud/webhook/ghar-ki-kahani',
+          islamicStoriesHindi: 'https://cmpunktg39.app.n8n.cloud/webhook/islamic-stories-hindi',
+          islamicStories60s: 'https://cmpunktg39.app.n8n.cloud/webhook/islamic-stories-60s',
+          islamicStories60sCinema: 'https://cmpunktg39.app.n8n.cloud/webhook/islamic-stories-60s-cinema',
+          whatActuallyHappens: 'https://cmpunktg39.app.n8n.cloud/webhook/what-actually-happens',
+          couldYouSurvive: 'https://cmpunktg39.app.n8n.cloud/webhook/could-you-survive-45s',
+          kannadaSurvivalScience: 'https://cmpunktg39.app.n8n.cloud/webhook/kannada-survival-science-45s',
+          kannadaEpicMythology: 'https://cmpunktg39.app.n8n.cloud/webhook/kannada-epic-mythology-45s'
         };
 
         const results = {};
@@ -5255,22 +5269,22 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
           sysCol.findOne({ _id: 'workflow_node_config' })
         ]);
 
-        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg37.app.n8n.cloud';
+        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg39.app.n8n.cloud';
         const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN || '';
 
-        const studioId = n8nDoc?.productionWorkflows?.viralShorts || n8nDoc?.workflowId || 'xRb7SGjkkpz1WhD2';
-        const mysteriesId = n8nDoc?.productionWorkflows?.worldMysteries || 'UBPu8d4kxOFVt2M6';
-        const last24hId = n8nDoc?.productionWorkflows?.last24Hours || 'DWEGE7Ms5zWKu84G';
-        const horrorId = n8nDoc?.productionWorkflows?.horror3am || 'IKN6whZ04sz071Yy';
-        const timeTravelId = n8nDoc?.productionWorkflows?.timeTravelInfluencer || '4OaCrHworE0v4tWl';
-        const familyDramaId = n8nDoc?.productionWorkflows?.familyMicroDrama || 'eyUjrVLtnAZ2dBqZ';
-        const islamicStoriesId = n8nDoc?.productionWorkflows?.islamicStoriesHindi || n8nDoc?.productionWorkflows?.islamicStories || 'aS5sTwGLksAYBrd1';
-        const islamicStories60sId = n8nDoc?.productionWorkflows?.islamicStories60s || 'HIJpCx5k7yHJbmL3';
-        const islamicStories60sCinemaId = n8nDoc?.productionWorkflows?.islamicStories60sCinema || 'h5pcs3YsECZKDU9B';
-        const whatActuallyHappensId = n8nDoc?.productionWorkflows?.whatActuallyHappens || 'acD316JaqVbDreAG';
-        const couldYouSurviveId = n8nDoc?.productionWorkflows?.couldYouSurvive || 'pXLjs9bya3SR6hhO';
-        const kannadaSurvivalScienceId = n8nDoc?.productionWorkflows?.kannadaSurvivalScience || 'Sw1Aez6HzUCcaRjf';
-        const kannadaEpicMythologyId = n8nDoc?.productionWorkflows?.kannadaEpicMythology || 'U8bifESWroOy6wAY';
+        const studioId = n8nDoc?.productionWorkflows?.viralShorts || n8nDoc?.workflowId || 'NzR4AjwWniNUyqwd';
+        const mysteriesId = n8nDoc?.productionWorkflows?.worldMysteries || '4mPz7jVbayTXDDyT';
+        const last24hId = n8nDoc?.productionWorkflows?.last24Hours || 'XWhfsut7demFWBH4';
+        const horrorId = n8nDoc?.productionWorkflows?.horror3am || 'TX75gJoHbehKfXKE';
+        const timeTravelId = n8nDoc?.productionWorkflows?.timeTravelInfluencer || 'Ce1W6UXDQ55lZxdL';
+        const familyDramaId = n8nDoc?.productionWorkflows?.familyMicroDrama || '3vHrJytq52J2O5mb';
+        const islamicStoriesId = n8nDoc?.productionWorkflows?.islamicStoriesHindi || n8nDoc?.productionWorkflows?.islamicStories || 'aMkhEhvtjm0vL4Ke';
+        const islamicStories60sId = n8nDoc?.productionWorkflows?.islamicStories60s || '7obh7Mrn5oRb4x55';
+        const islamicStories60sCinemaId = n8nDoc?.productionWorkflows?.islamicStories60sCinema || 'NlObKwtAYFxRE5ak';
+        const whatActuallyHappensId = n8nDoc?.productionWorkflows?.whatActuallyHappens || 'pNxOvAeGVWWpxJS2';
+        const couldYouSurviveId = n8nDoc?.productionWorkflows?.couldYouSurvive || 'ErSE0VJUr7zV8eFk';
+        const kannadaSurvivalScienceId = n8nDoc?.productionWorkflows?.kannadaSurvivalScience || 'om7i5TDJx2j5TWHg';
+        const kannadaEpicMythologyId = n8nDoc?.productionWorkflows?.kannadaEpicMythology || 'u9AMBoaPMOhOMmNm';
 
         const defaultWorkflows = [
           {
@@ -5660,7 +5674,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
 
         const sysCol = db.collection('system_config');
         const n8nDoc = await sysCol.findOne({ _id: 'n8n_configuration' });
-        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg37.app.n8n.cloud';
+        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg39.app.n8n.cloud';
         const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN || '';
 
         const flagshipWorkflows = getFlagshipWorkflowsList(n8nDoc);
@@ -5851,7 +5865,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
 
         const sysCol = db.collection('system_config');
         const n8nDoc = await sysCol.findOne({ _id: 'n8n_configuration' });
-        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg37.app.n8n.cloud';
+        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg39.app.n8n.cloud';
         const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN || '';
 
         const shouldPublish = !!publish;
@@ -5935,7 +5949,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
       case 'auto-detect-workflow-ids': {
         const sysCol = db.collection('system_config');
         const n8nDoc = await sysCol.findOne({ _id: 'n8n_configuration' });
-        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg37.app.n8n.cloud';
+        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg39.app.n8n.cloud';
         const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN || '';
 
         try {
@@ -5965,14 +5979,14 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
 
           const detectedWorkflows = {
             ...(n8nDoc?.productionWorkflows || {}),
-            viralShorts: viralMatch?.id || n8nDoc?.productionWorkflows?.viralShorts || 'xRb7SGjkkpz1WhD2',
-            worldMysteries: mysteriesMatch?.id || n8nDoc?.productionWorkflows?.worldMysteries || 'UBPu8d4kxOFVt2M6',
-            last24Hours: last24hMatch?.id || n8nDoc?.productionWorkflows?.last24Hours || 'DWEGE7Ms5zWKu84G',
-            horror3am: horrorMatch?.id || n8nDoc?.productionWorkflows?.horror3am || 'IKN6whZ04sz071Yy',
-            whatActuallyHappens: whatActuallyHappensMatch?.id || n8nDoc?.productionWorkflows?.whatActuallyHappens || 'acD316JaqVbDreAG',
-            couldYouSurvive: couldYouSurviveMatch?.id || n8nDoc?.productionWorkflows?.couldYouSurvive || 'pXLjs9bya3SR6hhO',
-            kannadaSurvivalScience: kannadaSurvivalMatch?.id || n8nDoc?.productionWorkflows?.kannadaSurvivalScience || 'Sw1Aez6HzUCcaRjf',
-            kannadaEpicMythology: kannadaMythologyMatch?.id || n8nDoc?.productionWorkflows?.kannadaEpicMythology || 'U8bifESWroOy6wAY'
+            viralShorts: viralMatch?.id || n8nDoc?.productionWorkflows?.viralShorts || 'NzR4AjwWniNUyqwd',
+            worldMysteries: mysteriesMatch?.id || n8nDoc?.productionWorkflows?.worldMysteries || '4mPz7jVbayTXDDyT',
+            last24Hours: last24hMatch?.id || n8nDoc?.productionWorkflows?.last24Hours || 'XWhfsut7demFWBH4',
+            horror3am: horrorMatch?.id || n8nDoc?.productionWorkflows?.horror3am || 'TX75gJoHbehKfXKE',
+            whatActuallyHappens: whatActuallyHappensMatch?.id || n8nDoc?.productionWorkflows?.whatActuallyHappens || 'pNxOvAeGVWWpxJS2',
+            couldYouSurvive: couldYouSurviveMatch?.id || n8nDoc?.productionWorkflows?.couldYouSurvive || 'ErSE0VJUr7zV8eFk',
+            kannadaSurvivalScience: kannadaSurvivalMatch?.id || n8nDoc?.productionWorkflows?.kannadaSurvivalScience || 'om7i5TDJx2j5TWHg',
+            kannadaEpicMythology: kannadaMythologyMatch?.id || n8nDoc?.productionWorkflows?.kannadaEpicMythology || 'u9AMBoaPMOhOMmNm'
           };
 
           await sysCol.updateOne(
@@ -6024,7 +6038,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
       case 'get-cloud-workflow-status': {
         const sysCol = db.collection('system_config');
         const n8nDoc = await sysCol.findOne({ _id: 'n8n_configuration' });
-        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg37.app.n8n.cloud';
+        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg39.app.n8n.cloud';
         const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN || '';
 
         const targets = getFlagshipWorkflowsList(n8nDoc);
@@ -6195,7 +6209,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
 
         const sysCol = db.collection('system_config');
         const n8nDoc = await sysCol.findOne({ _id: 'n8n_configuration' });
-        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg37.app.n8n.cloud';
+        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg39.app.n8n.cloud';
         const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN || '';
 
         const flagshipWorkflows = getFlagshipWorkflowsList(n8nDoc);
@@ -6383,7 +6397,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
 
         const sysCol = db.collection('system_config');
         const n8nDoc = await sysCol.findOne({ _id: 'n8n_configuration' });
-        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg37.app.n8n.cloud';
+        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg39.app.n8n.cloud';
         const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN || '';
 
         const flagshipWorkflows = getFlagshipWorkflowsList(n8nDoc);
@@ -6591,7 +6605,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
 
         const sysCol = db.collection('system_config');
         const n8nDoc = await sysCol.findOne({ _id: 'n8n_configuration' });
-        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg37.app.n8n.cloud';
+        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg39.app.n8n.cloud';
         const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN || '';
 
         const flagshipWorkflows = getFlagshipWorkflowsList(n8nDoc);
@@ -6851,7 +6865,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
 
         const sysCol = db.collection('system_config');
         const n8nDoc = await sysCol.findOne({ _id: 'n8n_configuration' });
-        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg37.app.n8n.cloud';
+        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg39.app.n8n.cloud';
         const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN;
 
         const flagshipWorkflows = getFlagshipWorkflowsList(n8nDoc);
@@ -6996,7 +7010,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
         const deleteSet = new Set(keysToDelete);
         const sysCol = db.collection('system_config');
         const n8nDoc = await sysCol.findOne({ _id: 'n8n_configuration' });
-        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg37.app.n8n.cloud';
+        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg39.app.n8n.cloud';
         const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN;
 
         const flagshipWorkflows = getFlagshipWorkflowsList(n8nDoc);
@@ -7133,7 +7147,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
 
         const sysCol = db.collection('system_config');
         const n8nDoc = await sysCol.findOne({ _id: 'n8n_configuration' });
-        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg37.app.n8n.cloud';
+        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg39.app.n8n.cloud';
         const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN;
 
         const flagshipWorkflows = getFlagshipWorkflowsList(n8nDoc);
@@ -7260,7 +7274,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
         const deleteSet = new Set(keysToDelete);
         const sysCol = db.collection('system_config');
         const n8nDoc = await sysCol.findOne({ _id: 'n8n_configuration' });
-        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg37.app.n8n.cloud';
+        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg39.app.n8n.cloud';
         const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN;
 
         const flagshipWorkflows = getFlagshipWorkflowsList(n8nDoc);
@@ -7387,7 +7401,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
 
         const sysCol = db.collection('system_config');
         const n8nDoc = await sysCol.findOne({ _id: 'n8n_configuration' });
-        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg37.app.n8n.cloud';
+        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg39.app.n8n.cloud';
         const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN;
 
         const flagshipWorkflows = getFlagshipWorkflowsList(n8nDoc);
@@ -7514,7 +7528,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
         const deleteSet = new Set(keysToDelete);
         const sysCol = db.collection('system_config');
         const n8nDoc = await sysCol.findOne({ _id: 'n8n_configuration' });
-        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg37.app.n8n.cloud';
+        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg39.app.n8n.cloud';
         const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN;
 
         const flagshipWorkflows = getFlagshipWorkflowsList(n8nDoc);
@@ -7624,7 +7638,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
 
         const sysCol = db.collection('system_config');
         const n8nDoc = await sysCol.findOne({ _id: 'n8n_configuration' });
-        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg37.app.n8n.cloud';
+        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg39.app.n8n.cloud';
         const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN || '';
 
         const flagshipWorkflows = getFlagshipWorkflowsList(n8nDoc);
@@ -8074,7 +8088,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
 
         const sysCol = db.collection('system_config');
         const n8nDoc = await sysCol.findOne({ _id: 'n8n_configuration' });
-        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg37.app.n8n.cloud';
+        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg39.app.n8n.cloud';
         const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN || '';
 
         const flagshipWorkflows = getFlagshipWorkflowsList(n8nDoc);
@@ -8372,7 +8386,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
 
         const sysCol = db.collection('system_config');
         const n8nDoc = await sysCol.findOne({ _id: 'n8n_configuration' });
-        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg37.app.n8n.cloud';
+        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg39.app.n8n.cloud';
         const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN || '';
 
         const flagshipWorkflows = getFlagshipWorkflowsList(n8nDoc);
@@ -8696,7 +8710,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
 
         const sysCol = db.collection('system_config');
         const n8nDoc = await sysCol.findOne({ _id: 'n8n_configuration' });
-        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg37.app.n8n.cloud';
+        const activeBaseUrl = n8nDoc?.activeInstance || 'https://cmpunktg39.app.n8n.cloud';
         const mcpToken = n8nDoc?.mcpToken || process.env.N8N_MCP_TOKEN || '';
 
         const flagshipWorkflows = getFlagshipWorkflowsList(n8nDoc);
@@ -9002,22 +9016,22 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
 
         if (!tplDoc || !Array.isArray(tplDoc.templates) || tplDoc.templates.length === 0) {
           const initialTemplates = [
-            { id: 'world-mysteries', name: 'World Mysteries & Paranormal', category: 'Documentary', icon: '🛸', webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/template-world-mysteries', active: true, tier: 'Free', promptFormula: 'Unrepeated paranormal anomalies and ancient unsolved mysteries' },
-            { id: 'last-24-hours', name: 'Last 24 Hours [True Stories]', category: 'History', icon: '⏳', webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/template-last-24-hours', active: true, tier: 'Pro', promptFormula: 'Countdown of the poignant and dramatic final 24 hours of legendary figures' },
-            { id: '3am-horror', name: '3-AM Horror & Paranormal', category: 'Entertainment', icon: '👻', webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/template-3am-horror', active: true, tier: 'Free', promptFormula: 'Bone-chilling psychological terror and terrifying 3 AM encounters' },
-            { id: 'time-travel-influencer', name: 'Time Travel Influencer [Native Voice]', category: 'History', icon: '⏳', webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/template-time-travel-influencer', active: true, tier: 'Pro', promptFormula: 'High-energy influencer vlogs across eras with native dialogue and character retention' },
-            { id: 'family-micro-drama', name: 'Ghar Ki Kahani [Family Drama]', category: 'Serial Drama', icon: '🎭', webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/ghar-ki-kahani', active: true, tier: 'Pro', promptFormula: 'Pune serial micro-drama with locked cast character references' },
-            { id: 'islamic-stories-hindi', name: 'Islamic Stories [Hindi]', category: 'Historical Stories', icon: '🕌', webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-hindi', active: true, tier: 'Free', promptFormula: 'Verified 75s 5-scene Devanagari Hindi Islamic stories with luminous sacred guard' },
-            { id: 'islamic-stories-60s', name: 'Islamic Stories 60s [Hindi]', category: 'Historical Stories', icon: '🕌', webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-60s', active: true, tier: 'Free', promptFormula: 'Autonomous 4-scene 60s Hindi Islamic shorts with anti-repeat library' },
-            { id: 'islamic-stories-60s-cinema', name: 'Islamic Stories 60s — Film-Grade Cinema', category: 'Historical Stories', icon: '🎬', webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-60s-cinema', active: true, tier: 'Free', promptFormula: 'Film-Grade Cinema v2.0: character reference locking, Whisper word-sync, Foley audio, 4 dynamic color themes & 3 Hinglish thumbnails' },
-            { id: 'what-actually-happens', name: 'What Actually Happens [3D Simulation]', category: 'Science', icon: '🔬', webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/what-actually-happens', active: true, tier: 'Free', promptFormula: 'Autonomous 4-scene 45s 16-cut 3D physics & biology simulation Shorts in English' },
-            { id: 'could-you-survive', name: 'Could You Survive? [3D Tactical Survival]', category: 'Survival & 3D Simulation', icon: '🧭', webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/could-you-survive-45s', active: true, tier: 'Free', promptFormula: 'Autonomous 4-scene 45s 8-shot stylized 3D tactical survival simulation Shorts in English' },
-            { id: 'kannada-survival-science', name: 'Kannada Survival & Science [3D Simulation]', category: 'Survival & Science (Kannada)', icon: '🛡️', webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/kannada-survival-science-45s', active: true, tier: 'Free', promptFormula: 'Autonomous 4-scene 45s stylized 3D CGI survival & science physics simulation Shorts in pure Kannada (ಕನ್ನಡ)' },
-            { id: 'kannada-epic-mythology', name: 'Kannada Epic Mythology & Puranas [3D Cinematic]', category: 'Mythology & Puranas (Kannada)', icon: '🔱', webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/kannada-epic-mythology-45s', active: true, tier: 'Free', promptFormula: 'Autonomous 4-scene 45s epic cinematic 3D mythological CGI Shorts in native Kannada (ಕನ್ನಡ)' },
-            { id: 'ancient-history', name: 'Ancient History & Lost Civilizations', category: 'History', icon: '🏛️', webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/template-ancient-history', active: true, tier: 'Pro', promptFormula: 'Forgotten dynasties, ancient monoliths, and lost technological wonders' },
-            { id: 'dark-psychology', name: 'Dark Psychology & Human Behavior', category: 'Science', icon: '🧠', webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/template-dark-psychology', active: true, tier: 'Pro', promptFormula: 'Subconscious micro-signals, cognitive quirks, and psychological principles' },
-            { id: 'cosmic-space', name: 'Deep Space & Cosmic Wonders', category: 'Science', icon: '🌌', webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/template-cosmic-space', active: false, tier: 'Pro', promptFormula: 'Black hole anomalies, quantum paradoxes, and deep cosmos discoveries' },
-            { id: 'mythical-heists', name: 'Legendary Heists & Unsolved Enigmas', category: 'Documentary', icon: '💎', webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/template-mythical-heists', active: false, tier: 'Pro', promptFormula: 'Fast-paced breakdowns of impossible vaults, art heists, and unexplained escapes' }
+            { id: 'world-mysteries', name: 'World Mysteries & Paranormal', category: 'Documentary', icon: '🛸', webhook: 'https://cmpunktg39.app.n8n.cloud/webhook/template-world-mysteries', active: true, tier: 'Free', promptFormula: 'Unrepeated paranormal anomalies and ancient unsolved mysteries' },
+            { id: 'last-24-hours', name: 'Last 24 Hours [True Stories]', category: 'History', icon: '⏳', webhook: 'https://cmpunktg39.app.n8n.cloud/webhook/template-last-24-hours', active: true, tier: 'Pro', promptFormula: 'Countdown of the poignant and dramatic final 24 hours of legendary figures' },
+            { id: '3am-horror', name: '3-AM Horror & Paranormal', category: 'Entertainment', icon: '👻', webhook: 'https://cmpunktg39.app.n8n.cloud/webhook/template-3am-horror', active: true, tier: 'Free', promptFormula: 'Bone-chilling psychological terror and terrifying 3 AM encounters' },
+            { id: 'time-travel-influencer', name: 'Time Travel Influencer [Native Voice]', category: 'History', icon: '⏳', webhook: 'https://cmpunktg39.app.n8n.cloud/webhook/template-time-travel-influencer', active: true, tier: 'Pro', promptFormula: 'High-energy influencer vlogs across eras with native dialogue and character retention' },
+            { id: 'family-micro-drama', name: 'Ghar Ki Kahani [Family Drama]', category: 'Serial Drama', icon: '🎭', webhook: 'https://cmpunktg39.app.n8n.cloud/webhook/ghar-ki-kahani', active: true, tier: 'Pro', promptFormula: 'Pune serial micro-drama with locked cast character references' },
+            { id: 'islamic-stories-hindi', name: 'Islamic Stories [Hindi]', category: 'Historical Stories', icon: '🕌', webhook: 'https://cmpunktg39.app.n8n.cloud/webhook/islamic-stories-hindi', active: true, tier: 'Free', promptFormula: 'Verified 75s 5-scene Devanagari Hindi Islamic stories with luminous sacred guard' },
+            { id: 'islamic-stories-60s', name: 'Islamic Stories 60s [Hindi]', category: 'Historical Stories', icon: '🕌', webhook: 'https://cmpunktg39.app.n8n.cloud/webhook/islamic-stories-60s', active: true, tier: 'Free', promptFormula: 'Autonomous 4-scene 60s Hindi Islamic shorts with anti-repeat library' },
+            { id: 'islamic-stories-60s-cinema', name: 'Islamic Stories 60s — Film-Grade Cinema', category: 'Historical Stories', icon: '🎬', webhook: 'https://cmpunktg39.app.n8n.cloud/webhook/islamic-stories-60s-cinema', active: true, tier: 'Free', promptFormula: 'Film-Grade Cinema v2.0: character reference locking, Whisper word-sync, Foley audio, 4 dynamic color themes & 3 Hinglish thumbnails' },
+            { id: 'what-actually-happens', name: 'What Actually Happens [3D Simulation]', category: 'Science', icon: '🔬', webhook: 'https://cmpunktg39.app.n8n.cloud/webhook/what-actually-happens', active: true, tier: 'Free', promptFormula: 'Autonomous 4-scene 45s 16-cut 3D physics & biology simulation Shorts in English' },
+            { id: 'could-you-survive', name: 'Could You Survive? [3D Tactical Survival]', category: 'Survival & 3D Simulation', icon: '🧭', webhook: 'https://cmpunktg39.app.n8n.cloud/webhook/could-you-survive-45s', active: true, tier: 'Free', promptFormula: 'Autonomous 4-scene 45s 8-shot stylized 3D tactical survival simulation Shorts in English' },
+            { id: 'kannada-survival-science', name: 'Kannada Survival & Science [3D Simulation]', category: 'Survival & Science (Kannada)', icon: '🛡️', webhook: 'https://cmpunktg39.app.n8n.cloud/webhook/kannada-survival-science-45s', active: true, tier: 'Free', promptFormula: 'Autonomous 4-scene 45s stylized 3D CGI survival & science physics simulation Shorts in pure Kannada (ಕನ್ನಡ)' },
+            { id: 'kannada-epic-mythology', name: 'Kannada Epic Mythology & Puranas [3D Cinematic]', category: 'Mythology & Puranas (Kannada)', icon: '🔱', webhook: 'https://cmpunktg39.app.n8n.cloud/webhook/kannada-epic-mythology-45s', active: true, tier: 'Free', promptFormula: 'Autonomous 4-scene 45s epic cinematic 3D mythological CGI Shorts in native Kannada (ಕನ್ನಡ)' },
+            { id: 'ancient-history', name: 'Ancient History & Lost Civilizations', category: 'History', icon: '🏛️', webhook: 'https://cmpunktg39.app.n8n.cloud/webhook/template-ancient-history', active: true, tier: 'Pro', promptFormula: 'Forgotten dynasties, ancient monoliths, and lost technological wonders' },
+            { id: 'dark-psychology', name: 'Dark Psychology & Human Behavior', category: 'Science', icon: '🧠', webhook: 'https://cmpunktg39.app.n8n.cloud/webhook/template-dark-psychology', active: true, tier: 'Pro', promptFormula: 'Subconscious micro-signals, cognitive quirks, and psychological principles' },
+            { id: 'cosmic-space', name: 'Deep Space & Cosmic Wonders', category: 'Science', icon: '🌌', webhook: 'https://cmpunktg39.app.n8n.cloud/webhook/template-cosmic-space', active: false, tier: 'Pro', promptFormula: 'Black hole anomalies, quantum paradoxes, and deep cosmos discoveries' },
+            { id: 'mythical-heists', name: 'Legendary Heists & Unsolved Enigmas', category: 'Documentary', icon: '💎', webhook: 'https://cmpunktg39.app.n8n.cloud/webhook/template-mythical-heists', active: false, tier: 'Pro', promptFormula: 'Fast-paced breakdowns of impossible vaults, art heists, and unexplained escapes' }
           ];
 
           await sysCol.updateOne(
@@ -9044,7 +9058,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
                 name: 'What Actually Happens [3D Simulation]',
                 category: 'Science',
                 icon: '🔬',
-                webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/what-actually-happens',
+                webhook: 'https://cmpunktg39.app.n8n.cloud/webhook/what-actually-happens',
                 active: true,
                 tier: 'Free',
                 promptFormula: 'Autonomous 4-scene 45s 16-cut 3D physics & biology simulation Shorts in English'
@@ -9061,7 +9075,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
                 name: 'Could You Survive? [3D Tactical Survival]',
                 category: 'Survival & 3D Simulation',
                 icon: '🧭',
-                webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/could-you-survive-45s',
+                webhook: 'https://cmpunktg39.app.n8n.cloud/webhook/could-you-survive-45s',
                 active: true,
                 tier: 'Free',
                 promptFormula: 'Autonomous 4-scene 45s 8-shot stylized 3D tactical survival simulation Shorts in English'
@@ -9078,7 +9092,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
                 name: 'Kannada Survival & Science [3D Simulation]',
                 category: 'Survival & Science (Kannada)',
                 icon: '🛡️',
-                webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/kannada-survival-science-45s',
+                webhook: 'https://cmpunktg39.app.n8n.cloud/webhook/kannada-survival-science-45s',
                 active: true,
                 tier: 'Free',
                 promptFormula: 'Autonomous 4-scene 45s stylized 3D CGI survival & science physics simulation Shorts in pure Kannada (ಕನ್ನಡ)'
@@ -9095,7 +9109,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
                 name: 'Islamic Stories 60s — Film-Grade Cinema',
                 category: 'Historical Stories',
                 icon: '🎬',
-                webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-60s-cinema',
+                webhook: 'https://cmpunktg39.app.n8n.cloud/webhook/islamic-stories-60s-cinema',
                 active: true,
                 tier: 'Free',
                 promptFormula: 'Film-Grade Cinema v2.0: character reference locking, Whisper word-sync, Foley audio, 4 dynamic color themes & 3 Hinglish thumbnails'
@@ -9112,7 +9126,7 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
                 name: 'Kannada Epic Mythology & Puranas [3D Cinematic]',
                 category: 'Mythology & Puranas (Kannada)',
                 icon: '🔱',
-                webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/kannada-epic-mythology-45s',
+                webhook: 'https://cmpunktg39.app.n8n.cloud/webhook/kannada-epic-mythology-45s',
                 active: true,
                 tier: 'Free',
                 promptFormula: 'Autonomous 4-scene 45s epic cinematic 3D mythological CGI Shorts in native Kannada (ಕನ್ನಡ)'
@@ -11602,9 +11616,9 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
       // ----------------------------------------------------
       case 'get-protected-workflows': {
         const n8nCfg = await getN8nConfig();
-        const ERROR_WORKFLOW_ID = n8nCfg?.errorWorkflowId || n8nCfg?.productionWorkflows?.errorHandler || 'QUdhjjLzID1ZQ0al';
-        const activeHost = (n8nCfg.activeInstance || 'https://cmpunktg37.app.n8n.cloud').replace(/^https?:\/\//, '').replace(/\/$/, '');
-        const adminEmail = n8nCfg.adminCredentials?.email || 'cmpunktg37@gmail.com';
+        const ERROR_WORKFLOW_ID = n8nCfg?.errorWorkflowId || n8nCfg?.productionWorkflows?.errorHandler || 'D1FRykhzajWawMWN';
+        const activeHost = (n8nCfg.activeInstance || 'https://cmpunktg39.app.n8n.cloud').replace(/^https?:\/\//, '').replace(/\/$/, '');
+        const adminEmail = n8nCfg.adminCredentials?.email || 'cmpunktg39@gmail.com';
         const adminPassword = n8nCfg.adminCredentials?.password || '@Suzainkhan6361';
 
         const loginRes = await fetch(`https://${activeHost}/rest/login`, {
@@ -11657,9 +11671,9 @@ INSTRUCTION: Analyze the user's latest request and live database state. Return O
         }
 
         const n8nCfg = await getN8nConfig();
-        const ERROR_WORKFLOW_ID = n8nCfg?.errorWorkflowId || n8nCfg?.productionWorkflows?.errorHandler || 'QUdhjjLzID1ZQ0al';
-        const activeHost = (n8nCfg.activeInstance || 'https://cmpunktg37.app.n8n.cloud').replace(/^https?:\/\//, '').replace(/\/$/, '');
-        const adminEmail = n8nCfg.adminCredentials?.email || 'cmpunktg37@gmail.com';
+        const ERROR_WORKFLOW_ID = n8nCfg?.errorWorkflowId || n8nCfg?.productionWorkflows?.errorHandler || 'D1FRykhzajWawMWN';
+        const activeHost = (n8nCfg.activeInstance || 'https://cmpunktg39.app.n8n.cloud').replace(/^https?:\/\//, '').replace(/\/$/, '');
+        const adminEmail = n8nCfg.adminCredentials?.email || 'cmpunktg39@gmail.com';
         const adminPassword = n8nCfg.adminCredentials?.password || '@Suzainkhan6361';
         const mcpToken = n8nCfg.mcpToken;
 

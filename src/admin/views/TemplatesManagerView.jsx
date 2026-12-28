@@ -27,8 +27,8 @@ export const OFFICIAL_TEMPLATES = [
     resolution: '1080p',
     videoTitle: "The Bermuda Triangle's Darkest Secret",
     aiBrain: 'Claude Haiku 4.5 & Gemini',
-    n8nWorkflowId: 'UBPu8d4kxOFVt2M6',
-    webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/template-world-mysteries',
+    n8nWorkflowId: '4mPz7jVbayTXDDyT',
+    webhook: 'https://cmpunktg39.app.n8n.cloud/webhook/template-world-mysteries',
     youtubeUrl: 'https://youtube.com/shorts/r3LTM0G7BTc?si=a5xHNd5fSDyfAny9',
     youtubeId: 'r3LTM0G7BTc',
     color: '#6366f1',
@@ -46,8 +46,8 @@ export const OFFICIAL_TEMPLATES = [
     resolution: '1080p',
     videoTitle: 'Princess Diana: The Final 24 Hours',
     aiBrain: 'Claude Haiku 4.5 & Gemini',
-    n8nWorkflowId: 'DWEGE7Ms5zWKu84G',
-    webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/template-last-24-hours',
+    n8nWorkflowId: 'XWhfsut7demFWBH4',
+    webhook: 'https://cmpunktg39.app.n8n.cloud/webhook/template-last-24-hours',
     youtubeUrl: 'https://youtube.com/shorts/1ySvtrgDTnE?si=pMbTnIisLg7ftrg-',
     youtubeId: '1ySvtrgDTnE',
     color: '#f59e0b',
@@ -65,8 +65,8 @@ export const OFFICIAL_TEMPLATES = [
     resolution: '1080p',
     videoTitle: 'The Dyatlov Incident: 3 AM Anomaly',
     aiBrain: 'Claude Haiku 4.5 & Gemini',
-    n8nWorkflowId: 'IKN6whZ04sz071Yy',
-    webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/template-3am-horror',
+    n8nWorkflowId: 'TX75gJoHbehKfXKE',
+    webhook: 'https://cmpunktg39.app.n8n.cloud/webhook/template-3am-horror',
     youtubeUrl: 'https://youtube.com/shorts/vOb4jIQkAOY?si=bPQqp7MGmRkW00uF',
     youtubeId: 'vOb4jIQkAOY',
     color: '#ef4444',
@@ -84,8 +84,8 @@ export const OFFICIAL_TEMPLATES = [
     resolution: '480p',
     videoTitle: 'Influencer Lands in Harappa 2500 BC',
     aiBrain: 'Claude Haiku 4.5 & Grok Video',
-    n8nWorkflowId: '4OaCrHworE0v4tWl',
-    webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/template-time-travel-influencer',
+    n8nWorkflowId: 'Ce1W6UXDQ55lZxdL',
+    webhook: 'https://cmpunktg39.app.n8n.cloud/webhook/template-time-travel-influencer',
     demoImage: '/template-time-travel.jpg',
     color: '#10b981',
     status: 'ACTIVE'
@@ -102,8 +102,8 @@ export const OFFICIAL_TEMPLATES = [
     resolution: '480p',
     videoTitle: 'Ghar Ki Kahani: Ek Pune ka parivaar. Ek steel ki dibbi. Ek purani gayika.',
     aiBrain: 'Claude Haiku 4.5 & Grok Video',
-    n8nWorkflowId: 'eyUjrVLtnAZ2dBqZ',
-    webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/ghar-ki-kahani',
+    n8nWorkflowId: '3vHrJytq52J2O5mb',
+    webhook: 'https://cmpunktg39.app.n8n.cloud/webhook/ghar-ki-kahani',
     demoImage: '/template-ghar-ki-kahani.jpg',
     color: '#e11d48',
     status: 'ACTIVE'
@@ -120,8 +120,8 @@ export const OFFICIAL_TEMPLATES = [
     resolution: '1080p',
     videoTitle: 'हज़रत सुलेमान अलैहिस्सलाम और चींटियों की वादी',
     aiBrain: 'Mistral Large 2512 & Kie Video',
-    n8nWorkflowId: 'aS5sTwGLksAYBrd1',
-    webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-hindi',
+    n8nWorkflowId: 'aMkhEhvtjm0vL4Ke',
+    webhook: 'https://cmpunktg39.app.n8n.cloud/webhook/islamic-stories-hindi',
     demoImage: '/template-islamic-stories.jpg',
     color: '#059669',
     status: 'ACTIVE'
@@ -138,8 +138,8 @@ export const OFFICIAL_TEMPLATES = [
     resolution: '1080p',
     videoTitle: '60s Verified Islamic Short (Devanagari Hindi)',
     aiBrain: 'Mistral Large 2512 & Kie Video',
-    n8nWorkflowId: 'HIJpCx5k7yHJbmL3',
-    webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-60s',
+    n8nWorkflowId: '7obh7Mrn5oRb4x55',
+    webhook: 'https://cmpunktg39.app.n8n.cloud/webhook/islamic-stories-60s',
     demoImage: '/template-islamic-stories.jpg',
     color: '#0d9488',
     status: 'ACTIVE'
@@ -156,8 +156,8 @@ export const OFFICIAL_TEMPLATES = [
     resolution: '480p / 720p',
     videoTitle: 'Zikr-e-Mojiza: Film-Grade Sacred Narrative',
     aiBrain: 'Cinema Director v2 + Whisper + Character Lock',
-    n8nWorkflowId: 'h5pcs3YsECZKDU9B',
-    webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-60s-cinema',
+    n8nWorkflowId: 'NlObKwtAYFxRE5ak',
+    webhook: 'https://cmpunktg39.app.n8n.cloud/webhook/islamic-stories-60s-cinema',
     demoImage: '/template-islamic-cinema.jpg',
     color: '#d97706',
     status: 'ACTIVE'
@@ -174,8 +174,8 @@ export const OFFICIAL_TEMPLATES = [
     resolution: '1080p',
     videoTitle: 'How Snakes Replace Their Broken Fangs',
     aiBrain: 'Bang AI Simulation Core & Kie Veo',
-    n8nWorkflowId: 'acD316JaqVbDreAG',
-    webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/what-actually-happens',
+    n8nWorkflowId: 'pNxOvAeGVWWpxJS2',
+    webhook: 'https://cmpunktg39.app.n8n.cloud/webhook/what-actually-happens',
     demoImage: '/template-what-actually-happens.jpg',
     youtubeUrl: 'https://www.youtube.com/shorts/_diBDczz3fo',
     youtubeId: '_diBDczz3fo',
@@ -194,8 +194,8 @@ export const OFFICIAL_TEMPLATES = [
     resolution: '1080p',
     videoTitle: 'Trapped Inside a Sinking Car Underwater',
     aiBrain: 'Bang AI Tactical Survival Engine & Kie Veo',
-    n8nWorkflowId: 'pXLjs9bya3SR6hhO',
-    webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/could-you-survive-45s',
+    n8nWorkflowId: 'ErSE0VJUr7zV8eFk',
+    webhook: 'https://cmpunktg39.app.n8n.cloud/webhook/could-you-survive-45s',
     demoImage: '/template-could-you-survive.jpg',
     color: '#f97316',
     status: 'ACTIVE'
@@ -212,8 +212,8 @@ export const OFFICIAL_TEMPLATES = [
     resolution: '1080p',
     videoTitle: 'ಕಾರ್ ನೀರಲ್ಲಿ ಮುಳುಗಿದ್ರೆ ನೀವು ಬದುಕುಳಿಯುತ್ತೀರಾ?',
     aiBrain: 'Bang AI Kannada 3D Engine & Kie Veo',
-    n8nWorkflowId: 'Sw1Aez6HzUCcaRjf',
-    webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/kannada-survival-science-45s',
+    n8nWorkflowId: 'om7i5TDJx2j5TWHg',
+    webhook: 'https://cmpunktg39.app.n8n.cloud/webhook/kannada-survival-science-45s',
     demoImage: '/template-kannada-survival-science.jpg',
     color: '#10b981',
     status: 'ACTIVE'
@@ -230,8 +230,8 @@ export const OFFICIAL_TEMPLATES = [
     resolution: '1080p',
     videoTitle: 'ಮಹಾಭಾರತ ಮತ್ತು ಪುರಾಣ ರಹಸ್ಯ — 3D Cinematic',
     aiBrain: 'Bang AI Kannada Mythology Engine & Kie Veo',
-    n8nWorkflowId: 'U8bifESWroOy6wAY',
-    webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/kannada-epic-mythology-45s',
+    n8nWorkflowId: 'u9AMBoaPMOhOMmNm',
+    webhook: 'https://cmpunktg39.app.n8n.cloud/webhook/kannada-epic-mythology-45s',
     demoImage: '/template-kannada-epic-mythology.jpg',
     color: '#f59e0b',
     status: 'ACTIVE'
@@ -247,7 +247,7 @@ export const OFFICIAL_TEMPLATES = [
     scenes: '5 Scenes',
     resolution: '1080p',
     aiBrain: 'Claude Haiku 4.5 & Gemini',
-    webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/template-ancient-history',
+    webhook: 'https://cmpunktg39.app.n8n.cloud/webhook/template-ancient-history',
     color: '#8b5cf6',
     status: 'UPCOMING'
   },
@@ -262,7 +262,7 @@ export const OFFICIAL_TEMPLATES = [
     scenes: '4 Scenes',
     resolution: '1080p',
     aiBrain: 'Claude Haiku 4.5 & Gemini',
-    webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/template-dark-psychology',
+    webhook: 'https://cmpunktg39.app.n8n.cloud/webhook/template-dark-psychology',
     color: '#06b6d4',
     status: 'UPCOMING'
   },
@@ -277,7 +277,7 @@ export const OFFICIAL_TEMPLATES = [
     scenes: '5 Scenes',
     resolution: '1080p',
     aiBrain: 'Claude Haiku 4.5 & Gemini',
-    webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/template-cosmic-space',
+    webhook: 'https://cmpunktg39.app.n8n.cloud/webhook/template-cosmic-space',
     color: '#3b82f6',
     status: 'UPCOMING'
   },
@@ -292,7 +292,7 @@ export const OFFICIAL_TEMPLATES = [
     scenes: '5 Scenes',
     resolution: '1080p',
     aiBrain: 'Claude Haiku 4.5 & Gemini',
-    webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/template-mythical-heists',
+    webhook: 'https://cmpunktg39.app.n8n.cloud/webhook/template-mythical-heists',
     color: '#10b981',
     status: 'UPCOMING'
   }
@@ -354,7 +354,7 @@ export default function TemplatesManagerView() {
   const [editingTemplateModal, setEditingTemplateModal] = useState({ open: false, data: null });
   const [cinemaConfig, setCinemaConfig] = useState({
     enabled: true,
-    webhookUrl: 'https://cmpunktg37.app.n8n.cloud/webhook/islamic-stories-60s-cinema',
+    webhookUrl: 'https://cmpunktg39.app.n8n.cloud/webhook/islamic-stories-60s-cinema',
     activeModalCluster: 'cmpunktg',
     defaultResolution: '480p',
     defaultLogoUrl: 'https://bangai.netlify.app/assets/zikr-e-mojiza-logo.png',
@@ -371,7 +371,7 @@ export default function TemplatesManagerView() {
     duration: '75s+',
     scenes: '5 Scenes',
     resolution: '1080p',
-    webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/template-',
+    webhook: 'https://cmpunktg39.app.n8n.cloud/webhook/template-',
     desc: 'Autonomous high-retention 5-scene viral template.'
   });
 
@@ -859,7 +859,7 @@ export default function TemplatesManagerView() {
           duration: '75s+',
           scenes: '5 Scenes',
           resolution: '1080p',
-          webhook: 'https://cmpunktg37.app.n8n.cloud/webhook/template-',
+          webhook: 'https://cmpunktg39.app.n8n.cloud/webhook/template-',
           desc: 'Autonomous high-retention 5-scene viral template.'
         });
         showToast(`✅ Template "${item.title}" deployed to MongoDB Atlas!`);
@@ -1394,7 +1394,7 @@ export default function TemplatesManagerView() {
                   <span>🎬</span> Experimental Film-Grade Cinema Studio (v2.0)
                 </h3>
                 <p style={{ fontSize: '12px', color: 'var(--admin-text-sub)', margin: 0 }}>
-                  Controls <code>islamic-stories-60s-cinema</code> (Workflow <code>h5pcs3YsECZKDU9B</code> &amp; isolated Modal app <code>bangai-cinema-studio</code>). Does not alter Stock Studio or standard 60s workflow.
+                  Controls <code>islamic-stories-60s-cinema</code> (Workflow <code>NlObKwtAYFxRE5ak</code> &amp; isolated Modal app <code>bangai-cinema-studio</code>). Does not alter Stock Studio or standard 60s workflow.
                 </p>
               </div>
               <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>

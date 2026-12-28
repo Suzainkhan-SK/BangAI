@@ -55,10 +55,10 @@ By unifying **serverless frontend orchestrators**, **n8n Cloud production pipeli
 - **11 Flagship Video Pipelines + AI Director:**
   - *Viral All-In-One AI* (75s multi-scene Shorts)
   - *World Mysteries & Paranormal* (English, 75s+, 65 Cr)
-  - *What Actually Happens [3D Simulation]* (English, 45s · 4 Scenes · 16 Cuts, Random & Custom modes, 50 Cr, `acD316JaqVbDreAG`)
-  - *Could You Survive? [3D Tactical Survival]* (English, 45s · 4 Scenes · 8 Shots, Random Library & Custom modes, 50 Cr, `pXLjs9bya3SR6hhO`, `CYS-001`)
-  - *Kannada Survival & Science [3D Simulation]* (Pure Kannada ಕನ್ನಡ, 45s · 4 Scenes · 8 Shots, Random Library & Custom modes, 50 Cr, `Sw1Aez6HzUCcaRjf`, `KSS-001`, `Noto Sans Kannada`, Bharadwaj `ZP395Tqu6ul3fSRx4wAj` @ `1.08x`)
-  - *Kannada Epic Mythology & Puranas [3D Cinematic]* (Pure Kannada ಕನ್ನಡ, 45s · 4 Scenes · 8 Shots, Random Library & Custom modes, 50 Cr, `U8bifESWroOy6wAY`, `KEM-001`, `Noto Sans Kannada`, Bharadwaj `ZP395Tqu6ul3fSRx4wAj` @ `1.08x`, `epic` @ `0.09`)
+  - *What Actually Happens [3D Simulation]* (English, 45s · 4 Scenes · 16 Cuts, Random & Custom modes, 50 Cr, `pNxOvAeGVWWpxJS2`)
+  - *Could You Survive? [3D Tactical Survival]* (English, 45s · 4 Scenes · 8 Shots, Random Library & Custom modes, 50 Cr, `ErSE0VJUr7zV8eFk`, `CYS-001`)
+  - *Kannada Survival & Science [3D Simulation]* (Pure Kannada ಕನ್ನಡ, 45s · 4 Scenes · 8 Shots, Random Library & Custom modes, 50 Cr, `om7i5TDJx2j5TWHg`, `KSS-001`, `Noto Sans Kannada`, Bharadwaj `ZP395Tqu6ul3fSRx4wAj` @ `1.08x`)
+  - *Kannada Epic Mythology & Puranas [3D Cinematic]* (Pure Kannada ಕನ್ನಡ, 45s · 4 Scenes · 8 Shots, Random Library & Custom modes, 50 Cr, `u9AMBoaPMOhOMmNm`, `KEM-001`, `Noto Sans Kannada`, Bharadwaj `ZP395Tqu6ul3fSRx4wAj` @ `1.08x`, `epic` @ `0.09`)
   - *Last 24 Hours* (Hinglish, 75s+, 65 Cr)
   - *3-AM Horror* (Hinglish, 75s+, 65 Cr)
   - *Time Travel Influencer [Native Voice]* (Hindi, 75s, 45 Cr)
@@ -143,7 +143,7 @@ graph TD
         CloudVol["bangai-storage (50GB Persistent Volume)"]
     end
 
-    subgraph N8N["n8n Cloud Automation Network (cmpunktg37.app.n8n.cloud)"]
+    subgraph N8N["n8n Cloud Automation Network (cmpunktg39.app.n8n.cloud)"]
         WF1["Viral All-In-One AI (316 Nodes)"]
         WF2["World Mysteries & Paranormal"]
         WF3["Last 24 Hours"]

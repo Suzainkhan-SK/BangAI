@@ -3,7 +3,7 @@ import { adminService } from '../adminService';
 
 export default function WorkflowManagerView() {
   const [workflows, setWorkflows] = useState([]);
-  const [activeHost, setActiveHost] = useState('https://cmpunktg37.app.n8n.cloud');
+  const [activeHost, setActiveHost] = useState('https://cmpunktg39.app.n8n.cloud');
   const [selectedWf, setSelectedWf] = useState(null);
   const [loading, setLoading] = useState(true);
   const [toastMsg, setToastMsg] = useState('');
@@ -392,7 +392,7 @@ export default function WorkflowManagerView() {
 
   // Protected Workflows State & Handlers
   const [protectedWorkflows, setProtectedWorkflows] = useState([]);
-  const [errorWorkflowId, setErrorWorkflowId] = useState('QUdhjjLzID1ZQ0al');
+  const [errorWorkflowId, setErrorWorkflowId] = useState('D1FRykhzajWawMWN');
   const [loadingProtectedWorkflows, setLoadingProtectedWorkflows] = useState(false);
   const [customWfIdInput, setCustomWfIdInput] = useState('');
   const [protectingWfId, setProtectingWfId] = useState(null);
@@ -512,7 +512,7 @@ export default function WorkflowManagerView() {
       if (res.success && res.data) {
         const wfs = res.data.workflows || [];
         setWorkflows(wfs);
-        setActiveHost(res.data.activeHost || 'https://cmpunktg37.app.n8n.cloud');
+        setActiveHost(res.data.activeHost || 'https://cmpunktg39.app.n8n.cloud');
         if (wfs.length > 0) {
           if (!selectedWf) {
             setSelectedWf(wfs[0]);
@@ -2956,7 +2956,7 @@ export default function WorkflowManagerView() {
 
                             {item.executionId && (
                               <a
-                                href={`${activeHost}/workflow/${item.workflowId || 'DWEGE7Ms5zWKu84G'}/executions/${item.executionId}`}
+                                href={`${activeHost}/workflow/${item.workflowId || 'XWhfsut7demFWBH4'}/executions/${item.executionId}`}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 style={{
@@ -3046,7 +3046,7 @@ export default function WorkflowManagerView() {
                     type="text"
                     value={customWfIdInput}
                     onChange={(e) => setCustomWfIdInput(e.target.value)}
-                    placeholder="Enter n8n Workflow ID (e.g. DWEGE7Ms5zWKu84G or custom template ID)..."
+                    placeholder="Enter n8n Workflow ID (e.g. XWhfsut7demFWBH4 or custom template ID)..."
                     className="admin-input"
                     style={{ flex: '1 1 300px', fontSize: '12px', fontFamily: 'var(--admin-font-mono)' }}
                   />

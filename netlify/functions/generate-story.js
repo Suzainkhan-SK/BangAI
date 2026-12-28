@@ -12,7 +12,7 @@ import { resolveVoiceSpecAsync, resolveVoiceModel, parseAudioTagsFlag } from './
 import { sanitizeSubtitleSettingsObject } from './lib/studio-settings.js';
 import { SUBTITLE_STYLES } from '../../src/data/subtitleStyles.js';
 
-const N8N_WEBHOOK_URL = process.env.N8N_WEBHOOK_URL || 'https://cmpunktg37.app.n8n.cloud/webhook/viral-shorts-ai';
+const N8N_WEBHOOK_URL = process.env.N8N_WEBHOOK_URL || 'https://cmpunktg39.app.n8n.cloud/webhook/viral-shorts-ai';
 const CACHE_FILE = path.join('/tmp', 'latest_story.json');
 
 export const handler = async (event, context) => {

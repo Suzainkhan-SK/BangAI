@@ -10,9 +10,9 @@ import { getDirectExecutionStatus, getLatestWorkflowExecutions } from './n8n-che
 import { reconcileGenerationRefund, deliverDeveloperWebhook } from './lib/billing-engine.js';
 import { wakeQuotaDeferredAutomations } from './template-quota.js';
 
-const N8N_API_URL = 'https://cmpunktg37.app.n8n.cloud/api/v1';
+const N8N_API_URL = 'https://cmpunktg39.app.n8n.cloud/api/v1';
 const N8N_API_KEY = process.env.N8N_API_KEY || '';
-const WORKFLOW_ID = 'xRb7SGjkkpz1WhD2';
+const WORKFLOW_ID = 'NzR4AjwWniNUyqwd';
 
 const READY_STATES = ['READY_FOR_APPROVAL', 'SCENES_READY_FOR_APPROVAL', 'COMPLETED', 'UPLOADING_YOUTUBE', 'RENDER_FAILED', 'FAILED', 'CANCELLED', 'DUPLICATE_TOPIC', 'EXECUTION_TIMEOUT'];
 export const ACTIVE_GEN_STATUSES = ['started', 'GENERATING', 'GENERATING_SCENES', 'RENDERING_VIDEO'];
